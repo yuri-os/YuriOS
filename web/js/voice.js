@@ -48,6 +48,9 @@ export function initVoice({ viseme, els }) {
   // becomes Stop while the input itself is locked.
   let processing = false;
   let requestId = null;
+  //: her line landed while the request that asked for it is still open (the
+  //: server writes her memory after drawing the reply, §10.5)
+  let replySeen = false;
   let transport = null;
   let aborter = null;
   let llmDone = false;
@@ -412,6 +415,7 @@ export function initVoice({ viseme, els }) {
     requestId = clientId;
     transport = via;
     llmDone = false;
+    replySeen = false;
     activeSelfies = new Set();
     completedSelfies = new Set();
     // She is typing until her first word lands (SPEC §2.6). The composer knows
@@ -419,6 +423,19 @@ export function initVoice({ viseme, els }) {
     // the host's own `typing` event covers every room that did not send it.
     window.WorldChat?.typing?.(true);
     renderProcessing();
+  }
+
+  /* Her committed line is the end of the turn as far as the reader is concerned
+   * (SPEC §10.5). The request that asked for it stays open behind it — the
+   * server writes the exchange to her memory after the reply is drawn, and on a
+   * local model that is minutes of invisible work. Holding the composer for it
+   * showed her reply with the send button still saying "working", so the release
+   * comes from the line itself; `replySeen` is what stops the late response (or
+   * a failure of the write) from re-marking a line that was answered. */
+  function replyArrived() {
+    if (!processing) return;
+    replySeen = true;
+    finishProcessing();
   }
 
   function finishProcessing() {
@@ -774,6 +791,9 @@ export function initVoice({ viseme, els }) {
       completeLlm(clientId, data.active_selfies || []);
     } catch (e) {
       if (e.name === 'AbortError') return;
+      // Her line already landed: the turn is answered, whatever the tail of
+      // the request did, so a failure here is not a line of yours left waiting.
+      if (replySeen) { replySeen = false; return; }
       // Two different failures wearing one word. `reached` means the server
       // answered and the turn itself broke (a 502 off turns.py) — the line got
       // to her, the reply is what is missing. Only a fetch that never came back
@@ -887,7 +907,7 @@ export function initVoice({ viseme, els }) {
   // that answers it. A global handle, like WorldChat and WorldControls, for the
   // reason those are: one room runs one voice client, and the three pages that
   // load this file must not each grow their own way of reaching it.
-  window.WorldVoice = { speak, regenerate, resend, send: sendAgain };
+  window.WorldVoice = { speak, regenerate, resend, send: sendAgain, replyArrived };
 
   if (wantsVoice()) connect();
   else {

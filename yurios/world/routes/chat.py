@@ -286,10 +286,17 @@ async def greeting(req: GreetRequest, request: Request):
     rt = request.app.state.rt
     if req.channel == "telegram":
         raise HTTPException(422, "telegram origin is reserved for the bot adapter")
+    # A greeting that will say nothing is answered before the inference gate
+    # (SPEC §9.8): it has no model call to make, so a reload must not queue
+    # behind her own work — on a local model that is minutes, and the room shows
+    # the whole of it as a busy composer with nothing coming.
+    session_id = rt.brain.resolve_session(req.session_id)
+    if rt.turns.greet_is_moot(session_id):
+        return {"session_id": session_id, "message": None}
     try:
         async with request.app.state.turn_admission:
             return await _tracked(request, req.client_id, rt.turns.greet(
-                channel=req.channel, session_id=req.session_id))
+                channel=req.channel, session_id=session_id))
     except HTTPException:
         raise
     except InferenceBusy:

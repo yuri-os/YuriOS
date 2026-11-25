@@ -27,6 +27,20 @@ from yurios.world.main import create_app                      # noqa: E402
 STRIPPED = "Hey, you made it back. I missed you today."       # FakeBrain, tags gone
 
 
+class _RefuseGate:
+    """An inference gate that refuses to be entered — the gate is held."""
+
+    def __init__(self):
+        self.entered = False
+
+    async def __aenter__(self):
+        self.entered = True
+        raise InferenceBusy("inference queue is full")
+
+    async def __aexit__(self, *exc):
+        return False
+
+
 def make_app(cfg, brain=None):
     cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
     return create_app(cfg, brain=brain or FakeBrain())
@@ -244,6 +258,43 @@ def test_api_greeting_opens_the_conversation_once(cfg):
             "channel": "cli", "session_id": data["session_id"]}).json()
         assert again["message"] is None
         assert [m["role"] for m in rt.transcript] == ["assistant"]
+
+
+def test_a_quiet_greeting_does_not_wait_on_the_inference_gate(cfg):
+    """A page reload asks for a greeting every time (SPEC §9.8), and the answer
+    is `null` whenever she was already greeted or somebody never left the room.
+    That answer must not queue behind her own model work: on a local model the
+    queue is minutes, and the room shows the whole of it as a composer stuck on
+    "working" with nothing coming. So the route settles it before the gate — the
+    gate here refuses to be entered at all, and the quiet greeting still lands.
+    """
+    brain = FakeBrain()
+    app = make_app(cfg, brain)
+    with TestClient(app) as c:
+        first = c.post("/api/greeting", json={"channel": "web"}).json()
+        assert first["message"] is not None
+
+        gate = _RefuseGate()
+        app.state.turn_admission = gate
+        again = c.post("/api/greeting", json={
+            "channel": "web", "session_id": first["session_id"]})
+        assert again.status_code == 200
+        assert again.json()["message"] is None
+        assert gate.entered is False, "a quiet greeting queued on the gate"
+
+
+def test_a_flap_greeting_is_quiet_without_the_gate(cfg):
+    """An SSE flap mints a session id while the viewer never left — no arrival,
+    so nothing to say (SPEC §9.8). Same rule: settled before the gate."""
+    brain = FakeBrain()
+    app = make_app(cfg, brain)
+    rt = app.state.rt
+    with TestClient(app) as c:
+        rt.still_in_the_room = lambda: True       # the page is already here
+        app.state.turn_admission = _RefuseGate()
+        spoken = c.post("/api/greeting", json={"channel": "web"}).json()
+        assert spoken["message"] is None
+        assert rt.greeted, "the flap case marks her greeted, as the guarded path does"
 
 
 def test_api_greeting_commits_a_cold_open_as_written(cfg):

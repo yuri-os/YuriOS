@@ -203,6 +203,27 @@ class TextTurns:
         self._typing_on = on
         self.rt.hub.publish("typing", {"on": on}, sticky="typing")
 
+    def greet_is_moot(self, session_id: str) -> bool:
+        """Would a greeting for this session say nothing? (SPEC §9.8)
+
+        Asked *before* the inference gate, not after. A quiet greeting makes no
+        model call, so it has no business queueing behind whatever she is
+        already generating: on a local model that queue is minutes, and the room
+        holds the composer for the whole of it — a page reload asked for a hello
+        and the room went busy instead. A session greeted this run and a viewer
+        who never left (an SSE flap mints a new id inside a short rejoin) are
+        both quiet.
+
+        The flap case marks her greeted here, as the same branch does under the
+        lock: knowing there is nothing to say is all that branch needs, and the
+        gate is not what makes it true."""
+        if session_id in self.rt.greeted:
+            return True
+        if self.rt.still_in_the_room():
+            self.rt.greeted.add(session_id)
+            return True
+        return False
+
     async def greet(self, *, channel: str,
                     session_id: str | None = None) -> dict:
         """She speaks first, in text (SPEC §7, §9.3) — the voice route's greeting

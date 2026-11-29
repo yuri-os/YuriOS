@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Iterator
 
-from yurios.mind.goals import OPEN_STATES, PARENTED
+from yurios.mind.goals import FILED_BY, OPEN_STATES, PARENTED
 from yurios.mind.hands import HANDS, TELL, parse_intent, telling_text
 from yurios.mind.util import jsonl_reverse
 
@@ -77,6 +77,11 @@ def goal_record(record, goal_id: str) -> dict | None:
 
     meta = goal["meta"]
     source_id = meta.get("source_prompt_id")
+    # The work in scope when it was filed (SPEC §24.4): a tick or a turn, by
+    # its corr_id. Goals filed before the stamp existed have none.
+    filing = meta.get(FILED_BY) if isinstance(meta.get(FILED_BY), dict) else None
+    filing_corr = (filing or {}).get("corr_id")
+    filing_ids: set[str] = set()
     legacy = "source_prompt_id" not in meta and provenance.startswith("told:") and meta.get("say")
     created = when(goal.get("created"))
     writer = None
@@ -88,13 +93,16 @@ def goal_record(record, goal_id: str) -> dict | None:
             continue
         tick = ticks.get(row.get("tick_id") or "")
         owner = row.get("goal_id") or (tick and tick["owner"])
-        if owner not in owners and pid != source_id:
+        filed_here = bool(filing_corr) and row.get("corr_id") == filing_corr
+        if owner not in owners and pid != source_id and not filed_here:
             continue
         call = {k: row.get(k) for k in ("id", "kind", "model", "ts", "tick_id")}
         call.update(owner=owner, at=when(row.get("at") or row.get("ts")),
                     step=tick["result"] if tick else None,
                     inferred=bool(not row.get("goal_id") and tick and tick["inferred"]))
         calls[pid] = call
+        if filed_here:
+            filing_ids.add(pid)
         if pid == source_id:
             writer = call
         elif legacy and tick and tick["told"] and owner == parent_id and _legacy_message(row, tick, goal):
@@ -111,8 +119,15 @@ def goal_record(record, goal_id: str) -> dict | None:
     decisions = sorted((t for t in ticks.values() if t["owner"] == goal_id),
                        key=lambda t: (when(t["ts"]) or 0, t["id"]))
     desk = parse_goal(goal, Path(record.paths.vault))["desk"]
+    # The whole tick or turn, not only what came before the filing: a chat
+    # turn's prompt row is written when the turn commits, after the tool call
+    # inside it filed the goal. What another panel already shows stays there.
+    shown = {c["id"] for c in parent_calls} | ({writer["id"]} if writer else set())
+    keep = filing_ids - shown
+    filed = {**filing, "calls": [c for c in ordered if c["id"] in keep]} if filing else None
     return {"goal": goal, "desk": desk or None,
             "writer": writer, "writer_inferred": bool(writer and not source_id),
+            "filed": filed,
             "parent": {"id": parent_id, "text": parent["text"]} if parent else None,
             "parent_calls": parent_calls, "decisions": decisions,
             "calls": [c for c in ordered if c is not writer and c["owner"] == goal_id]}

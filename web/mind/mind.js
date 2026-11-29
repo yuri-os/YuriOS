@@ -1003,6 +1003,7 @@ function promptRow(row) {
     element("div", { className: "row-top" },
       element("span", { className: "row-title", text: row.kind || "call" }),
       row.model ? chip(row.model) : null,
+      row.goal_id ? chip(`goal ${row.goal_id}`) : null,
       row.truncated ? chip("truncated", "warn") : null,
       element("span", { className: "row-time", text: clock(row.at ?? row.ts) })),
     element("div", { className: "row-body", text: row.preview || "" }),
@@ -1026,8 +1027,11 @@ async function renderPromptDetail(ctx) {
       row.tokens_out != null ? `~${number(row.tokens_out)} out` : ""),
     tile("When", clock(row.at ?? row.ts))));
 
-  if (row.corr_id || row.tick_id) {
+  if (row.corr_id || row.tick_id || row.goal_id) {
     const links = element("div", { className: "filters" });
+    // The goal this call served (SPEC §24.4), stamped by the goal act's scope.
+    if (row.goal_id) links.append(linkButton(`Goal ${row.goal_id}`,
+      `#/goals/detail/${encodeURIComponent(row.goal_id)}`));
     if (row.tick_id) {
       const tick = element("button", { className: "button button-quiet", text: `Tick ${row.tick_id}` });
       tick.addEventListener("click", () => go(`#/ticks/detail/${encodeURIComponent(row.tick_id)}`));
@@ -1320,7 +1324,7 @@ async function renderGoalDetail(ctx) {
     wrap.append(placeholder(`Goal ${ctx.id} is no longer in the goal store.`));
     return wrap;
   }
-  const { goal, writer, writer_inferred, decisions, calls, parent, parent_calls } = record;
+  const { goal, writer, writer_inferred, filed, decisions, calls, parent, parent_calls } = record;
   const body = element("div", { className: "panel-body" },
     element("div", { className: "filters" }, chip(goal.state), chip(goal.kind), chip(goal.id)));
   if (goal.meta?.say) {
@@ -1338,6 +1342,15 @@ async function renderGoalDetail(ctx) {
     wrap.append(panel("Wrote this message", placeholder(goal.meta.source_prompt_id
       ? "The recorded writing call is outside the retained log."
       : "No writing call could be identified in the retained log.")));
+  }
+  if (filed) {
+    // The tick or turn in scope when it was filed (SPEC §24.4): every
+    // retained call it made, not a claim about which one wrote the goal.
+    wrap.append(panel(`Where it was filed · ${filed.origin || "host"}`,
+      filed.calls?.length ? rows(filed.calls, callRow)
+        : placeholder("No further calls from that work in the retained logs."),
+      filed.tick_id ? linkButton(`Tick ${filed.tick_id}`,
+        `#/ticks/detail/${encodeURIComponent(filed.tick_id)}`) : null));
   }
   if (decisions.length) {
     wrap.append(panel("Decisions on this goal", rows(decisions, (tick) =>

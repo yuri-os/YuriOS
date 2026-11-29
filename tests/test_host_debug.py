@@ -166,6 +166,47 @@ def test_goal_context_from_retained_ticks_and_prompts(client, source, duplicate,
     assert client.get("/api/characters/yuri/debug/goals/g-missing").status_code == 404
 
 
+def test_goal_record_lists_the_work_it_was_filed_in(client):
+    # SPEC §24.4: `meta.filed_by` joins on corr_id — the whole turn, even the
+    # call logged after the tool call that filed it — and what the writer or
+    # the parent panel already shows is not repeated.
+    rec = client.record
+    rec.paths.vault.mkdir(parents=True, exist_ok=True)
+    ts = "2026-11-29T10:00:00"
+    turn = json.dumps({"filed_by": {"corr_id": "c-turn", "origin": "chat_turn",
+                                    "session_id": "s-1", "turn_index": 4}})
+    told = json.dumps({"say": "Done", "decided": True, "source_prompt_id": "pr-write",
+                       "filed_by": {"corr_id": "c-tick", "origin": "goal_work",
+                                    "tick_id": "t-work", "goal_id": "g-work"}})
+    (rec.paths.vault / "goals.md").write_text(
+        f"- [ ] (g-chat) look up the ferry times | kind: task | created: {ts} | meta: {turn}\n"
+        f"- [ ] (g-work) write a note | kind: task | created: {ts}\n"
+        f"- [ ] (g-told) tell them | kind: reach_out | from: told:g-work | created: {ts} | meta: {told}\n")
+    write_jsonl(rec.paths.traces / "prompts.jsonl.1", [
+        {"id": "pr-turn", "kind": "chat_turn", "corr_id": "c-turn", "ts": "2026-11-29T10:00:05"},
+        {"id": "pr-other", "kind": "chat_turn", "corr_id": "c-else", "ts": ts}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {"id": "pr-step", "kind": "goal_work", "corr_id": "c-tick", "tick_id": "t-work",
+         "goal_id": "g-work", "ts": "2026-11-29T09:59:00"},
+        {"id": "pr-write", "kind": "goal_work", "corr_id": "c-tick", "tick_id": "t-work",
+         "goal_id": "g-work", "ts": "2026-11-29T09:59:30"},
+        {"id": "pr-util", "kind": "utility", "corr_id": "c-tick", "tick_id": "t-work",
+         "goal_id": "g-work", "ts": "2026-11-29T10:00:30"}])
+
+    chat = get(client, "/goals/g-chat")
+    assert chat["filed"]["origin"] == "chat_turn" and chat["filed"]["turn_index"] == 4
+    assert [c["id"] for c in chat["filed"]["calls"]] == ["pr-turn"]
+    assert chat["calls"] == []
+
+    child = get(client, "/goals/g-told")
+    assert child["writer"]["id"] == "pr-write"
+    assert [c["id"] for c in child["parent_calls"]] == ["pr-step"]
+    assert child["filed"]["tick_id"] == "t-work"
+    assert [c["id"] for c in child["filed"]["calls"]] == ["pr-util"]
+
+    assert get(client, "/goals/g-work")["filed"] is None
+
+
 def test_legacy_goal_decisions_do_not_join_on_shared_titles_or_clipped_prefixes(client):
     rec = client.record
     rec.paths.vault.mkdir(parents=True, exist_ok=True)

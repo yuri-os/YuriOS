@@ -31,12 +31,16 @@ from dataclasses import dataclass, field
 
 from typing import Iterable
 
+from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 
 from .util import iso_of, new_id, ts_of_iso
 from .vaultio import MindVault
 
 COMMITMENTS = ("blind", "single-minded", "open-minded")
+
+#: The meta key naming the unit of work a goal was filed in (SPEC §24.4).
+FILED_BY = "filed_by"
 
 # Content-word overlap catches one intention rephrased without collapsing two
 # generic relationship goals whose embeddings happen to sit close together.
@@ -426,9 +430,13 @@ class GoalStore:
         existing = already_carrying(text, provenance, open_goals)
         if isinstance(existing, Goal):
             return existing
+        meta = dict(meta or {})
+        filed = filed_by()
+        if filed:
+            meta.setdefault(FILED_BY, filed)
         g = Goal(id=new_id("g"), text=text, kind=kind, priority=priority, due=due,
                  commitment=commitment, provenance=provenance,
-                 created=iso_of(self.clock.now()), meta=meta or {})
+                 created=iso_of(self.clock.now()), meta=meta)
         goals.append(g)
         self._save(goals)
         return g
@@ -585,6 +593,23 @@ class GoalStore:
         if dropped:
             self._save(goals)
         return dropped
+
+
+def filed_by() -> dict | None:
+    """The correlation of the work a goal is being filed in (SPEC §24.4).
+
+    Every filing goes through `GoalStore.add`, from a tick, a chat turn, a
+    DREAM job or a goal step, and each of them is already inside a
+    `correlate.scope`. Keeping that stamp on the goal is what lets its record
+    find the calls that filed it, without every filing path threading a prompt
+    id through. Only the fields the scope set are kept: the line is in
+    `goals.md`, and a row of nulls would tell a reader nothing. With no scope
+    in view there is nothing to keep.
+    """
+    origin = correlate.current()
+    if origin is None:
+        return None
+    return {k: v for k, v in origin.stamp().items() if v is not None}
 
 
 def _parse_meta(raw: str) -> dict:

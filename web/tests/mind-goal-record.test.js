@@ -33,8 +33,10 @@ it('opens the stored reach-out from a filtered Goals link and returns to the sel
       goal, writer: { id: 'pr-writer', kind: 'goal_work' }, writer_inferred: true,
       decisions: [{ id: 't-sent', result: 'told them', outcome: 'SUGGEST', inferred: true }],
       calls: [], parent: { id: 'g-parent' }, parent_calls: [{ id: 'pr-filed', kind: 'muse' }],
+      filed: { corr_id: 'c-tick', origin: 'goal_work', tick_id: 't-filed',
+        calls: [{ id: 'pr-after', kind: 'utility' }] },
     },
-    '/api/debug/prompts/pr-writer': { id: 'pr-writer', completion: 'Saved completion' },
+    '/api/debug/prompts/pr-writer': { id: 'pr-writer', completion: 'Saved completion', goal_id: 'g-parent' },
   };
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (!(url in routes)) throw new Error(`Unexpected URL ${url}`);
@@ -51,9 +53,15 @@ it('opens the stored reach-out from a filtered Goals link and returns to the sel
   expect(document.querySelector('a[href="#/context/prompt/pr-filed"]')).not.toBeNull();
   expect(document.querySelector('a[href="#/goals/detail/g-parent"]')).not.toBeNull();
   expect(document.body.textContent).toContain('Inferred from the parent step');
+  expect(document.body.textContent).toContain('Where it was filed · goal_work');
+  expect(document.querySelector('a[href="#/context/prompt/pr-after"]')).not.toBeNull();
+  expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Tick t-filed')).toBe(true);
   document.querySelector('a[href="#/context/prompt/pr-writer"]').click();
   await vi.waitFor(() => expect(document.getElementById('stage-body').textContent)
     .toContain('Saved completion'));
+  // …and the call links back to the goal it served (§24.4).
+  expect([...document.querySelectorAll('#stage-body button')]
+    .some((b) => b.textContent === 'Goal g-parent')).toBe(true);
   history.back();
   await vi.waitFor(() => expect(document.querySelector('a[href="#/ticks/detail/t-sent"]')).not.toBeNull());
 

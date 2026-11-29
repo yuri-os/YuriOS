@@ -3329,7 +3329,12 @@ The product half of autonomy: what converts an always-on process from creepy to 
   records **MUST** stay in place. Opening a goal's full record **MUST** show the stored
   goal identified by its ID, including its full metadata, even when it has no desk file.
   It **MUST** link retained decisions and Context runs for that goal across both log generations.
-  A goal act stamps its goal ID on the tick and its scoped calls. A queued message shows its writing
+  A goal act stamps its goal ID on the tick and its scoped calls, and a call's Context detail
+  **MUST** link the goal it served. Filing a goal **MUST** keep the correlation stamp of the work in
+  scope as `meta.filed_by` (the fields that scope set; absent when none was in view), and the record
+  lists the retained calls sharing its `corr_id` as where it was filed: the whole tick or turn,
+  because a turn's call is logged after the tool call that filed it, and never as its writing call.
+  A queued message shows its writing
   call and its delivery decision separately. A child with a known parent shows the parent's calls
   leading up to its filing (or its recorded writing call). Older attributions made from a unique
   full title or a unique successful parent step matching the filing or revision and message **MUST** be

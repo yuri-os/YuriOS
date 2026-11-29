@@ -1101,6 +1101,10 @@ async def test_a_promise_she_keeps_is_a_promise_they_hear_about(cfg, seeded_vaul
             if g.provenance == f"followup:{parent.id}"]
     assert news, "she kept the promise and filed nothing to tell them about it"
     assert news[0].kind == "reach_out"
+    # Filed inside the tick working the parent, and it says so (§24.4).
+    filed = news[0].meta["filed_by"]
+    assert filed["goal_id"] == parent.id
+    assert filed["tick_id"] and filed["corr_id"]
 
 
 def test_gate_1_does_not_read_a_shelf_life_as_due_soon(cfg, seeded_vault):
@@ -1118,3 +1122,25 @@ def test_gate_1_does_not_read_a_shelf_life_as_due_soon(cfg, seeded_vault):
                               provenance="user:chat")
     assert "due soon" not in appraise_goal(shelf, rig.clock).why
     assert "due soon" in appraise_goal(real, rig.clock).why
+
+
+def test_a_goal_keeps_the_work_it_was_filed_in(tmp_path):
+    # SPEC §24.4: the scope in view at filing is what joins a goal to the
+    # calls that filed it — only the fields it set, and nothing without one.
+    from yurios.kernel import correlate
+    from yurios.kernel.clock import VirtualClock
+    from yurios.mind.goals import GoalStore
+    from yurios.mind.vaultio import MindVault
+
+    goals = GoalStore(MindVault(tmp_path / "vault"), VirtualClock(start=0.0))
+    loose = goals.add("water the basil", meta={"about": "the windowsill"})
+    assert loose.meta == {"about": "the windowsill"}
+
+    with correlate.scope(kind=correlate.MUSE, tick_id="t-1") as origin:
+        filed = goals.add("read about cold frames")
+        again = goals.add("water the basil")
+    stored = goals.get(filed.id)
+    assert stored.meta["filed_by"] == {"corr_id": origin.corr_id, "origin": "muse",
+                                       "tick_id": "t-1"}
+    # An echo of a goal she already carries is not a new filing.
+    assert again.id == loose.id and "filed_by" not in goals.get(loose.id).meta

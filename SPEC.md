@@ -522,6 +522,22 @@ not, the model does not reason: the first answer, with the format's enforcement,
 model never seen to reason is not asked twice again — so a plain local model pays the probe
 once per process, never per call. A call with thinking off keeps its format.
 
+**A GGUF is read before it is run.** The direct GGUF route (`gguf/<repo>`, and the fallback an
+`lm_studio/` model takes while its server is away) loads whatever file the repository serves. In
+November 2026 five Hugging Face repositories served GGUFs that loaded and chatted normally while
+carrying a Windows binary after their last tensor, and a chat template rewritten to tell the user —
+or an agent's shell tool — to unpack and run it. llama.cpp sees neither: it reads only the byte
+ranges the header declares, and renders whatever template the file carries into every prompt. So
+before a GGUF is recorded as hers, preflighted or opened, its header **MUST** be read (the header
+only, never the weights — `app/providers/gguf_audit.py`), and the file **MUST** be refused when
+more bytes follow its last tensor than its alignment padding, or when any `*chat_template*` it
+carries contains a shell, a download command, code execution, an executable file name, a URL, or a
+Jinja attribute that reaches out of the sandbox (Jinja comments excepted). A refusal names its
+reasons and fails the load like any other bad file; it **MUST NOT** fall through to loading the
+file anyway. What the audit cannot measure — a version llama.cpp would not load, a last tensor in a
+quant type newer than its size table — is left to llama.cpp rather than refused, so a new quant
+never locks her out of her own model.
+
 ### §2.5 — The situation block: she knows when and where she is
 
 Every assembled prompt — reply, greeting, and ambient speech alike — **MUST** carry one

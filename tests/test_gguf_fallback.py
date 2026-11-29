@@ -106,7 +106,7 @@ def test_direct_gguf_download_accepts_a_dash_before_the_quantization(tmp_path, m
 
     def download(**kwargs):
         downloaded.update(kwargs)
-        return tmp_path / kwargs["filename"]
+        return _gguf_file(tmp_path / kwargs["filename"])   # a download is audited
 
     monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(
         HfApi=HfApi, hf_hub_download=download))

@@ -31,6 +31,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
+from yurios.app.providers import gguf_audit
 from yurios.app.providers.admission import inference_admission
 from yurios.app.providers.usage import StreamTally
 from yurios.kernel.heap import trim_heap
@@ -122,7 +123,8 @@ def _describe_options(options: _Options) -> str:
 
 
 def _validate_gguf_file(path: Path) -> None:
-    """Reject a bad cache entry before llama.cpp gets a chance to abort on it."""
+    """Reject a bad cache entry before llama.cpp gets a chance to abort on it —
+    or to render a poisoned chat template into her prompt (SPEC §2.4)."""
     try:
         with path.open("rb") as file:
             header = file.read(24)
@@ -133,6 +135,12 @@ def _validate_gguf_file(path: Path) -> None:
         raise RuntimeError(f"GGUF cache entry is not a GGUF file: {path}")
     if size < 1024 * 1024:
         raise RuntimeError(f"GGUF cache entry is truncated: {path} ({size} bytes)")
+    try:
+        findings = gguf_audit.audit(path)
+    except OSError as exc:
+        raise RuntimeError(f"GGUF is not readable: {path}: {exc}") from exc
+    if findings:
+        raise RuntimeError(f"GGUF {path} refused: " + "; ".join(findings))
 
 
 def _load_llama(path: Path, options: _Options):
@@ -390,6 +398,7 @@ def resolve_model_file(model: str, cfg) -> Path:
     path = hf_hub_download(repo_id=repo, filename=matches[0], repo_type="model",
                            cache_dir=cfg.gguf_cache_dir or None)
     path = Path(path).resolve()
+    _validate_gguf_file(path)        # a refused download is never recorded as hers
     if store is not None:
         data = _read_store(store)
         data.setdefault("resolved", {})[record_key] = str(path)

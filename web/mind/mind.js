@@ -1310,6 +1310,64 @@ async function renderMemory(ctx) {
 
 // --- signals, goals, self-edits
 
+async function renderGoalDetail(ctx) {
+  const wrap = element("div", { className: "stage-body" }, backLink("Back to goals", "#/goals"));
+  let record;
+  try {
+    record = await debugApi.goal(ctx.id, { signal: state.request.signal });
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    wrap.append(placeholder(`Goal ${ctx.id} is no longer in the goal store.`));
+    return wrap;
+  }
+  const { goal, writer, writer_inferred, decisions, calls, parent, parent_calls } = record;
+  const body = element("div", { className: "panel-body" },
+    element("div", { className: "filters" }, chip(goal.state), chip(goal.kind), chip(goal.id)));
+  if (goal.meta?.say) {
+    body.append(element("h3", { text: "What she decided to say" }),
+      element("div", { className: "msg-body", text: goal.meta.say }));
+  }
+  wrap.append(panel(goal.text, body,
+    record.desk ? linkButton("Her desk file", `#/vault/file/${record.desk}`) : null));
+  const callRow = (call) => goalHistoryLink(`#/context/prompt/${encodeURIComponent(call.id)}`,
+    call.kind || "Model call", call.at ?? call.ts, call.step, call.model, call.inferred);
+  if (writer) {
+    wrap.append(panel("Wrote this message", callRow(writer), writer_inferred
+      ? chip("Inferred from the parent step, timing and exact words", "warn") : null));
+  } else if (goal.meta?.decided && goal.meta?.say) {
+    wrap.append(panel("Wrote this message", placeholder(goal.meta.source_prompt_id
+      ? "The recorded writing call is outside the retained log."
+      : "No writing call could be identified in the retained log.")));
+  }
+  if (decisions.length) {
+    wrap.append(panel("Decisions on this goal", rows(decisions, (tick) =>
+      goalHistoryLink(`#/ticks/detail/${encodeURIComponent(tick.id)}`,
+        tick.outcome ? `Delivery decision · ${tick.outcome}` : "Goal decision",
+        tick.ts, tick.result, null, tick.inferred))));
+  }
+  if (calls.length || !writer) {
+    wrap.append(panel("Model calls on this goal", calls.length ? rows(calls, callRow)
+      : placeholder("No model calls linked to this goal in the retained logs.")));
+  }
+  if (parent) {
+    wrap.append(panel("Earlier calls on the parent goal", parent_calls.length ? rows(parent_calls, callRow)
+      : placeholder("No earlier calls linked to the parent in the retained logs."),
+    element("a", { className: "button button-quiet", text: "Open parent goal",
+      attrs: { href: `#/goals/detail/${encodeURIComponent(parent.id)}`, title: parent.text } })));
+  }
+  wrap.append(panel("Full goal record", json(goal)));
+  return wrap;
+}
+
+function goalHistoryLink(href, title, ts, detail, model, inferred) {
+  return element("a", { className: "row clickable", attrs: { href } },
+    element("div", { className: "row-top" },
+      element("span", { className: "row-title", text: title }),
+      model ? chip(model) : null, inferred ? chip("Inferred from goal title", "warn") : null,
+      element("span", { className: "row-time", text: clock(ts) })),
+    detail ? element("div", { className: "row-body", text: detail }) : null);
+}
+
 async function renderSignals(ctx) {
   const [signals, edits] = await Promise.all([
     debugApi.signals(ctx.page), debugApi.selfEdits(),
@@ -1438,7 +1496,9 @@ function parseRoute(hash) {
   const ctx = { section, page: 0, ...params };
 
   const rest = parts.slice(1);
-  if (SECTIONS[section].graph) {
+  if (section === "goals" && rest[0] === "detail") {
+    ctx.id = rest[1];
+  } else if (SECTIONS[section].graph) {
     // `#/timeline?w=7&r=…&sel=…`: the workspace reads its own params.
   } else if (section === "ticks") {
     if (rest[0] === "detail") ctx.id = rest[1];
@@ -1464,6 +1524,7 @@ function go(hash) {
 }
 
 function renderer(ctx) {
+  if (ctx.section === "goals" && ctx.id) return renderGoalDetail;
   if (ctx.section === "ticks" && ctx.id) return renderTickDetail;
   return SECTIONS[ctx.section].render;
 }
@@ -1472,12 +1533,13 @@ async function render() {
   const ctx = parseRoute(location.hash);
   state.route = ctx;
   const meta = SECTIONS[ctx.section];
-  nodes.title.textContent = meta.title;
-  nodes.note.textContent = meta.note;
+  const view = renderer(ctx);
+  nodes.title.textContent = view === renderGoalDetail ? "Goal record" : meta.title;
+  nodes.note.textContent = view === renderGoalDetail ? "" : meta.note;
   for (const item of nodes.rail.querySelectorAll(".rail-item")) {
     item.classList.toggle("on", item.dataset.section === ctx.section);
   }
-  if (state.graphMounted && !meta.graph) {
+  if (state.graphMounted && view !== renderGraph) {
     unmountGraph();
     state.graphMounted = false;
   }
@@ -1487,7 +1549,7 @@ async function render() {
   state.request = new AbortController();
   const mine = state.request;
   try {
-    const node = await renderer(ctx)(ctx);
+    const node = await view(ctx);
     if (mine.signal.aborted) return;
     nodes.body.replaceChildren(...(node.className === "stage-body" ? [...node.children] : [node]));
     node.attached?.();

@@ -57,6 +57,9 @@ class Origin:
     #: ambient injector ride the same route as a real reply (voice_ws `run`), so
     #: `kind` alone cannot tell them apart — this is how they say so.
     proactive: bool = False
+    #: The goal a tick is acting on, so its calls join to that goal's record
+    #: even after the tick that made them has rolled out of the trace.
+    goal_id: str | None = None
 
     @property
     def answering(self) -> bool:
@@ -74,7 +77,7 @@ class Origin:
         debug page can filter a JSONL log on one key without unpacking."""
         return {"corr_id": self.corr_id, "origin": self.kind,
                 "session_id": self.session_id, "turn_index": self.turn_index,
-                "tick_id": self.tick_id}
+                "tick_id": self.tick_id, "goal_id": self.goal_id}
 
 
 #: Absent by default: most code paths have no origin and must not invent one.
@@ -83,7 +86,7 @@ _current: ContextVar[Optional[Origin]] = ContextVar("yurios_origin", default=Non
 #: What a writer stamps when nothing is in scope. Constant, so a log line always
 #: has the same shape and the frontend never has to test for missing keys.
 _UNSCOPED = {"corr_id": None, "origin": HOST, "session_id": None,
-             "turn_index": None, "tick_id": None}
+             "turn_index": None, "tick_id": None, "goal_id": None}
 
 
 def new_corr_id() -> str:
@@ -103,7 +106,7 @@ def answering() -> bool:
 
 def stamp() -> dict:
     """The correlation fields for whatever is in scope — the one call a log
-    writer makes. Never raises, never absent, always the same five keys."""
+    writer makes. Never raises, never absent, always the same six keys."""
     origin = _current.get()
     return origin.stamp() if origin is not None else dict(_UNSCOPED)
 

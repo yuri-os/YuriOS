@@ -125,6 +125,61 @@ def get(client, route, **params):
 
 # --- the two properties that matter --------------------------------------------
 
+@pytest.mark.parametrize("source,duplicate,expected", [
+    ({}, False, "pr-write"), ({}, True, None),
+    ({"source_prompt_id": "pr-write"}, True, "pr-write"),
+    ({"source_prompt_id": "pr-expired"}, False, None),
+    ({"source_prompt_id": None}, False, None),
+])
+def test_goal_context_from_retained_ticks_and_prompts(client, source, duplicate, expected):
+    rec = client.record
+    rec.paths.vault.mkdir(parents=True, exist_ok=True)
+    ts = "2026-11-29T10:00:00"
+    meta = json.dumps({"say": "Here it is", "decided": True, **source})
+    (rec.paths.vault / "goals.md").write_text(
+        f"- [x] (g-work) write a note | kind: task | created: {ts}\n"
+        f"- [x] (g-child) send the note | kind: reach_out | from: told:g-work | created: {ts} | meta: {meta}\n")
+    write_jsonl(rec.paths.traces / "ticks.jsonl.1", [
+        {"tick_id": "t-work", "ts": ts, "acted": {"goal": "g-work", "tool": "tell_them", "verdict": "ok"}},
+        {"tick_id": "t-send", "ts": ts, "decided": {"intention": "goal:send the note"},
+         "interrupt": {"goal": "send the note", "outcome": "SUGGEST"}}])
+    writer = {"tick_id": "t-work", "kind": "goal_work", "ts": ts,
+              "completion": 'use tell_them {"text":"Here it is"}'}
+    write_jsonl(rec.paths.traces / "prompts.jsonl.1", [
+        {**writer, "id": "pr-write"}, {**writer, "id": "pr-peer", "tick_id": "unrelated"},
+        *([{**writer, "id": "pr-ambiguous"}] if duplicate else [])])
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {"id": "pr-orphan", "goal_id": "g-child", "tick_id": "t-expired", "ts": ts},
+        {"id": "pr-later", "goal_id": "g-work", "ts": "2026-11-29T11:00:00"}])
+    row = get(client, "/goals/g-child")
+    assert (row["writer"] or {}).get("id") == expected
+    assert row["writer_inferred"] == (expected is not None and not source)
+    assert [d["id"] for d in row["decisions"]] == ["t-send"]
+    assert row["decisions"][0]["inferred"]
+    assert [p["id"] for p in row["calls"]] == ["pr-orphan"]
+    assert "pr-later" not in [p["id"] for p in row["parent_calls"]]
+    assert row["desk"] is None
+    desk = rec.paths.vault / "workspace" / "goals" / "g-work.md"
+    desk.parent.mkdir(parents=True, exist_ok=True)
+    desk.write_text("notes\n")
+    assert get(client, "/goals/g-work")["desk"] == "workspace/goals/g-work.md"
+    assert client.get("/api/characters/yuri/debug/goals/g-missing").status_code == 404
+
+
+def test_legacy_goal_decisions_do_not_join_on_shared_titles_or_clipped_prefixes(client):
+    rec = client.record
+    rec.paths.vault.mkdir(parents=True, exist_ok=True)
+    title = "a" * 50
+    (rec.paths.vault / "goals.md").write_text(
+        f"- [x] (g-short) {title}\n- [x] (g-long) {title} is longer\n"
+        "- [x] (g-first) send it\n- [x] (g-second) send it\n")
+    write_jsonl(rec.paths.traces / "ticks.jsonl", [
+        {"tick_id": "t-short", "decided": {"intention": f"goal:{title}"}},
+        {"tick_id": "t-shared", "decided": {"intention": "goal:send it"},
+         "interrupt": {"goal": "send it"}}])
+    for id_ in ("g-short", "g-long", "g-first", "g-second"):
+        assert get(client, f"/goals/{id_}")["decisions"] == []
+
 ALL = ["/overview", "/activity", "/graph", "/ticks", "/signals", "/goals", "/self-edits",
        "/calls", "/selfies", "/prompts", "/prompts/days", "/economics",
        "/utility", "/memory", "/memory/chunks", "/vault/commits"]

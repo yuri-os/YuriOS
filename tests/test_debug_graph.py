@@ -256,6 +256,8 @@ def test_goals_come_from_her_own_store_with_the_ticks_that_served_them(tmp_path)
     assert (goal["title"], goal["from"], goal["meta"]["rationale"]) == \
         ("tidy the shelf", "self", "it is a mess")
     assert goal["ticks"] == ["t-g"]
+    [event] = [e for e in graph["events"] if e["kind"] == "goal"]
+    assert event["ref"] == "#/goals/detail/g-abc123"
     assert any(link["rel"] == "goal" and {link["a"], link["b"]} == {"g-abc123", "t-g"}
                for link in graph["links"])
 

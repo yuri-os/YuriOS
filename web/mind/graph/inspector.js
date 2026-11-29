@@ -176,7 +176,10 @@ export function inspectHtml(e, model, { pinnedStory = null } = {}) {
     ["id", e.id],
   ].filter(([, v]) => v != null && v !== "");
   let html = `<dl class="gx-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${k === "verdict" ? verdictHtml(v) : esc(String(v))}</dd>`).join("")}</dl>`;
-  if (e.ref) html += `<button type="button" class="gx-open" data-go="${esc(e.ref)}">Open the full record →</button>`;
+  // Older hosts linked goals to the list or the desk notes.
+  const legacyGoal = e.kind === "goal" && (e.ref === "#/goals" || e.ref?.startsWith("#/vault/file/"));
+  const ref = legacyGoal ? `#/goals/detail/${encodeURIComponent(e.goal || e.id)}` : e.ref;
+  if (ref) html += `<button type="button" class="gx-open" data-go="${esc(ref)}">Open the full record →</button>`;
 
   if (e.kind === "tick") {
     const calls = (model.byTick.get(e.id) || []).filter((c) => c.kind === "tool")

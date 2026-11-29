@@ -34,6 +34,8 @@ log = logging.getLogger("mind.prompts")
 #: mind/handwork.py): that round already opens with a one-line reminder of
 #: who she is, so `utility` leaves the card off it.
 FOLLOWUP: ContextVar[bool] = ContextVar("mind_compact_followup", default=False)
+# A hand round reads this in the same task as its ask, before dispatching it.
+PROMPT_ID: ContextVar[str | None] = ContextVar("mind_prompt_id", default=None)
 
 
 class YieldedToChat(BaseException):
@@ -190,11 +192,12 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
         text = await (_yielding(loop, call) if yields else call)
     loop.budget.debit("".join(m.get("content", "") for m in messages), text)
     origin = correlate.current()
-    loop.prompt_log.record(
+    prompt_id = loop.prompt_log.record(
         kind=(origin.kind if origin and origin.kind != correlate.TICK
               else correlate.UTILITY),
         messages=messages, completion=text, model=loop.cfg.utility_model,
         tier="utility")
+    PROMPT_ID.set(prompt_id)
     return text
 
 

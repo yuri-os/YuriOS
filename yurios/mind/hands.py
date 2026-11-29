@@ -780,6 +780,11 @@ def _calls(line: str) -> list[tuple[int, str]]:
     return found
 
 
+def telling_text(args: dict) -> str:
+    """The words kept in goals.md, where a pipe separates fields."""
+    return strip_native_calls(str(args.get("text") or "")).strip().replace("|", "/")
+
+
 def parse_intent(reply: str, *, allowed: tuple[str, ...]) -> Intent:
     """Read her one line back. Anything unparseable is a thought, not an error.
 

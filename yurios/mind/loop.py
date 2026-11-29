@@ -735,9 +735,10 @@ class MindLoop:
                 acted = {"what": "error", "result": f"error: {e}"}
 
         # ---- REFLECT: journal + trace, always ----------------------------------
-        if (chosen is not None and chosen.kind in ("goal", "tool_step")
-                and not yielded):
-            goalwork.record_decision(self, chosen.subject, acted, interrupt)
+        if chosen is not None and chosen.kind in ("goal", "tool_step"):
+            acted.setdefault("goal", chosen.subject.id)
+            if not yielded:
+                goalwork.record_decision(self, chosen.subject, acted, interrupt)
         # Desk writes happened on the *turn's* task, outside this tick entirely
         # (§34.2). Drain them here so they are journalled in tick order with
         # everything else, rather than racing the journal from another task.
@@ -849,18 +850,15 @@ class MindLoop:
         if chosen.kind in ("goal", "tool_step"):
             goal: Goal = chosen.subject
             self.considered[goal.id] = self.clock.now()
-            if goal.kind == "reach_out":
-                # Got ready first (§18.2c): with her hands, or — for a dated
-                # one — with none, because whether its moment has come is a
-                # judgement the score cannot make.
-                if chosen.kind == "tool_step" or (
-                        goal.dated and goalwork.needs_preparing(self, goal)):
-                    return await goalwork.prepare(self, goal, offer)
-                return await acts.reach_out(self, goal)
-            # `tool_step` is reachable ONLY from here (§26, as amended): a hand
-            # she reaches for is a step of an open goal or it does not happen.
-            return await self._act_goal_work(
-                goal, offer if chosen.kind == "tool_step" else None)
+            with correlate.scope(goal_id=goal.id):
+                if goal.kind == "reach_out":
+                    # A dated reach-out can need preparation even without hands.
+                    if chosen.kind == "tool_step" or (
+                            goal.dated and goalwork.needs_preparing(self, goal)):
+                        return await goalwork.prepare(self, goal, offer)
+                    return await acts.reach_out(self, goal)
+                return await self._act_goal_work(
+                    goal, offer if chosen.kind == "tool_step" else None)
         return ({"what": None, "result": "rest"}, {}, [])
 
 

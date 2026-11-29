@@ -20,6 +20,7 @@ from yurios.app import vaultgit
 from yurios.mind.journal import canonical_day, is_canonical_day, parse_day_entries
 
 from .. import debug, debug_graph
+from ..debug_goals import goal_record
 from .hosting import (JOURNAL_PAGE_SIZE, CharacterHost, _log_sort_key, _tail_jsonl)
 
 log = logging.getLogger("world.host")
@@ -161,6 +162,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.get("/api/characters/{character_id}/debug/goals")
     async def debug_goals(character_id: str):
         return debug.goals(require(character_id))
+
+    @app.get("/api/characters/{character_id}/debug/goals/{goal_id}")
+    async def debug_goal(character_id: str, goal_id: str):
+        found = await asyncio.to_thread(goal_record, require(character_id), goal_id)
+        if found is None:
+            raise HTTPException(404, "no such goal in the goal store")
+        return found
 
     @app.get("/api/characters/{character_id}/debug/self-edits")
     async def debug_self_edits(character_id: str):

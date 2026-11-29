@@ -2287,7 +2287,9 @@ them is precisely the always-interrupting-assistant failure.
   step is offered `tell_them {"text": …}`, hands or none. It is not a hand — nothing runs, no tool
   server is asked, and §26's switches and call cap do not apply — it files a `reach_out` goal under
   `told:<goal>` (deduplicated on that provenance, as `followup:` is), `blind`, priority 1.0,
-  carrying her words exactly (`meta.say`, `meta.decided`). A second `tell_them` from the same goal
+  carrying her words exactly (`meta.say`, `meta.decided`) and the captured writing call's
+  `meta.source_prompt_id` (null when unavailable). Replacing the words **MUST** replace this pointer.
+  A second `tell_them` from the same goal
   before the first has gone replaces the words rather than queueing another message. Gate 2 **MUST
   NOT** score a decided message against the threshold — the judgement the score stands in for is
   the one she has already made — and **MUST** still hold it for quiet hours and the daily cap,
@@ -3324,7 +3326,14 @@ The product half of autonomy: what converts an always-on process from creepy to 
   records marks them stale and says so, and **MUST NOT** redraw them under the reader. A successful
   manual reload **MUST** clear the stale notice; when the visible range reached the previous window's
   newest edge, it **MUST** advance to the new edge while retaining its duration. A range focused on older
-  records **MUST** stay in place.
+  records **MUST** stay in place. Opening a goal's full record **MUST** show the stored
+  goal identified by its ID, including its full metadata, even when it has no desk file.
+  It **MUST** link retained decisions and Context runs for that goal across both log generations.
+  A goal act stamps its goal ID on the tick and its scoped calls. A queued message shows its writing
+  call and its delivery decision separately. A child with a known parent shows the parent's calls
+  leading up to its filing (or its recorded writing call). Older attributions made from a unique
+  full title or a unique successful parent step matching the filing or revision and message **MUST** be
+  labelled inferred. Missing or ambiguous evidence **MUST NOT** produce an attributed writing call.
 
 ## §25 — Config (the mind's knobs)
 

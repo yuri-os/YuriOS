@@ -25,6 +25,7 @@ export const debugApi = Object.freeze({
 
   ticks: (page, { state, q } = {}, opts) => get("/ticks", { page, limit: 25, state, q }, opts),
   tick: (id, opts) => get(`/ticks/${encodeURIComponent(id)}`, {}, opts),
+  goal: (id, opts) => get(`/goals/${encodeURIComponent(id)}`, {}, opts),
 
   signals: (page, { type } = {}, opts) => get("/signals", { page, limit: 50, type }, opts),
   selfEdits: (opts) => get("/self-edits", {}, opts),

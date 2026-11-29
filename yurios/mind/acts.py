@@ -32,7 +32,7 @@ from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echo
                     promise_decision_grounded, promise_kind,
                     promise_review_messages, settled_by_her_hands,
                     timer_for_promise)
-from .hands import FILE_GOAL, strip_native_calls
+from .hands import FILE_GOAL, strip_native_calls, telling_text
 from .policy import DREAM, next_open, quiet_hour, score_interrupt
 from .prompts import YieldedToChat, goal_history
 from .signals import Signal, failure_of
@@ -539,7 +539,8 @@ def _clock_word(ts: float) -> str:
     return dt_of(ts).strftime("%H:%M")
 
 
-def queue_telling(loop, args: dict, *, goal_id: str) -> tuple[str, str, str]:
+def queue_telling(loop, args: dict, *, goal_id: str,
+                  prompt_id: str | None = None) -> tuple[str, str, str]:
     """`tell_them` from a goal step: file what she decided to say (§18.2b).
 
     Returns `(verdict, what she reads back, the message goal's id)`. The words
@@ -552,11 +553,7 @@ def queue_telling(loop, args: dict, *, goal_id: str) -> tuple[str, str, str]:
     parent = loop.goals.get(goal_id) if goal_id else None
     if parent is None:
         return "denied", "denied (tell_them only works from one of your goals)", ""
-    raw = args.get("text") if isinstance(args, dict) else None
-    text = strip_native_calls(str(raw or "")).strip()
-    # `|` is the goals.md field separator: inside the meta JSON it cuts the
-    # line and the whole meta reads back as {} — her words with it.
-    text = text.replace("|", "/")
+    text = telling_text(args) if isinstance(args, dict) else ""
     if not text:
         return "error", ("error (tell_them needs `text`: the words you want "
                          f"{user} to read)"), ""
@@ -565,16 +562,17 @@ def queue_telling(loop, args: dict, *, goal_id: str) -> tuple[str, str, str]:
                          f"at most {TELL_MAX_CHARS}; put the rest on your desk "
                          "and tell them where it is)"), ""
     provenance = f"told:{parent.id}"
+    message = {"say": text, "decided": True, "source_prompt_id": prompt_id}
     waiting = next((g for g in loop.goals.open_goals()
                     if g.provenance == provenance), None)
     if waiting is not None:
-        loop.goals.update(waiting.id, meta={"say": text})
+        loop.goals.update(waiting.id, meta=message)
         child = waiting
     else:
         child = loop.goals.add(
             trim(f"tell {user} what I decided to: “{text}”", 200),
             kind="reach_out", priority=1.0, commitment="blind",
-            provenance=provenance, meta={"say": text, "decided": True})
+            provenance=provenance, meta=message)
     # The picture the goal is holding goes with her words, as one message
     # (§18.2a). Found live: a goal whose photo had landed told them "here —
     # the one I promised", closed on the delivery, and the photo never went,

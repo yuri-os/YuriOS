@@ -14,6 +14,7 @@ the night read as one more note written instead of speaking.
 from __future__ import annotations
 
 import datetime
+import json
 
 from yurios.kernel.clock import VirtualClock
 from yurios.mind import acts
@@ -101,6 +102,9 @@ async def test_a_handless_step_can_tell_them_and_the_goal_closes_on_delivery(
     told = next(g for g in rig.mind.goals.open_goals()
                 if g.provenance == f"told:{goal.id}")
     assert told.kind == "reach_out" and told.meta["say"] == SAID
+    prompts = [json.loads(line) for line in rig.mind.prompt_log.path.read_text().splitlines()]
+    writer = next(p for p in prompts if p["id"] == told.meta["source_prompt_id"])
+    assert writer["goal_id"] == goal.id and SAID in writer["completion"]
     assert parent.meta["telling"] == {"goal": told.id, "completes": True}
     assert rig.post.proactive() == []
     desk = (seeded_vault / "workspace" / "goals" / f"{goal.id}.md").read_text()
@@ -113,6 +117,7 @@ async def test_a_handless_step_can_tell_them_and_the_goal_closes_on_delivery(
     assert rig.speak.calls == []                               # never aloud
     assert rig.mind.goals.get(goal.id).state == "done"
     assert rig.mind.goals.get(told.id).state == "done"
+    assert rig.mind.trace.tail(1)[0]["acted"]["goal"] == told.id
     assert rig.mind.interrupts["count"] == 1
     journal = _journal(seeded_vault)
     assert f"told Sam: “{SAID}”" in journal
@@ -268,10 +273,12 @@ def test_a_second_tell_replaces_the_words_rather_than_sending_twice(
     rig = make_mind(_cfg(cfg), seeded_vault)
     goal = rig.mind.goals.add("tell Sam the one thing", kind="task")
     v1, _, first = acts.queue_telling(rig.mind, {"text": "one | draft"},
-                                      goal_id=goal.id)
+                                      goal_id=goal.id, prompt_id="pr-first")
+    assert rig.mind.goals.get(first).meta["source_prompt_id"] == "pr-first"
     v2, _, second = acts.queue_telling(rig.mind, {"text": SAID}, goal_id=goal.id)
     assert v1 == v2 == "ok" and first == second
     assert rig.mind.goals.get(first).meta["say"] == SAID
+    assert rig.mind.goals.get(first).meta["source_prompt_id"] is None
     assert len([g for g in rig.mind.goals.open_goals()
                 if g.provenance == f"told:{goal.id}"]) == 1
 

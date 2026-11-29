@@ -89,6 +89,7 @@ class Worked:
 
 
 async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
+                   prompt_id: str | None = None,
                    file_goal: Callable[[dict], tuple[str, str]] | None = None
                    ) -> Reach:
     """check → spend → execute → realise, for one call. Never raises.
@@ -102,7 +103,7 @@ async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
     if tool == TELL:
         # Not a hand: no tool server, no switch, no call cap. What it files is
         # Gate 2's to deliver, under Gate 2's hard limits (§18.2b).
-        verdict, result, told = acts.queue_telling(loop, args, goal_id=goal_id)
+        verdict, result, told = acts.queue_telling(loop, args, goal_id=goal_id, prompt_id=prompt_id)
         return Reach(tool, args, verdict, result, told=told,
                      refused=result if verdict == "denied" else "")
     if tool == FILE_GOAL and file_goal is not None:
@@ -325,9 +326,12 @@ async def work(loop, messages: list[dict], *, offer: Offer,
         # variable rather than a loop attribute, so another task's call made
         # while this one waits on the model does not lose its card.
         token = prompts.FOLLOWUP.set(followup)
+        capture = prompts.PROMPT_ID.set(None)
         try:
             reply = await ask(outbound)
+            prompt_id = prompts.PROMPT_ID.get()
         finally:
+            prompts.PROMPT_ID.reset(capture)
             prompts.FOLLOWUP.reset(token)
         intent = parse_intent(reply, allowed=offer.tools)
         if intent.kind != "use" or len(done.reaches) - rewords >= limit:
@@ -348,7 +352,7 @@ async def work(loop, messages: list[dict], *, offer: Offer,
                           refused=why)
         else:
             reach = await dispatch(loop, intent.tool, intent.args,
-                                   goal_id=goal_id, file_goal=file_goal)
+                                   goal_id=goal_id, file_goal=file_goal, prompt_id=prompt_id)
         reach.why = (intent.text or "").strip()
         done.reaches.append(reach)
         if reach.reword and rewords < GOAL_REWORDS:

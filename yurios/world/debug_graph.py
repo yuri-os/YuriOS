@@ -468,7 +468,7 @@ def build(record, *, days: float | None = 7.0, char_name: str = "Her",
             "summary": clip(meta.get("rationale") or meta.get("about")
                             or f"{g['kind']} · {g['state']} · from {g['from']}", 280),
             "goal": g["id"], "state": g["state"],
-            "ref": f"#/vault/file/{g['desk']}" if g["desk"] else "#/goals",
+            "ref": f"#/goals/detail/{g['id']}",
             "detail": {"goal": g["id"]},
         })
 

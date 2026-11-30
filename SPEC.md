@@ -3314,7 +3314,14 @@ The product half of autonomy: what converts an always-on process from creepy to 
   goals with provenance and a one-click control that opens the matching desk file
   (`workspace/goals/<id>.md`, §22.3) through `GET /api/mind/workspace/file`, finished work with the
   files it made (§22.8), system upkeep and the shelf; **History** carries completed research and
-  the journal. Finished work she has not told the user about counts on the **Plans** tab. The selected view **MUST** survive
+  the journal. The shelf **MUST** be listed a page at a time (20 to a page, newest first by
+  last-modified time, each row showing that date) through `GET /api/mind/research?offset=&limit=`,
+  which answers with the page and the shelf's `total` (without `limit`, the whole shelf); a page
+  that has emptied since falls back to the last page there is, and the pager **MUST** appear as
+  soon as there is more than one page. Each name opens the document in the chat's popup reader
+  (`GET /api/mind/research/file?name=`), a page she read with its title and link out as a
+  `read_page` chip shows it (§7.3). After the panel's first render the shelf is re-listed only
+  while **Plans** is in view — on each refresh, a `shelf` event among them. Finished work she has not told the user about counts on the **Plans** tab. The selected view **MUST** survive
   live refreshes. The surface is refreshed live off the same one bus (`journal`/`mind`/`timers`
   events). Everything reads *through* the mind's
   own stores; the dashboard can never disagree with the files. The snapshot **MUST** name each

@@ -600,14 +600,14 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 /* the switch, on the list it governs — two states side by side, the live one
    marked, so "off" is never a checkbox you have to read twice */
 .il-filing{ margin:0 0 12px; color:var(--soft); font-size:12px; }
-.il-sw,.il-drop,.il-look,.il-cancel{
+.il-sw,.il-drop,.il-look,.il-cancel,.il-turn{
   min-height:22px; display:inline-flex; align-items:center; padding:0 9px;
   margin-left:6px; border:1px solid var(--rule); border-radius:2px;
   background:transparent; color:var(--dim); cursor:pointer;
   font:9px var(--font-mono); letter-spacing:.08em; text-transform:uppercase;
   transition:.18s ease;
 }
-.il-sw:hover,.il-drop:hover,.il-look:hover,.il-cancel:hover{ border-color:var(--soft); color:var(--ink); }
+.il-sw:hover,.il-drop:hover,.il-look:hover,.il-cancel:hover,.il-turn:hover:not(:disabled){ border-color:var(--soft); color:var(--ink); }
 .il-goal-actions{
   display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px;
 }
@@ -621,7 +621,27 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 .il-sw.on{ border-color:var(--acid); background:var(--acid); color:#10140a; font-weight:700; }
 .il-sw:disabled{ cursor:default; }
 .il-sw.on:disabled{ opacity:1; }
-.il-shelf li{ margin:0 0 7px; color:var(--soft); font:10px var(--font-mono); }
+.il-shelf li{
+  display:flex; align-items:baseline; gap:10px; margin:0 0 7px;
+  color:var(--soft); font:10px var(--font-mono);
+}
+/* the name is the control: it opens the document in the chat's popup reader */
+.il-shelf-open{
+  min-width:0; flex:1 1 auto; padding:0; border:0; border-bottom:1px dotted currentColor;
+  border-radius:0; background:none; color:inherit; font:inherit; text-align:left;
+  cursor:pointer; overflow-wrap:anywhere;
+}
+.il-shelf-open:hover,.il-shelf-open:focus-visible{
+  color:var(--ink); border-bottom-style:solid; outline:none;
+}
+.il-shelf time{ flex:0 0 auto; color:var(--dim); white-space:nowrap; }
+.il-shelf-pager{
+  display:flex; align-items:center; gap:8px; margin-top:10px;
+  color:var(--dim); font:9px var(--font-mono); letter-spacing:.06em;
+}
+.il-shelf-pager span{ flex:1 1 auto; text-align:center; }
+.il-shelf-pager .il-turn{ margin-left:0; }
+.il-turn:disabled{ opacity:.4; cursor:default; }
 
 /* a queued self-edit: web/selfedit.css, shared with the sanctuary */
 

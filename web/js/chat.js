@@ -989,6 +989,37 @@
     body.innerHTML = `<div class="peek-prose">${escLine(page.body.trim()) || '(no text was kept)'}</div>`;
   }
 
+  // Any document on her shelf, by its file name — what the inner-life panel's
+  // shelf list opens (web/js/mind.js). A page she read carries the shelf-copy
+  // header and gets the same title and way out as a `read_page` chip; a
+  // document you gave her is shown as it is.
+  async function openShelfDoc(name) {
+    const { body, sub, title, stale } = showPeek(name, 'on her shelf, as it is now');
+    let doc;
+    try {
+      doc = await getJson('/api/mind/research/file?name=' + encodeURIComponent(name));
+    } catch {
+      if (stale()) return;
+      body.innerHTML = '<p class="note-peek-status">that document isn\'t on her shelf any more.</p>';
+      return;
+    }
+    if (stale()) return;
+    const text = doc.text ?? '';
+    const source = /^# .*\n\nSource: (\S+)\n/.exec(text)?.[1] || '';
+    let shown = text;
+    if (source) {
+      const page = shelfPage(text);
+      if (page.title) title.textContent = page.title;
+      if (isWeb(source)) sub.innerHTML = outLink(source, 'open the page ↗', 'peek-out');
+      if (page.retrieved) {
+        peek.querySelector('.note-peek-foot').textContent =
+          `her shelf copy of the page, kept ${page.retrieved.replace('T', ' ')}`;
+      }
+      shown = page.body;
+    }
+    body.innerHTML = `<div class="peek-prose">${escLine(shown.trim()) || '(it is empty)'}</div>`;
+  }
+
   messages?.addEventListener('click', (ev) => {
     const btn = ev.target.closest?.('.tool-file');
     const what = btn && peeks.get(btn.dataset.peek);
@@ -1641,6 +1672,8 @@
     // the live reply model and thinking switch, for text-room options
     brain: null,
     scrollToLatest: scroll,
+    // the shelf list on the inner-life tab opens its documents in this popup
+    openShelfDoc,
     addPendingUser,
     confirmUser: addMsg,
     receiveMessage,

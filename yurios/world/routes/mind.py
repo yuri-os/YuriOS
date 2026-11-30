@@ -293,16 +293,46 @@ async def workspace_inbox(request: Request, file: UploadFile = File(...)) -> dic
             "wakes": noticed and bool(rt.cfg.mind_inbox_wake)}
 
 
-@router.get("/api/mind/research")
-async def research_list(request: Request) -> dict:
-    """Durable source documents on the research shelf, newest first."""
-    root = request.app.state.rt.cfg.vault_dir / "knowledge" / "reference"
+#: The most one page of the shelf may ask for. Every page she reads is filed
+#: here, so the whole listing grows without bound — a caller that pages has a
+#: page size, and one that asks for no limit gets the whole shelf as before.
+RESEARCH_PAGE_MAX = 200
+
+
+def _shelf_listing(root: Path) -> list[dict]:
+    """Every source on the shelf, newest first — one stat per file."""
     if not root.is_dir():
-        return {"files": []}
-    files = [path for path in root.iterdir() if path.is_file() and not path.name.startswith(".")]
-    files.sort(key=lambda path: path.stat().st_mtime, reverse=True)
-    return {"files": [{"name": path.name, "bytes": path.stat().st_size,
-                        "mtime": path.stat().st_mtime} for path in files]}
+        return []
+    rows = []
+    for path in root.iterdir():
+        if path.name.startswith("."):
+            continue
+        try:
+            st = path.stat()
+        except OSError:          # gone between the listing and the stat
+            continue
+        if stat.S_ISREG(st.st_mode):
+            rows.append({"name": path.name, "bytes": st.st_size, "mtime": st.st_mtime})
+    rows.sort(key=lambda row: (-row["mtime"], row["name"]))
+    return rows
+
+
+@router.get("/api/mind/research")
+async def research_list(request: Request, offset: int = 0,
+                        limit: int | None = None) -> dict:
+    """Durable source documents on the research shelf, newest first (SPEC §24.3).
+
+    `offset`/`limit` page it; `total` is the whole shelf either way, so a
+    paged caller knows how many pages there are."""
+    if offset < 0:
+        raise HTTPException(422, "offset cannot be negative")
+    if limit is not None and not 1 <= limit <= RESEARCH_PAGE_MAX:
+        raise HTTPException(422, f"limit must be between 1 and {RESEARCH_PAGE_MAX}")
+    root = request.app.state.rt.cfg.vault_dir / "knowledge" / "reference"
+    # Off the loop: the shelf holds every page she has ever read.
+    rows = await asyncio.to_thread(_shelf_listing, root)
+    page = rows[offset:] if limit is None else rows[offset:offset + limit]
+    return {"files": page, "total": len(rows), "offset": offset, "limit": limit}
 
 
 @router.post("/api/mind/research")
@@ -335,7 +365,8 @@ async def research_add(request: Request, file: UploadFile = File(...)) -> dict:
 async def research_file(request: Request, name: str = "") -> dict:
     """Read an original research source without making its provenance editable."""
     path = _research_file(request, name)
-    return {"name": path.name, "text": path.read_text(encoding="utf-8", errors="replace")}
+    text = await asyncio.to_thread(path.read_text, encoding="utf-8", errors="replace")
+    return {"name": path.name, "text": text, "mtime": path.stat().st_mtime}
 
 
 @router.get("/api/mind/research/page")

@@ -51,6 +51,12 @@ import { detailMessage } from '../shared/http.js';
   const wholeOpen = new Set();    // ids whose "whole file" fold is open
   const pendingById = new Map();  // id -> the entry as last fetched
   let lastHtml = '';
+  // The shelf is the one list here that grows without bound — every page she
+  // reads is filed on it — so it is fetched a page at a time, newest first.
+  const SHELF_PAGE = 20;
+  let shelfPage = 0;              // which page of the shelf you are on
+  let shelf = null;               // { files, total, page } as last fetched, or null
+  let shelfSerial = 0;            // a listing older than the newest is dropped
   const SLOW = 20000;             // DORMANT ticks are slow
   const FAST = 2000;              // a passage takes seconds; a bar should move
 
@@ -442,9 +448,13 @@ import { detailMessage } from '../shared/http.js';
       const timerRequest = Promise.resolve()
         .then(() => fetch(apiPath('/api/timers')))
         .catch(() => null);
+      // The shelf only when it is on screen (or never yet fetched): a heartbeat
+      // every two seconds while she reads should not re-list the whole shelf
+      // behind a view you are not looking at.
+      const shelfRequest = activeView === 'plans' || !shelf ? loadShelf() : null;
       const [a, b, c, d] = await Promise.all([
         fetch(apiPath('/api/mind')), fetch(apiPath('/api/mind/journal?days=3')),
-        fetch(apiPath('/api/mind/reading')), timerRequest]);
+        fetch(apiPath('/api/mind/reading')), timerRequest, shelfRequest]);
       if (!a.ok) throw new Error(await a.text());
       state = await a.json();
       journal = b.ok ? await b.json() : { days: [] };
@@ -529,11 +539,7 @@ import { detailMessage } from '../shared/http.js';
         handed.map(h => handedRow(h, state.inbox_wake !== false)).join('') + '</ul>');
     }
 
-    if ((state.shelf || []).length) {
-      plansHtml += section('the shelf',
-        '<ul class="il-shelf">' + state.shelf.map(d =>
-          `<li>${esc(d)}</li>`).join('') + '</ul>');
-    }
+    if (shelf?.total) plansHtml += section('the shelf', shelfBody(shelf));
 
     if (!plansHtml) plansHtml = section('plans', '<p class="il-off">nothing queued</p>');
 
@@ -553,6 +559,60 @@ import { detailMessage } from '../shared/http.js';
       history: days.length,
     }) + page('now', nowHtml) + page('plans', plansHtml) + page('history', historyHtml);
     repaint(html);
+  }
+
+  // One page of the shelf into `shelf`. A page that has emptied under you —
+  // documents forgotten since you paged to it — falls back to the last page
+  // there still is. A failed listing keeps the last one rather than blanking it.
+  async function loadShelf() {
+    const token = ++shelfSerial;
+    const fetchPage = async () => {
+      const res = await fetch(apiPath(
+        `/api/mind/research?offset=${shelfPage * SHELF_PAGE}&limit=${SHELF_PAGE}`));
+      if (!res.ok) throw new Error(String(res.status));
+      return res.json();
+    };
+    try {
+      let got = await fetchPage();
+      if (token !== shelfSerial) return;
+      const last = Math.max(0, Math.ceil((got.total || 0) / SHELF_PAGE) - 1);
+      if (shelfPage > last) {
+        shelfPage = last;
+        got = await fetchPage();
+        if (token !== shelfSerial) return;
+      }
+      shelf = { files: got.files || [], total: got.total || 0, page: shelfPage };
+    } catch { /* an older host, or a mind with no shelf: keep what we had */ }
+  }
+
+  function shelfWhen(mtime) {
+    const d = new Date(Number(mtime) * 1000);
+    if (mtime == null || Number.isNaN(d.getTime())) return '';
+    const label = d.toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric',
+                                        hour: '2-digit', minute: '2-digit' });
+    return `<time datetime="${d.toISOString()}" title="last modified">${esc(label)}</time>`;
+  }
+
+  // Newest first, each name the control that opens it, its last-modified date
+  // beside it, and a pager under the list as soon as there is more than a page.
+  function shelfBody({ files, total, page }) {
+    const pages = Math.ceil(total / SHELF_PAGE);
+    const first = page * SHELF_PAGE + 1;
+    const rows = '<ul class="il-shelf">' + files.map(f =>
+      `<li><button type="button" class="il-shelf-open" data-shelf="${esc(f.name)}" ` +
+      `title="${esc(`read ${f.name}`)}">${esc(f.name)}</button>${shelfWhen(f.mtime)}</li>`
+    ).join('') + '</ul>';
+    const pager = pages > 1
+      ? '<div class="il-shelf-pager">' +
+        `<button type="button" class="il-turn" data-shelf-page="${page - 1}"` +
+        `${page === 0 ? ' disabled' : ''}>‹ newer</button>` +
+        `<span>${first}–${first + files.length - 1} of ${total} · page ` +
+        `${page + 1} of ${pages}</span>` +
+        `<button type="button" class="il-turn" data-shelf-page="${page + 1}"` +
+        `${page >= pages - 1 ? ' disabled' : ''}>older ›</button></div>`
+      : `<p class="il-off">${total === 1 ? 'one document' : `${total} documents`}` +
+        ' · newest first</p>';
+    return rows + pager;
   }
 
   // What a queued edit changes, then the whole file folded under it. A persona
@@ -644,6 +704,21 @@ import { detailMessage } from '../shared/http.js';
       view.hidden = view.dataset.ilPage !== activeView;
     });
     panel.scrollTop = 0;
+    // the shelf is only listed while it is in view, so arriving at it lists it
+    if (activeView === 'plans') render();
+  });
+
+  // the shelf: a name opens it in the chat's popup reader; the pager turns
+  panel.addEventListener('click', (ev) => {
+    const doc = ev.target.closest?.('[data-shelf]');
+    if (doc) {
+      window.WorldChat?.openShelfDoc?.(doc.dataset.shelf);
+      return;
+    }
+    const turn = ev.target.closest?.('[data-shelf-page]');
+    if (!turn || turn.disabled) return;
+    shelfPage = Math.max(0, Number(turn.dataset.shelfPage) || 0);
+    render();
   });
 
   // stop / resume. The stop button carries the run id, or "" for "whatever she
@@ -964,7 +1039,7 @@ import { detailMessage } from '../shared/http.js';
       for (const id of openDesks) loadDesk(id, deskPaths.get(id));
     }
     if (open && (t === 'journal' || t === 'mind' || t === 'research_status' ||
-                 t === 'timers')) {
+                 t === 'timers' || t === 'shelf')) {
       render().then(pace);
     } else if (!open && !filesPanel.hidden && t === 'workspace') {
       window.dispatchEvent(new Event('files-refresh'));

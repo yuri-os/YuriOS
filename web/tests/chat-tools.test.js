@@ -215,3 +215,45 @@ it('opens a page chip on her shelf copy, or says she kept none', async () => {
     expect(dialog().querySelector('.note-peek-status').textContent).toContain("isn't on her shelf"));
   expect(dialog().querySelector('a.peek-out').href).toBe('https://example.com/unkept');
 });
+
+/* The inner-life shelf list opens its documents in this same popup (SPEC
+ * §24.3): a page she read with its title and way out, a document you gave her
+ * as it is, and one that has gone says so. */
+it('opens a shelf document by name, a page she read as its shelf copy', async () => {
+  await room([]);
+  const listing = fetch.getMockImplementation();
+  const shelf = {
+    'web-rain-abc.md': '# Rain\n\nSource: https://example.test/rain\n' +
+      'Retrieved: 2026-11-20T08:00:00\n\nIt rains.\n',
+    'tea notes.md': '# Tea\n\nGyokuro is shaded.\n',
+  };
+  fetch.mockImplementation(async (url) => {
+    const at = String(url);
+    if (at.startsWith('/api/mind/research/file?name=')) {
+      const name = decodeURIComponent(at.split('=')[1]);
+      if (!(name in shelf)) return { ok: false, status: 404, json: async () => ({}) };
+      return { ok: true, json: async () => ({ name, text: shelf[name] }) };
+    }
+    return listing(url);
+  });
+
+  window.WorldChat.openShelfDoc('web-rain-abc.md');
+  const dialog = document.querySelector('dialog.note-peek');
+  await vi.waitFor(() => expect(dialog.querySelector('.peek-prose')).not.toBeNull());
+  expect(dialog.querySelector('.note-peek-path').textContent).toBe('Rain');
+  expect(dialog.querySelector('.peek-prose').textContent).toBe('It rains.');
+  const out = dialog.querySelector('.peek-out');
+  expect(out.getAttribute('href')).toBe('https://example.test/rain');
+  expect(out.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(dialog.querySelector('.note-peek-foot').textContent).toContain('2026-11-20 08:00:00');
+
+  window.WorldChat.openShelfDoc('tea notes.md');
+  await vi.waitFor(() => expect(dialog.querySelector('.peek-prose')?.textContent)
+    .toBe('# Tea\n\nGyokuro is shaded.'));
+  expect(dialog.querySelector('.note-peek-path').textContent).toBe('tea notes.md');
+  expect(dialog.querySelector('.peek-out')).toBeNull();
+
+  window.WorldChat.openShelfDoc('gone.md');
+  await vi.waitFor(() => expect(dialog.querySelector('.note-peek-status').textContent)
+    .toContain('isn\'t on her shelf any more'));
+});

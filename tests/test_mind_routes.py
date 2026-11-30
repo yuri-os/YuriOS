@@ -6,6 +6,7 @@ self-edit decision) is only a signal the loop consumes on its next tick.
 from __future__ import annotations
 
 import asyncio
+import os
 
 import pytest
 
@@ -171,6 +172,35 @@ def test_research_routes_list_and_read_sources_without_exposing_paths(client_wit
     assert c.get("/api/mind/research/file", params={"name": "web-rain.md"}).json()[
         "text"].startswith("# Rain")
     assert c.get("/api/mind/research/file", params={"name": "../USER.md"}).status_code == 400
+
+
+def test_the_research_list_pages_newest_first_with_the_whole_total(client_with_mind):
+    """The inner-life shelf asks for 20 at a time (SPEC §24.3); the files
+    volume asks for no limit and still gets the whole shelf."""
+    c, rig = client_with_mind
+    root = rig.mind.vault.vault / "knowledge" / "reference"
+    root.mkdir(parents=True, exist_ok=True)
+    for i in range(25):
+        path = root / f"doc-{i:02d}.md"
+        path.write_text(f"# {i}\n", encoding="utf-8")
+        os.utime(path, (1_700_000_000 + i, 1_700_000_000 + i))
+    (root / ".hidden").write_text("x", encoding="utf-8")
+
+    first = c.get("/api/mind/research", params={"offset": 0, "limit": 20}).json()
+    assert first["total"] == 25 and len(first["files"]) == 20
+    assert first["files"][0] == {"name": "doc-24.md", "bytes": 5,
+                                 "mtime": 1_700_000_024}
+    second = c.get("/api/mind/research", params={"offset": 20, "limit": 20}).json()
+    assert [f["name"] for f in second["files"]] == [f"doc-{i:02d}.md" for i in range(4, -1, -1)]
+    assert second["total"] == 25
+
+    whole = c.get("/api/mind/research").json()
+    assert len(whole["files"]) == 25 and whole["total"] == 25
+    assert c.get("/api/mind/research", params={"limit": 0}).status_code == 422
+    assert c.get("/api/mind/research", params={"offset": -1}).status_code == 422
+
+    opened = c.get("/api/mind/research/file", params={"name": "doc-03.md"}).json()
+    assert opened["text"] == "# 3\n" and opened["mtime"] == 1_700_000_003
 
 
 def test_a_document_you_upload_lands_on_the_shelf_for_the_tick(client_with_mind, monkeypatch):

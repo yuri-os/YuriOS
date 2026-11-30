@@ -3479,7 +3479,7 @@ needs a sandbox.
   every precondition below, its
   result comes back as the next message, and she is asked again — until she ends on prose or
   the step's calls are spent, past which a `use` line is dropped rather than run
-  (`mind/handwork.py`). A goal step's calls are `MIND_GOAL_MAX_HANDS` (**4**), a night job's its
+  (`mind/handwork.py`). A goal step's calls are `MIND_GOAL_MAX_HANDS` (**8**), a night job's its
   `max_hands` (§21.2), and both **MUST** stay within `TOOL_MAX_CALLS_PER_TURN`, the number a
   reply gets; the clamp is applied where the call is made, and the number her prompt states **MUST** be
   the clamped one. A step has its own number because a chain that resends the whole step grows

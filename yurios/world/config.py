@@ -222,8 +222,11 @@ class Config(VoiceConfig):
     # reply's: each round resends the whole step, so a chain costs the square
     # of its length. On 7 Oct a goal the stock-take filed spent its step
     # rereading the desk — twelve hands, ~113k of a 200k day — before writing
-    # one note. Four is enough to read and then write, three steps running.
-    mind_goal_max_hands: int = 4
+    # one note. Four was enough to read and then write on a short note; on a
+    # long one a step spent all four reading (30 Nov: four pages, lines 1–244
+    # of a 291-line archive) and had none left to write with. Eight reads a
+    # long note and still writes, three steps running.
+    mind_goal_max_hands: int = 8
     # Goals of her own, out of the night's stock-take (§22.1). On, because a
     # companion who can only ever want what you asked her to want is the thing
     # this project is trying not to build — and off is one click away, next to

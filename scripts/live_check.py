@@ -1014,7 +1014,10 @@ async def scenario_goal_hands(rig: Rig) -> str:
         rig.mind.goals.set_state(other.id, "abandoned")
     notes = rig.rt.cfg.vault_dir / "workspace" / "notes"
     notes.mkdir(parents=True, exist_ok=True)
-    for i in range(8):
+    # One more note than she has hands, so reading them all is past the cap
+    # whatever the cap is set to.
+    walks = cap + 1
+    for i in range(walks):
         (notes / f"walk-{i}.md").write_text(
             f"# Walk {i}\n\nWe stopped at picture {i}; he lingered on the "
             f"{['rain', 'window', 'city', 'bed'][i % 4]} one.\n", encoding="utf-8")
@@ -1037,8 +1040,8 @@ async def scenario_goal_hands(rig: Rig) -> str:
     rig.rt.mind._utility = recording                # type: ignore[method-assign]
     try:
         skip = len(lines_since(0))
-        goal = rig.goal("read every note in notes/ — all eight walk notes, one "
-                        "by one — and write what they share to notes/walks.md")
+        goal = rig.goal(f"read every note in notes/ — all {walks} walk notes, "
+                        "one by one — and write what they share to notes/walks.md")
         traces = await rig.tick_until(
             lambda t: (t.get("acted") or {}).get("goal") == goal.id)
         want((traces[-1].get("acted") or {}).get("goal") == goal.id,
@@ -1067,10 +1070,10 @@ async def scenario_goal_hands(rig: Rig) -> str:
     rig.later(rig.mind.cfg.mind_consider_cooldown_s + 60)
     skip = len(lines_since(0))
     forced = rig.goal("go through the walk notes once more")
-    # Eight asked, five answered (four hands, and the fifth dropped): the rest
-    # must not answer the next scenario's opening call.
+    # One past the cap asked, every one answered (`cap` hands, and the last
+    # dropped), so none is left over to answer the next scenario's opening call.
     original = rig.scripted_utility(*[f'use read_note {{"path": "notes/walk-{i}.md"}}'
-                                      for i in range(8)])
+                                      for i in range(walks)])
     try:
         traces = await rig.tick_until(
             lambda t: (t.get("acted") or {}).get("goal") == forced.id)
@@ -1080,9 +1083,9 @@ async def scenario_goal_hands(rig: Rig) -> str:
     ran = [x for x in lines_since(skip) if x.get("tick_id") == tick
            and x.get("tool") == "read_note"]
     want(len(ran) == cap and all(x["verdict"] == "ok" for x in ran),
-         f"eight scripted reaches ran {len(ran)} times, not {cap}: {ran!r}")
+         f"{walks} scripted reaches ran {len(ran)} times, not {cap}: {ran!r}")
     rig.mind.goals.set_state(forced.id, "abandoned")
-    return f"{real}; scripted: 8 reaches asked, {len(ran)} ran"
+    return f"{real}; scripted: {walks} reaches asked, {len(ran)} ran"
 
 
 async def scenario_stranded(rig: Rig) -> str:

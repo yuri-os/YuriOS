@@ -194,7 +194,7 @@ the whole conversation so far — so a chain's cost grows with the square of its
 which is also the most a file may ask for. `diary` and `strategy` ship with `4`, and she is told
 how many she has left after each one.
 
-The same arithmetic applies by day. A goal step chains up to `MIND_GOAL_MAX_HANDS` (**4**, never
+The same arithmetic applies by day. A goal step chains up to `MIND_GOAL_MAX_HANDS` (**8**, never
 past `TOOL_MAX_CALLS_PER_TURN`) — and that matters at night too, because the stock-take files goals
 and the next tick works them under this cap, not the job's.
 

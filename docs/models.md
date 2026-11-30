@@ -106,6 +106,12 @@ a manual install needs `pip install -e ".[llm]"`.
 
 For another GGUF source, make `CHAT_MODEL` and `UTILITY_MODEL` its `gguf/<Hugging Face repo>` name.
 If its model id is not its Hugging Face repository, set `GGUF_REPO=owner/repository`.
+
+The same rule decides the fallback an `lm_studio/…` model takes while LM Studio is down: it is
+fetched from `GGUF_REPO`, or else from the id after `lm_studio/`. An id that cannot be a
+repository — one with no `owner/`, or LM Studio's own `name@q8_0` form — takes no fallback at all.
+Her calls then fail the way a down server does, and she is back as soon as it answers, instead of
+being parked on a runner that can never find her model.
 `GGUF_N_GPU_LAYERS=-1` uses all layers only when `llama-cpp-python` was installed with CUDA or
 Metal support; its standard wheel is CPU-first.
 

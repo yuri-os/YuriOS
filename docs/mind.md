@@ -337,8 +337,9 @@ the same ceiling. Together those two rules are why an ordinary night finishes in
 | `selfie` | once a night | picks the moment from the day that wants a picture and sends it to the camera (absent entirely when `SELFIE_BACKEND=off`) |
 
 Each job keeps its own resumable ledger, so adding one to a vault with six months of history gives
-it a six-month backlog it eats a night at a time. A job that fails is caught, retries tomorrow, and
-does not take the rest of the night with it. Jobs write to `workspace/` — never to `memory/` or
+it a six-month backlog it eats a night at a time. A job that fails is caught, keeps its day, and
+does not take the rest of the night with it; the night tries it again after 10 minutes, then 20, 40 and
+so on up to 6 hours, so a job that cannot reach its model does not fail every few seconds. Jobs write to `workspace/` — never to `memory/` or
 `soul/`; a nightly job that could append to semantic memory would be a second, unaudited
 consolidator.
 

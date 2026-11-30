@@ -665,7 +665,7 @@ class MindLoop:
         if sitting is not None:
             appraisals.append(sitting)
         if (self.cfg.dream_enabled and self.cfg.utility_enabled
-                and self.activity.state == DREAM and self.dreams.backlog()):
+                and self.activity.state == DREAM and self.dreams.due()):
             appraisals.append(Appraisal("dream", "dream", 0.6, "DREAM backlog"))
         if (self.activity.state == IDLE and not self._engaged_now()
                 and self.world.snapshot().get("user_present")
@@ -757,9 +757,11 @@ class MindLoop:
         self.trace.record(tick_id=self._tick_id, **trace_rec)
 
         # ---- REGULATE -----------------------------------------------------------
+        # `due`, not `backlog`: a job waiting out a failure is owed, but must
+        # not hold her in DREAM re-running it (SPEC §21.2).
         self.activity.update(dream_backlog=(self.cfg.dream_enabled
                                             and self.cfg.utility_enabled
-                                            and bool(self.dreams.backlog())),
+                                            and bool(self.dreams.due())),
                              budget_pressure=self.budget.pressure())
         self._body_reflexes(now)
         # persist the cursor BEFORE the commit, not after: `git add -A` stages

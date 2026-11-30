@@ -587,6 +587,77 @@ async def test_a_failed_job_keeps_its_day_and_retries(rig):
     assert calls == ["2026-07-04", "2026-07-04"]   # retried, not marked done
 
 
+async def test_the_night_waits_out_a_failing_job_before_trying_it_again(rig):
+    """A failed day stays owed, but the tick does not run it again at once.
+    On 28 Nov a diary that could not reach its model failed 617 times in 70
+    minutes: still in the backlog, so still DREAM, so run again every tick —
+    every 5s with a goal waiting too. It now waits, doubling while it keeps
+    failing, and stops holding the ladder in DREAM while it does."""
+    from yurios.mind.dreamjobs.runner import RETRY_AFTER_S
+
+    runner, clock, vault = rig
+    _day_file(vault, "2026-07-04", ["user: hello  ⇄  yuri: hi"])
+    calls, broken = [], [True]
+
+    class Unreachable(DreamJob):
+        name, title, priority = "flaky", "Flaky", 0.9
+
+        def backlog(self, ctx, ledger):
+            return [] if "2026-07-04" in ledger.done(self.name) else ["2026-07-04"]
+
+        async def work(self, ctx, day):
+            calls.append(clock.now())
+            if broken[0]:
+                raise RuntimeError("the model is not there")
+            return JobReport(name=self.name, days=[day], changed=True, result="ok")
+
+    runner.jobs = [Unreachable()]
+    await runner.run(token_budget=40000, patient=True)
+    assert len(calls) == 1
+    assert runner.due() == [], "a job waiting to retry still holds her in DREAM"
+    assert runner.backlog() == ["2026-07-04"], "…but it is still owed"
+
+    clock.advance(RETRY_AFTER_S - 1)
+    await runner.run(token_budget=40000, patient=True)
+    assert len(calls) == 1, "tried again before its wait was over"
+
+    clock.advance(2)
+    assert runner.due() == ["2026-07-04"]
+    await runner.run(token_budget=40000, patient=True)
+    assert len(calls) == 2
+    # A second failure in a row waits twice as long.
+    clock.advance(RETRY_AFTER_S + 1)
+    assert runner.due() == []
+    clock.advance(RETRY_AFTER_S)
+    broken[0] = False
+    await runner.run(token_budget=40000, patient=True)
+    assert len(calls) == 3 and runner.retry_at("flaky") == 0.0
+    assert runner.backlog() == [] and runner.due() == []   # done, and marked so
+
+
+async def test_a_night_run_by_hand_does_not_wait_out_a_failing_job(rig):
+    """Whoever pressed the button may just have fixed what it failed on."""
+    runner, _clock, vault = rig
+    _day_file(vault, "2026-07-04", ["user: hello  ⇄  yuri: hi"])
+    calls = []
+
+    class Flaky(DreamJob):
+        name, title, priority = "flaky", "Flaky", 0.9
+
+        async def work(self, ctx, day):
+            calls.append(day)
+            if len(calls) == 1:
+                raise RuntimeError("not tonight")
+            return JobReport(name=self.name, days=[day], changed=True, result="ok")
+
+    runner.jobs.insert(0, Flaky())
+    await runner.run(token_budget=40000, patient=True)
+    assert runner.retry_at("flaky")
+    await runner.run(token_budget=40000, only="flaky")
+    assert calls == ["2026-07-04", "2026-07-04"]
+    assert runner.retry_at("flaky") == 0.0          # and its success clears the wait
+
+
 
 async def test_a_night_given_up_for_you_keeps_what_it_finished(rig):
     """A user turn takes the model back mid-night (SPEC §17.4). The jobs that

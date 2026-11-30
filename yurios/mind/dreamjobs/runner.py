@@ -204,6 +204,16 @@ class NightReport:
                 "delivered": list(self.delivered)}
 
 
+#: How long a job that raised waits before the night tries it again (SPEC
+#: §21.2), doubling with each failure in a row, up to the cap. Its day stays
+#: unmarked, so it is still owed; what waits is only the next attempt. Without
+#: this the day stays in the backlog and the next tick runs it at once — on 28
+#: Nov, with a goal also waiting and the heartbeat down to 5s, 617 failed
+#: diary runs in 70 minutes against a model that could not load.
+RETRY_AFTER_S = 600.0
+RETRY_CAP_S = 6 * 3600.0
+
+
 class DreamRunner:
     """The pipeline. Owns the roster, the ledger and the night's budget."""
 
@@ -239,7 +249,26 @@ class DreamRunner:
         #: consolidator is the one thing here the runner cannot construct.
         self._consolidator = consolidator
         self.jobs: list[DreamJob] = []
+        #: job → (failures in a row, not before). In memory on purpose: a
+        #: restart is someone having done something, and worth a fresh try.
+        self._failing: dict[str, tuple[int, float]] = {}
         self.reload()
+
+    # ---- a job that keeps failing --------------------------------------------
+
+    def retry_at(self, name: str) -> float:
+        """When a failing job may be tried again by the night, or 0.0 if now."""
+        failing = self._failing.get(name)
+        if failing is None or self.clock.now() >= failing[1]:
+            return 0.0
+        return failing[1]
+
+    def _failed(self, name: str) -> None:
+        count = self._failing.get(name, (0, 0.0))[0] + 1
+        wait = min(RETRY_CAP_S, RETRY_AFTER_S * 2 ** (count - 1))
+        self._failing[name] = (count, self.clock.now() + wait)
+        log.warning("DREAM job %s failed %d time(s) in a row; the night tries it "
+                    "again in %.0f min", name, count, wait / 60)
 
     #: Where a character keeps the jobs that are hers (§21.2, §34.1). Versioned
     #: like `skills/` and unlike `workspace/`: a night's job is a durable
@@ -341,16 +370,30 @@ class DreamRunner:
             **kw)
 
     def backlog(self) -> list[str]:
-        """The days any enabled job still owes work on — what the ladder reads.
+        """The days any enabled job still owes work on.
 
         Deliberately a flat list of day strings rather than a per-job map: the
-        activity controller's question is "is there night work pending", and
-        `dream.py`'s answer has always had that shape. The per-job detail is in
-        `status()`, for the page that wants it.
+        question is "is there night work pending", and `dream.py`'s answer has
+        always had that shape. The per-job detail is in `status()`, for the
+        page that wants it. Owed is not the same as runnable — see `due`.
         """
+        return self._owed(waiting=True)
+
+    def due(self) -> list[str]:
+        """The owed days the night may work on now — what the ladder reads.
+
+        `backlog` less the jobs still waiting out a failure (`retry_at`): they
+        are owed, so a standing "catch up" goal stays open for them, but they
+        must not hold her in DREAM or be acted on, since acting now would only
+        fail again."""
+        return self._owed(waiting=False)
+
+    def _owed(self, *, waiting: bool) -> list[str]:
         ctx = self._context()
         days: set[str] = set()
         for job in self.enabled_jobs():
+            if not waiting and self.retry_at(job.name):
+                continue
             try:
                 days.update(job.backlog(ctx, self.ledger))
             except Exception:  # noqa: BLE001 — a broken job is not a broken ladder
@@ -386,7 +429,7 @@ class DreamRunner:
     async def run(self, *, token_budget: int = 40000,
                   research_budget: int | None = None,
                   only: str | None = None, day: str | None = None,
-                  dry_run: bool = False) -> NightReport:
+                  dry_run: bool = False, patient: bool = False) -> NightReport:
         """One DREAM tick's worth of work.
 
         `only` restricts the night to one job and `day` pins the day it works
@@ -398,6 +441,10 @@ class DreamRunner:
         Queues on `_NIGHT_LOCK` first: a night that starts while another
         character's is running waits for that chunk to finish rather than
         interleaving its model calls and camera work with hers.
+
+        `patient` is the tick's: a job that failed recently is left until
+        `retry_at`. A night run by hand runs it anyway — whoever pressed the
+        button may just have fixed what it failed on.
         """
         if _NIGHT_LOCK.locked():
             log.info("DREAM for %s queued: another night is running",
@@ -409,11 +456,12 @@ class DreamRunner:
         async with _NIGHT_LOCK:
             return await self._run(token_budget=token_budget,
                                    research_budget=research_budget,
-                                   only=only, day=day, dry_run=dry_run)
+                                   only=only, day=day, dry_run=dry_run,
+                                   patient=patient)
 
     async def _run(self, *, token_budget: int, research_budget: int,
                    only: str | None, day: str | None,
-                   dry_run: bool) -> NightReport:
+                   dry_run: bool, patient: bool = False) -> NightReport:
         """The night itself, run under the lock — see `run` for the contract.
 
         Two budgets, not one (§21.2). A job that declares `own_budget` is billed
@@ -433,6 +481,8 @@ class DreamRunner:
 
         try:
             for job in jobs:
+                if patient and self.retry_at(job.name):
+                    continue
                 ctx = self._context(day="", dry_run=dry_run, job=job.name,
                                     soul=job.soul, max_hands=job.max_hands)
                 try:
@@ -455,6 +505,13 @@ class DreamRunner:
                     out = await self._run_one(job, ctx, target)
                     report.jobs.append(out)
                     spent[lane] += cost
+                    if out.failed:
+                        if not dry_run:
+                            self._failed(job.name)
+                        # Its other days would fail on the same thing, each
+                        # one a call; they wait with this one.
+                        break
+                    self._failing.pop(job.name, None)
                     # `days` is handled, not produced — see JobReport. A job that
                     # decided there was nothing to write still finished with that
                     # day, and must not be asked about it again tomorrow.
@@ -496,8 +553,8 @@ class DreamRunner:
                        day: str) -> JobReport:
         """One job on one day, with its failure contained.
 
-        A job that raises does not mark its day done, so it retries tomorrow —
-        and the night carries on. The alternative is one bad prompt in a job you
+        A job that raises does not mark its day done, so it retries — after the
+        wait `_failed` sets — and the night carries on. The alternative is one bad prompt in a job you
         added last week costing you consolidation for as long as it takes you to
         notice, which is exactly the failure an unattended nightly pass must not
         have.

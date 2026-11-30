@@ -283,6 +283,43 @@ def test_dead_lmstudio_selects_the_gguf_models(monkeypatch):
     assert isinstance(main.build_utility_model(cfg), Utility)
 
 
+@pytest.mark.parametrize("model", [
+    "lm_studio/qwen3.5-9b-yurillm-v4-tools@q8_0",   # LM Studio's own id (28 Nov)
+    "lm_studio/qwen3.5-9b-yurillm-v6-tools",        # no owner, so no repository
+    "lm_studio/owner/-bad-",
+])
+def test_no_repository_means_no_fallback(monkeypatch, model):
+    """Built on llama.cpp, a model whose id names no repository fails every
+    call on the repo name — and stays built that way after LM Studio is back.
+    Kept on its LM Studio route, it fails as a down server does and answers
+    again when the server does (SPEC §2.4). The probe is not even paid."""
+    monkeypatch.setattr(main, "_lmstudio_available",
+                        lambda cfg: (_ for _ in ()).throw(AssertionError("probed LM Studio")))
+    monkeypatch.setattr(main.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(gguf, "GGUFUtilityModel",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("GGUF built")))
+    cfg = Config(_env_file=None, chat_model=model, utility_model=model)
+
+    assert main.build_chat_model(cfg).model == model
+    assert main.build_utility_model(cfg).model == model
+
+
+def test_gguf_repo_gives_a_local_id_its_fallback(monkeypatch):
+    """`GGUF_REPO` is the way to give an LM Studio-only id a fallback."""
+    class Utility:
+        def __init__(self, *args, **kwargs):
+            self.args = args
+
+    monkeypatch.setattr(main, "_lmstudio_available", lambda cfg: False)
+    monkeypatch.setattr(main.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(gguf, "GGUFUtilityModel", Utility)
+    cfg = Config(_env_file=None, gguf_repo="owner/Model-GGUF",
+                 utility_model="lm_studio/qwen3.5-9b-yurillm-v4-tools@q8_0")
+
+    assert isinstance(main.build_utility_model(cfg), Utility)
+    assert gguf.fallback_repo(cfg.utility_model, cfg) == "owner/Model-GGUF"
+
+
 def test_explicit_gguf_never_probes_lmstudio(monkeypatch):
     class Chat:
         def __init__(self, *args, **kwargs):

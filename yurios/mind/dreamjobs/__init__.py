@@ -28,7 +28,8 @@ The disciplines are `dream.py`'s, generalised from one job to N:
     for the reason `dream.py` gives at length: a budget that can veto the
     oldest item is a backlog that wedges on it forever.
   * **A failed job is a failed job.** It is caught, reported, and does not mark
-    its day done — so it retries tomorrow — and the rest of the night runs.
+    its day done — so it retries, after a wait that doubles while it keeps
+    failing (`runner.RETRY_AFTER_S`) — and the rest of the night runs.
   * **One night at a time, process-wide.** Every character keeps her own
     runner, ledger and vault, but the window opens for all of them at the same
     hour, and the work a night makes is not shareable: every prompt reaches one

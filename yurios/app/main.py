@@ -204,9 +204,14 @@ def _use_gguf_fallback(cfg: Config, model: str) -> bool:
     # Keep a minimal `pip install -e .` usable with its existing LiteLLM route.
     # install.sh includes this optional runtime, while source/test installs need
     # not compile or download llama.cpp merely by constructing a provider.
-    return (cfg.gguf_fallback and importlib.util.find_spec("llama_cpp") is not None
-            and model.startswith("lm_studio/")
-            and not _lmstudio_available(cfg))
+    if not (cfg.gguf_fallback and model.startswith("lm_studio/")
+            and importlib.util.find_spec("llama_cpp") is not None):
+        return False
+    # A fallback with no repository to fetch can never answer (SPEC §2.4): the
+    # LM Studio route at least answers again once its server is back. Asked
+    # before the probe, so such a model never pays it.
+    from yurios.app.providers.gguf import fallback_repo
+    return bool(fallback_repo(model, cfg)) and not _lmstudio_available(cfg)
 
 
 def _uses_direct_gguf(model: str) -> bool:

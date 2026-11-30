@@ -276,6 +276,29 @@ def _repo_for(model: str, cfg) -> str:
     raise ValueError(f"GGUF needs a gguf/<Hugging Face repo> model, got {model!r}")
 
 
+#: One part of a Hugging Face repo id, as `huggingface_hub.validate_repo_id`
+#: reads it: word characters, `.` and `-`, neither of those two at an end.
+_REPO_PART = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
+_REPO_ID = re.compile(rf"{_REPO_PART}/{_REPO_PART}")
+
+
+def fallback_repo(model: str, cfg) -> str:
+    """The repository an `lm_studio/…` fallback would fetch, or "" for none.
+
+    `GGUF_REPO`, else the id after `lm_studio/` — and only when that is an
+    `owner/name` Hugging Face could serve (SPEC §2.4). LM Studio's own ids
+    are often not: `qwen3.5-9b-yurillm-v4-tools@q8_0` is a local name, and on
+    28 Nov a boot that found LM Studio down built her on this fallback with
+    it, so every call she made failed on the repo name rather than waiting
+    for a server that came back."""
+    repo = cfg.gguf_repo or (model.split("/", 1)[1]
+                             if model.startswith("lm_studio/") else "")
+    if (len(repo) > 96 or "--" in repo or ".." in repo
+            or not _REPO_ID.fullmatch(repo)):
+        return ""
+    return repo
+
+
 # --- the sidecar: what a previous run already proved --------------------------
 #
 # A cold load used to pay two network round trips (list_repo_files, then the

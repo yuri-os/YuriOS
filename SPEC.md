@@ -522,6 +522,15 @@ not, the model does not reason: the first answer, with the format's enforcement,
 model never seen to reason is not asked twice again — so a plain local model pays the probe
 once per process, never per call. A call with thinking off keeps its format.
 
+**The fallback names a repository, or is not taken.** An `lm_studio/…` model whose server does
+not answer when her providers are built runs through llama.cpp directly instead (`GGUF_FALLBACK`,
+on), fetched from `GGUF_REPO` or else from its id after `lm_studio/`. It **MUST** be taken only
+when that is an `owner/name` Hugging Face repository id; otherwise the model **MUST** keep its LM
+Studio route, so its calls fail as a server that is away and resume when it answers (§31.5). An id
+that is LM Studio's own is no repository: on 28 Nov a boot that found LM Studio down built her on
+the fallback as `qwen3.5-9b-yurillm-v4-tools@q8_0`, and every call she made until a restart
+failed on the repo name, not the server.
+
 **A GGUF is read before it is run.** The direct GGUF route (`gguf/<repo>`, and the fallback an
 `lm_studio/` model takes while its server is away) loads whatever file the repository serves. In
 November 2026 five Hugging Face repositories served GGUFs that loaded and chatted normally while
@@ -2738,7 +2747,13 @@ that set and a poor place to stop.
   its day done. Otherwise the backlog never empties, `DREAM → DORMANT` never fires, and she spends
   every night re-deciding not to write the same note.
 - A job that raises is caught, reported, **MUST NOT** mark its day (so it retries), and **MUST
-  NOT** end the night. One bad prompt added last week must never cost consolidation.
+  NOT** end the night. One bad prompt added last week must never cost consolidation. Its retry
+  **MUST** wait: the night leaves that job alone for 10 minutes after a failure, doubling with each
+  failure in a row up to 6 hours, and a success clears the wait. While it waits, its days are
+  still owed (`backlog` — a standing "catch up" goal stays open) but not due (`due`), and only
+  due work holds her in DREAM or is acted on. A night run by hand (§21.3) does not wait. On 28 Nov
+  a diary whose model could not load stayed due, kept her in DREAM, and failed 617 times in 70
+  minutes, every 5 seconds behind a goal that kept the heartbeat short.
 - Jobs write to `workspace/` (§34) through `DreamContext.put`, never to `memory/` or `soul/`. A
   nightly job that could append to semantic memory would be a second, unaudited consolidator; one
   that could touch `soul/` would be §23.2 with the gate removed. `consolidate` writes to `memory/`

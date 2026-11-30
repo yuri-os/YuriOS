@@ -480,7 +480,8 @@ async def dream(loop) -> tuple[dict, dict, list[str]]:
     with correlate.scope(kind=correlate.DREAM):
         report = await loop.dreams.run(
             token_budget=loop.cfg.mind_dream_tick_tokens,
-            research_budget=loop.cfg.mind_dream_research_tokens)
+            research_budget=loop.cfg.mind_dream_research_tokens,
+            patient=True)
     return ({"what": "dream", "result": report.summary,
              "jobs": [j.as_dict() for j in report.jobs]}, {}, report.notes)
 

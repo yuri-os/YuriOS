@@ -159,7 +159,7 @@ function tile(label, value, sub) {
     sub ? element("div", { className: "tile-sub", text: sub }) : null);
 }
 
-/** "of 200,000 (408%)" — the governor's cap beside what was spent (§17.3).
+/** "of 300,000 (272%)" — the governor's cap beside what was spent (§17.3).
  *  Null when the host sent no cap, so the tile says nothing it doesn't know. */
 function ofCap(budget) {
   if (!budget.daily_tokens) return null;

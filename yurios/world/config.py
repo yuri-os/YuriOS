@@ -274,7 +274,7 @@ class Config(VoiceConfig):
     # of ten jobs. Invalidated by soul/ mtime regardless, so an approved
     # self-edit lands without waiting this out.
     mind_soul_cache_s: float = 300.0
-    mind_daily_tokens: int = 200_000            # the budget governor's cap (§17.3)
+    mind_daily_tokens: int = 300_000            # the budget governor's cap (§17.3)
     mind_dream_tick_tokens: int = 40000         # per-DREAM-tick consolidation budget (§21)
     # A research job's own budget lane (§21.2). Separate from the tick budget
     # above because a night of reading the web is an order of magnitude past a

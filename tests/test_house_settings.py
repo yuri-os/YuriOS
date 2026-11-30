@@ -436,3 +436,52 @@ def test_a_listing_says_which_models_the_local_server_has_loaded(monkeypatch):
     ollama = asyncio.run(catalog.provider_models(
         NS(ollama_base_url="http://ollama", connection_api_key=""), "ollama"))
     assert ollama == {"models": ["llama3:latest", "qwen:7b"], "loaded": ["qwen:7b"]}
+
+
+def test_saving_a_gguf_starts_its_download_and_the_board_can_watch_it(board, monkeypatch):
+    """SPEC §2.4: the download begins at the save, not in the silence after the
+    restart — and the picker row and the switchboard banner can see it go."""
+    from yurios.app.providers import gguf
+
+    started = []
+
+    class Fetch:
+        active = True
+
+        def __init__(self, model):
+            self.model = model
+
+        def snapshot(self):
+            return {"model": self.model, "state": "downloading", "done_bytes": 1,
+                    "total_bytes": 4, "detail": "downloading YuriCore-9B-Q8_0.gguf (25%)"}
+
+    def ensure(model, cfg, *, warm=True, listener=None):
+        started.append((model, warm))
+        fetch = Fetch(model)
+        monkeypatch.setattr(gguf, "fetch_for", lambda m, c: fetch if m == model else None)
+        monkeypatch.setattr(gguf, "fetches", lambda: [fetch])
+        return fetch
+
+    monkeypatch.setattr(gguf, "ensure_downloaded", ensure)
+    model = "gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0"
+    saved = board.client.post("/api/settings", json={"CHAT_MODEL": model,
+                                                     "UTILITY_MODEL": model}).json()
+
+    assert started == [(model, False), (model, False)]     # downloaded, never loaded here
+    assert [d["model"] for d in saved["downloads"]] == [model]
+    status = board.client.get("/api/models/gguf/download", params={"model": model}).json()
+    assert status["state"] == "downloading" and "25%" in status["detail"]
+    banner = board.client.get("/api/models/gguf/downloads").json()["downloads"]
+    assert [d["model"] for d in banner] == [model]
+
+
+def test_a_gguf_nobody_is_fetching_says_whether_it_is_on_disk(board, monkeypatch):
+    from yurios.app.providers import gguf
+
+    monkeypatch.setattr(gguf, "_fetches", {})
+    monkeypatch.setattr(gguf, "downloaded", lambda model, cfg: model.endswith(":Q4_K_M"))
+    ask = lambda m: board.client.get("/api/models/gguf/download",          # noqa: E731
+                                     params={"model": m}).json()["state"]
+    assert ask("gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M") == "downloaded"
+    assert ask("gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0") == "missing"
+    assert board.client.get("/api/models/gguf/downloads").json() == {"downloads": []}

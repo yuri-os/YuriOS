@@ -1,7 +1,8 @@
 """Direct GGUF chat and utility providers.
 
-The configured ``gguf/<repo>`` name doubles as the Hugging Face repository. We
-resolve its Q4_K_M (or configured) GGUF on first use, preflight the llama.cpp
+The configured ``gguf/<repo>[:<quant>]`` name doubles as the Hugging Face
+repository and the file in it. We resolve the quant it names (else GGUF_QUANT's
+Q4_K_M) on first use, preflight the llama.cpp
 options out of process so a native assertion cannot kill the daemon, then keep
 one context per file/options tuple for both chat and utility work. Both facts —
 which file a repo resolved to, and which option tuples already proved they load
@@ -268,18 +269,114 @@ def _no_think_handler(llama):
     ).to_chat_handler()
 
 
-def _repo_for(model: str, cfg) -> str:
-    if cfg.gguf_repo:
-        return cfg.gguf_repo
-    if model.startswith(("gguf/", "lm_studio/")):
-        return model.split("/", 1)[1]
-    raise ValueError(f"GGUF needs a gguf/<Hugging Face repo> model, got {model!r}")
-
-
 #: One part of a Hugging Face repo id, as `huggingface_hub.validate_repo_id`
 #: reads it: word characters, `.` and `-`, neither of those two at an end.
 _REPO_PART = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
 _REPO_ID = re.compile(rf"{_REPO_PART}/{_REPO_PART}")
+_HF_PAGE = re.compile(r"^(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/", re.IGNORECASE)
+
+
+def repo_id(text: str) -> str:
+    """`owner/name` from what a person pastes: the id itself, or its page.
+
+    A repository's address is what the browser shows, so it is what gets
+    pasted — `https://huggingface.co/owner/name`, or a deeper page of it —
+    and the hub refuses it as an id. Anything that is not such a page comes
+    back as it went in (trimmed)."""
+    text = (text or "").strip()
+    if not _HF_PAGE.match(text):
+        return text
+    return "/".join([part for part in _HF_PAGE.sub("", text).split("/") if part][:2])
+
+
+def split_model(model: str) -> tuple[str, str]:
+    """(repository, quant) of `gguf/<owner/name>[:<quant>]` (SPEC §2.4).
+
+    The quant is llama.cpp's own `-hf owner/name:quant` spelling: a label
+    (`Q4_K_M`, `IQ4_XS`, `UD-Q4_K_XL`) or a file name ending `.gguf`, for a
+    file whose name carries no label. "" when the id names none — then
+    GGUF_QUANT decides."""
+    rest = repo_id((model or "").strip().removeprefix("gguf/"))
+    repo, _, quant = rest.partition(":")
+    return repo_id(repo), quant.strip()
+
+
+def join_model(repo: str, quant: str = "") -> str:
+    repo, quant = repo_id(repo), (quant or "").strip()
+    return f"gguf/{repo}:{quant}" if quant else f"gguf/{repo}"
+
+
+def _repo_for(model: str, cfg) -> str:
+    """The repository a model downloads from.
+
+    A `gguf/` id that names an `owner/name` is the repository: the picker
+    writes it there, and a GGUF_REPO that overrode it would make every
+    choice made in the picker silently not happen. GGUF_REPO is for an id
+    that cannot name one — an `lm_studio/` fallback (SPEC §2.4)."""
+    if model.startswith("gguf/"):
+        repo, _ = split_model(model)
+        if _REPO_ID.fullmatch(repo) or not cfg.gguf_repo:
+            return repo
+        return repo_id(cfg.gguf_repo)
+    if cfg.gguf_repo:
+        return repo_id(cfg.gguf_repo)
+    if model.startswith("lm_studio/"):
+        return model.split("/", 1)[1]
+    raise ValueError(f"GGUF needs a gguf/<Hugging Face repo> model, got {model!r}")
+
+
+def _quant_for(model: str, cfg) -> str:
+    quant = split_model(model)[1] if model.startswith("gguf/") else ""
+    return quant or cfg.gguf_quant
+
+
+#: A model split across files (`…-00001-of-00003.gguf`) is not one download,
+#: and a vision projector is not a chat model — neither is offered as hers.
+_SPLIT_PART = re.compile(r"-\d{5}-of-\d{5}\.gguf$", re.IGNORECASE)
+_QUANT_LABEL = re.compile(
+    r"[._-]((?:UD-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32|FP16|FP32))$", re.IGNORECASE)
+
+
+def _weights(files) -> list[str]:
+    return [name for name in files
+            if name.lower().endswith(".gguf") and "mmproj" not in name.lower()
+            and not _SPLIT_PART.search(name)]
+
+
+def _matching(files, quant: str) -> list[str]:
+    if quant.lower().endswith(".gguf"):
+        return [name for name in files
+                if name.rsplit("/", 1)[-1].lower() == quant.rsplit("/", 1)[-1].lower()]
+    # GGUF publishers use dots, dashes, or underscores before quant labels.
+    quant_file = re.compile(rf"(?:^|[._-]){re.escape(quant)}\.gguf$", re.IGNORECASE)
+    return [name for name in files if quant_file.search(name)]
+
+
+def quant_choices(files) -> list[str]:
+    """What the picker offers for a repository's file list: each weights
+    file's quant label, or its file name where the label would not name that
+    one file and no other — so every choice resolves back to exactly it."""
+    weights = _weights(files)
+    choices: list[str] = []
+    for name in weights:
+        base = name.rsplit("/", 1)[-1]
+        label = _QUANT_LABEL.search(base[:-len(".gguf")])
+        choice = label.group(1) if label and len(_matching(weights, label.group(1))) == 1 else base
+        if choice not in choices:
+            choices.append(choice)
+    return choices
+
+
+def list_quants(repo: str) -> list[str]:
+    """The quants a Hugging Face repository serves — one network round trip."""
+    repo = repo_id(repo)
+    if not _REPO_ID.fullmatch(repo):
+        raise ValueError(f"{repo!r} is not a Hugging Face repository id (owner/name)")
+    try:
+        from huggingface_hub import HfApi
+    except ImportError as e:
+        raise RuntimeError("GGUF needs `pip install -e '.[llm]'`") from e
+    return quant_choices(HfApi().list_repo_files(repo_id=repo, repo_type="model"))
 
 
 def fallback_repo(model: str, cfg) -> str:
@@ -291,8 +388,8 @@ def fallback_repo(model: str, cfg) -> str:
     28 Nov a boot that found LM Studio down built her on this fallback with
     it, so every call she made failed on the repo name rather than waiting
     for a server that came back."""
-    repo = cfg.gguf_repo or (model.split("/", 1)[1]
-                             if model.startswith("lm_studio/") else "")
+    repo = repo_id(cfg.gguf_repo) or (model.split("/", 1)[1]
+                                      if model.startswith("lm_studio/") else "")
     if (len(repo) > 96 or "--" in repo or ".." in repo
             or not _REPO_ID.fullmatch(repo)):
         return ""
@@ -385,16 +482,16 @@ def _preflight_forget(store: Path | None, key: tuple) -> None:
         _write_store(store, data)
 
 
-def resolve_model_file(model: str, cfg) -> Path:
+def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
     """The configured repo's matching quant — resolved once, then offline.
 
     The first resolution asks Hugging Face which file matches GGUF_QUANT and
     downloads it; the answer is recorded in the cache sidecar, and every later
     load — restart included — opens the recorded file directly, no network.
     """
-    repo = _repo_for(model, cfg)
+    repo, quant = _repo_for(model, cfg), _quant_for(model, cfg)
     store = _store_path_for(cfg)
-    record_key = f"{repo} :: {cfg.gguf_quant}"
+    record_key = f"{repo} :: {quant}"
     recorded = _read_store(store).get("resolved", {}).get(record_key)
     if recorded:
         cached = Path(recorded)
@@ -410,16 +507,18 @@ def resolve_model_file(model: str, cfg) -> Path:
     except ImportError as e:
         raise RuntimeError("GGUF fallback needs `pip install -e '.[llm]'`") from e
 
-    # GGUF publishers use dots, dashes, or underscores before quant labels.
-    quant_file = re.compile(rf"(?:^|[._-]){re.escape(cfg.gguf_quant)}\.gguf$", re.IGNORECASE)
-    files = HfApi().list_repo_files(repo_id=repo, repo_type="model")
-    matches = [name for name in files if quant_file.search(name)]
+    files = _weights(HfApi().list_repo_files(repo_id=repo, repo_type="model"))
+    matches = _matching(files, quant)
     if len(matches) != 1:
         raise RuntimeError(
-            f"{repo} has no unambiguous {cfg.gguf_quant} GGUF file; set GGUF_QUANT "
-            f"to one of: {', '.join(Path(name).stem.rsplit('.', 1)[-1] for name in files if name.lower().endswith('.gguf'))}")
+            f"{repo} has no unambiguous {quant} GGUF file; pick one of: "
+            f"{', '.join(quant_choices(files)) or '(no single-file GGUF there)'}")
+    # the one slow step: whoever watches is told, and may hand back a progress
+    # bar for the hub to report bytes to as they arrive
+    bar = on_download(repo, matches[0]) if on_download is not None else None
     path = hf_hub_download(repo_id=repo, filename=matches[0], repo_type="model",
-                           cache_dir=cfg.gguf_cache_dir or None)
+                           cache_dir=cfg.gguf_cache_dir or None,
+                           **({"tqdm_class": bar} if bar is not None else {}))
     path = Path(path).resolve()
     _validate_gguf_file(path)        # a refused download is never recorded as hers
     if store is not None:
@@ -438,7 +537,7 @@ def preflight_pending(model: str, cfg) -> bool:
         store = _store_path_for(cfg)
         data = _read_store(store)
         recorded = data.get("resolved", {}).get(
-            f"{_repo_for(model, cfg)} :: {cfg.gguf_quant}")
+            f"{_repo_for(model, cfg)} :: {_quant_for(model, cfg)}")
         if not recorded:
             return True
         return _preflight_lookup(store, _key_for(Path(recorded), cfg)) is None
@@ -468,6 +567,15 @@ def _key_for(path: Path, cfg) -> tuple:
 
 
 def get_model(model: str, cfg) -> _LoadedModel:
+    """Her loaded model — or `ModelNotReady` while it is still being fetched.
+
+    A turn or a tick that arrives while her weights are downloading gets told
+    so at once, rather than queueing behind a 6 GB transfer it cannot see."""
+    gate(model, cfg)
+    return _load_model(model, cfg)
+
+
+def _load_model(model: str, cfg) -> _LoadedModel:
     deadline = time.monotonic() + _PARK_WAIT_SECONDS
     # Outside the cache lock: a parked render holds this gate for its whole
     # window, and a load that queues here must not freeze every other reader.
@@ -533,6 +641,333 @@ def get_model(model: str, cfg) -> _LoadedModel:
                               flash_attn=options.flash_attn)
         _models[key] = loaded
         return loaded
+
+
+# ---- fetching: her weights onto the disk, where someone can watch (§2.4) ----
+#
+# A first GGUF is gigabytes. It used to download inside whichever call first
+# needed it — usually a mind tick seconds after boot — on a thread nobody could
+# see: the boot panel had already said "ready" (an in-process route has no
+# server to ask), the log said nothing between the hub's HEAD request and the
+# end, and every turn in the meantime queued behind a transfer it could not
+# name. So a fetch is now a thing of its own: started in the background at boot
+# or the moment a GGUF is saved in the picker, one per file however many
+# characters share it, its progress read off the growing `.incomplete` blob,
+# and every caller that arrives meanwhile told at once how far along it is.
+
+class ModelNotReady(RuntimeError):
+    """Her model is still being fetched or checked — a wait, not a fault."""
+
+
+#: How often the watcher looks at the partial file, and how much has to change
+#: before the log hears about it (once per 10%, not once a second per character).
+_WATCH_SECONDS = 1.0
+_LOG_STEP = 0.10
+#: How long a failed fetch rests before the next caller starts it again.
+_RETRY_SECONDS = 60.0
+#: How long a transfer runs before its speed and time left are worth saying.
+_SETTLE_SECONDS = 10.0
+
+STARTING, DOWNLOADING, CHECKING, READY, FAILED = (
+    "starting", "downloading", "checking", "ready", "failed")
+
+
+def _human_bytes(n: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1000 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1000
+    return f"{n:.1f} GB"
+
+
+def _human_wait(seconds: float) -> str:
+    if seconds < 90:
+        return f"~{max(1, round(seconds))}s"
+    if seconds < 90 * 60:
+        return f"~{round(seconds / 60)} min"
+    return f"~{seconds / 3600:.1f} h"
+
+
+class Fetch:
+    """One file being brought onto the disk and proven to load.
+
+    Thread-safe: the worker thread writes it, routes and boot boards read it,
+    and listeners — a character's boot board — hear every change."""
+
+    def __init__(self, model: str, repo: str, quant: str):
+        self.model, self.repo, self.quant = model, repo, quant
+        self.filename = ""
+        self.state = STARTING
+        self.done_bytes = 0
+        self.total_bytes = 0
+        self.error = ""
+        self.started = time.monotonic()
+        self.finished: float | None = None
+        self._rate_mark = (self.started, 0)
+        self.rate = 0.0                      # bytes/s, smoothed
+        self.since = 0.0                     # when the bytes began to move
+        self.first_load = False              # the one-time preflight runs on this load
+        self._logged = -1.0
+        self._lock = threading.Lock()
+        self._listeners: list = []
+
+    # -- reading ------------------------------------------------------------
+    @property
+    def active(self) -> bool:
+        return self.state in (STARTING, DOWNLOADING, CHECKING)
+
+    def line(self) -> str:
+        """What a person is shown: which file, how far, how long."""
+        name = self.filename or f"{self.repo}:{self.quant}"
+        if self.state == STARTING:
+            return f"asking Hugging Face for {name}…"
+        if self.state == DOWNLOADING:
+            if not self.total_bytes:
+                return f"downloading {name} — {_human_bytes(self.done_bytes)} so far"
+            pct = 100 * self.done_bytes / self.total_bytes
+            left = ""
+            # a speed off the first trickle is fiction ("893 B/s · ~1814 h"),
+            # so neither it nor the wait is said until the transfer has settled
+            settled = self.since and time.monotonic() - self.since >= _SETTLE_SECONDS
+            if settled and self.rate > 0 and self.done_bytes < self.total_bytes:
+                left = f" · {_human_wait((self.total_bytes - self.done_bytes) / self.rate)} left"
+            speed = f" · {_human_bytes(self.rate)}/s" if settled and self.rate > 0 else ""
+            return (f"downloading {name} — {_human_bytes(self.done_bytes)} / "
+                    f"{_human_bytes(self.total_bytes)} ({pct:.0f}%){speed}{left}")
+        if self.state == CHECKING:
+            return (f"{name} downloaded — checking it loads (first time only, can take minutes)…"
+                    if self.first_load else f"loading {name} into memory…")
+        if self.state == READY:
+            return f"{name} ready"
+        return f"{name} failed: {self.error}"
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {"model": self.model, "repo": self.repo, "quant": self.quant,
+                    "filename": self.filename, "state": self.state,
+                    "done_bytes": self.done_bytes, "total_bytes": self.total_bytes,
+                    "rate": round(self.rate), "error": self.error,
+                    "detail": self.line()}
+
+    # -- writing ------------------------------------------------------------
+    def listen(self, listener) -> None:
+        """`listener(fetch)` on every change — and once now, with where it is."""
+        with self._lock:
+            self._listeners.append(listener)
+        self._tell(listener)
+
+    def _tell(self, listener) -> None:
+        try:
+            listener(self)
+        except Exception:  # a listener's fault is never the fetch's
+            log.exception("GGUF fetch listener failed")
+
+    def _changed(self) -> None:
+        with self._lock:
+            listeners = list(self._listeners)
+        for listener in listeners:
+            self._tell(listener)
+
+    def move(self, state: str, *, error: str = "") -> None:
+        with self._lock:
+            self.state, self.error = state, error
+            if state in (READY, FAILED):
+                self.finished = time.monotonic()
+        (log.warning if state == FAILED else log.info)("boot: her model · %s", self.line())
+        self._changed()
+
+    def progress(self, done: int) -> None:
+        now = time.monotonic()
+        with self._lock:
+            if done <= self.done_bytes:
+                return
+            if not self.since:
+                self.since = now
+            mark_t, mark_b = self._rate_mark
+            if now - mark_t >= 3.0:          # bursts of ~64 MB: average over a few
+                fresh = (done - mark_b) / (now - mark_t)
+                self.rate = fresh if not self.rate else 0.5 * self.rate + 0.5 * fresh
+                self._rate_mark = (now, done)
+            self.done_bytes = done
+            fraction = done / self.total_bytes if self.total_bytes else 0.0
+            say = self.total_bytes and fraction - self._logged >= _LOG_STEP
+            if say:
+                self._logged = fraction
+        if say:
+            log.info("boot: her model · %s", self.line())
+        self._changed()
+
+
+_fetches: dict[tuple, Fetch] = {}
+_fetches_lock = threading.Lock()
+
+
+def _fetch_key(model: str, cfg) -> tuple:
+    return (_repo_for(model, cfg), _quant_for(model, cfg), str(_store_base(cfg)))
+
+
+def downloaded(model: str, cfg) -> bool:
+    """Is this model's file already on disk, as a past run recorded it? No network."""
+    try:
+        recorded = _read_store(_store_path_for(cfg)).get("resolved", {}).get(
+            f"{_repo_for(model, cfg)} :: {_quant_for(model, cfg)}")
+    except Exception:
+        return False
+    return bool(recorded) and Path(recorded).is_file()
+
+
+def fetch_for(model: str, cfg) -> Fetch | None:
+    """The fetch this model's file has had in this process, if any."""
+    try:
+        key = _fetch_key(model, cfg)
+    except ValueError:
+        return None
+    with _fetches_lock:
+        return _fetches.get(key)
+
+
+def fetches() -> list[Fetch]:
+    with _fetches_lock:
+        return list(_fetches.values())
+
+
+def _partial_bytes(cfg, repo: str) -> int:
+    """How much of the file has landed: the biggest `.incomplete` blob in the
+    repo's hub-cache folder. Read off the disk, so it holds whatever transport
+    the hub chose — plain HTTP, or xet's bursts of whole chunks."""
+    blobs = _store_base(cfg) / f"models--{repo.replace('/', '--')}" / "blobs"
+    try:
+        return max((p.stat().st_size for p in blobs.glob("*.incomplete")), default=0)
+    except OSError:
+        return 0
+
+
+def _progress_bar(fetch: Fetch) -> type:
+    """A stand-in for tqdm that tells `fetch` what the hub reports.
+
+    The partial file alone lags: xet assembles it in ~64 MB bursts, so the
+    first minute of a download read "0 B" while 4 MB/s was arriving. Handed
+    as `tqdm_class`, this hears both counts — bytes received off the network
+    (`update_transfer`, continuous) and bytes written (`update`) — and the
+    fetch shows whichever is further along. huggingface_hub gives a class
+    that is not its own tqdm only the keyword arguments, and calls only
+    these methods (utils/_xet_progress_reporting.py, file_download.http_get)."""
+
+    class Bar:
+        def __init__(self, *args, total=None, initial=0, **kwargs):
+            self.total, self.n, self.received = total, int(initial or 0), 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> bool:
+            return False
+
+        def update(self, n=1) -> None:
+            self.n += n or 0
+            fetch.progress(self.n)
+
+        def update_transfer(self, n=1) -> None:
+            self.received += n or 0
+            fetch.progress(self.received)
+
+        def set_postfix_str(self, *args, **kwargs) -> None:
+            pass
+
+        set_transfer_postfix_str = set_postfix_str
+
+        def refresh(self, *args, **kwargs) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    return Bar
+
+
+def _remote_size(repo: str, filename: str) -> int:
+    try:
+        from huggingface_hub import HfApi
+        info = HfApi().get_paths_info(repo, [filename], repo_type="model")
+        return int(getattr(info[0], "size", 0) or 0) if info else 0
+    except Exception:  # a size is nice to have; the download does not need it
+        return 0
+
+
+def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> Fetch | None:
+    """Start fetching this model in the background unless it is under way.
+
+    Returns the fetch to watch, or None when the file is already on disk and
+    `warm` is off. With `warm`, a finished download is also loaded once —
+    the one-time preflight — so "ready" means she can answer, not merely that
+    a file exists. Any number of characters sharing one file share one fetch.
+    """
+    if not model.startswith("gguf/"):
+        return None
+    key = _fetch_key(model, cfg)
+    with _fetches_lock:
+        fetch = _fetches.get(key)
+        rested = (fetch is not None and fetch.state == FAILED and fetch.finished is not None
+                  and time.monotonic() - fetch.finished >= _RETRY_SECONDS)
+        fresh = fetch is None or rested
+        if fresh:
+            if not warm and downloaded(model, cfg):
+                return None
+            fetch = Fetch(model, key[0], key[1])
+            _fetches[key] = fetch
+    if listener is not None:
+        fetch.listen(listener)
+    if fresh:
+        threading.Thread(target=_run_fetch, args=(fetch, model, cfg, warm), daemon=True,
+                         name=f"gguf-fetch-{key[0]}").start()
+    return fetch
+
+
+def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
+    stop = threading.Event()
+
+    def watch() -> None:
+        while not stop.wait(_WATCH_SECONDS):
+            fetch.progress(_partial_bytes(cfg, fetch.repo))
+
+    def on_download(repo: str, filename: str):
+        fetch.filename = filename.rsplit("/", 1)[-1]
+        fetch.total_bytes = _remote_size(repo, filename)
+        fetch.move(DOWNLOADING)
+        threading.Thread(target=watch, daemon=True, name=f"gguf-watch-{repo}").start()
+        return _progress_bar(fetch)
+
+    try:
+        path = resolve_model_file(model, cfg, on_download=on_download)
+        stop.set()
+        fetch.filename = path.name
+        if fetch.total_bytes:
+            fetch.progress(fetch.total_bytes)
+        if warm:
+            fetch.first_load = preflight_pending(model, cfg)
+            fetch.move(CHECKING)
+            _load_model(model, cfg)
+        fetch.move(READY)
+    except Exception as e:  # noqa: BLE001 — told to every watcher, never raised
+        stop.set()
+        log.exception("GGUF fetch of %s failed", model)
+        fetch.move(FAILED, error=str(e)[:300])
+
+
+def gate(model: str, cfg) -> None:
+    """Raise `ModelNotReady` while this model's fetch is under way (or resting
+    after a failure); return when there is none, or it is done."""
+    fetch = fetch_for(model, cfg)
+    if fetch is None or fetch.state == READY:
+        return
+    if fetch.active:
+        raise ModelNotReady(f"her model isn't ready yet — {fetch.line()}")
+    if fetch.state == FAILED:
+        retry = ensure_downloaded(model, cfg)        # after its rest, a new attempt
+        if retry is not None and retry.active:
+            raise ModelNotReady(f"her model isn't ready yet — {retry.line()}")
+        raise ModelNotReady(f"her model's download failed ({fetch.error}) — "
+                            f"trying again within {_RETRY_SECONDS:.0f}s")
 
 
 # ---- parking: lend the LLM's VRAM to a local render, then take it back -------

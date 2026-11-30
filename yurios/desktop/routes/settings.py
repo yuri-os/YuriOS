@@ -27,6 +27,7 @@ that is already either on the loopback interface or holding that same token.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -176,6 +177,27 @@ async def list_models(request: Request, provider: str = ""):
     return await provider_models(_as_saved(cfg, _key_config(request, cfg)), provider)
 
 
+@router.get("/api/models/gguf")
+async def list_gguf_quants(request: Request, repo: str = ""):
+    """The quants a Hugging Face repository serves, for the picker's GGUF row
+    (SPEC §2.4): `{"repo": "owner/name", "quants": [...]}`, or `"error"`.
+
+    No server of hers to ask — this is the hub's own file listing, so any
+    repository a person types gets its real choices, not a fixed list."""
+    _require_local(request)
+    from yurios.app.providers import gguf
+
+    name = gguf.repo_id(repo)
+    try:
+        # a hub round trip: off the loop, which every character's room shares
+        quants = await asyncio.to_thread(gguf.list_quants, name)
+    except Exception as exc:  # a typo'd repo, no network, a gated repo
+        return {"repo": name, "quants": [],
+                "error": f"couldn't list {name or 'that repository'}: {exc}"}
+    return {"repo": name, "quants": quants,
+            **({} if quants else {"error": f"{name} serves no single-file GGUF"})}
+
+
 # A server's address and its key, as the picker should browse them: the panel's
 # job is to save an address and then pick from what is there, so a value saved a
 # moment ago beats the one the process booted with. Each pair moves together —
@@ -257,7 +279,78 @@ async def post_settings(request: Request):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     body = {"ok": True, "written": written, "ignored": ignored,
             "restart_required": bool(written), "env_path": str(ENV_PATH)}
+    downloads = _start_gguf_downloads(cfg, payload or {}, written)
+    if downloads:
+        body["downloads"] = downloads
     return _rotated(request, written, payload, body)
+
+
+def _start_gguf_downloads(cfg, payload: dict, written: list[str]) -> list[dict]:
+    """A GGUF just saved starts downloading now, not at the restart (SPEC §2.4).
+
+    The restart that puts her on it would otherwise begin with gigabytes of
+    silence. Download only — nothing is loaded into this process, which may
+    still be running a different model until that restart."""
+    from yurios.app.providers import gguf
+
+    out = []
+    for key in ("CHAT_MODEL", "UTILITY_MODEL"):
+        model = str(payload.get(key) or "")
+        if key not in written or not model.startswith("gguf/"):
+            continue
+        try:
+            fetch = gguf.ensure_downloaded(model, cfg, warm=False)
+        except ValueError:
+            continue
+        if fetch is not None and fetch.snapshot() not in out:
+            out.append(fetch.snapshot())
+    return out
+
+
+@router.get("/api/models/gguf/download")
+async def gguf_download_status(request: Request, model: str = ""):
+    """How far this GGUF's download is (SPEC §2.4) — for the picker's GGUF row.
+
+    `state` is one of the fetch states, or `downloaded` / `missing` when this
+    process has not fetched it: read off the disk, no network."""
+    _require_local(request)
+    from yurios.app.providers import gguf
+
+    cfg = _config(request)
+    if not model.startswith("gguf/"):
+        return {"model": model, "state": "missing", "detail": "not a gguf/ model"}
+    fetch = gguf.fetch_for(model, cfg)
+    if fetch is not None:
+        return fetch.snapshot()
+    on_disk = await asyncio.to_thread(gguf.downloaded, model, cfg)
+    return {"model": model, "state": "downloaded" if on_disk else "missing",
+            "detail": "downloaded" if on_disk else "not downloaded yet"}
+
+
+@router.post("/api/models/gguf/download")
+async def gguf_download_start(request: Request):
+    """Start downloading a GGUF now (`{"model": "gguf/owner/name[:quant]"}`)."""
+    _require_local(request)
+    from yurios.app.providers import gguf
+
+    model = str((await request.json() or {}).get("model") or "")
+    if not model.startswith("gguf/"):
+        raise HTTPException(400, "a gguf/<owner/name>[:quant] model is required")
+    try:
+        fetch = gguf.ensure_downloaded(model, _config(request), warm=False)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return fetch.snapshot() if fetch is not None else {
+        "model": model, "state": "downloaded", "detail": "downloaded"}
+
+
+@router.get("/api/models/gguf/downloads")
+async def gguf_downloads(request: Request):
+    """Every GGUF fetch this process is running — the switchboard's banner."""
+    _require_local(request)
+    from yurios.app.providers import gguf
+
+    return {"downloads": [f.snapshot() for f in gguf.fetches() if f.active]}
 
 
 def _rotated(request: Request, written: list[str], payload: dict, body: dict):

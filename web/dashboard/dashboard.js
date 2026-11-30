@@ -1,5 +1,6 @@
 import { $, $$, element, errorMessage, setBusy, showToast } from "../shared/dom.js";
 import { backupsApi, charactersApi } from "./api.js";
+import { startDownloadBanner } from "./downloads.js";
 import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
 import {
@@ -1722,6 +1723,7 @@ function wireEvents() {
   elements.gridView.addEventListener("click", () => setView("grid"));
   elements.listView.addEventListener("click", () => setView("list"));
   elements.refresh.addEventListener("click", () => loadCharacters({ quiet: true }));
+  startDownloadBanner($("#model-downloads"));
   $("#drawer-close").addEventListener("click", closeDrawer);
   elements.exportButton.addEventListener("click", () => exportCharacter(state.selectedId));
   $("#export-review-confirm").addEventListener("click", () => {

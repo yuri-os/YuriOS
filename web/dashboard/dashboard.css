@@ -534,3 +534,14 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* a model downloading for her (SPEC §2.4) — downloads.js */
+.download-banner { display: grid; gap: 6px; margin: 0 24px 14px; padding: 10px 14px;
+  border: 1px solid var(--rule); border-left: 2px solid var(--acid, #d7ff58);
+  color: var(--soft); font: 11px/1.5 var(--font-mono); }
+.download-banner[hidden] { display: none; }
+.download-banner > b { color: var(--acid, #d7ff58); font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; font-size: 10px; }
+.download-row { display: flex; align-items: center; gap: 12px; }
+.download-row[data-state="failed"] { color: var(--amber, #f4bd62); }
+.download-bar { flex: 0 0 12em; height: 6px; accent-color: var(--acid, #d7ff58); }

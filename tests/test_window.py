@@ -368,3 +368,27 @@ def test_models_endpoint_degrades_gracefully(client):
     # an unknown provider is a soft no, not a crash
     body = client.get("/api/models", params={"provider": "nope"}).json()
     assert body["models"] == [] and "error" in body
+
+
+def test_gguf_quants_come_from_the_repository_typed(client, monkeypatch):
+    """The picker's GGUF row lists a repo's real quants (SPEC §2.4) — from a
+    pasted address too — and a repo it cannot list is a soft no, not a 500."""
+    from yurios.app.providers import gguf
+
+    asked = []
+
+    def listing(repo):
+        asked.append(repo)
+        if repo == "owner/Missing":
+            raise RuntimeError("404 Repository Not Found")
+        return ["Q4_K_M", "Q8_0"]
+
+    monkeypatch.setattr(gguf, "list_quants", listing)
+    body = client.get("/api/models/gguf", params={
+        "repo": "https://huggingface.co/owner/Model-GGUF"}).json()
+    assert body == {"repo": "owner/Model-GGUF", "quants": ["Q4_K_M", "Q8_0"]}
+    assert asked == ["owner/Model-GGUF"]
+
+    r = client.get("/api/models/gguf", params={"repo": "owner/Missing"})
+    assert r.status_code == 200
+    assert r.json()["quants"] == [] and "404" in r.json()["error"]

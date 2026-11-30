@@ -177,6 +177,7 @@ def build_brain(rt, *, chat_model, utility_model, embedder) -> ToolBrain:
                    embed=embedder is None, board=rt.boot,
                    autostart=cfg.model_server_autostart)
     pin_lmstudio(rt, chat_model, utility_model, embedder)
+    fetch_gguf(rt, chat=chat_model is None, utility=utility_model is None)
     if not rt.model_configured:
         rt.boot.declare("models", "mind · language model", state="skipped",
                         detail="choose a model to connect")
@@ -226,6 +227,40 @@ def _announce_embedder(rt, embedder, cfg: Config) -> None:
             log.exception("embedding model failed to load")
     threading.Thread(target=run, daemon=True,
                      name=f"embed-boot-{cfg.character_id or 'house'}").start()
+
+
+def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
+    """Fetch her in-process model in the background, on the board (SPEC §2.4).
+
+    A `gguf/…` model has no server to ask, so the board used to call her ready
+    the moment the brain was built, and the first download — gigabytes — then
+    ran silently inside whichever call needed it first. Now the fetch starts
+    here, off-thread and shared by every character on the same file, and her
+    line shows how far it is: downloading, then the one-time check that it
+    loads, then ready. It is `blocking`: a room whose model is still on its way
+    has nobody in it to talk to, and the gate is where you would look."""
+    from yurios.app.providers import gguf
+    cfg = rt.cfg
+    wanted = [m for m, ours in ((cfg.chat_model, chat), (cfg.utility_model, utility))
+              if ours and (m or "").startswith("gguf/")]
+    for n, model in enumerate(dict.fromkeys(wanted)):
+        key = "models" if n == 0 else f"models-{n}"
+        label = "mind · language model" if len(set(wanted)) == 1 else (
+            "mind · chat model" if model == cfg.chat_model else "mind · utility model")
+        rt.boot.declare(key, label)
+
+        def heard(fetch, key=key) -> None:
+            if fetch.state == gguf.READY:
+                rt.boot.done(key, detail=fetch.line())
+            elif fetch.state == gguf.FAILED:
+                rt.boot.done(key, state="failed", detail=fetch.line()[:160])
+            else:
+                rt.boot.progress(key, fetch.line())
+
+        try:
+            gguf.ensure_downloaded(model, cfg, listener=heard)
+        except Exception as e:  # a model id that names no repository, say
+            rt.boot.done(key, state="failed", detail=str(e)[:160])
 
 
 def pin_lmstudio(rt, chat_model, utility_model, embedder) -> None:

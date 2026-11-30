@@ -17,7 +17,7 @@ CHAT_MODEL=lm_studio/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive
 | Prefix | Goes to | Endpoint knob |
 |---|---|---|
 | `lm_studio/…` | a local LM Studio server (OpenAI-compatible) | `LMSTUDIO_BASE_URL` (default `http://localhost:1234/v1`) |
-| `gguf/owner/repo` | a local GGUF through llama.cpp | `GGUF_*` |
+| `gguf/owner/repo[:quant]` | a local GGUF through llama.cpp | `GGUF_*` |
 | `ollama/…` | a local Ollama server | `OLLAMA_BASE_URL` (default `http://localhost:11434`) |
 | `openai_compatible/…` | any other OpenAI-compatible server or gateway | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` |
 | `openrouter/…` | hosted OpenRouter | `OPENROUTER_API_KEY` |
@@ -105,7 +105,20 @@ what the daemon loads and reports on the context gauge. The default installer in
 a manual install needs `pip install -e ".[llm]"`.
 
 For another GGUF source, make `CHAT_MODEL` and `UTILITY_MODEL` its `gguf/<Hugging Face repo>` name.
-If its model id is not its Hugging Face repository, set `GGUF_REPO=owner/repository`.
+To pick a quant other than `GGUF_QUANT`, put it after a colon, as llama.cpp's own `-hf` flag does:
+`gguf/owner/repository:Q8_0`. A file whose name carries no quant label is named whole —
+`gguf/owner/repository:model.gguf`. In Settings → Models, choose **GGUF (built-in)**, type or paste
+the repository (its `huggingface.co` address works too), and the box beside it lists the quants that
+repository actually serves. A model split across several `-0000N-of-0000M.gguf` files is not offered:
+it is not one download.
+
+A GGUF that is not on disk yet downloads in the background — from the moment you save it in
+Settings, and again at boot if a restart cut it short. You can watch it under the picker, on the
+switchboard's banner, on her room's boot gate (`mind · language model`), and in `yurios log`. Until
+it has downloaded and loaded once, she answers "her model isn't ready yet" with how far along it is.
+
+`GGUF_REPO` is for an id that cannot name its repository — the `lm_studio/…` fallback below. A
+`gguf/owner/repository` id always downloads from the repository it names.
 
 The same rule decides the fallback an `lm_studio/…` model takes while LM Studio is down: it is
 fetched from `GGUF_REPO`, or else from the id after `lm_studio/`. An id that cannot be a

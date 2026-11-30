@@ -69,9 +69,12 @@ def normalize_model(model: str) -> str:
 
 
 def huggingface_gguf_model(model: str) -> str:
-    """Turn a Hugging Face repository ID into YuriOS's direct-GGUF route."""
-    model = (model or "").strip().removeprefix("gguf/")
-    return f"gguf/{model}" if model else ""
+    """Turn a Hugging Face repository ID — or its page's address, with or
+    without a `:quant` — into YuriOS's direct-GGUF route (SPEC §2.4)."""
+    from yurios.app.providers.gguf import join_model, split_model
+
+    repo, quant = split_model(model)
+    return join_model(repo, quant) if repo else ""
 
 
 #: The model servers a first-run choice can connect through ⇄ the LiteLLM

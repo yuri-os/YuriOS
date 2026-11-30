@@ -560,3 +560,100 @@ def test_preflight_pending_until_the_first_probe_passes(tmp_path, monkeypatch):
     assert gguf.preflight_pending(cfg.chat_model, cfg) is True
     gguf.get_model(cfg.chat_model, cfg)   # real resolve, then the first probe
     assert gguf.preflight_pending(cfg.chat_model, cfg) is False
+
+
+# ---- the id names its quant: gguf/<owner/name>[:<quant>] (SPEC §2.4) ----------
+
+@pytest.mark.parametrize("model, parts", [
+    ("gguf/owner/Model-GGUF", ("owner/Model-GGUF", "")),
+    ("gguf/owner/Model-GGUF:Q8_0", ("owner/Model-GGUF", "Q8_0")),
+    ("gguf/owner/Model-GGUF:model.gguf", ("owner/Model-GGUF", "model.gguf")),
+    # what the browser shows is what gets pasted
+    ("gguf/https://huggingface.co/owner/Model-GGUF", ("owner/Model-GGUF", "")),
+    ("https://huggingface.co/owner/Model-GGUF/tree/main", ("owner/Model-GGUF", "")),
+    ("hf.co/owner/Model-GGUF:IQ4_XS", ("owner/Model-GGUF", "IQ4_XS")),
+])
+def test_a_gguf_id_splits_into_repository_and_quant(model, parts):
+    assert gguf.split_model(model) == parts
+
+
+def test_every_quant_offered_resolves_back_to_its_one_file():
+    """A label is offered only where it names one file; otherwise the file is."""
+    files = ["README.md", "Model-Q4_K_M.gguf", "Model-UD-Q4_K_XL.gguf",
+             "Model.IQ4_XS.gguf", "Model-BF16.gguf", "mmproj-Model-F16.gguf",
+             "Big-Q8_0-00001-of-00002.gguf", "Big-Q8_0-00002-of-00002.gguf",
+             "model.gguf", "a/Model-Q5_K_M.gguf", "b/Model-Q5_K_M.gguf"]
+
+    choices = gguf.quant_choices(files)
+
+    assert choices == ["Q4_K_M", "UD-Q4_K_XL", "IQ4_XS", "BF16", "model.gguf",
+                       "Model-Q5_K_M.gguf"]
+    for choice in choices[:-1]:
+        assert len(gguf._matching(gguf._weights(files), choice)) == 1
+
+
+def _hub(monkeypatch, tmp_path, files):
+    downloaded = {}
+
+    class HfApi:
+        def list_repo_files(self, **kwargs):
+            downloaded["repo"] = kwargs["repo_id"]
+            return files
+
+    def download(**kwargs):
+        downloaded.update(kwargs)
+        return _gguf_file(tmp_path / kwargs["filename"].rsplit("/", 1)[-1])
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(
+        HfApi=HfApi, hf_hub_download=download))
+    return downloaded
+
+
+def test_the_quant_in_the_id_beats_gguf_quant(tmp_path, monkeypatch):
+    downloaded = _hub(monkeypatch, tmp_path, ["M-Q4_K_M.gguf", "M-Q8_0.gguf", "plain.gguf"])
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path), gguf_quant="Q4_K_M")
+
+    gguf.resolve_model_file("gguf/owner/M-GGUF:Q8_0", cfg)
+    assert downloaded["filename"] == "M-Q8_0.gguf"
+    gguf.resolve_model_file("gguf/owner/M-GGUF:plain.gguf", cfg)
+    assert downloaded["filename"] == "plain.gguf"
+    gguf.resolve_model_file("gguf/owner/M-GGUF", cfg)
+    assert downloaded["filename"] == "M-Q4_K_M.gguf"
+
+
+def test_the_repository_in_a_gguf_id_beats_gguf_repo(tmp_path, monkeypatch):
+    """GGUF_REPO overriding the id made every repo picked in the picker not happen."""
+    downloaded = _hub(monkeypatch, tmp_path, ["M-Q4_K_M.gguf"])
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path),
+                 gguf_repo="https://huggingface.co/someone/Else-GGUF")
+
+    gguf.resolve_model_file("gguf/owner/M-GGUF", cfg)
+    assert downloaded["repo_id"] == "owner/M-GGUF"
+    # …and an id that names no repository still takes it, address and all
+    assert gguf.fallback_repo("lm_studio/qwen3.5-9b@q8_0", cfg) == "someone/Else-GGUF"
+
+
+def test_an_unknown_quant_names_the_ones_there_are(tmp_path, monkeypatch):
+    _hub(monkeypatch, tmp_path, ["M-Q4_K_M.gguf", "M-Q8_0.gguf"])
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+
+    with pytest.raises(RuntimeError, match="pick one of: Q4_K_M, Q8_0"):
+        gguf.resolve_model_file("gguf/owner/M-GGUF:Q6_K", cfg)
+
+
+def test_list_quants_refuses_what_is_not_a_repository():
+    with pytest.raises(ValueError, match="not a Hugging Face repository"):
+        gguf.list_quants("just-a-name")
+
+
+def test_yuricore_gguf_offers_both_its_quants_and_downloads_the_one_picked(tmp_path, monkeypatch):
+    """Yuri-OS/YuriCore-9B-GGUF's real file list, as the hub served it on 1 Dec 2026."""
+    files = [".gitattributes", "README.md",
+             "YuriCore-9B-Q4_K_M.gguf", "YuriCore-9B-Q8_0.gguf"]
+    assert gguf.quant_choices(files) == ["Q4_K_M", "Q8_0"]
+
+    downloaded = _hub(monkeypatch, tmp_path, files)
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    gguf.resolve_model_file("gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0", cfg)
+    assert (downloaded["repo_id"], downloaded["filename"]) == (
+        "Yuri-OS/YuriCore-9B-GGUF", "YuriCore-9B-Q8_0.gguf")

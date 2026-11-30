@@ -17,6 +17,7 @@ import argparse
 import logging
 
 from .config import Config
+from .logsetup import configure as configure_logging
 from .main import build_server
 
 
@@ -61,9 +62,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="print the dependency check (yurios.doctor) and exit")
     args = ap.parse_args(argv)
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s: %(message)s")
+    configure_logging()       # redacted, and no per-request URLs (logsetup.py)
     cfg = Config()
     if args.check:
         from yurios.doctor import collect, report

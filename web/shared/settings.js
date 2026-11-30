@@ -69,6 +69,9 @@
   const PROVIDERS = [
     { id: "lmstudio", label: "LM Studio", prefix: "lm_studio/" },
     { id: "ollama", label: "Ollama", prefix: "ollama/" },
+    // in-process llama.cpp: the id is a Hugging Face repo plus the quant
+    // beside it — `gguf/owner/name:Q4_K_M` (SPEC §2.4)
+    { id: "gguf", label: "GGUF (built-in)", prefix: "gguf/" },
     { id: "openai_compatible", label: "OpenAI-compatible", prefix: "openai_compatible/" },
     { id: "openrouter", label: "OpenRouter", prefix: "openrouter/" },
     { id: "custom", label: "Custom", prefix: "" },
@@ -91,6 +94,22 @@
     return m.startsWith(p.prefix) ? m : p.prefix + m;   // don't double a pasted prefix
   }
 
+  // A repository is pasted the way the browser shows it — its page's address —
+  // and the hub wants `owner/name`. Anything else comes back as typed.
+  function hfRepo(text) {
+    const t = (text || "").trim();
+    const page = t.match(/^(?:https?:\/\/)?(?:www\.)?(?:huggingface\.co|hf\.co)\/(.*)$/i);
+    return page ? page[1].split("/").filter(Boolean).slice(0, 2).join("/") : t;
+  }
+
+  // `owner/name[:quant]` → { repo, quant } — llama.cpp's own `-hf` spelling
+  function splitGguf(text) {
+    const t = hfRepo(text);
+    const at = t.indexOf(":");
+    return at < 0 ? { repo: t, quant: "" }
+      : { repo: hfRepo(t.slice(0, at)), quant: t.slice(at + 1).trim() };
+  }
+
   // ---- the browsable model combobox, shared by chat + embedding fields ----
   // The "browse" list is a real dropdown we render ourselves, NOT a native
   // <datalist> — a datalist silently filters its options against whatever is
@@ -106,7 +125,10 @@
   // A local server that says which models it has in memory (`loaded`, from
   // LM Studio's or Ollama's own API) gets those first and marked active, so the
   // one it is running is not a hunt through everything on disk.
-  function attachBrowse(input, getProviderId, hints) {
+  //
+  // `own[provider]` takes browse over entirely, for a provider whose list is not
+  // a list of model ids (GGUF: the quants of the repo typed in the box).
+  function attachBrowse(input, getProviderId, hints, own = {}) {
     const browse = el("button", { type: "button", className: "set-browse", textContent: "browse" });
     const status = el("span", { className: "set-model-status" });
     const list = el("div", { className: "set-model-list", hidden: true });
@@ -169,6 +191,7 @@
     async function browseModels() {
       await runtimeReady;
       const p = getProviderId();
+      if (own[p]) { hide(); clearFix(); own[p](); return; }
       if (hints && hints[p] != null) { status.textContent = hints[p]; hide(); clearFix(); return; }
       if (fetchedFor === p && all.length) {   // already have them — just reopen, full list
         renderList(""); show(); input.focus(); return;
@@ -208,23 +231,132 @@
       sel.append(el("option", { value: p.id, textContent: p.label, selected: p.id === provider }));
     const input = el("input", {
       id, className: "set-input set-model-name", type: "text",
-      value: current ? model : "", autocomplete: "off",
+      value: "", autocomplete: "off",
       placeholder: f.inherited ? `inherit — ${f.inherited}` : "model id (or click browse)",
     });
-    const b = attachBrowse(input, () => sel.value, { custom: "custom: type the full id" });
+    // GGUF only: which file of the repository. The choices are the hub's own
+    // listing of whatever repo is typed, so any repository gets its real quants;
+    // "" leaves it to GGUF_QUANT.
+    const quant = el("select", { className: "set-input set-model-quant",
+      title: "which quant of this repository to download" });
+    const b = attachBrowse(input, () => sel.value, { custom: "custom: type the full id" },
+      { gguf: () => listQuants() });
+    // GGUF only: is the file on this machine yet, and how far along is it?
+    const dl = el("div", { className: "set-model-download", hidden: true });
+    const dlText = el("span", { className: "set-model-download-text" });
+    const dlBar = el("progress", { className: "set-model-download-bar", max: 1, value: 0 });
+    dl.append(dlBar, dlText);
+
+    function fillQuants(names, keep) {
+      quant.replaceChildren(el("option", { value: "", textContent: "default quant" }));
+      const all = keep && !names.includes(keep) ? [keep, ...names] : names;
+      for (const n of all) quant.append(el("option", { value: n, textContent: n }));
+      quant.value = keep || "";
+    }
+    let asked = "";           // the repo the quant list belongs to
+    async function listQuants() {
+      const { repo, quant: typed } = splitGguf(input.value);
+      if (!repo) {
+        b.status.textContent = "type a Hugging Face repo (owner/name or its address) to list its quants";
+        return;
+      }
+      input.value = repo;     // a pasted address or `:quant` settles into the two boxes
+      const keep = typed || quant.value;
+      asked = repo;
+      b.status.textContent = `asking Hugging Face what ${repo} serves…`;
+      try {
+        await runtimeReady;
+        const r = await fetch(apiPath("/api/models/gguf?repo=" + encodeURIComponent(repo)));
+        const data = await r.json();
+        if (asked !== repo) return;               // a newer repo was typed meanwhile
+        const names = data.quants || [];
+        fillQuants(names, keep);
+        b.status.textContent = data.error
+          || `${names.length} quant${names.length === 1 ? "" : "s"} in ${data.repo || repo}`;
+        if (names.length && !keep) quant.focus();
+        watchDownload();
+      } catch (e) {
+        b.status.textContent = "couldn't list its quants: " + e;
+      }
+    }
+    // leaving the repo box is asking "what's in it?" — no browse click needed
+    input.addEventListener("change", () => {
+      if (sel.value === "gguf" && splitGguf(input.value).repo !== asked) listQuants();
+    });
+
+    // While a download runs, the row polls its status once a second — the same
+    // trade /api/boot makes: this page has no event stream of its own to listen on.
+    let watching = null;
+    const ACTIVE = new Set(["starting", "downloading", "checking"]);
+    function savedId() {
+      if (sel.value !== "gguf" || !input.value.trim()) return "";
+      const { repo, quant: typed } = splitGguf(input.value.trim().replace(/^gguf\//, ""));
+      const q = quant.value || typed;
+      return joinModel("gguf", q ? `${repo}:${q}` : repo);
+    }
+    function paint(snap) {
+      dl.hidden = false;
+      dl.dataset.state = snap.state;
+      dlText.textContent = snap.state === "missing"
+        ? "not downloaded yet — saving starts the download"
+        : snap.state === "downloaded" ? "downloaded" : snap.detail;
+      const sized = snap.state === "downloading" && snap.total_bytes > 0;
+      dlBar.hidden = !(sized || snap.state === "starting" || snap.state === "checking");
+      if (sized) dlBar.value = snap.done_bytes / snap.total_bytes;
+      else dlBar.removeAttribute("value");        // indeterminate while it can't say
+    }
+    async function watchDownload(model = savedId()) {
+      clearTimeout(watching);
+      if (!model) { dl.hidden = true; return; }
+      try {
+        await runtimeReady;
+        const r = await fetch(apiPath("/api/models/gguf/download?model=" + encodeURIComponent(model)));
+        const snap = await r.json();
+        if (model !== savedId()) return;            // the row moved on meanwhile
+        paint(snap);
+        if (ACTIVE.has(snap.state)) watching = setTimeout(() => watchDownload(model), 1000);
+      } catch (_) { /* the server is restarting; the next save or load asks again */ }
+    }
+    // a different quant is a different file: say whether that one is here
+    quant.addEventListener("change", () => watchDownload());
+    document.addEventListener("yurios:settings-saved", (e) => {
+      const mine = savedId();
+      if (mine && (e.detail?.downloads || []).some((d) => d.model === mine)) watchDownload(mine);
+    });
+
+    function show(providerId, rest) {
+      sel.value = providerId;
+      quant.hidden = providerId !== "gguf";
+      if (providerId === "gguf") {
+        const parts = splitGguf(rest);
+        input.value = parts.repo;
+        fillQuants([], parts.quant);
+      } else {
+        input.value = rest;
+        fillQuants([], "");
+      }
+      asked = "";
+      dl.hidden = true;
+      clearTimeout(watching);
+      if (providerId === "gguf" && rest) watchDownload();
+    }
+    show(provider, current ? model : "");
+
     // a model id belongs to its provider: a new provider starts on an empty
     // box, and the stale list (and key) for the old one goes with it
-    sel.addEventListener("change", () => { input.value = ""; b.hide(); b.clearFix(); });
+    sel.addEventListener("change", () => { show(sel.value, ""); b.hide(); b.clearFix(); b.status.textContent = ""; });
     const combo = el("div", { className: "set-model" },
-      el("div", { className: "set-model-row" }, sel, input, b.browse), b.list, b.fix);
+      el("div", { className: "set-model-row" }, sel, input, quant, b.browse), b.list, dl, b.fix);
     document.addEventListener("mousedown", (e) => { if (!combo.contains(e.target)) b.hide(); });
     return {
       node: combo, status: b.status,
-      read: () => (input.value.trim() ? joinModel(sel.value, input.value) : ""),
+      read: () => {
+        if (!input.value.trim()) return "";
+        return sel.value === "gguf" ? savedId() : joinModel(sel.value, input.value);
+      },
       write: (value) => {
         const parts = splitModel(String(value ?? ""));
-        sel.value = parts.provider;
-        input.value = parts.model;
+        show(parts.provider, parts.model);
         b.hide();
       },
     };
@@ -705,6 +837,9 @@
     });
     const res = await r.json();
     if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
+    // a GGUF saved just now has started downloading (SPEC §2.4): its picker
+    // row is listening, wherever this save came from
+    document.dispatchEvent(new CustomEvent("yurios:settings-saved", { detail: res }));
     return res;
   }
 

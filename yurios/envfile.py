@@ -437,8 +437,8 @@ RELEVANT: dict[str, dict[str, list[str]]] = {
 #: Every other knob is documented there — tests/test_envfile.py holds that — and
 #: this only fills a blank, so a line that gains a comment there wins.
 HELP: dict[str, str] = {
-    "GGUF_REPO": "Hugging Face repo to download a gguf/… model from when its id "
-                 "can't name one — blank derives it from the id",
+    "GGUF_REPO": "Hugging Face repo for a model id that can't name one (an lm_studio/… "
+                 "fallback) — a gguf/owner/name id always uses its own",
     "SELFIE_LOCAL_MODEL": "path to the .safetensors checkpoint — SDXL (Illustrious "
                           "family), a Krea 2 export or an Anima one",
     "MIND_TOOL_COOLDOWN_S": "per-hand overrides of the repeat cooldown, "

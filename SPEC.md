@@ -531,6 +531,35 @@ that is LM Studio's own is no repository: on 28 Nov a boot that found LM Studio 
 the fallback as `qwen3.5-9b-yurillm-v4-tools@q8_0`, and every call she made until a restart
 failed on the repo name, not the server.
 
+**A GGUF id names its repository and its quant.** The direct route's id is
+`gguf/<owner/name>[:<quant>]` — llama.cpp's own `-hf owner/name:quant` spelling — where the quant is
+a label (`Q4_K_M`, `IQ4_XS`, `UD-Q4_K_XL`) or, for a file whose name carries none, the file's name
+ending `.gguf`. An id with no quant **MUST** fetch `GGUF_QUANT`; an id with one **MUST** fetch that
+file and no other, and a quant that matches no single file **MUST** fail naming the ones there are.
+An id that names an `owner/name` repository **MUST** download from it: `GGUF_REPO` serves only an id
+that cannot name one (the fallback above), because a setting elsewhere that overrode the id would make
+every repository picked in the model picker silently not happen. Where a repository is entered, its
+`huggingface.co` page address **MUST** be read as the `owner/name` it shows. The settings picker
+**MUST** offer GGUF as a provider of its own, with the repository's quants beside it, read from the
+hub's file listing of whatever repository is typed (`GET /api/models/gguf`) — never a fixed list —
+each offered quant naming exactly one file. On 30 Nov 2026 the picker had no GGUF entry: a GGUF
+chosen as Custom was saved without its `gguf/` prefix, LiteLLM routed it to OpenRouter, and every
+turn and tick failed on "not a valid model ID", with the quant a text box in a folded section.
+
+**A GGUF is fetched where someone can watch.** A `gguf/` model that is not on disk **MUST** be
+downloaded in the background — started when a character boots on it, and when it is saved in the
+settings picker (download only: the running process may still be on another model until the
+restart) — one fetch per file however many characters share it. Its progress (file, bytes of total,
+rate, time left) **MUST** be on the character's boot line (`mind · language model`, which the enter
+gate waits on), under the picker's GGUF row, on the switchboard while it runs
+(`GET /api/models/gguf/downloads`), and in the log at each tenth. After the download, boot loads it
+once — the one-time preflight — so the line reads ready only when she can answer. A turn or tick that
+needs the model meanwhile **MUST** fail at once with that progress (`ModelNotReady`), not queue behind
+the transfer; the mind logs it as a wait, without a traceback. A failed fetch says why, rests
+60 s, and the next caller starts it again. On 1 Dec 2026 a restart onto
+`gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M` said she was ready, then pulled 5.8 GB inside her first mind
+tick with nothing on any page and nothing in the log.
+
 **A GGUF is read before it is run.** The direct GGUF route (`gguf/<repo>`, and the fallback an
 `lm_studio/` model takes while its server is away) loads whatever file the repository serves. In
 November 2026 five Hugging Face repositories served GGUFs that loaded and chatted normally while
@@ -2018,6 +2047,14 @@ Pixi shader generation. Downloaded Live2D scripts **MUST** match reviewed SHA-25
 hashes before replacement and in browser SRI checks. The default embedder and forge
 companion models **MUST** use immutable Hugging Face revisions; changing a bundled
 revision or runtime hash requires review and validation.
+
+### §11.7 — The log carries no secret
+
+`.yurios/yurios.log` is a plain file kept for weeks and pasted into bug reports, so a line in it
+**MUST NOT** carry a credential. The server's root handler **MUST** redact anything shaped like a
+Telegram bot token, message and traceback alike (`world/logsetup.py`), and `httpx` / `httpcore`
+**MUST** log at WARNING, not their per-request INFO lines: the Bot API puts the token in the URL path,
+and on 1 Dec 2026 the log held it 404 times, once per long poll.
 
 ## §12 — Omissions → superseded by §26
 

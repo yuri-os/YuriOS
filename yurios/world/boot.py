@@ -104,6 +104,21 @@ class BootBoard:
         log.info("boot: %s%s…%s", self._who, label,
                  f" ({detail})" if detail else "")
 
+    def progress(self, key: str, detail: str) -> None:
+        """A loading service's detail moved on — a download's bytes, say.
+
+        Silent: the log hears a long step at its milestones from whoever owns
+        it, not once a second from every character's board. The first call
+        starts the clock, as `start` would."""
+        with self._lock:
+            s = self._svc[key]
+            if s["state"] in _DONE_STATES:
+                return
+            if s["state"] != LOADING:
+                s["state"] = LOADING
+                s["_start"] = self._clock()
+            s["detail"] = detail
+
     def done(self, key: str, *, state: str = READY, detail: str = "") -> None:
         with self._lock:
             s = self._svc[key]

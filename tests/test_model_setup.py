@@ -1138,3 +1138,15 @@ def test_configure_validates_with_the_same_probe_as_doctor(cfg, monkeypatch):
     assert validate_model(keyed, "openai/gpt-5.2").ok
     no_key = validate_model(keyed, "vendor/model")
     assert not no_key.ok and "OPENROUTER_API_KEY" in no_key.detail
+
+
+@pytest.mark.parametrize("typed, model", [
+    ("owner/Some-GGUF", "gguf/owner/Some-GGUF"),
+    ("gguf/owner/Some-GGUF:Q8_0", "gguf/owner/Some-GGUF:Q8_0"),
+    ("https://huggingface.co/owner/Some-GGUF", "gguf/owner/Some-GGUF"),
+    ("", ""),
+])
+def test_a_gguf_choice_is_the_repository_id_whatever_was_pasted(typed, model):
+    from yurios.models import huggingface_gguf_model
+
+    assert huggingface_gguf_model(typed) == model

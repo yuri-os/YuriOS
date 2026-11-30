@@ -36,6 +36,7 @@ import random
 from typing import Awaitable, Callable
 
 from yurios.app.conversation import drawn
+from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
 from yurios.world.avatar.controller import VrmController
 from yurios.world.brain_protocol import AutonomousBrain
@@ -730,6 +731,11 @@ class MindLoop:
                 self.considered, self.last_mused = considered, mused
                 acted = {"what": self._describe(chosen),
                          "result": f"yielded: {WAITS_FOR_CHAT}"}
+            except ModelNotReady as e:
+                # her weights are still on their way (SPEC §2.4): a wait with a
+                # progress line, said once a tick — not a traceback every tick
+                log.info("ACT waiting: %s", e)
+                acted = {"what": "error", "result": f"waiting: {e}"}
             except Exception as e:  # noqa: BLE001 — a failed act never kills the loop
                 log.exception("ACT failed")
                 acted = {"what": "error", "result": f"error: {e}"}

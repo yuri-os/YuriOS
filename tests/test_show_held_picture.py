@@ -200,7 +200,7 @@ async def test_the_prompt_lists_every_picture_not_yet_sent(cfg, seeded_vault):
     block = await rig.mind.brain._pictures_block()
     assert block.startswith("## PICTURES YOU HAVEN'T SENT")
     assert "`show_held_picture` with its `picture_id`" in block
-    assert ("- [cb7ec091] selfie, 2026-10-06 02:10 — floor below the window, "
+    assert ("- [cb7ec091] selfie, 2026-10-06 02:10, 30 days left — floor below the window, "
             f"hands reaching up (goal [{held.id}] is holding it too)") in block
     assert "0wn3r000" not in block, "the owner's own render is not hers to send"
 

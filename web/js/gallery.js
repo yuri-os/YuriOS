@@ -19,6 +19,10 @@
  *      no record of which settings ever took a good photograph. Clicking the
  *      score she already has takes it back off.
  *
+ * And it says where each picture went (SPEC §18.2a): sent in the chat, seen
+ * here, or still on her list of pictures not yet sent — with the days it has
+ * left there, and a "They've seen this" button that takes it off.
+ *
  * The rating console is folded away by default, and opens for the whole grid
  * from one switch in the head. Ten buttons bolted under every picture is a
  * scoring form you have to look past to see the photograph, and most of the
@@ -113,6 +117,27 @@
   const verdict = (shot) => Number.isInteger(shot.score)
     ? `<b>${shot.score}</b>/10` : 'not rated';
 
+  // Where the picture went. Always rendered, so a repaint has a node to
+  // replace; an empty one (an old shot sent before this was recorded, or one
+  // whose days ran out) takes no room.
+  function delivery(shot) {
+    let inner = '';
+    if (Number.isInteger(shot.unsent_days_left)) {
+      const days = shot.unsent_days_left;
+      inner = `<span>not sent yet · ${days} day${days === 1 ? '' : 's'} ` +
+        `left on her list</span><button class="gl-seen" data-seen="1"` +
+        ` title="take it off her list of pictures not yet sent">` +
+        `They've seen this</button>`;
+    } else if (shot.seen_by === 'chat') {
+      inner = `<span>sent in chat${shot.seen_at ? ` · ${esc(stamp(shot.seen_at))}` : ''}</span>`;
+    } else if (shot.seen_by) {
+      inner = `<span>seen${shot.seen_at ? ` · ${esc(stamp(shot.seen_at))}` : ''}</span>` +
+        `<button class="gl-seen" data-seen="0" title="put it back on her list">` +
+        `undo</button>`;
+    }
+    return `<p class="gl-sent">${inner}</p>`;
+  }
+
   function tile(shot) {
     const url = httpPath(shot.url);
     const caption = shot.caption || 'untitled';
@@ -125,7 +150,7 @@
       `<img loading="lazy" decoding="async" src="${esc(url)}"` +
       ` alt="${esc(caption)}"></a>` +
       `<figcaption><p class="gl-caption">${esc(caption)}</p>` +
-      `<p class="gl-meta">${esc(meta)}</p>` +
+      `<p class="gl-meta">${esc(meta)}</p>` + delivery(shot) +
       `<div class="gl-rate" role="group" aria-label="rate this picture out of ten">` +
       `<span class="gl-verdict${none}">${verdict(shot)}</span>` +
       `<span class="gl-pips">${pips(shot)}</span></div></figcaption></figure>`;
@@ -256,6 +281,38 @@
     }
   }
 
+  // ------------------------------------------------------- they've seen it
+  //
+  // Not optimistic, unlike a score: whether it is still on her list, and for
+  // how many days, is the server's answer to give.
+  function repaintDelivery(shot) {
+    const line = figureFor(shot.name)?.querySelector('.gl-sent');
+    if (line) line.outerHTML = delivery(shot);
+  }
+
+  function applySeen(shot, seen) {
+    shot.seen_by = seen.seen ? seen.by ?? null : null;
+    shot.seen_at = seen.seen ? seen.at ?? null : null;
+    shot.unsent_days_left = Number.isInteger(seen.days_left) ? seen.days_left : null;
+    repaintDelivery(shot);
+  }
+
+  async function markSeen(name, seen) {
+    const shot = state.items.find((item) => item.name === name);
+    if (!shot) return;
+    try {
+      const data = await request('/api/gallery/seen', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, seen }),
+      });
+      applySeen(shot, data.seen || {});
+    } catch (error) {
+      figureFor(name)?.querySelector('.gl-sent')
+        ?.insertAdjacentHTML('beforeend',
+          `<span class="gl-error">${esc(error.message || 'that didn\'t save')}</span>`);
+    }
+  }
+
   panel.addEventListener('click', (event) => {
     // A class flip, not a re-render: re-painting the grid to open a row would
     // put every <img> in it back through the loader.
@@ -272,6 +329,12 @@
     if (step) {
       const next = state.page + Number(step.dataset.step);
       if (next >= 0) load(next);
+      return;
+    }
+    const mark = event.target.closest('.gl-seen');
+    if (mark) {
+      const figure = mark.closest('.gl-shot');
+      if (figure) markSeen(figure.dataset.name, mark.dataset.seen === '1');
       return;
     }
     const pip = event.target.closest('.gl-pip');
@@ -296,7 +359,11 @@
   window.addEventListener('world-ev', (event) => {
     if (panel.hidden) return;
     const detail = event.detail || {};
-    if (detail.type === 'gallery' && detail.image) {
+    if (detail.type === 'gallery' && detail.image && detail.action === 'seen') {
+      // sent in a chat, or marked seen in another room (or this one's echo)
+      const shot = state.items.find((item) => item.name === detail.image);
+      if (shot) applySeen(shot, detail);
+    } else if (detail.type === 'gallery' && detail.image) {
       // a score set in another open room — including this one's own echo,
       // which is why applying it is idempotent rather than a toggle
       const shot = state.items.find((item) => item.name === detail.image);

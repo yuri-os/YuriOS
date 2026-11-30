@@ -54,7 +54,7 @@ from yurios.app.conversation import (INTERNAL_FIELDS, ConversationLog, swipeable
 from yurios.app.corpus import CorpusLogger, UnratableLine
 from ..kernel.clock import Clock
 from .config import Config
-from . import raw_assets, runtime
+from . import gallery, raw_assets, runtime
 from .context import ContextMeter
 from ..kernel.hub import EventHub
 from .inbox import Inbox
@@ -240,6 +240,11 @@ class Runtime:
         # line, and keeping two files in step was a bug waiting to happen.
         self.chatlog = ConversationLog(cfg.vault_dir)
         self.transcript: list[dict] = self.chatlog.tail(RING_SIZE)
+        # Her list of pictures not yet sent, as the gallery's tiles show it
+        # (§18.2a). Its own reader beside the brain's: both follow the same
+        # files from where they last stopped, and building one reads nothing.
+        self.unsent = gallery.Unsent(cfg.selfie_dir, self.chatlog.path,
+                                     now=self.clock.now)
         # …and the corpus her replies are filed in, for the one thing a room
         # writes there: what you thought of a reply (SPEC §37). The brain keeps
         # its own handle for the turns; both only ever append.
@@ -596,6 +601,16 @@ class Runtime:
             # before the publish: the notification channel and an open page both
             # react to the event, and both want a badge that already exists.
             self.inbox.add(entry)
+        if image_url and role != "user":
+            # One of her pictures reached the chat: say so where nothing trims
+            # it (§18.2a). The log above keeps only its newest lines, and a
+            # delivery it forgets would put the picture back on her list. Before
+            # the publish, so a gallery that reloads on the message sees it.
+            sent = gallery.note_sent(self.cfg.selfie_dir, image_url,
+                                     now=self.clock.now())
+            if sent is not None:
+                self.hub.publish("gallery", {"action": "seen", "seen": True,
+                                             "days_left": None, **sent})
         self.hub.publish("message", entry)
         if settles is not None:
             her = self.chatlog.line(settles["id"])

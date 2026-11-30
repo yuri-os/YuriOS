@@ -306,3 +306,72 @@ describe('the one bus', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('where each picture went (SPEC §18.2a)', () => {
+  const line = (panel, index = 0) => tiles(panel)[index].querySelector('.gl-sent');
+
+  it('says sent, seen, or how long it waits on her list', async () => {
+    const panel = await room(fine(shelf([
+      shot('a.png', { unsent_days_left: 1 }),
+      shot('b.png', { seen_by: 'chat', seen_at: '2026-08-25T07:37:13+00:00' }),
+      shot('c.png', { seen_by: 'user', seen_at: '2026-10-05T18:51:04+00:00' }),
+      shot('d.png'),
+    ])));
+    await open();
+    expect(line(panel, 0).textContent).toContain('1 day left on her list');
+    expect(line(panel, 0).querySelector('.gl-seen').textContent).toBe("They've seen this");
+    expect(line(panel, 1).textContent).toMatch(/^sent in chat · /);
+    expect(line(panel, 1).querySelector('button')).toBe(null);
+    expect(line(panel, 2).textContent).toMatch(/^seen · .*undo$/);
+    expect(line(panel, 3).textContent).toBe('');
+  });
+
+  it("takes it off her list with the server's answer, and undoes it", async () => {
+    const panel = await room(async (url, init) => {
+      if (url === '/api/gallery/seen') {
+        const { seen } = JSON.parse(init.body);
+        return ok({ seen: seen
+          ? { image: 'a.png', seen: true, by: 'user', at: '2026-11-30T00:00:00+00:00', days_left: null }
+          : { image: 'a.png', seen: false, by: null, at: null, days_left: 12 } });
+      }
+      return ok(shelf([shot('a.png', { unsent_days_left: 12 })]));
+    });
+    await open();
+
+    line(panel).querySelector('.gl-seen').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls[1]).toMatchObject({ url: '/api/gallery/seen', method: 'POST',
+                                     body: { name: 'a.png', seen: true } });
+    expect(line(panel).textContent).toMatch(/^seen · /);
+
+    line(panel).querySelector('.gl-seen').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls[2].body).toEqual({ name: 'a.png', seen: false });
+    expect(line(panel).textContent).toContain('12 days left on her list');
+    expect(calls).toHaveLength(3);               // no reload of the grid
+  });
+
+  it('says so when the mark did not save, and keeps the button', async () => {
+    const panel = await room(async (url) => url === '/api/gallery/seen'
+      ? { ok: false, text: async () => 'no such picture on the shelf' }
+      : ok(shelf([shot('a.png', { unsent_days_left: 3 })])));
+    await open();
+    line(panel).querySelector('.gl-seen').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(line(panel).querySelector('.gl-error').textContent)
+      .toBe('no such picture on the shelf');
+    expect(line(panel).querySelector('.gl-seen')).not.toBe(null);
+  });
+
+  it('follows a delivery or a mark from the bus without touching the score', async () => {
+    const panel = await room(fine(shelf([shot('a.png', { unsent_days_left: 5, score: 7 })])));
+    await open();
+    window.dispatchEvent(new CustomEvent('world-ev', {
+      detail: { type: 'gallery', action: 'seen', image: 'a.png', seen: true,
+                by: 'chat', at: '2026-11-30T00:00:00+00:00', days_left: null },
+    }));
+    expect(line(panel).textContent).toMatch(/^sent in chat/);
+    expect(panel.querySelector('.gl-verdict').textContent).toBe('7/10');
+    expect(calls).toHaveLength(1);
+  });
+});

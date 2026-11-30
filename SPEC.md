@@ -1282,6 +1282,13 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   that thing was made. It is the camera's missing feedback loop — backend, checkpoint, sampler and
   library rows are a dozen knobs with no record of which ones ever took a good photograph, and a
   score beside the seed makes that a question the ledger can answer.
+
+  Each picture also says **where it went** (§18.2a): "sent in chat" or "seen", with the date, from
+  `seen.jsonl`; or, while it is on her list of pictures not yet sent, the days it has left there
+  and a **They've seen this** button (`POST /api/gallery/seen {name, seen}`) that takes it off.
+  "Seen" carries an undo (`seen: false`), which puts it back for whatever days it has left. The
+  answer — on the list or not, and for how long — is the server's, so the button waits for it
+  rather than guessing, and the change is published on the bus for every open room.
 - §7.6a **One card, one pipeline** (normative). A host runs every character in one process
   against one GPU, and each of them builds a camera of its own — so the card, not the character,
   owns what is resident on it. A local backend **MUST** be shared by every character that asked
@@ -2299,6 +2306,20 @@ them is precisely the always-interrupting-assistant failure.
   `gallery.mark_seen` appends to `seen.jsonl` beside the ratings, append-only and refusing a name
   not on the shelf, and the list leaves out every picture named there. Most of what was stranded
   before the list existed had been looked at in the gallery all along.
+
+  The conversation log is not a history — it keeps its newest `MAX_ENTRIES` lines (§2.6) — so it
+  **MUST NOT** be the only record that a picture was sent. Every line `post_message` draws with one
+  of her pictures **MUST** also append `{image, by: "chat", at}` to `seen.jsonl`
+  (`gallery.note_sent`), which nothing trims, and publish it as a `gallery` event (`action:
+  "seen"`); the list still reads the log, for what was sent before that record existed. A `seen:
+  false` line is the owner taking their own mark back and **MUST NOT** clear a `chat` one. Live,
+  30 Nov: a log compacted to 22 Sep had put 23 pictures she sent in August and September back on
+  her list, each one told to her as never shown. And no picture stays on the list forever: one
+  leaves it `UNSENT_TTL_DAYS` (30) after it was made, by the runtime's clock, and each line says
+  how many days it has left (`N days left`, 1 on its last day). It stays in the gallery; only her
+  list lets go of it, and `picture_id` refuses it from then on. The bound is also what makes the
+  log's trimming harmless for anything sent before the record: what the log forgets is, on any but
+  the chattiest install, already past its days — so no migration is needed or run.
 - §18.2b **A message she decided to send is hers to word, and still Gate 2's to time.** Every goal
   step is offered `tell_them {"text": …}`, hands or none. It is not a hand — nothing runs, no tool
   server is asked, and §26's switches and call cap do not apply — it files a `reach_out` goal under

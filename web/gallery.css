@@ -76,6 +76,22 @@
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 
+/* ----------------------------------------------------- where the shot went */
+/* Sent, seen, or still on her list (§18.2a). Empty for an old shot nobody
+   recorded, and then it takes no room at all. */
+.gl-sent{
+  display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:5px;
+  color:var(--dim); font:8px var(--font-mono); letter-spacing:.12em;
+  text-transform:uppercase;
+}
+.gl-sent:empty{ display:none; }
+.gl-seen{
+  padding:2px 6px; border:1px solid var(--rule); background:transparent;
+  color:var(--soft); cursor:pointer; font:8px var(--font-mono);
+  letter-spacing:.08em; text-transform:none;
+}
+.gl-seen:hover{ border-color:var(--acid-dark); color:var(--ink); }
+
 /* ---------------------------------------------------- the score out of ten */
 /* Folded by default (js/gallery.js): ten buttons under every tile is a scoring
    form you have to look past to see the photograph. What survives the fold is

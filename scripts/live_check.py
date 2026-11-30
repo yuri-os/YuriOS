@@ -58,6 +58,7 @@ from yurios.app.conversation import ConversationLog          # noqa: E402
 from yurios.characters.creator import create_character, template_draft  # noqa: E402
 from yurios.characters.registry import CharacterRegistry      # noqa: E402
 from yurios.kernel.clock import Clock                         # noqa: E402
+from yurios.world import gallery                              # noqa: E402
 from yurios.world.config import Config                        # noqa: E402
 from yurios.world.host.hosting import config_for_character    # noqa: E402
 from yurios.world.main import Runtime                         # noqa: E402
@@ -389,6 +390,14 @@ async def scenario_picture(rig: Rig) -> str:
          "the entry carries no selfie_id — nothing joins it back to the render")
     want(rig.rt.mind.goals.get(goal.id).meta.get("offered"),
          "the goal that made it does not say where it went")
+    # …and on the record nothing trims (§18.2a): the conversation log keeps
+    # its newest lines only, and a delivery it forgets would put the picture
+    # back on her list of pictures not yet sent.
+    mark = gallery.seen_marks(rig.rt.cfg.selfie_dir).get(Path(shot).name, {})
+    want(mark.get("by") == "chat",
+         f"the chat carried {shot!r} and seen.jsonl does not say so ({mark!r})")
+    want(all(s["url"] != shot for s in rig.rt.unsent.pictures()),
+         "the picture is in the chat and still on her list of ones not yet sent")
 
     # …and her words about it. On a SPEAK the picture goes first and bare, on
     # purpose, so the line she says over it is true by the time she says it —

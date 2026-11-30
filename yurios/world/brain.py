@@ -312,7 +312,9 @@ class ToolBrain(BrainAdapter):
         "nothing to take again. To show one, call `{hand}` with its "
         "`picture_id` (the id in brackets) and it appears in the chat as you "
         "answer. Whether and when is yours to decide. Until that call answers "
-        "`shown`, none of these has reached {user}, whatever your notes say.")
+        "`shown`, none of these has reached {user}, whatever your notes say. "
+        "Each line says how many days it has left here; when they run out it "
+        "leaves this list and stays in your gallery.")
 
     def _unsent(self) -> Optional[Unsent]:
         """Her shelf's unsent reader, built on first use: `cfg.selfie_dir` is
@@ -322,7 +324,8 @@ class ToolBrain(BrainAdapter):
             if shelf is None:
                 return None
             chatlog = getattr(self.state.sessions, "log", None)
-            self._unsent_shelf = Unsent(shelf, getattr(chatlog, "path", None))
+            self._unsent_shelf = Unsent(shelf, getattr(chatlog, "path", None),
+                                        now=self.guard.clock.now)
         return self._unsent_shelf
 
     async def _pictures_block(self) -> str:
@@ -348,7 +351,9 @@ class ToolBrain(BrainAdapter):
             return ""
         lines = []
         for shot in shots:
-            line = f"- [{shot['ref']}] {shot['kind']}, {shot['when']}"
+            days = shot["days_left"]
+            line = (f"- [{shot['ref']}] {shot['kind']}, {shot['when']}, "
+                    f"{days} day{'' if days == 1 else 's'} left")
             if shot["caption"]:
                 line += f" — {shot['caption']}"
             if shot["url"] in held:

@@ -184,10 +184,14 @@ async def test_cancelling_while_waiting_for_quiet_reopens_the_gate(cfg, clock, f
                     quiet=never_quiet.wait)
     lab.start({"id": "waiting", "status": "started",
                "_client_id": "browser-1"})
-    for _ in range(50):
-        if lab.parker.gate.closed:
-            break
-        await asyncio.sleep(0)
+    # The gate closes after two `asyncio.to_thread` hops (`_ready`, then the
+    # parker's checks). `sleep(0)` yields the loop but does not wait for the
+    # thread pool, so a count of loop turns raced the threads and lost on a
+    # loaded machine. Wait on the condition itself, under a real deadline.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    while not lab.parker.gate.closed and loop.time() < deadline:
+        await asyncio.sleep(0.005)
     assert lab.parker.gate.closed
     assert await lab.cancel([], client_id="browser-1") == ["waiting"]
     assert not lab.parker.gate.closed

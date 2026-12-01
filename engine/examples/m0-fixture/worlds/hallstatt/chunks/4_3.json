@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "chunk": [4,3],
+  "buildings": [
+    {"id":"b4-3-0","points":[31.51,-97.83,33.13,-95.01,39.59,-98.64,37.97,-101.45],"height":5,"levels":1,"kind":"shed","roof":"gabled","base":508.95,"entrance":1},
+    {"id":"b4-3-1","points":[9.71,-55.97,18.6,-58.39,16.98,-64.43,8.1,-61.61],"height":16,"levels":5,"kind":"apartments","colour":"#efdbba","roof":"flat","shared":[0],"base":511.36,"entrance":3},
+    {"id":"b4-3-2","points":[28.28,-56.38,28.69,-58.39,27.07,-60,25.05,-60.4,26.67,-54.77],"height":11,"levels":4,"kind":"house","colour":"#efdbba","roof":"flat","shared":[3],"base":510.74,"entrance":4},
+    {"id":"b4-3-3","points":[28.69,-46.32,26.67,-54.77,22.23,-68.45,12.54,-65.63,18.19,-43.5],"height":20,"levels":7,"kind":"religious","colour":"#efdbba","roof":"flat","base":510.82,"name":"Evangelische Kirche Hallstatt","entrance":2},
+    {"id":"b4-3-4","points":[18.6,-58.39,9.71,-55.97,11.73,-49.94,20.21,-52.35],"height":16,"levels":5,"kind":"religious","colour":"#efdbba","roof":"hipped","shared":[0,2],"base":511.22,"name":"Evangelische Kirche Hallstatt","entrance":1},
+    {"id":"b4-3-5","points":[39.99,-49.13,51.29,-52.35,50.49,-54.77,39.59,-51.15],"height":5,"levels":1,"kind":"shed","roof":"gabled","base":509.12,"entrance":2},
+    {"id":"b4-3-6","points":[51.7,-48.73,50.89,-51.15,40.4,-48.33,40.8,-45.91],"height":5,"levels":1,"kind":"shed","roof":"gabled","base":509.6,"entrance":2},
+    {"id":"b4-3-7","points":[13.35,-43.9,21.82,-46.32,20.21,-52.35,11.73,-49.94],"height":16,"levels":5,"kind":"apartments","colour":"#efdbba","roof":"flat","shared":[2],"base":511.18,"entrance":3},
+    {"id":"b4-3-8","points":[14.96,-35.85,18.19,-16.13,38.78,-19.75,35.55,-39.07],"height":11,"levels":4,"kind":"apartments","roof":"flat","base":511.33,"name":"Grüner Baum","entrance":0},
+    {"id":"b4-3-9","points":[16.17,-12.91,16.58,-2.45,41.61,-3.25,41.2,-14.12],"height":11,"levels":4,"kind":"apartments","roof":"flat","shared":[1],"base":511.63,"name":"Gasthof Simony B&B","entrance":0},
+    {"id":"b4-3-10","points":[16.17,-2.45,16.17,8.82,44.03,8.02,43.62,-3.25],"height":11,"levels":4,"kind":"apartments","roof":"flat","shared":[1,3],"base":511.4,"entrance":0},
+    {"id":"b4-3-11","points":[51.29,13.25,62.6,14.05,62.6,9.63,51.7,8.82],"height":5,"levels":1,"kind":"house","roof":"gabled","base":508.98,"entrance":0}
+  ],
+  "roads": [
+    {"id":"r4-3-0","kind":"service","points":[12,-84.43,19.4,-92.2],"width":5},
+    {"id":"r4-3-1","kind":"path","points":[12,-37.04,29.09,-41.49,44.84,-62.41,41.61,-72.88,33.53,-74.49,13.75,-69.26,12,-69.51],"width":1.5,"unpaved":true},
+    {"id":"r4-3-2","kind":"footway","points":[19.4,-92.2,25.05,-91.79,33.53,-93.4,42.82,-99.44],"width":2,"unpaved":true},
+    {"id":"r4-3-3","kind":"footway","points":[12,-71.73,44.43,-84.55,47.26,-75.29,41.61,-72.88],"width":2,"unpaved":true},
+    {"id":"r4-3-4","kind":"minor","points":[14.41,12,14.96,5.2,14.96,-12.91,12.94,-27.8,12,-31.25],"width":5.5},
+    {"id":"r4-3-5","kind":"service","points":[19.4,-92.2,12,-112.55],"width":5}
+  ],
+  "water": [
+    {"id":"w4-3-0","kind":"lake","points":[20.22,-116,22.23,-113.53,24.25,-114.73,27.48,-109.5,25.46,-108.29,31.51,-97.83,37.97,-101.45,42.41,-95.42,48.87,-73.28,44.03,-71.67,52.1,-48.73,48.47,-47.12,49.28,-42.29,58.56,-43.5,61.79,-21.36,57.35,-20.56,60.98,-18.95,60.98,-16.13,67.85,-16.13,68.65,6.81,62.19,7.21,61.82,12,140,12,140,-116],"level":508}
+  ],
+  "waterways": [
+    {"id":"s4-3-0","kind":"stream","points":[12,-73.87,13.04,-74.29,15.69,-75.34,18.34,-76.4,20.99,-77.46,23.64,-78.51,26.29,-79.57,28.94,-80.63,31.59,-81.68,34.24,-82.74,36.89,-83.79,39.54,-84.85,42.19,-85.91,44.84,-86.96],"heights":[510.14,510.05,509.85,509.72,509.68,509.66,509.64,509.57,509.43,509.18,508.9,508.62,508.36,508.2],"width":2}
+  ],
+  "points": [
+    {"kind":"christian","at":[19,-55.97],"name":"Evangelische Kirche Hallstatt"},
+    {"kind":"hotel","at":[29.09,-8.08],"name":"Gasthof Simony B&B"},
+    {"kind":"hotel","at":[26.67,-27.8],"name":"Grüner Baum"},
+    {"kind":"ferry_terminal","at":[42.82,-99.44],"name":"Hallstatt Markt"},
+    {"kind":"playground","at":[40.8,-68.85],"name":"Spielplatz Ev. Kirchengarten"}
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "yuri3d-engine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "workspaces": [
+    "packages/schema",
+    "packages/core",
+    "packages/camera",
+    "packages/structures",
+    "packages/world",
+    "packages/world-import",
+    "packages/gameplay/*",
+    "packages/adapters/*",
+    "packages/runtime",
+    "packages/world-host",
+    "packages/agent-bridge",
+    "packages/asset-pipeline",
+    "packages/authoring",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "check:architecture": "node tools/check-architecture.ts",
+    "check": "npm run typecheck && npm run check:architecture && npm test && npm run build",
+    "regress": "node tools/regress.ts",
+    "build": "vite build apps/preview",
+    "preview": "node apps/preview/serve.ts",
+    "yuri3d": "node tools/yuri3d.ts",
+    "scenario": "node tools/run-scenario.ts",
+    "build:game": "node tools/build-game.ts",
+    "world": "node packages/world-host/src/cli.ts",
+    "assets:import": "node tools/import-assets.ts",
+    "test:e2e": "playwright test",
+    "scale-test": "node tools/scale-test.ts",
+    "assets:props": "node tools/make-starter-props.ts examples/m0-fixture",
+    "soak": "node tools/soak-view.ts",
+    "soak:sim": "node tools/soak-sim.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "@types/node": "24.10.1",
+    "@types/three": "0.184.1",
+    "@types/ws": "8.18.2",
+    "typescript": "6.0.3",
+    "vite": "8.3.0",
+    "vitest": "5.0.5"
+  }
+}

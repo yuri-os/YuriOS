@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "chunk": [36,9],
+  "buildings": [],
+  "roads": [
+    {"id":"r36-9-0","kind":"service","points":[2138.77,-1348,2109.28,-1335.93,2108,-1338.39],"width":4},
+    {"id":"r36-9-1","kind":"pedestrian","points":[2108,-1304.02,2197.18,-1346.37,2200.94,-1348],"width":5}
+  ],
+  "water": [
+    {"id":"w36-9-0","kind":"ocean","points":[2108,-1220,2236,-1220,2236,-1348,2218.16,-1348,2108,-1298.82],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"park","at":[2128.07,-1319.99],"name":"Tsim Sha Tsui Promenade"}
+  ]
+}

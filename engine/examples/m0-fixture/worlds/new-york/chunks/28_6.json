@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "chunk": [28,6],
+  "buildings": [
+    {"id":"b28-6-0","points":[1803.74,-1006.93,1786.06,-1014.16,1783.34,-1006.93,1801.02,-1000.16],"height":18,"levels":6,"kind":"apartments","roof":"flat","shared":[2],"base":12.3,"entrance":0},
+    {"id":"b28-6-1","points":[1797.84,-1001.06,1783.34,-1006.93,1780.62,-1000.16,1795.12,-994.29],"height":17,"levels":6,"kind":"retail","roof":"flat","shared":[0,2],"base":12.3,"name":"Super Taste","entrance":1},
+    {"id":"b28-6-2","points":[1795.12,-994.29,1780.62,-1000.16,1777.44,-992.93,1792.4,-987.06],"height":17,"levels":6,"kind":"apartments","roof":"flat","shared":[0,2],"base":12.3,"entrance":1},
+    {"id":"b28-6-3","points":[1777.44,-992.93,1774.72,-985.71,1799.66,-975.78,1802.83,-983],"height":16,"levels":5,"kind":"apartments","roof":"flat","shared":[1,3],"base":12.3,"entrance":0},
+    {"id":"b28-6-4","points":[1799.66,-975.78,1774.72,-985.71,1772,-978.94,1796.94,-969],"height":11,"levels":3,"kind":"house","roof":"gabled","shared":[0,2],"base":12.3,"entrance":1}
+  ],
+  "roads": [
+    {"id":"r28-6-0","kind":"footway","points":[1784,-907.71,1808.72,-910.3],"width":2},
+    {"id":"r28-6-1","kind":"footway","points":[1784,-919.85,1807.82,-922.04],"width":2},
+    {"id":"r28-6-2","kind":"footway","points":[1807.82,-921.59,1808.72,-911.66],"width":2},
+    {"id":"r28-6-3","kind":"footway","points":[1852.13,-1032,1844.99,-1013.7,1800.17,-1032],"width":2},
+    {"id":"r28-6-4","kind":"footway","points":[1784,-1015.58,1790.45,-1032],"width":2},
+    {"id":"r28-6-5","kind":"footway","points":[1810.08,-909.4,1809.18,-909.4],"width":2},
+    {"id":"r28-6-6","kind":"footway","points":[1784,-1018.85,1840.46,-995.64],"width":2},
+    {"id":"r28-6-7","kind":"footway","points":[1839.1,-997,1810.99,-925.66,1807.82,-922.04],"width":2},
+    {"id":"r28-6-8","kind":"footway","points":[1809.44,-904,1808.72,-911.66],"width":2},
+    {"id":"r28-6-9","kind":"service","points":[1784,-932.73,1787.87,-943.27],"width":5},
+    {"id":"r28-6-10","kind":"minor","points":[1784,-1029.86,1784.83,-1032],"width":5.5,"oneway":true},
+    {"id":"r28-6-11","kind":"secondary","points":[1912,-977.08,1847.71,-1002.42,1784,-1027.93],"width":7},
+    {"id":"r28-6-12","kind":"secondary","points":[1814.16,-916.63,1784,-913.59],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"restaurant","at":[1785.6,-1004.67],"name":"Super Taste"}
+  ]
+}

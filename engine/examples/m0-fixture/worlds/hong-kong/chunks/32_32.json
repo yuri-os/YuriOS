@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "chunk": [32,32],
+  "buildings": [
+    {"id":"b32-32-0","points":[1634.96,1603.61,1654.31,1622.3,1671.45,1610.75,1662.05,1598.11,1656.52,1600.31,1655.42,1598.66,1649.89,1600.86,1649.33,1599.21,1641.04,1601.96,1640.49,1598.66,1634.96,1598.66],"height":5,"levels":2,"kind":"house","roof":"flat","shared":[2],"base":1.37,"entrance":0}
+  ],
+  "roads": [
+    {"id":"r32-32-0","kind":"service","points":[1596,1601.19,1597.92,1605.81,1613.4,1629.44,1629.43,1646.49,1707.96,1724],"width":4},
+    {"id":"r32-32-1","kind":"service","points":[1616.72,1597.56,1623.35,1606.91],"width":4},
+    {"id":"r32-32-2","kind":"service","points":[1616.27,1596,1616.72,1597.56],"width":4,"oneway":true},
+    {"id":"r32-32-3","kind":"service","points":[1614.83,1596,1616.72,1597.56],"width":4},
+    {"id":"r32-32-4","kind":"service","points":[1625.56,1609.66,1696.32,1682.22,1689.14,1688.81,1623.35,1622.85,1617.82,1615.7,1617.27,1612.4,1623.35,1606.91,1625.56,1609.66],"width":4,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"stadium","at":[1611.74,1649.23],"name":"Happy Valley Racecourse"},
+    {"kind":"horse_racing","at":[1611.74,1692.11],"name":"Parade Ring"},
+    {"kind":"soccer","at":[1697.43,1616.25],"name":"Natural Turf Soccer Pitch No. 7"},
+    {"kind":"parking","at":[1670.89,1665.72],"name":"Infield Car Park"}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "chunk": [4,4],
+  "buildings": [
+    {"id":"b4-4-0","points":[16.17,8.82,16.17,20.09,48.47,23.31,49.28,8.02],"height":8,"levels":3,"kind":"house","roof":"flat","shared":[3],"base":511.14,"entrance":0},
+    {"id":"b4-4-1","points":[31.92,34.18,31.11,37.4,40.8,39.81,42.41,32.16,47.26,33.37,48.07,28.94,27.48,24.52,25.46,32.57],"height":8,"levels":3,"kind":"house","roof":"flat","base":509.76,"entrance":5},
+    {"id":"b4-4-2","points":[50.49,47.86,59.77,51.08,63,41.02,53.72,38.2],"height":5,"levels":1,"kind":"house","roof":"gabled","base":509.3,"entrance":3},
+    {"id":"b4-4-3","points":[11.33,52.69,15.37,55.1,25.86,38.2,21.02,35.79],"height":5,"levels":1,"kind":"house","roof":"gabled","shared":[3],"base":509.79,"entrance":1},
+    {"id":"b4-4-4","points":[34.95,55.51,30.71,53.09,36.76,43.03,28.28,38.2,18.82,55.51],"height":5,"levels":2,"kind":"house","roof":"flat","shared":[4],"base":509.81,"entrance":3},
+    {"id":"b4-4-5","points":[51.29,54.7,53.31,50.27,45.64,46.65,43.62,51.08],"height":5,"levels":1,"kind":"house","roof":"gabled","base":509.32,"entrance":1},
+    {"id":"b4-4-6","points":[35.15,65.17,39.18,57.92,34.95,55.51,18.82,55.51,18.6,55.91],"height":5,"levels":2,"kind":"house","roof":"flat","shared":[2],"base":509.09,"entrance":4},
+    {"id":"b4-4-7","points":[12.14,68.79,16.58,71.2,20.61,63.96,15.77,61.54],"height":5,"levels":1,"kind":"house","roof":"gabled","base":508.93,"entrance":1},
+    {"id":"b4-4-8","points":[26.67,64.76,35.55,71.61,37.57,69.19,28.69,62.35],"height":5,"levels":1,"kind":"house","roof":"gabled","base":509.09,"entrance":3},
+    {"id":"b4-4-9","points":[32.32,76.03,35.15,73.22,26.67,65.57,24.25,67.98],"height":5,"levels":1,"kind":"house","roof":"hipped","base":509.02,"entrance":2},
+    {"id":"b4-4-10","points":[14.96,74.42,12.94,78.05,23.84,84.08,25.86,80.46],"height":5,"levels":1,"kind":"house","roof":"gabled","shared":[1],"base":508.79,"entrance":0},
+    {"id":"b4-4-11","points":[10.12,82.07,22.63,88.51,24.65,84.89,12.14,78.45],"height":5,"levels":1,"kind":"house","roof":"gabled","shared":[2],"base":508.8,"entrance":3}
+  ],
+  "roads": [
+    {"id":"r4-4-0","kind":"minor","points":[17.24,55.51,16.58,56.71,24.25,61.95,12,76.93],"width":5.5},
+    {"id":"r4-4-1","kind":"minor","points":[12,26.67,13.35,24.92,14.41,12],"width":5.5},
+    {"id":"r4-4-2","kind":"minor","points":[27.48,36.99,17.79,30.96,13.35,24.92],"width":5.5},
+    {"id":"r4-4-3","kind":"minor","points":[50.08,34.98,51.7,27.33,22.23,22.1,13.35,24.92,12,24.58],"width":5.5},
+    {"id":"r4-4-4","kind":"minor","points":[50.08,34.98,45.64,43.84,27.48,36.99,17.24,55.51],"width":5.5}
+  ],
+  "water": [
+    {"id":"w4-4-0","kind":"lake","points":[140,140,140,55.51,51.88,55.51,39.59,68.39,17.79,88.11,12,84.58,12,140],"level":508},
+    {"id":"w4-4-1","kind":"lake","points":[61.82,12,59.77,38.2,65.83,42.23,57.35,53.49,55.33,51.88,51.88,55.51,140,55.51,140,12],"level":508}
+  ],
+  "waterways": [],
+  "points": []
+}

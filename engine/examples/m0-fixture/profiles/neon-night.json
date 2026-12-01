@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "neon-night",
+  "name": "Neon night",
+  "sky": "#05050c",
+  "fog": {
+    "color": "#07070f",
+    "near": 6,
+    "far": 60
+  },
+  "toneMapping": "aces",
+  "exposure": 1.14,
+  "ambient": {
+    "sky": "#4d5578",
+    "ground": "#080910",
+    "intensity": 0.35
+  },
+  "sun": {
+    "color": "#6c7fa8",
+    "intensity": 0.15,
+    "direction": [0.2, 1, -1]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "characters": {
+    "outlines": true,
+    "toneMapped": true,
+    "giEqualization": null
+  },
+  "bloom": {
+    "strength": 0.55,
+    "radius": 0.45,
+    "threshold": 1.1
+  },
+  "environment": 0.2
+}

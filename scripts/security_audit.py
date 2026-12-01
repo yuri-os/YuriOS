@@ -71,7 +71,7 @@ def main() -> int:
             "--no-deps", "--disable-pip", "--progress-spinner", "off",
             "--format", "json", "-r", str(requirements),
         ], output / f"{scope}.json")
-    for scope in ("web", "desktop-shell"):
+    for scope in ("web", "desktop-shell", "engine"):
         statuses[scope] = run(["npm", "audit", "--package-lock-only", "--json"],
                               output / f"{scope}.json", cwd=ROOT / scope)
     (output / "status.json").write_text(json.dumps(statuses, indent=2) + "\n")

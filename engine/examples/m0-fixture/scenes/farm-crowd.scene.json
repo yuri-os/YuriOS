@@ -1,0 +1,763 @@
+{
+  "schemaVersion": 1,
+  "id": "farm-crowd",
+  "controlled": "player",
+  "camera": "lifeSim",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fb06f"
+    }
+  ],
+  "models": [
+    {
+      "id": "house",
+      "asset": "prop.house",
+      "position": [-6.5, 0, -6.5],
+      "collider": {
+        "offset": [0, 1.5, 0],
+        "halfExtents": [3, 1.5, 2.5]
+      }
+    },
+    {
+      "id": "well",
+      "asset": "prop.well",
+      "position": [3.5, 0, -5.5],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.8, 0.5, 0.8]
+      }
+    },
+    {
+      "id": "tree-0",
+      "asset": "prop.tree",
+      "position": [-11.5, 0, -1],
+      "scale": 1,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "tree-1",
+      "asset": "prop.tree",
+      "position": [-11, 0, 6],
+      "yaw": 1.3,
+      "scale": 1.08,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "tree-2",
+      "asset": "prop.tree",
+      "position": [10.5, 0, -8],
+      "yaw": 2.6,
+      "scale": 1.16,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "tree-3",
+      "asset": "prop.tree",
+      "position": [11.5, 0, 3],
+      "yaw": 3.9000000000000004,
+      "scale": 1,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "tree-4",
+      "asset": "prop.tree",
+      "position": [7, 0, -10.5],
+      "yaw": 5.2,
+      "scale": 1.08,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "tree-5",
+      "asset": "prop.tree",
+      "position": [-2, 0, -11],
+      "yaw": 6.5,
+      "scale": 1.16,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "rock-0",
+      "asset": "prop.rock",
+      "position": [-9, 0, 3.5],
+      "scale": 1,
+      "collider": {
+        "offset": [0, 0.25, 0],
+        "halfExtents": [0.55, 0.3, 0.55]
+      }
+    },
+    {
+      "id": "rock-1",
+      "asset": "prop.rock",
+      "position": [6.5, 0, 8.5],
+      "yaw": 2.1,
+      "scale": 1.3,
+      "collider": {
+        "offset": [0, 0.25, 0],
+        "halfExtents": [0.7150000000000001, 0.39, 0.7150000000000001]
+      }
+    },
+    {
+      "id": "rock-2",
+      "asset": "prop.rock",
+      "position": [9, 0, -3],
+      "yaw": 4.2,
+      "scale": 0.8,
+      "collider": {
+        "offset": [0, 0.25, 0],
+        "halfExtents": [0.44000000000000006, 0.24, 0.44000000000000006]
+      }
+    },
+    {
+      "id": "rock-3",
+      "asset": "prop.rock",
+      "position": [-3.5, 0, 9.5],
+      "yaw": 6.300000000000001,
+      "scale": 1.1,
+      "collider": {
+        "offset": [0, 0.25, 0],
+        "halfExtents": [0.6050000000000001, 0.33, 0.6050000000000001]
+      }
+    },
+    {
+      "id": "fence-0",
+      "asset": "prop.fence",
+      "position": [2, 0, 1],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-1",
+      "asset": "prop.fence",
+      "position": [2, 0, 7],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-2",
+      "asset": "prop.fence",
+      "position": [4, 0, 1],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-3",
+      "asset": "prop.fence",
+      "position": [6, 0, 1],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-4",
+      "asset": "prop.fence",
+      "position": [6, 0, 7],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-5",
+      "asset": "prop.fence",
+      "position": [8, 0, 1],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-6",
+      "asset": "prop.fence",
+      "position": [8, 0, 7],
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [1, 0.5, 0.1]
+      }
+    },
+    {
+      "id": "fence-7",
+      "asset": "prop.fence",
+      "position": [1, 0, 2],
+      "yaw": 1.5708,
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.1, 0.5, 1]
+      }
+    },
+    {
+      "id": "fence-8",
+      "asset": "prop.fence",
+      "position": [9, 0, 2],
+      "yaw": 1.5708,
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.1, 0.5, 1]
+      }
+    },
+    {
+      "id": "fence-9",
+      "asset": "prop.fence",
+      "position": [1, 0, 4],
+      "yaw": 1.5708,
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.1, 0.5, 1]
+      }
+    },
+    {
+      "id": "fence-10",
+      "asset": "prop.fence",
+      "position": [9, 0, 4],
+      "yaw": 1.5708,
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.1, 0.5, 1]
+      }
+    },
+    {
+      "id": "fence-11",
+      "asset": "prop.fence",
+      "position": [1, 0, 6],
+      "yaw": 1.5708,
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.1, 0.5, 1]
+      }
+    },
+    {
+      "id": "fence-12",
+      "asset": "prop.fence",
+      "position": [9, 0, 6],
+      "yaw": 1.5708,
+      "collider": {
+        "offset": [0, 0.5, 0],
+        "halfExtents": [0.1, 0.5, 1]
+      }
+    },
+    {
+      "id": "soil-0",
+      "asset": "prop.soil",
+      "position": [2.4, 0, 2.2]
+    },
+    {
+      "id": "crop-0-m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [2.1, 0.08, 1.9000000000000001]
+    },
+    {
+      "id": "crop-0m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [2.6999999999999997, 0.08, 1.9000000000000001]
+    },
+    {
+      "id": "crop-0-m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [2.1, 0.08, 2.5]
+    },
+    {
+      "id": "crop-0m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [2.6999999999999997, 0.08, 2.5]
+    },
+    {
+      "id": "soil-1",
+      "asset": "prop.soil",
+      "position": [2.4, 0, 3.7]
+    },
+    {
+      "id": "crop-1-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.1, 0.08, 3.4000000000000004],
+      "yaw": 0.7
+    },
+    {
+      "id": "crop-1m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.6999999999999997, 0.08, 3.4000000000000004],
+      "yaw": 0.7
+    },
+    {
+      "id": "crop-1-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.1, 0.08, 4],
+      "yaw": 0.7
+    },
+    {
+      "id": "crop-1m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.6999999999999997, 0.08, 4],
+      "yaw": 0.7
+    },
+    {
+      "id": "soil-2",
+      "asset": "prop.soil",
+      "position": [2.4, 0, 5.2]
+    },
+    {
+      "id": "crop-2-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.1, 0.08, 4.9],
+      "yaw": 1.4
+    },
+    {
+      "id": "crop-2m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.6999999999999997, 0.08, 4.9],
+      "yaw": 1.4
+    },
+    {
+      "id": "crop-2-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.1, 0.08, 5.5],
+      "yaw": 1.4
+    },
+    {
+      "id": "crop-2m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [2.6999999999999997, 0.08, 5.5],
+      "yaw": 1.4
+    },
+    {
+      "id": "soil-3",
+      "asset": "prop.soil",
+      "position": [3.9, 0, 2.2]
+    },
+    {
+      "id": "crop-3-m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [3.6, 0.08, 1.9000000000000001],
+      "yaw": 2.0999999999999996
+    },
+    {
+      "id": "crop-3m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [4.2, 0.08, 1.9000000000000001],
+      "yaw": 2.0999999999999996
+    },
+    {
+      "id": "crop-3-m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [3.6, 0.08, 2.5],
+      "yaw": 2.0999999999999996
+    },
+    {
+      "id": "crop-3m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [4.2, 0.08, 2.5],
+      "yaw": 2.0999999999999996
+    },
+    {
+      "id": "soil-4",
+      "asset": "prop.soil",
+      "position": [3.9, 0, 3.7]
+    },
+    {
+      "id": "crop-4-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [3.6, 0.08, 3.4000000000000004],
+      "yaw": 2.8
+    },
+    {
+      "id": "crop-4m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [4.2, 0.08, 3.4000000000000004],
+      "yaw": 2.8
+    },
+    {
+      "id": "crop-4-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [3.6, 0.08, 4],
+      "yaw": 2.8
+    },
+    {
+      "id": "crop-4m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [4.2, 0.08, 4],
+      "yaw": 2.8
+    },
+    {
+      "id": "soil-5",
+      "asset": "prop.soil",
+      "position": [3.9, 0, 5.2]
+    },
+    {
+      "id": "crop-5-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [3.6, 0.08, 4.9],
+      "yaw": 0.5
+    },
+    {
+      "id": "crop-5m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [4.2, 0.08, 4.9],
+      "yaw": 0.5
+    },
+    {
+      "id": "crop-5-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [3.6, 0.08, 5.5],
+      "yaw": 0.5
+    },
+    {
+      "id": "crop-5m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [4.2, 0.08, 5.5],
+      "yaw": 0.5
+    },
+    {
+      "id": "soil-6",
+      "asset": "prop.soil",
+      "position": [5.4, 0, 2.2]
+    },
+    {
+      "id": "crop-6-m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [5.1000000000000005, 0.08, 1.9000000000000001],
+      "yaw": 1.1999999999999993
+    },
+    {
+      "id": "crop-6m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [5.7, 0.08, 1.9000000000000001],
+      "yaw": 1.1999999999999993
+    },
+    {
+      "id": "crop-6-m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [5.1000000000000005, 0.08, 2.5],
+      "yaw": 1.1999999999999993
+    },
+    {
+      "id": "crop-6m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [5.7, 0.08, 2.5],
+      "yaw": 1.1999999999999993
+    },
+    {
+      "id": "soil-7",
+      "asset": "prop.soil",
+      "position": [5.4, 0, 3.7]
+    },
+    {
+      "id": "crop-7-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.1000000000000005, 0.08, 3.4000000000000004],
+      "yaw": 1.8999999999999995
+    },
+    {
+      "id": "crop-7m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.7, 0.08, 3.4000000000000004],
+      "yaw": 1.8999999999999995
+    },
+    {
+      "id": "crop-7-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.1000000000000005, 0.08, 4],
+      "yaw": 1.8999999999999995
+    },
+    {
+      "id": "crop-7m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.7, 0.08, 4],
+      "yaw": 1.8999999999999995
+    },
+    {
+      "id": "soil-8",
+      "asset": "prop.soil",
+      "position": [5.4, 0, 5.2]
+    },
+    {
+      "id": "crop-8-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.1000000000000005, 0.08, 4.9],
+      "yaw": 2.5999999999999996
+    },
+    {
+      "id": "crop-8m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.7, 0.08, 4.9],
+      "yaw": 2.5999999999999996
+    },
+    {
+      "id": "crop-8-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.1000000000000005, 0.08, 5.5],
+      "yaw": 2.5999999999999996
+    },
+    {
+      "id": "crop-8m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [5.7, 0.08, 5.5],
+      "yaw": 2.5999999999999996
+    },
+    {
+      "id": "soil-9",
+      "asset": "prop.soil",
+      "position": [6.9, 0, 2.2]
+    },
+    {
+      "id": "crop-9-m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [6.6000000000000005, 0.08, 1.9000000000000001],
+      "yaw": 0.2999999999999998
+    },
+    {
+      "id": "crop-9m0_3-m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [7.2, 0.08, 1.9000000000000001],
+      "yaw": 0.2999999999999998
+    },
+    {
+      "id": "crop-9-m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [6.6000000000000005, 0.08, 2.5],
+      "yaw": 0.2999999999999998
+    },
+    {
+      "id": "crop-9m0_3m0_3",
+      "asset": "prop.crop-sprout",
+      "position": [7.2, 0.08, 2.5],
+      "yaw": 0.2999999999999998
+    },
+    {
+      "id": "soil-10",
+      "asset": "prop.soil",
+      "position": [6.9, 0, 3.7]
+    },
+    {
+      "id": "crop-10-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [6.6000000000000005, 0.08, 3.4000000000000004],
+      "yaw": 1
+    },
+    {
+      "id": "crop-10m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [7.2, 0.08, 3.4000000000000004],
+      "yaw": 1
+    },
+    {
+      "id": "crop-10-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [6.6000000000000005, 0.08, 4],
+      "yaw": 1
+    },
+    {
+      "id": "crop-10m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [7.2, 0.08, 4],
+      "yaw": 1
+    },
+    {
+      "id": "soil-11",
+      "asset": "prop.soil",
+      "position": [6.9, 0, 5.2]
+    },
+    {
+      "id": "crop-11-m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [6.6000000000000005, 0.08, 4.9],
+      "yaw": 1.6999999999999993
+    },
+    {
+      "id": "crop-11m0_3-m0_3",
+      "asset": "prop.crop-grown",
+      "position": [7.2, 0.08, 4.9],
+      "yaw": 1.6999999999999993
+    },
+    {
+      "id": "crop-11-m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [6.6000000000000005, 0.08, 5.5],
+      "yaw": 1.6999999999999993
+    },
+    {
+      "id": "crop-11m0_3m0_3",
+      "asset": "prop.crop-grown",
+      "position": [7.2, 0.08, 5.5],
+      "yaw": 1.6999999999999993
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 4],
+          "yaw": 1.57
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-darkness",
+      "components": {
+        "transform": {
+          "position": [-2, 0.02, 1],
+          "yaw": 0.8
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        },
+        "interactable": {
+          "label": "Darkness",
+          "verbs": [
+            "talk"
+          ],
+          "range": 1.6,
+          "uses": 0
+        },
+        "dialogue": {
+          "start": "hello",
+          "nodes": {
+            "hello": {
+              "text": "The crops are coming along. The far row still needs water.",
+              "choices": [
+                {
+                  "label": "I will see to it.",
+                  "next": null
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "npc-vita",
+      "components": {
+        "transform": {
+          "position": [2, 0.02, -3.5],
+          "yaw": 2.2
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        },
+        "interactable": {
+          "label": "Vita",
+          "verbs": [
+            "talk"
+          ],
+          "range": 1.6,
+          "uses": 0
+        },
+        "dialogue": {
+          "start": "hello",
+          "nodes": {
+            "hello": {
+              "text": "This well has never run dry.",
+              "choices": [
+                {
+                  "label": "Good to know.",
+                  "next": null
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "npc-1",
+      "components": {
+        "transform": {
+          "position": [-1, 0.02, -1],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-2",
+      "components": {
+        "transform": {
+          "position": [-3, 0.02, -2],
+          "yaw": 1
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        }
+      }
+    },
+    {
+      "id": "npc-3",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, -1.5],
+          "yaw": 2
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        }
+      }
+    },
+    {
+      "id": "npc-4",
+      "components": {
+        "transform": {
+          "position": [-4, 0.02, 2],
+          "yaw": 3
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-5",
+      "components": {
+        "transform": {
+          "position": [-1, 0.02, 7.5],
+          "yaw": 4
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        }
+      }
+    },
+    {
+      "id": "npc-6",
+      "components": {
+        "transform": {
+          "position": [-5, 0.02, 5],
+          "yaw": 5
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        }
+      }
+    }
+  ]
+}

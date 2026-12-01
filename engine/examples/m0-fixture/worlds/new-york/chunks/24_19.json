@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "chunk": [24,19],
+  "buildings": [
+    {"id":"b24-19-0","points":[1303.26,665.25,1288.3,699.13,1354.48,728.93,1340.88,758.74,1242.06,714.48,1233.9,731.64,1357.2,787.19,1364.46,771.39,1387.58,781.77,1417.04,716.29],"height":5,"levels":2,"kind":"house","roof":"flat","base":0.25,"name":"Pier 2 Roller Rink","entrance":9}
+  ],
+  "roads": [
+    {"id":"r24-19-0","kind":"footway","points":[1400,705.74,1272,647.53],"width":2},
+    {"id":"r24-19-1","kind":"footway","points":[1272,754.41,1284.14,760],"width":2},
+    {"id":"r24-19-2","kind":"footway","points":[1392.11,701.84,1400,684.8],"width":2},
+    {"id":"r24-19-3","kind":"footway","points":[1400,684.09,1398.46,683.32],"width":2}
+  ],
+  "water": [
+    {"id":"w24-19-0","kind":"river","points":[1272,632,1272,760,1272,642.47,1400,700.28,1400,632],"level":-2.17},
+    {"id":"w24-19-1","kind":"ocean","points":[1272,632,1272,760,1272,642.47,1400,700.28,1400,632],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"multi","at":[1272.43,690.09],"name":"Pier 2 Play Turf"},
+    {"kind":"roller_skating;ice_skating","at":[1329.1,694.61],"name":"Pier 2 Roller Rink"}
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "anime-life-sim",
+  "name": "Anime life-sim",
+  "sky": "#bcd3e6",
+  "fog": {
+    "color": "#bcd3e6",
+    "near": 30,
+    "far": 90
+  },
+  "toneMapping": "none",
+  "exposure": 1,
+  "ambient": {
+    "sky": "#ffffff",
+    "ground": "#7f8a78",
+    "intensity": 1.5
+  },
+  "sun": {
+    "color": "#fff3df",
+    "intensity": 2.2,
+    "direction": [6, 16, 8]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "characters": {
+    "outlines": true,
+    "toneMapped": true,
+    "giEqualization": null
+  }
+}

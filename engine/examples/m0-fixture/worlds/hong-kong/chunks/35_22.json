@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "chunk": [35,22],
+  "buildings": [],
+  "roads": [
+    {"id":"r35-22-0","kind":"footway","points":[2058.42,437.18,2068.92,441.58,2108,410.7],"width":2},
+    {"id":"r35-22-1","kind":"footway","points":[2108,397.77,2055.66,439.93,2054,442.13,2053.74,444],"width":2},
+    {"id":"r35-22-2","kind":"minor","points":[2064.5,439.93,2103.2,408.05,2108,404.71],"width":5.5,"oneway":true},
+    {"id":"r35-22-3","kind":"minor","points":[2061.43,444,2064.5,439.93],"width":5.5,"oneway":true},
+    {"id":"r35-22-4","kind":"trunk","points":[2086.38,444,2103.2,430.04,2108,426.78],"width":6.3,"oneway":true},
+    {"id":"r35-22-5","kind":"secondary","points":[2102.09,443.78,2104.99,441.99,2107.9,440.21,2108,440.14],"width":7,"bridge":true,"heights":[0.85,1.24,1.62,1.64],"oneway":true},
+    {"id":"r35-22-6","kind":"secondary","points":[2101.84,444,2102.09,443.78],"width":7,"bridge":true,"heights":[0.87,0.85],"oneway":true}
+  ],
+  "water": [
+    {"id":"w35-22-0","kind":"ocean","points":[1980,316,1980,444,2051.21,444,2051.79,440.48,2108,395.17,2108,316],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

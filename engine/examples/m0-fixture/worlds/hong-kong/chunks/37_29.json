@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "chunk": [37,29],
+  "buildings": [
+    {"id":"b37-29-0","points":[2234.77,1270.49,2248.59,1283.13,2253.56,1267.74,2259.09,1258.4,2277.34,1239.16,2290.6,1228.17,2298.34,1224.87,2286.18,1212.77],"height":5,"levels":2,"kind":"house","roof":"flat","base":21.93,"entrance":0},
+    {"id":"b37-29-1","points":[2251.35,1317.77,2266.83,1301.27,2234.22,1271.59,2218.74,1288.08],"height":5,"levels":2,"kind":"house","roof":"flat","base":23.58,"entrance":2}
+  ],
+  "roads": [
+    {"id":"r37-29-0","kind":"footway","points":[2341.91,1212,2364,1232.26],"width":2},
+    {"id":"r37-29-1","kind":"footway","points":[2364,1218.25,2357.42,1212],"width":2},
+    {"id":"r37-29-2","kind":"minor","points":[2364,1224.27,2350.66,1212],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"sports_centre","at":[2314.93,1313.92],"name":"South China Athletic Association"}
+  ]
+}

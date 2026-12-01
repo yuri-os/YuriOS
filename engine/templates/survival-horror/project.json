@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "survival-horror",
+  "name": "Survival horror",
+  "entryScene": "horror-room",
+  "scenes": {
+    "horror-room": "scenes/horror-room.scene.json"
+  },
+  "content": {
+    "horror-room": "content/horror-room.json"
+  },
+  "assetManifest": "assets/manifest.json",
+  "artProfile": "atmospheric-horror",
+  "artProfiles": {
+    "atmospheric-horror": "profiles/atmospheric-horror.json"
+  },
+  "seed": 1,
+  "materials": {
+    "plaster": {
+      "name": "Plaster",
+      "color": "#ffffff",
+      "texture": "texture.plaster",
+      "tileSize": 2,
+      "roughness": 0.95
+    },
+    "wood-floor": {
+      "name": "Wooden floor",
+      "color": "#ffffff",
+      "texture": "texture.wood-floor",
+      "tileSize": 1,
+      "roughness": 0.7
+    },
+    "brick": {
+      "name": "Brick",
+      "color": "#ffffff",
+      "texture": "texture.brick",
+      "tileSize": 0.6,
+      "roughness": 0.9
+    },
+    "tiles": {
+      "name": "Tiles",
+      "color": "#ffffff",
+      "texture": "texture.tiles",
+      "tileSize": 1.2,
+      "roughness": 0.4
+    },
+    "wallpaper": {
+      "name": "Striped wallpaper",
+      "color": "#ffffff",
+      "texture": "texture.wallpaper",
+      "tileSize": 0.5,
+      "roughness": 0.85
+    }
+  }
+}

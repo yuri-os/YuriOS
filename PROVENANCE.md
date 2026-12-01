@@ -33,6 +33,13 @@ Waifus*), assembled and then carried forward as first-party code:
   emits `iTXt` on some versions and SillyTavern reads only `tEXt`. The scrub
   (`privacy.py`), the verbatim-soul extension block and the studio page are
   first-party. Book ch. 33.
+- **`engine/`** — the 3D world engine and headless simulator (`SPEC §40`). Imported on
+  2026-12-01 as a first-party snapshot of `Yuri3DEngine` (Apache-2.0, commit `8d1e821`
+  plus the working-tree `new-york` scene, `manhattan-dusk` profile, and `worlds/new-york/`
+  dataset), excluding transient build/test directories and external Blender scripts
+  (`docs/yuri-recipe/`). All Hunyuan3D-2 props were dropped at import and replaced by
+  Microsoft TRELLIS (MIT) regenerated props and Kenney Furniture Kit (CC0 1.0) starter
+  furniture. Owned and maintained here with no ongoing dependency on the source repo.
 
 `world/brain.py` subclasses `desktop/brain.py`'s `BrainAdapter` to add the tool loop;
 `world/routes/voice_ws.py` began as a copy of `desktop/routes/voice_ws.py`, extended

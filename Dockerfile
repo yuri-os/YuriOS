@@ -14,13 +14,19 @@
 #                  Pass EXTRAS= for a text-only image (~2 GB smaller), or add more
 #                  extras comma-separated (EXTRAS=voice,llm).
 
-# --- the frontends: built here so the image needs no Node ---------------------
-FROM node:22-bookworm-slim AS web
-WORKDIR /web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
-COPY web/ ./
-RUN npm run build
+# --- the 3D world engine + web frontends (Node >=22.18, SPEC §40.13) ----------
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /src
+COPY engine/package.json engine/package-lock.json engine/
+COPY engine/packages engine/packages
+COPY engine/apps engine/apps
+COPY engine/tools engine/tools
+COPY engine/tsconfig.json engine/
+RUN cd engine && npm ci && npm run build
+COPY web/package.json web/package-lock.json web/
+RUN cd web && npm ci
+COPY web/ web/
+RUN cd web && npm run build
 
 # --- the house -----------------------------------------------------------------
 # 3.12 is the installer target; requires-python is >=3.11,<3.14.
@@ -30,6 +36,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONUNBUFFERED=1
+
+# Node >=22.18 runtime for supervised world-host children (SPEC §40.4, §40.13)
+COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
+COPY --from=frontend /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 # git is her Vault's history; espeak-ng (kokoro's phonemiser) and libsndfile are
 # the voice's, the same two install.sh adds.
@@ -50,10 +62,12 @@ RUN python -m venv /opt/venv \
     && rm -rf yurios
 ENV PATH=/opt/venv/bin:$PATH
 
-# Editable, as install.sh installs it: the package finds soul-src/ and web/dist/
-# beside itself.
+# Editable, as install.sh installs it: the package finds soul-src/, engine/, and
+# web/dist/ beside itself.
 COPY . .
-COPY --from=web /web/dist web/dist
+COPY --from=frontend /src/engine/node_modules engine/node_modules
+COPY --from=frontend /src/engine/apps/preview/dist engine/apps/preview/dist
+COPY --from=frontend /src/web/dist web/dist
 RUN pip install --no-deps -e . && chmod +x scripts/docker-entrypoint.sh
 
 # The installation. HOST must be every interface inside a container — which port

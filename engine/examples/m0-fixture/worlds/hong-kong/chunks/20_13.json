@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "chunk": [20,13],
+  "buildings": [
+    {"id":"b20-13-0","points":[45.61,-768.18,330.86,-828.64,330.86,-827.54,339.71,-829.19,329.21,-885.8,34,-824.79],"height":4,"levels":1,"kind":"retail","roof":"flat","shared":[1,2,5],"base":2.12,"name":"Joomak","entrance":3},
+    {"id":"b20-13-1","points":[139.04,-797.31,177.73,-805,175.52,-816,136.82,-808.3],"height":22,"minHeight":17,"levels":2,"kind":"commercial","roof":"flat","base":2}
+  ],
+  "roads": [
+    {"id":"r20-13-0","kind":"service","points":[68.87,-836,60,-834.15],"width":4,"oneway":true},
+    {"id":"r20-13-1","kind":"service","points":[60,-766.27,188,-792.65],"width":4,"oneway":true}
+  ],
+  "water": [
+    {"id":"w20-13-0","kind":"ocean","points":[60,-836,60,-708,188,-708,188,-788.79,60,-761.47],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

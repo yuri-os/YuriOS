@@ -42,6 +42,7 @@ consolidation.
 | `yurios/forge` | image backends behind her camera |
 | `yurios/desktop` | STT/TTS/VAD and the native window |
 | `web/` | the frontends (VRM stage, Live2D client, switchboard, shared chrome) — separate Vite build |
+| `engine/` | 3D world engine TypeScript monorepo (`@yuri3d/*`, headless Node `WorldHost`, Three.js + VRM + Rapier, `SPEC §40`) |
 | `soul-src/` | the SOUL a fresh Vault is seeded from |
 
 Top-level `yurios/` modules are the entry points and one-offs: `cli.py` (the `yurios` console

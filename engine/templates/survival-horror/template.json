@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "survival-horror",
+  "name": "Survival horror",
+  "description": "A dark room seen through fixed cameras: a key, a locked door, an enemy, a limited resource and a checkpoint.",
+  "scenario": "horror-room"
+}

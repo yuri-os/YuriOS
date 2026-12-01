@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "chunk": [21,13],
+  "buildings": [
+    {"id":"b21-13-0","points":[348,-886.35,38.42,-821.49,48.93,-771.48,357.95,-836.33],"height":18,"minHeight":3,"levels":5,"kind":"commercial","roof":"flat","shared":[3],"base":2,"name":"Joomak"}
+  ],
+  "roads": [
+    {"id":"r21-13-0","kind":"pedestrian","points":[293.27,-814.35,316,-819.07],"width":5,"oneway":true},
+    {"id":"r21-13-1","kind":"service","points":[188,-792.65,293.27,-814.35],"width":4,"oneway":true}
+  ],
+  "water": [
+    {"id":"w21-13-0","kind":"ocean","points":[188,-836,188,-708,316,-708,316,-816.11,188,-788.79],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"toys","at":[199.85,-828.09],"name":"Toys R Us"},
+    {"kind":"fast_food","at":[252.36,-818.19],"name":"Shake Shack"},
+    {"kind":"cafe","at":[312.07,-829.74],"name":"Green Common"},
+    {"kind":"restaurant","at":[239.65,-832.48],"name":"Joomak"}
+  ]
+}

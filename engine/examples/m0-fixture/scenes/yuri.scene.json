@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "yuri",
+  "controlled": "player",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fa77c"
+    },
+    {
+      "id": "wall",
+      "center": [0, 1, -6],
+      "halfExtents": [5, 1, 0.25],
+      "color": "#b9a58c"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 0],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.yuri-r20"
+        }
+      }
+    },
+    {
+      "id": "npc-victoria",
+      "components": {
+        "transform": {
+          "position": [2.2, 0.02, -1.5],
+          "yaw": -0.8
+        },
+        "avatar": {
+          "asset": "vrm.victoria",
+          "character": "victoria"
+        }
+      }
+    }
+  ]
+}

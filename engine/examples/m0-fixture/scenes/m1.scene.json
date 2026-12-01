@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "id": "m1",
+  "controlled": "player",
+  "camera": "lifeSim",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fa77c"
+    },
+    {
+      "id": "room-back",
+      "center": [0, 1.25, -10],
+      "halfExtents": [5, 1.25, 0.15],
+      "color": "#b9a58c"
+    },
+    {
+      "id": "room-left",
+      "center": [-5, 1.25, -7],
+      "halfExtents": [0.15, 1.25, 3.15],
+      "color": "#b9a58c"
+    },
+    {
+      "id": "room-right",
+      "center": [5, 1.25, -7],
+      "halfExtents": [0.15, 1.25, 3.15],
+      "color": "#b9a58c"
+    },
+    {
+      "id": "room-front-left",
+      "center": [-3.1, 1.25, -4],
+      "halfExtents": [2, 1.25, 0.15],
+      "color": "#b9a58c"
+    },
+    {
+      "id": "room-front-right",
+      "center": [3.1, 1.25, -4],
+      "halfExtents": [2, 1.25, 0.15],
+      "color": "#b9a58c"
+    },
+    {
+      "id": "vault-back",
+      "center": [10, 1.25, -9],
+      "halfExtents": [1.5, 1.25, 0.15],
+      "color": "#8c7f70"
+    },
+    {
+      "id": "vault-front",
+      "center": [10, 1.25, -6],
+      "halfExtents": [1.5, 1.25, 0.15],
+      "color": "#8c7f70"
+    },
+    {
+      "id": "vault-left",
+      "center": [8.5, 1.25, -7.5],
+      "halfExtents": [0.15, 1.25, 1.65],
+      "color": "#8c7f70"
+    },
+    {
+      "id": "vault-right",
+      "center": [11.5, 1.25, -7.5],
+      "halfExtents": [0.15, 1.25, 1.65],
+      "color": "#8c7f70"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 0],
+          "yaw": 3.14159
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-darkness",
+      "components": {
+        "transform": {
+          "position": [3, 0.02, 1.5],
+          "yaw": -1.2
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        },
+        "interactable": {
+          "label": "Darkness",
+          "verbs": [
+            "talk"
+          ],
+          "range": 1.6,
+          "uses": 0
+        },
+        "dialogue": {
+          "start": "hello",
+          "nodes": {
+            "hello": {
+              "text": "Oh, hello. Have you seen the lever in the room over there?",
+              "choices": [
+                {
+                  "label": "What does it do?",
+                  "next": "lever"
+                },
+                {
+                  "label": "Not yet. Goodbye.",
+                  "next": null
+                }
+              ]
+            },
+            "lever": {
+              "text": "Nothing yet. But it does count how many times you pull it.",
+              "choices": [
+                {
+                  "label": "Good to know.",
+                  "next": null
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "lever",
+      "components": {
+        "transform": {
+          "position": [2.5, 0.5, -8],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.25, 0.5, 0.25],
+          "color": "#c2553f"
+        },
+        "interactable": {
+          "label": "Lever",
+          "verbs": [
+            "use"
+          ],
+          "range": 1.6,
+          "uses": 0
+        }
+      }
+    },
+    {
+      "id": "sealed-chest",
+      "components": {
+        "transform": {
+          "position": [10, 0.3, -7.5],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.4, 0.3, 0.3],
+          "color": "#8a6a3b"
+        },
+        "interactable": {
+          "label": "Sealed chest",
+          "verbs": [
+            "use"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "id": "horror-room",
+  "content": "horror-room",
+  "controlled": "player",
+  "camera": "fixedZone",
+  "cameras": [
+    "fixedZone",
+    "thirdPerson",
+    "firstPerson"
+  ],
+  "controlScheme": "cameraRelative",
+  "artProfile": "atmospheric-horror",
+  "cameraZones": [
+    {
+      "id": "west-room",
+      "min": [-12, -1, -8],
+      "max": [0, 4, 8],
+      "hysteresis": 0.5,
+      "position": [-11.2, 2.7, 7.2],
+      "target": [-5, 0.8, 0],
+      "fov": 50
+    },
+    {
+      "id": "east-room",
+      "min": [0, -1, -8],
+      "max": [12, 4, 8],
+      "hysteresis": 0.5,
+      "position": [11.2, 2.7, -7.2],
+      "target": [5, 0.8, 0],
+      "fov": 50
+    },
+    {
+      "id": "doorway",
+      "min": [-1.2, -1, -1.2],
+      "max": [1.2, 4, 1.2],
+      "priority": 1,
+      "hysteresis": 0.3,
+      "position": [-3.5, 2.4, -3.5],
+      "target": [0, 1, 0],
+      "track": true,
+      "fov": 40,
+      "blendSeconds": 0.6
+    }
+  ],
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [12, 0.5, 8],
+      "color": "#34302c"
+    },
+    {
+      "id": "wall-north",
+      "center": [0, 1.5, -8.15],
+      "halfExtents": [12, 1.5, 0.15],
+      "color": "#3d4148"
+    },
+    {
+      "id": "wall-south",
+      "center": [0, 1.5, 8.15],
+      "halfExtents": [12, 1.5, 0.15],
+      "color": "#3d4148"
+    },
+    {
+      "id": "wall-west",
+      "center": [-12.15, 1.5, 0],
+      "halfExtents": [0.15, 1.5, 8],
+      "color": "#3d4148"
+    },
+    {
+      "id": "wall-east",
+      "center": [12.15, 1.5, 0],
+      "halfExtents": [0.15, 1.5, 8],
+      "color": "#3d4148"
+    },
+    {
+      "id": "divide-north",
+      "center": [0, 1.5, -4.6],
+      "halfExtents": [0.15, 1.5, 3.4],
+      "color": "#3d4148"
+    },
+    {
+      "id": "divide-south",
+      "center": [0, 1.5, 4.6],
+      "halfExtents": [0.15, 1.5, 3.4],
+      "color": "#3d4148"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [-8, 0.02, 0],
+          "yaw": 1.57
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        },
+        "health": {
+          "current": 100,
+          "max": 100
+        },
+        "inventory": {
+          "money": 0,
+          "capacity": 8,
+          "selected": null,
+          "items": [
+            {
+              "item": "pistol",
+              "count": 1
+            },
+            {
+              "item": "bullet",
+              "count": 1
+            },
+            {
+              "item": "herb",
+              "count": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "stalker",
+      "components": {
+        "transform": {
+          "position": [6, 0.02, 0],
+          "yaw": -1.57
+        },
+        "avatar": {
+          "asset": "vrm.seed-san"
+        },
+        "health": {
+          "current": 3,
+          "max": 3
+        },
+        "interactable": {
+          "label": "The stalker",
+          "verbs": [
+            "shoot"
+          ],
+          "range": 6,
+          "uses": 0
+        },
+        "enemy": {
+          "sight": 7,
+          "attackRange": 1.1,
+          "damage": 40,
+          "cooldownTicks": 90,
+          "patienceTicks": 300,
+          "state": "idle",
+          "prey": null,
+          "nextAttack": 0,
+          "nextRoute": 0,
+          "lastSeen": 0
+        }
+      }
+    },
+    {
+      "id": "door",
+      "components": {
+        "transform": {
+          "position": [0, 1.5, 0],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.15, 1.5, 1.2],
+          "color": "#6b4a2e"
+        },
+        "interactable": {
+          "label": "Iron door",
+          "verbs": [
+            "unlock"
+          ],
+          "range": 1.2,
+          "uses": 0
+        },
+        "lock": {
+          "key": "brass-key"
+        }
+      }
+    },
+    {
+      "id": "key-on-floor",
+      "components": {
+        "transform": {
+          "position": [-8, 0, -5],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.2, 0.2, 0.2],
+          "solid": false
+        },
+        "interactable": {
+          "label": "Brass key",
+          "verbs": [
+            "collect"
+          ],
+          "range": 0.8,
+          "uses": 0
+        },
+        "pickup": {
+          "item": "brass-key",
+          "count": 1,
+          "model": "prop.key"
+        }
+      }
+    },
+    {
+      "id": "ammo-on-floor",
+      "components": {
+        "transform": {
+          "position": [-4, 0, 5],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.2, 0.2, 0.2],
+          "solid": false
+        },
+        "interactable": {
+          "label": "Box of bullets",
+          "verbs": [
+            "collect"
+          ],
+          "range": 0.8,
+          "uses": 0
+        },
+        "pickup": {
+          "item": "bullet",
+          "count": 3,
+          "model": "prop.ammo"
+        }
+      }
+    },
+    {
+      "id": "typewriter",
+      "components": {
+        "transform": {
+          "position": [-10.5, 0.5, 5],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.5, 0.5, 0.4],
+          "color": "#5a6a78"
+        },
+        "interactable": {
+          "label": "Typewriter",
+          "verbs": [
+            "rest"
+          ],
+          "range": 0.9,
+          "uses": 0
+        }
+      }
+    }
+  ]
+}

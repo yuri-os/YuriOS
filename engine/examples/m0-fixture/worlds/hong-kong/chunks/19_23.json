@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "chunk": [19,23],
+  "buildings": [
+    {"id":"b19-23-0","points":[-63.85,503.14,-42.29,509.19,-38.42,494.9,-59.98,488.85],"height":4,"levels":1,"kind":"house","roof":"gabled","base":1.08,"entrance":3},
+    {"id":"b19-23-1","points":[-70.48,521.28,-48.37,524.58,-46.71,513.59,-68.27,510.29],"height":4,"levels":1,"kind":"house","roof":"gabled","base":5.9,"entrance":0},
+    {"id":"b19-23-2","points":[-47.26,524.58,-39.52,525.68,-37.87,514.68,-45.61,513.59],"height":4,"levels":1,"kind":"house","roof":"gabled","shared":[1],"base":3.69,"entrance":0},
+    {"id":"b19-23-3","points":[-37.87,514.68,-39.52,525.68,-31.23,527.33,-29.57,516.33],"height":4,"levels":1,"kind":"house","roof":"hipped","shared":[0],"base":3.12,"entrance":1}
+  ],
+  "roads": [
+    {"id":"r19-23-0","kind":"pedestrian","points":[-68,467.14,-61.59,444],"width":5},
+    {"id":"r19-23-1","kind":"footway","points":[60,549.75,27.92,546.57],"width":2},
+    {"id":"r19-23-2","kind":"footway","points":[60,498.24,34,497.1],"width":2},
+    {"id":"r19-23-3","kind":"footway","points":[40.63,481.15,60,488.72],"width":2},
+    {"id":"r19-23-4","kind":"footway","points":[-20.18,444.33,-11.88,449.27,1.94,462.47,12.44,468.51,24.6,470.71,42.29,469.61,60,473.92],"width":2},
+    {"id":"r19-23-5","kind":"footway","points":[-3.04,506.44,1.38,502.59],"width":2},
+    {"id":"r19-23-6","kind":"footway","points":[14.1,546.57,45.06,470.16],"width":2},
+    {"id":"r19-23-7","kind":"pedestrian","points":[-36.76,529.53,-39.52,546.57],"width":5},
+    {"id":"r19-23-8","kind":"pedestrian","points":[-68,524.46,-31.78,530.08],"width":5},
+    {"id":"r19-23-9","kind":"footway","points":[-17.41,453.12,-26.81,511.39],"width":2},
+    {"id":"r19-23-10","kind":"footway","points":[-26.26,454.77,-17.96,457.52],"width":2},
+    {"id":"r19-23-11","kind":"footway","points":[-26.26,457.52,-19.07,463.57],"width":2},
+    {"id":"r19-23-12","kind":"footway","points":[-2.06,572,-4.7,569.65,-24.6,566.9,-29.57,570.2,-31.48,572],"width":2},
+    {"id":"r19-23-13","kind":"footway","points":[27.92,546.57,5.81,547.11,-38.42,538.87,-68,532.8],"width":2},
+    {"id":"r19-23-14","kind":"footway","points":[60,530.98,52.24,525.68,45.06,523.48,27.37,522.38,21.84,521.28,1.94,511.39,-5.25,503.69,-15.75,485,-29.57,471.26,-37.87,467.41,-47.82,465.76,-53.9,466.31],"width":2},
+    {"id":"r19-23-15","kind":"pedestrian","points":[-21.83,444,14.65,458.62,28.47,458.62,34.55,456.97,45.06,450.37,51.69,450.37,60,453.05],"width":5},
+    {"id":"r19-23-16","kind":"service","points":[-39.52,546.57,-41.18,558.66],"width":4},
+    {"id":"r19-23-17","kind":"primary","points":[-12.44,550.96,-8.57,562.51],"width":5.6,"oneway":true},
+    {"id":"r19-23-18","kind":"secondary","points":[6.91,570.75,4.74,572],"width":7,"oneway":true},
+    {"id":"r19-23-19","kind":"secondary","points":[15.76,566.9,6.91,570.75],"width":7,"oneway":true},
+    {"id":"r19-23-20","kind":"tertiary","points":[-28.61,572,-32.89,565.8],"width":6.5,"oneway":true},
+    {"id":"r19-23-21","kind":"tertiary","points":[-32.89,565.8,-41.18,558.66],"width":6.5,"oneway":true},
+    {"id":"r19-23-22","kind":"secondary","points":[-8.57,562.51,-30.13,560.31],"width":7,"oneway":true},
+    {"id":"r19-23-23","kind":"secondary","points":[-8.57,562.51,-9.57,572],"width":7,"oneway":true},
+    {"id":"r19-23-24","kind":"secondary","points":[15.76,566.9,7.47,564.7],"width":7,"oneway":true},
+    {"id":"r19-23-25","kind":"secondary","points":[-30.13,560.31,-41.18,558.66],"width":7,"oneway":true},
+    {"id":"r19-23-26","kind":"secondary","points":[49.98,572,33.45,569.65],"width":7,"oneway":true},
+    {"id":"r19-23-27","kind":"secondary","points":[22.39,568,15.76,566.9],"width":7,"oneway":true},
+    {"id":"r19-23-28","kind":"secondary","points":[33.45,569.65,22.39,568],"width":7,"oneway":true},
+    {"id":"r19-23-29","kind":"secondary","points":[-41.18,558.66,-68,554.27],"width":7,"oneway":true},
+    {"id":"r19-23-30","kind":"secondary","points":[7.47,564.7,-8.57,562.51],"width":7,"oneway":true},
+    {"id":"r19-23-31","kind":"primary","points":[4.15,553.16,36.21,558.11],"width":5.6,"oneway":true},
+    {"id":"r19-23-32","kind":"primary","points":[-68,540.87,-12.44,550.96],"width":5.6,"oneway":true},
+    {"id":"r19-23-33","kind":"primary","points":[36.21,558.11,60,560.62],"width":5.6,"oneway":true},
+    {"id":"r19-23-34","kind":"primary","points":[-12.44,550.96,4.15,553.16],"width":5.6,"oneway":true}
+  ],
+  "water": [
+    {"id":"w19-23-0","kind":"ocean","points":[60,444,51.67,444,60,447.36],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

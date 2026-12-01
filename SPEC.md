@@ -3738,6 +3738,10 @@ brain with fake models.
   end of the log and `yurios status` reading it back; `yurios log` tailing rather than loading the
   file; and `/api/health` answering `ok: false` with the reasons named while a fallback still reads
   as working (`test_daemon.py`).
+- §27.5 **The 3D world engine (§40.13).** `./scripts/check.sh` runs an `engine` stage executing
+  `(cd engine && npm run check)` — TypeScript typecheck, package-boundary architecture rules, the
+  offline vitest suite, and the production build — running even when earlier stages fail. Engine
+  Playwright browser tests remain opt-in outside the gate.
 
 ## §28 — Extends to
 

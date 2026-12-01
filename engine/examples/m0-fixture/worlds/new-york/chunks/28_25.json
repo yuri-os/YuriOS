@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "chunk": [28,25],
+  "buildings": [
+    {"id":"b28-25-0","points":[1792.86,1444.35,1785.6,1443,1782.88,1457,1786.06,1457.45,1786.51,1458.8,1788.32,1459.26,1789.68,1458.35,1790.59,1458.35],"height":17,"levels":6,"kind":"retail","roof":"flat","shared":[1],"base":20.09,"name":"Sunny Deli","entrance":2}
+  ],
+  "roads": [
+    {"id":"r28-25-0","kind":"footway","points":[1800.11,1475.07,1810.99,1478.68,1912,1498.7],"width":2},
+    {"id":"r28-25-1","kind":"footway","points":[1798.75,1475.97,1784,1473.07],"width":2},
+    {"id":"r28-25-2","kind":"footway","points":[1784,1515.77,1798.75,1475.97,1800.11,1475.07,1802.38,1465.58,1826.91,1400],"width":2},
+    {"id":"r28-25-3","kind":"footway","points":[1912,1484.84,1806.46,1463.32,1784,1459],"width":2},
+    {"id":"r28-25-4","kind":"footway","points":[1912,1421.12,1854.44,1400],"width":2},
+    {"id":"r28-25-5","kind":"footway","points":[1896.58,1400,1912,1405.54],"width":2},
+    {"id":"r28-25-6","kind":"footway","points":[1840.13,1400,1794.47,1528],"width":2},
+    {"id":"r28-25-7","kind":"minor","points":[1912,1492.01,1801.47,1470.1,1784,1466.78],"width":5.5,"oneway":true},
+    {"id":"r28-25-8","kind":"minor","points":[1787.94,1528,1809.18,1471.45,1835.13,1400],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"convenience","at":[1787.42,1457],"name":"Sunny Deli"},
+    {"kind":"bicycle_rental","at":[1784.7,1522.04],"name":"Citi Bike - Clinton St & Joralemon St"}
+  ]
+}

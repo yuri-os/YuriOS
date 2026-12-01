@@ -49,3 +49,19 @@ scripts/relationship_bench/out/
 
 # Playwright MCP session output (snapshots, screenshots) — a tool's scratch, not the repo's
 .playwright-mcp/
+
+# 3D world engine transient/build outputs (SPEC §40.3)
+engine/node_modules/
+engine/apps/*/node_modules/
+engine/packages/*/node_modules/
+engine/dist/
+engine/apps/*/dist/
+engine/packages/*/dist/
+engine/artifacts/
+engine/.yuri3d/
+engine/**/.yuri3d/
+engine/test-results/
+engine/playwright-report/
+engine/.playwright-mcp/
+engine/.vitest/
+engine/**/*.tsbuildinfo

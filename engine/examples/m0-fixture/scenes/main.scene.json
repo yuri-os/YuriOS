@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "main",
+  "controlled": "player",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fa77c"
+    },
+    {
+      "id": "wall",
+      "center": [0, 1, -6],
+      "halfExtents": [5, 1, 0.25],
+      "color": "#b9a58c"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 0],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-darkness",
+      "components": {
+        "transform": {
+          "position": [2.2, 0.02, -1.5],
+          "yaw": -0.8
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        }
+      }
+    }
+  ],
+  "models": [
+    {
+      "id": "pink-couch-d315b5-1",
+      "asset": "prop.pink-couch-d315b5",
+      "position": [2.41, 0.431, 0.804],
+      "collider": {
+        "offset": [-0.004, -0.002, -0.007],
+        "halfExtents": [0.994, 0.428, 0.512]
+      }
+    },
+    {
+      "id": "house-1",
+      "asset": "prop.house",
+      "position": [8.339, 0, -0.455],
+      "collider": {
+        "offset": [0, 2.4, 0],
+        "halfExtents": [3.253, 2.4, 2.862]
+      }
+    }
+  ]
+}

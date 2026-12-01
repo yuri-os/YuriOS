@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "chunk": [17,22],
+  "buildings": [
+    {"id":"b17-22-0","points":[-197.63,345.39,-221.4,331.1,-231.9,348.69,-208.69,362.98],"height":5,"levels":2,"kind":"house","roof":"flat","base":0.67,"entrance":0}
+  ],
+  "roads": [
+    {"id":"r17-22-0","kind":"pedestrian","points":[-228.79,316,-196,338.03],"width":5}
+  ],
+  "water": [
+    {"id":"w17-22-0","kind":"ocean","points":[-196,316,-224.23,316,-196,334.1],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"gate","at":[-256.78,398.16],"name":"Central Harbourfront Event Space"}
+  ]
+}

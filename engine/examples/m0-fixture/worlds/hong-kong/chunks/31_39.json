@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "chunk": [31,39],
+  "buildings": [],
+  "roads": [
+    {"id":"r31-39-0","kind":"minor","points":[1585.58,2620,1586.31,2608.5,1590.74,2589.81,1596,2577.84],"width":5.5}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

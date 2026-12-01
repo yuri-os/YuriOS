@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "id": "scale",
+  "controlled": "player",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fa77c"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 0],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-1",
+      "components": {
+        "transform": {
+          "position": [-2, 0.02, -1],
+          "yaw": 0.4
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [-2, -1],
+          "nextTick": 30
+        }
+      }
+    },
+    {
+      "id": "npc-2",
+      "components": {
+        "transform": {
+          "position": [2, 0.02, -1],
+          "yaw": -0.4
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [2, -1],
+          "nextTick": 40
+        }
+      }
+    },
+    {
+      "id": "npc-3",
+      "components": {
+        "transform": {
+          "position": [-4, 0.02, -4],
+          "yaw": 0.6
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [-4, -4],
+          "nextTick": 50
+        }
+      }
+    },
+    {
+      "id": "npc-4",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, -4],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [0, -4],
+          "nextTick": 60
+        }
+      }
+    },
+    {
+      "id": "npc-5",
+      "components": {
+        "transform": {
+          "position": [4, 0.02, -4],
+          "yaw": -0.6
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [4, -4],
+          "nextTick": 70
+        }
+      }
+    },
+    {
+      "id": "npc-6",
+      "components": {
+        "transform": {
+          "position": [-6, 0.02, -8],
+          "yaw": 0.5
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        },
+        "wander": {
+          "radius": 3,
+          "home": [-6, -8],
+          "nextTick": 80
+        }
+      }
+    },
+    {
+      "id": "npc-7",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, -9],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        },
+        "wander": {
+          "radius": 3,
+          "home": [0, -9],
+          "nextTick": 90
+        }
+      }
+    },
+    {
+      "id": "npc-8",
+      "components": {
+        "transform": {
+          "position": [6, 0.02, -8],
+          "yaw": -0.5
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        },
+        "wander": {
+          "radius": 3,
+          "home": [6, -8],
+          "nextTick": 100
+        }
+      }
+    }
+  ]
+}

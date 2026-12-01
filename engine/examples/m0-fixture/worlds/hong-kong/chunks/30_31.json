@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "chunk": [30,31],
+  "buildings": [],
+  "roads": [
+    {"id":"r30-31-0","kind":"footway","points":[1468,1557.67,1431.52,1570.63,1369.77,1596],"width":2},
+    {"id":"r30-31-1","kind":"footway","points":[1468,1495.39,1467.46,1484.32,1468,1477.04],"width":2},
+    {"id":"r30-31-2","kind":"footway","points":[1413.83,1577.22,1403.12,1596],"width":2},
+    {"id":"r30-31-3","kind":"footway","points":[1431.52,1570.63,1440.82,1596],"width":2},
+    {"id":"r30-31-4","kind":"service","points":[1463.68,1468,1463.03,1474.43,1461.38,1476.08,1457.51,1476.08],"width":4}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[1467.46,1479.38],"name":"Hau Tak Lane"},
+    {"kind":"cemetery","at":[1382.88,1524.45],"name":"Muslim Cemetery"}
+  ]
+}

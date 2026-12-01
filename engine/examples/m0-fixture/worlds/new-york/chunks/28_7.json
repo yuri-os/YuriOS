@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "chunk": [28,7],
+  "buildings": [
+    {"id":"b28-7-0","points":[1810.12,-872.38,1806,-908.05,1783.34,-905.79,1787.15,-872.38],"height":5,"levels":2,"kind":"religious","roof":"flat","shared":[2,3],"base":12.3,"name":"Second Salem Church","entrance":1},
+    {"id":"b28-7-1","points":[1787.14,-872.38,1787.87,-866.05,1810.54,-868.76,1810.14,-872.38],"height":5,"levels":2,"kind":"house","roof":"flat","shared":[0,3],"base":11.68,"entrance":1},
+    {"id":"b28-7-2","points":[1792.86,-816.84,1801.02,-817.74,1798.3,-843.03,1790.14,-842.12,1792.4,-822.26],"height":19,"levels":6,"kind":"retail","roof":"flat","shared":[4],"base":11.65,"name":"Jingdezhen","entrance":2},
+    {"id":"b28-7-3","points":[1791.04,-835.35,1790.14,-842.12,1782.88,-841.67,1783.34,-834.9,1784.7,-833.09,1785.15,-828.13,1786.51,-828.13,1786.51,-825.42,1785.15,-825.42,1785.6,-814.58,1793.31,-815.48,1792.4,-822.26,1791.5,-823.16,1791.04,-825.87,1789.68,-825.87,1789.23,-828.58,1790.59,-828.58,1790.14,-834],"height":19,"levels":6,"kind":"apartments","roof":"flat","shared":[0,2,10],"base":11.68,"name":"Fortune Meat Market","entrance":1}
+  ],
+  "roads": [
+    {"id":"r28-7-0","kind":"footway","points":[1784,-844.39,1854.06,-851.61,1912,-858.06],"width":2},
+    {"id":"r28-7-1","kind":"footway","points":[1912,-785.49,1876.73,-781.62,1839.1,-778.46,1838.19,-777.55,1822.31,-776],"width":2},
+    {"id":"r28-7-2","kind":"footway","points":[1853.6,-793.81,1784,-786.84],"width":2},
+    {"id":"r28-7-3","kind":"footway","points":[1865.85,-872.38,1814.62,-867.86,1784,-864.64],"width":2},
+    {"id":"r28-7-4","kind":"service","points":[1793.76,-779.36,1794.11,-776],"width":5},
+    {"id":"r28-7-5","kind":"service","points":[1795.58,-779.81,1792.86,-810.06],"width":5},
+    {"id":"r28-7-6","kind":"minor","points":[1795.58,-779.81,1845.44,-784.78],"width":5.5},
+    {"id":"r28-7-7","kind":"minor","points":[1784,-778.63,1795.58,-779.81],"width":5.5},
+    {"id":"r28-7-8","kind":"secondary","points":[1784,-854.57,1818.7,-858.38,1912,-868.3],"width":7},
+    {"id":"r28-7-9","kind":"footway","points":[1812.38,-872.38,1809.44,-904],"width":2}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"furniture","at":[1794.22,-839.41],"name":"Jingdezhen"},
+    {"kind":"butcher","at":[1786.96,-838.96],"name":"Fortune Meat Market"},
+    {"kind":"christian","at":[1788.78,-885.02],"name":"Second Salem Church"},
+    {"kind":"restaurant","at":[1795.58,-873.28],"name":"100 Feast Lounge"}
+  ]
+}

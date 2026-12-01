@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "dating-sim",
+  "name": "Dating sim",
+  "entryScene": "dating-route",
+  "scenes": {
+    "dating-route": "scenes/dating-route.scene.json"
+  },
+  "content": {
+    "dating-route": "content/dating-route.json"
+  },
+  "assetManifest": "assets/manifest.json",
+  "artProfile": "anime-life-sim",
+  "artProfiles": {
+    "anime-life-sim": "profiles/anime-life-sim.json"
+  },
+  "seed": 1
+}

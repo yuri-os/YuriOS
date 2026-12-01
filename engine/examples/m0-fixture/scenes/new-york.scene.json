@@ -1,0 +1,3271 @@
+{
+  "schemaVersion": 1,
+  "id": "new-york",
+  "controlled": "player",
+  "camera": "thirdPerson",
+  "cameras": [
+    "thirdPerson",
+    "firstPerson",
+    "lifeSim"
+  ],
+  "artProfile": "manhattan-dusk",
+  "world": {
+    "id": "new-york",
+    "viewDistance": 2000,
+    "clear": [
+      [
+        [-428, 55],
+        [-300, 55],
+        [-300, 162],
+        [-428, 162]
+      ]
+    ]
+  },
+  "environment": {
+    "time": 19.6,
+    "weather": "clear",
+    "timeScale": 0,
+    "cycle": true
+  },
+  "staticBoxes": [
+    {
+      "id": "lobby-glass-east",
+      "center": [-356, 6.77, 124],
+      "halfExtents": [5, 2.95, 0.05],
+      "invisible": true
+    },
+    {
+      "id": "lobby-glass-west",
+      "center": [-372, 6.77, 124],
+      "halfExtents": [5, 2.95, 0.05],
+      "invisible": true
+    },
+    {
+      "id": "harbour-glass",
+      "center": [-364, 125.92, 123.825],
+      "halfExtents": [8, 3.3, 0.025],
+      "invisible": true
+    },
+    {
+      "id": "harbour-mullion-1",
+      "center": [-369.7, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-mullion-2",
+      "center": [-367.8, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-mullion-3",
+      "center": [-365.9, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-mullion-4",
+      "center": [-364, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-mullion-5",
+      "center": [-362.1, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-mullion-6",
+      "center": [-360.2, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-mullion-7",
+      "center": [-358.3, 125.82, 124],
+      "halfExtents": [0.04, 3.2, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "harbour-transom",
+      "center": [-364, 125.92, 124],
+      "halfExtents": [7.6, 0.05, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "lobby-mullion-e",
+      "center": [-356, 7.02, 124],
+      "halfExtents": [0.05, 2.8, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "lobby-mullion-w",
+      "center": [-372, 7.02, 124],
+      "halfExtents": [0.05, 2.8, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "lobby-transom-e",
+      "center": [-356, 7.06, 124],
+      "halfExtents": [5, 0.04, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "lobby-transom-w",
+      "center": [-372, 7.06, 124],
+      "halfExtents": [5, 0.04, 0.06],
+      "material": "dark-metal"
+    },
+    {
+      "id": "corner-neon-1",
+      "center": [-380.08, 70.72, 99.92],
+      "halfExtents": [0.08, 66.3, 0.08],
+      "material": "neon-amber"
+    },
+    {
+      "id": "corner-neon-2",
+      "center": [-347.92, 70.72, 99.92],
+      "halfExtents": [0.08, 66.3, 0.08],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "corner-neon-3",
+      "center": [-347.92, 70.72, 124.08],
+      "halfExtents": [0.08, 66.3, 0.08],
+      "material": "neon-amber"
+    },
+    {
+      "id": "corner-neon-4",
+      "center": [-380.08, 70.72, 124.08],
+      "halfExtents": [0.08, 66.3, 0.08],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "parapet-neon-north",
+      "center": [-364, 137.06, 99.88],
+      "halfExtents": [16, 0.04, 0.04],
+      "material": "neon-amber"
+    },
+    {
+      "id": "parapet-neon-south",
+      "center": [-364, 137.06, 124.12],
+      "halfExtents": [16, 0.04, 0.04],
+      "material": "neon-amber"
+    },
+    {
+      "id": "parapet-neon-east",
+      "center": [-347.88, 137.06, 112],
+      "halfExtents": [0.04, 0.04, 12],
+      "material": "neon-amber"
+    },
+    {
+      "id": "parapet-neon-west",
+      "center": [-380.12, 137.06, 112],
+      "halfExtents": [0.04, 0.04, 12],
+      "material": "neon-amber"
+    },
+    {
+      "id": "band-mid-north",
+      "center": [-364, 59.92, 99.87],
+      "halfExtents": [15.8, 0.06, 0.05],
+      "material": "neon-amber"
+    },
+    {
+      "id": "band-mid-south",
+      "center": [-364, 59.92, 124.13],
+      "halfExtents": [15.8, 0.06, 0.05],
+      "material": "neon-amber"
+    },
+    {
+      "id": "band-mid-east",
+      "center": [-347.87, 59.92, 112],
+      "halfExtents": [0.05, 0.06, 11.8],
+      "material": "neon-amber"
+    },
+    {
+      "id": "band-mid-west",
+      "center": [-380.13, 59.92, 112],
+      "halfExtents": [0.05, 0.06, 11.8],
+      "material": "neon-amber"
+    },
+    {
+      "id": "band-penthouse-north",
+      "center": [-364, 122.28, 99.87],
+      "halfExtents": [15.8, 0.06, 0.05],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "band-penthouse-south",
+      "center": [-364, 122.28, 124.13],
+      "halfExtents": [15.8, 0.06, 0.05],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "band-penthouse-east",
+      "center": [-347.87, 122.28, 112],
+      "halfExtents": [0.05, 0.06, 11.8],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "band-penthouse-west",
+      "center": [-380.13, 122.28, 112],
+      "halfExtents": [0.05, 0.06, 11.8],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "sign-koi",
+      "center": [-364, 9.42, 99.81],
+      "halfExtents": [1.5, 1.5, 0.03],
+      "material": "sign-koi"
+    },
+    {
+      "id": "sign-vertical-west",
+      "center": [-369, 10.02, 97.85],
+      "halfExtents": [0.06, 2, 2],
+      "material": "sign-vertical"
+    },
+    {
+      "id": "sign-vertical-east",
+      "center": [-359, 10.02, 97.85],
+      "halfExtents": [0.06, 2, 2],
+      "material": "sign-vertical"
+    },
+    {
+      "id": "entrance-canopy",
+      "center": [-364, 7.405, 97.825],
+      "halfExtents": [4.5, 0.135, 2.025],
+      "material": "dark-metal"
+    },
+    {
+      "id": "entrance-canopy-glow",
+      "center": [-364, 7.25, 95.96],
+      "halfExtents": [4.3, 0.02, 0.08],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-canopy",
+      "center": [-364, 7.405, 125.775],
+      "halfExtents": [4.5, 0.135, 1.625],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-canopy-glow",
+      "center": [-364, 7.25, 127.275],
+      "halfExtents": [4.3, 0.02, 0.075],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "plaza-forecourt",
+      "center": [-364, 3.575, 95.17],
+      "halfExtents": [20, 0.205, 4.67],
+      "material": "plaza-granite"
+    },
+    {
+      "id": "plaza-promenade",
+      "center": [-364, 3.575, 129.33],
+      "halfExtents": [20, 0.205, 5.17],
+      "material": "plaza-granite"
+    },
+    {
+      "id": "forecourt-planter-w",
+      "center": [-375, 4.08, 94.3],
+      "halfExtents": [3.5, 0.3, 1.1],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "forecourt-planter-w-bed",
+      "center": [-375, 4.39, 94.3],
+      "halfExtents": [3.32, 0.05, 0.92],
+      "material": "planter-soil"
+    },
+    {
+      "id": "forecourt-planter-w-strip",
+      "center": [-375, 3.87, 93.185],
+      "halfExtents": [3.4, 0.03, 0.015],
+      "material": "neon-amber"
+    },
+    {
+      "id": "forecourt-planter-e",
+      "center": [-353, 4.08, 94.3],
+      "halfExtents": [3.5, 0.3, 1.1],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "forecourt-planter-e-bed",
+      "center": [-353, 4.39, 94.3],
+      "halfExtents": [3.32, 0.05, 0.92],
+      "material": "planter-soil"
+    },
+    {
+      "id": "forecourt-planter-e-strip",
+      "center": [-353, 3.87, 93.185],
+      "halfExtents": [3.4, 0.03, 0.015],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-planter-w",
+      "center": [-374.5, 4.08, 129.5],
+      "halfExtents": [4, 0.3, 1.1],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "promenade-planter-w-bed",
+      "center": [-374.5, 4.39, 129.5],
+      "halfExtents": [3.82, 0.05, 0.92],
+      "material": "planter-soil"
+    },
+    {
+      "id": "promenade-planter-w-strip",
+      "center": [-374.5, 3.87, 128.385],
+      "halfExtents": [3.9, 0.03, 0.015],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-planter-e",
+      "center": [-353.5, 4.08, 129.5],
+      "halfExtents": [4, 0.3, 1.1],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "promenade-planter-e-bed",
+      "center": [-353.5, 4.39, 129.5],
+      "halfExtents": [3.82, 0.05, 0.92],
+      "material": "planter-soil"
+    },
+    {
+      "id": "promenade-planter-e-strip",
+      "center": [-353.5, 3.87, 128.385],
+      "halfExtents": [3.9, 0.03, 0.015],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-bollard-1",
+      "center": [-380, 4.26, 133.52],
+      "halfExtents": [0.12, 0.48, 0.12],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-bollard-cap-1",
+      "center": [-380, 4.8, 133.52],
+      "halfExtents": [0.11, 0.06, 0.11],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-bollard-2",
+      "center": [-372, 4.26, 133.52],
+      "halfExtents": [0.12, 0.48, 0.12],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-bollard-cap-2",
+      "center": [-372, 4.8, 133.52],
+      "halfExtents": [0.11, 0.06, 0.11],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-bollard-3",
+      "center": [-367.5, 4.26, 133.52],
+      "halfExtents": [0.12, 0.48, 0.12],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-bollard-cap-3",
+      "center": [-367.5, 4.8, 133.52],
+      "halfExtents": [0.11, 0.06, 0.11],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-bollard-4",
+      "center": [-360.5, 4.26, 133.52],
+      "halfExtents": [0.12, 0.48, 0.12],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-bollard-cap-4",
+      "center": [-360.5, 4.8, 133.52],
+      "halfExtents": [0.11, 0.06, 0.11],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-bollard-5",
+      "center": [-356, 4.26, 133.52],
+      "halfExtents": [0.12, 0.48, 0.12],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-bollard-cap-5",
+      "center": [-356, 4.8, 133.52],
+      "halfExtents": [0.11, 0.06, 0.11],
+      "material": "neon-amber"
+    },
+    {
+      "id": "promenade-bollard-6",
+      "center": [-348, 4.26, 133.52],
+      "halfExtents": [0.12, 0.48, 0.12],
+      "material": "dark-metal"
+    },
+    {
+      "id": "promenade-bollard-cap-6",
+      "center": [-348, 4.8, 133.52],
+      "halfExtents": [0.11, 0.06, 0.11],
+      "material": "neon-amber"
+    },
+    {
+      "id": "core-cap",
+      "center": [-374.125, 139.27, 101.475],
+      "halfExtents": [4.025, 0.15, 1.475],
+      "material": "dark-metal"
+    },
+    {
+      "id": "landing-0",
+      "center": [-375.3, 3.72, 101.475],
+      "halfExtents": [2.7, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-0",
+      "center": [-377.35, 5.37, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "landing-1",
+      "center": [-373.25, 7.02, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-1",
+      "center": [-377.35, 8.67, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-1",
+      "center": [-373.2, 9.435, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-2",
+      "center": [-373.25, 10.32, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-2",
+      "center": [-377.35, 11.97, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-2",
+      "center": [-373.2, 12.735, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-3",
+      "center": [-373.25, 13.62, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-3",
+      "center": [-377.35, 15.27, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-3",
+      "center": [-373.2, 16.035, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-4",
+      "center": [-373.25, 16.92, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-4",
+      "center": [-377.35, 18.57, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-4",
+      "center": [-373.2, 19.335, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-5",
+      "center": [-373.25, 20.22, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-5",
+      "center": [-377.35, 21.87, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-5",
+      "center": [-373.2, 22.635, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-6",
+      "center": [-373.25, 23.52, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-6",
+      "center": [-377.35, 25.17, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-6",
+      "center": [-373.2, 25.935, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-7",
+      "center": [-373.25, 26.82, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-7",
+      "center": [-377.35, 28.47, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-7",
+      "center": [-373.2, 29.235, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-8",
+      "center": [-373.25, 30.12, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-8",
+      "center": [-377.35, 31.77, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-8",
+      "center": [-373.2, 32.535, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-9",
+      "center": [-373.25, 33.42, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-9",
+      "center": [-377.35, 35.07, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-9",
+      "center": [-373.2, 35.835, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-10",
+      "center": [-373.25, 36.72, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-10",
+      "center": [-377.35, 38.37, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-10",
+      "center": [-373.2, 39.135, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-11",
+      "center": [-373.25, 40.02, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-11",
+      "center": [-377.35, 41.67, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-11",
+      "center": [-373.2, 42.435, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-12",
+      "center": [-373.25, 43.32, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-12",
+      "center": [-377.35, 44.97, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-12",
+      "center": [-373.2, 45.735, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-13",
+      "center": [-373.25, 46.62, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-13",
+      "center": [-377.35, 48.27, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-13",
+      "center": [-373.2, 49.035, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-14",
+      "center": [-373.25, 49.92, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-14",
+      "center": [-377.35, 51.57, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-14",
+      "center": [-373.2, 52.335, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-15",
+      "center": [-373.25, 53.22, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-15",
+      "center": [-377.35, 54.87, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-15",
+      "center": [-373.2, 55.635, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-16",
+      "center": [-373.25, 56.52, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-16",
+      "center": [-377.35, 58.17, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-16",
+      "center": [-373.2, 58.935, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-17",
+      "center": [-373.25, 59.82, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-17",
+      "center": [-377.35, 61.47, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-17",
+      "center": [-373.2, 62.235, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-18",
+      "center": [-373.25, 63.12, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-18",
+      "center": [-377.35, 64.77, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-18",
+      "center": [-373.2, 65.535, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-19",
+      "center": [-373.25, 66.42, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-19",
+      "center": [-377.35, 68.07, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-19",
+      "center": [-373.2, 68.835, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-20",
+      "center": [-373.25, 69.72, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-20",
+      "center": [-377.35, 71.37, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-20",
+      "center": [-373.2, 72.135, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-21",
+      "center": [-373.25, 73.02, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-21",
+      "center": [-377.35, 74.67, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-21",
+      "center": [-373.2, 75.435, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-22",
+      "center": [-373.25, 76.32, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-22",
+      "center": [-377.35, 77.97, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-22",
+      "center": [-373.2, 78.735, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-23",
+      "center": [-373.25, 79.62, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-23",
+      "center": [-377.35, 81.27, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-23",
+      "center": [-373.2, 82.035, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-24",
+      "center": [-373.25, 82.92, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-24",
+      "center": [-377.35, 84.57, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-24",
+      "center": [-373.2, 85.335, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-25",
+      "center": [-373.25, 86.22, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-25",
+      "center": [-377.35, 87.87, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-25",
+      "center": [-373.2, 88.635, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-26",
+      "center": [-373.25, 89.52, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-26",
+      "center": [-377.35, 91.17, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-26",
+      "center": [-373.2, 91.935, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-27",
+      "center": [-373.25, 92.82, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-27",
+      "center": [-377.35, 94.47, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-27",
+      "center": [-373.2, 95.235, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-28",
+      "center": [-373.25, 96.12, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-28",
+      "center": [-377.35, 97.77, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-28",
+      "center": [-373.2, 98.535, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-29",
+      "center": [-373.25, 99.42, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-29",
+      "center": [-377.35, 101.07, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-29",
+      "center": [-373.2, 101.835, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-30",
+      "center": [-373.25, 102.72, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-30",
+      "center": [-377.35, 104.37, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-30",
+      "center": [-373.2, 105.135, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-31",
+      "center": [-373.25, 106.02, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-31",
+      "center": [-377.35, 107.67, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-31",
+      "center": [-373.2, 108.435, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-32",
+      "center": [-373.25, 109.32, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-32",
+      "center": [-377.35, 110.97, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-32",
+      "center": [-373.2, 111.735, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-33",
+      "center": [-373.25, 112.62, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-33",
+      "center": [-377.35, 114.27, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-33",
+      "center": [-373.2, 115.035, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-34",
+      "center": [-373.25, 115.92, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-34",
+      "center": [-377.35, 117.57, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-34",
+      "center": [-373.2, 118.335, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-35",
+      "center": [-373.25, 119.22, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-35",
+      "center": [-377.35, 120.87, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-35",
+      "center": [-373.2, 121.635, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-36",
+      "center": [-373.25, 122.52, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-36",
+      "center": [-377.35, 124.17, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "landing-37",
+      "center": [-373.25, 125.82, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-37",
+      "center": [-377.35, 127.47, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-37",
+      "center": [-373.2, 128.235, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-38",
+      "center": [-373.25, 129.12, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-38",
+      "center": [-377.35, 130.77, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-38",
+      "center": [-373.2, 131.535, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-39",
+      "center": [-373.25, 132.42, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "turn-39",
+      "center": [-377.35, 134.07, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "exit-light-39",
+      "center": [-373.2, 134.835, 102.785],
+      "halfExtents": [0.3, 0.065, 0.015],
+      "material": "neon-green"
+    },
+    {
+      "id": "landing-40",
+      "center": [-373.25, 135.72, 101.475],
+      "halfExtents": [0.65, 0.1, 1.325],
+      "material": "stair-concrete"
+    },
+    {
+      "id": "car-floor-g",
+      "center": [-371.35, 3.72, 101.475],
+      "halfExtents": [1.1, 0.1, 1.325],
+      "material": "brushed-metal"
+    },
+    {
+      "id": "car-ceiling-g",
+      "center": [-371.35, 6.36, 101.475],
+      "halfExtents": [1.1, 0.04, 1.325],
+      "material": "dark-metal"
+    },
+    {
+      "id": "car-light-g",
+      "center": [-371.35, 6.305, 101.475],
+      "halfExtents": [0.5, 0.015, 0.6],
+      "material": "lamp-tube"
+    },
+    {
+      "id": "car-back-g",
+      "center": [-371.35, 5.07, 100.175],
+      "halfExtents": [1.1, 1.25, 0.025],
+      "material": "lift-steel"
+    },
+    {
+      "id": "car-floor-36",
+      "center": [-371.35, 122.52, 101.475],
+      "halfExtents": [1.1, 0.1, 1.325],
+      "material": "brushed-metal"
+    },
+    {
+      "id": "car-ceiling-36",
+      "center": [-371.35, 125.16, 101.475],
+      "halfExtents": [1.1, 0.04, 1.325],
+      "material": "dark-metal"
+    },
+    {
+      "id": "car-light-36",
+      "center": [-371.35, 125.105, 101.475],
+      "halfExtents": [0.5, 0.015, 0.6],
+      "material": "lamp-tube"
+    },
+    {
+      "id": "car-back-36",
+      "center": [-371.35, 123.87, 100.175],
+      "halfExtents": [1.1, 1.25, 0.025],
+      "material": "lift-steel"
+    },
+    {
+      "id": "car-floor-r",
+      "center": [-371.35, 135.72, 101.475],
+      "halfExtents": [1.1, 0.1, 1.325],
+      "material": "brushed-metal"
+    },
+    {
+      "id": "car-ceiling-r",
+      "center": [-371.35, 138.36, 101.475],
+      "halfExtents": [1.1, 0.04, 1.325],
+      "material": "dark-metal"
+    },
+    {
+      "id": "car-light-r",
+      "center": [-371.35, 138.305, 101.475],
+      "halfExtents": [0.5, 0.015, 0.6],
+      "material": "lamp-tube"
+    },
+    {
+      "id": "car-back-r",
+      "center": [-371.35, 137.07, 100.175],
+      "halfExtents": [1.1, 1.25, 0.025],
+      "material": "lift-steel"
+    },
+    {
+      "id": "lobby-floor",
+      "center": [-364, 3.62, 113.325],
+      "halfExtents": [15.85, 0.2, 10.525],
+      "material": "lobby-terrazzo"
+    },
+    {
+      "id": "lobby-floor-west",
+      "center": [-379, 3.62, 101.475],
+      "halfExtents": [0.85, 0.2, 1.325],
+      "material": "lobby-terrazzo"
+    },
+    {
+      "id": "lobby-floor-east",
+      "center": [-359.125, 3.62, 101.475],
+      "halfExtents": [10.975, 0.2, 1.325],
+      "material": "lobby-terrazzo"
+    },
+    {
+      "id": "lobby-cove-south",
+      "center": [-364, 10.08, 123.81],
+      "halfExtents": [15.85, 0.02, 0.02],
+      "material": "neon-amber"
+    },
+    {
+      "id": "lobby-cove-east",
+      "center": [-348.19, 10.08, 112],
+      "halfExtents": [0.02, 0.02, 11.85],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "lobby-cove-west",
+      "center": [-379.81, 10.08, 113.4],
+      "halfExtents": [0.02, 0.02, 10.45],
+      "material": "neon-amber"
+    },
+    {
+      "id": "lobby-hologram",
+      "center": [-348.17, 7.72, 112],
+      "halfExtents": [0.02, 1.7, 1.7],
+      "material": "holo-lobby"
+    },
+    {
+      "id": "palm-pot-1",
+      "center": [-378.4, 4.12, 122.4],
+      "halfExtents": [0.28, 0.3, 0.28],
+      "invisible": true
+    },
+    {
+      "id": "palm-pot-2",
+      "center": [-349.6, 4.12, 122.4],
+      "halfExtents": [0.28, 0.3, 0.28],
+      "invisible": true
+    },
+    {
+      "id": "palm-pot-3",
+      "center": [-349.6, 4.12, 101.6],
+      "halfExtents": [0.28, 0.3, 0.28],
+      "invisible": true
+    },
+    {
+      "id": "palm-pot-4",
+      "center": [-378.9254, 4.12, 104.6],
+      "halfExtents": [0.28, 0.3, 0.28],
+      "invisible": true
+    },
+    {
+      "id": "corridor-floor",
+      "center": [-367.0375, 122.47, 104.4],
+      "halfExtents": [11.1125, 0.15, 1.6],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "neighbour-door",
+      "center": [-375.65, 123.72, 105.99],
+      "halfExtents": [0.55, 1.1, 0.01],
+      "material": "dark-metal"
+    },
+    {
+      "id": "corridor-neon",
+      "center": [-367.05, 125.485, 103.02],
+      "halfExtents": [10.95, 0.015, 0.02],
+      "material": "neon-amber"
+    },
+    {
+      "id": "home-floor",
+      "center": [-364, 122.47, 114.925],
+      "halfExtents": [8, 0.15, 8.925],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "home-cove-south",
+      "center": [-364, 128.88, 123.81],
+      "halfExtents": [7.925, 0.02, 0.02],
+      "material": "neon-amber"
+    },
+    {
+      "id": "home-cove-west",
+      "center": [-371.885, 128.88, 115],
+      "halfExtents": [0.02, 0.02, 8.85],
+      "material": "neon-amber"
+    },
+    {
+      "id": "home-cove-east",
+      "center": [-356.115, 128.88, 115],
+      "halfExtents": [0.02, 0.02, 8.85],
+      "material": "neon-amber"
+    },
+    {
+      "id": "mezzanine",
+      "center": [-364.65, 125.77, 110.575],
+      "halfExtents": [7.275, 0.15, 4.425],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "mezzanine-east",
+      "center": [-356.725, 125.77, 108.31],
+      "halfExtents": [0.65, 0.15, 2.16],
+      "material": "polished-concrete"
+    },
+    {
+      "id": "mezzanine-soffit-glow",
+      "center": [-364.6, 125.605, 114.95],
+      "halfExtents": [7.125, 0.015, 0.03],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-1",
+      "center": [-356.07, 123.0387, 115.465],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-2",
+      "center": [-356.07, 123.3861, 114.925],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-3",
+      "center": [-356.07, 123.7334, 114.385],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-4",
+      "center": [-356.07, 124.0808, 113.845],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-5",
+      "center": [-356.07, 124.4282, 113.305],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-6",
+      "center": [-356.07, 124.7755, 112.765],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-7",
+      "center": [-356.07, 125.1229, 112.225],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-8",
+      "center": [-356.07, 125.4703, 111.685],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-9",
+      "center": [-356.07, 125.8176, 111.145],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "step-light-10",
+      "center": [-356.07, 126.165, 110.605],
+      "halfExtents": [0.015, 0.025, 0.07],
+      "material": "neon-amber"
+    },
+    {
+      "id": "rail-neon",
+      "center": [-364.65, 126.985, 115],
+      "halfExtents": [7.275, 0.015, 0.03],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "wall-cabinet",
+      "center": [-371.7, 124.62, 107.8],
+      "halfExtents": [0.225, 0.3, 1.6],
+      "material": "dark-metal"
+    },
+    {
+      "id": "cabinet-light",
+      "center": [-371.625, 124.31, 107.8],
+      "halfExtents": [0.15, 0.01, 1.5],
+      "material": "neon-amber"
+    },
+    {
+      "id": "island",
+      "center": [-368.2, 123.06, 108.15],
+      "halfExtents": [1, 0.44, 0.45],
+      "material": "dark-metal"
+    },
+    {
+      "id": "island-top",
+      "center": [-368.2, 123.52, 108.15],
+      "halfExtents": [1.05, 0.02, 0.5],
+      "material": "brushed-metal"
+    },
+    {
+      "id": "monitor-stand",
+      "center": [-371.655, 123.5462, 112.3],
+      "halfExtents": [0.03, 0.17, 0.03],
+      "material": "dark-metal"
+    },
+    {
+      "id": "monitor-shell",
+      "center": [-371.725, 123.8962, 112.3],
+      "halfExtents": [0.025, 0.35, 0.54],
+      "material": "dark-metal"
+    },
+    {
+      "id": "monitor-screen",
+      "center": [-371.69, 123.8962, 112.3],
+      "halfExtents": [0.01, 0.33, 0.52],
+      "material": "terminal-screen"
+    },
+    {
+      "id": "keyboard",
+      "center": [-371.4803, 123.3887, 112.35],
+      "halfExtents": [0.09, 0.0125, 0.25],
+      "material": "black-plastic"
+    },
+    {
+      "id": "keyboard-glow",
+      "center": [-371.4803, 123.4032, 112.35],
+      "halfExtents": [0.08, 0.002, 0.23],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "desk-glow",
+      "center": [-371.3203, 123.2962, 112.3],
+      "halfExtents": [0.01, 0.01, 0.5612],
+      "material": "neon-violet"
+    },
+    {
+      "id": "rug",
+      "center": [-364.4, 122.625, 119.6],
+      "halfExtents": [2, 0.005, 2],
+      "material": "rug-violet"
+    },
+    {
+      "id": "lamp-tube",
+      "center": [-362.102, 124.2395, 118.2001],
+      "halfExtents": [0.097, 0.5389, 0.5389],
+      "material": "lamp-tube"
+    },
+    {
+      "id": "sign-koi-home",
+      "center": [-371.905, 126.52, 119.3],
+      "halfExtents": [0.02, 1.5, 1.5],
+      "material": "sign-koi"
+    },
+    {
+      "id": "bed-glow",
+      "center": [-367, 125.94, 107.245],
+      "halfExtents": [0.914, 0.01, 0.925],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "roof",
+      "center": [-364, 135.67, 113.325],
+      "halfExtents": [15.85, 0.15, 10.525],
+      "material": "deck-metal"
+    },
+    {
+      "id": "roof-west",
+      "center": [-379, 135.67, 101.475],
+      "halfExtents": [0.85, 0.15, 1.325],
+      "material": "deck-metal"
+    },
+    {
+      "id": "roof-east",
+      "center": [-359.125, 135.67, 101.475],
+      "halfExtents": [10.975, 0.15, 1.325],
+      "material": "deck-metal"
+    },
+    {
+      "id": "helipad-n",
+      "center": [-364, 135.8275, 107.575],
+      "halfExtents": [3.5, 0.0075, 0.075],
+      "material": "neon-amber"
+    },
+    {
+      "id": "helipad-s",
+      "center": [-364, 135.8275, 114.425],
+      "halfExtents": [3.5, 0.0075, 0.075],
+      "material": "neon-amber"
+    },
+    {
+      "id": "helipad-w",
+      "center": [-367.425, 135.8275, 111],
+      "halfExtents": [0.075, 0.0075, 3.35],
+      "material": "neon-amber"
+    },
+    {
+      "id": "helipad-e",
+      "center": [-360.575, 135.8275, 111],
+      "halfExtents": [0.075, 0.0075, 3.35],
+      "material": "neon-amber"
+    },
+    {
+      "id": "billboard",
+      "center": [-364, 141.92, 120.125],
+      "halfExtents": [4.5, 4.5, 0.125],
+      "material": "holo-billboard"
+    },
+    {
+      "id": "billboard-post-west",
+      "center": [-367.75, 136.62, 120.15],
+      "halfExtents": [0.15, 0.8, 0.15],
+      "material": "dark-metal"
+    },
+    {
+      "id": "billboard-post-east",
+      "center": [-360.25, 136.62, 120.15],
+      "halfExtents": [0.15, 0.8, 0.15],
+      "material": "dark-metal"
+    }
+  ],
+  "models": [
+    {
+      "id": "plaza-palm-nw",
+      "asset": "prop.potted-palm",
+      "position": [-374.999, 4.4, 94.297],
+      "scale": 3.1012
+    },
+    {
+      "id": "plaza-palm-ne",
+      "asset": "prop.potted-palm",
+      "position": [-352.999, 4.4, 94.297],
+      "scale": 3.1012
+    },
+    {
+      "id": "plaza-palm-sw",
+      "asset": "prop.potted-palm",
+      "position": [-374.499, 4.4, 129.497],
+      "scale": 3.1012
+    },
+    {
+      "id": "plaza-palm-se",
+      "asset": "prop.potted-palm",
+      "position": [-353.499, 4.4, 129.497],
+      "scale": 3.1012
+    },
+    {
+      "id": "reception-desk",
+      "asset": "prop.reception-desk",
+      "position": [-356, 3.82, 108.99],
+      "yaw": 3.1416,
+      "scale": 3.398,
+      "collider": {
+        "offset": [0, 0.568, 0.01],
+        "halfExtents": [1.7, 0.568, 0.467]
+      }
+    },
+    {
+      "id": "mailboxes",
+      "asset": "prop.mailboxes",
+      "position": [-379.616, 3.82, 112],
+      "yaw": 1.5708,
+      "scale": 1.7987,
+      "collider": {
+        "offset": [0, 0.9, 0],
+        "halfExtents": [0.214, 0.9, 0.9]
+      }
+    },
+    {
+      "id": "vending-machine",
+      "asset": "prop.vending-machine",
+      "position": [-368.612, 3.82, 100.67],
+      "scale": 1.8991,
+      "collider": {
+        "offset": [0.012, 0.95, 0.008],
+        "halfExtents": [0.482, 0.95, 0.509]
+      }
+    },
+    {
+      "id": "lobby-sofa",
+      "asset": "prop.lobby-sofa",
+      "position": [-372.5, 3.82, 115.612],
+      "scale": 2.7964,
+      "collider": {
+        "offset": [0, 0.511, -0.012],
+        "halfExtents": [1.4, 0.511, 0.495]
+      }
+    },
+    {
+      "id": "lobby-sofa-2",
+      "asset": "prop.lobby-sofa",
+      "position": [-372.5, 3.82, 118.588],
+      "yaw": 3.1416,
+      "scale": 2.7964,
+      "collider": {
+        "offset": [0, 0.511, 0.012],
+        "halfExtents": [1.4, 0.511, 0.495]
+      }
+    },
+    {
+      "id": "palm-1",
+      "asset": "prop.potted-palm",
+      "position": [-378.4, 3.82, 122.398],
+      "scale": 2.401
+    },
+    {
+      "id": "palm-2",
+      "asset": "prop.potted-palm",
+      "position": [-349.6, 3.82, 122.398],
+      "scale": 2.401
+    },
+    {
+      "id": "palm-3",
+      "asset": "prop.potted-palm",
+      "position": [-349.6, 3.82, 101.598],
+      "scale": 2.401
+    },
+    {
+      "id": "palm-4",
+      "asset": "prop.potted-palm",
+      "position": [-378.927, 3.82, 104.6],
+      "yaw": 1.5708,
+      "scale": 2.401
+    },
+    {
+      "id": "kitchenette",
+      "asset": "prop.kitchenette",
+      "position": [-371.495, 122.62, 107.102],
+      "yaw": 1.5708,
+      "scale": 1.6265,
+      "collider": {
+        "offset": [0.011, 0.814, -0.002],
+        "halfExtents": [0.421, 0.814, 0.75]
+      }
+    },
+    {
+      "id": "fridge",
+      "asset": "prop.mini-fridge",
+      "position": [-371.633, 122.62, 108.203],
+      "yaw": 1.5708,
+      "scale": 0.8596,
+      "collider": {
+        "offset": [0.002, 0.43, -0.003],
+        "halfExtents": [0.274, 0.43, 0.259]
+      }
+    },
+    {
+      "id": "kettle",
+      "asset": "prop.kettle",
+      "position": [-371.631, 123.476, 108.202],
+      "yaw": 1.5708,
+      "scale": 0.2399
+    },
+    {
+      "id": "stool-1",
+      "asset": "prop.bar-stool",
+      "position": [-368.7, 122.62, 109.15],
+      "yaw": 3.1416,
+      "scale": 0.7796,
+      "collider": {
+        "offset": [0, 0.39, 0],
+        "halfExtents": [0.225, 0.39, 0.225]
+      }
+    },
+    {
+      "id": "stool-2",
+      "asset": "prop.bar-stool",
+      "position": [-367.7, 122.62, 109.15],
+      "yaw": 3.1416,
+      "scale": 0.7796,
+      "collider": {
+        "offset": [0, 0.39, 0],
+        "halfExtents": [0.225, 0.39, 0.225]
+      }
+    },
+    {
+      "id": "desk",
+      "asset": "prop.computer-desk",
+      "position": [-371.594, 122.62, 112.3],
+      "yaw": 1.5708,
+      "scale": 1.3217,
+      "collider": {
+        "offset": [0.001, 0.38, 0],
+        "halfExtents": [0.312, 0.38, 0.661]
+      }
+    },
+    {
+      "id": "noodles",
+      "asset": "prop.noodle-cups",
+      "position": [-371.5, 123.376, 111.834],
+      "yaw": 1.5708,
+      "scale": 0.2668
+    },
+    {
+      "id": "chair",
+      "asset": "prop.gaming-chair",
+      "position": [-370.726, 122.62, 112.3],
+      "yaw": -1.5708,
+      "scale": 1.2801,
+      "collider": {
+        "offset": [-0.004, 0.64, 0],
+        "halfExtents": [0.388, 0.64, 0.38]
+      }
+    },
+    {
+      "id": "server-rack",
+      "asset": "prop.server-rack",
+      "position": [-371.319, 122.62, 114.199],
+      "yaw": 1.5708,
+      "scale": 1.3994,
+      "collider": {
+        "offset": [-0.003, 0.7, 0.001],
+        "halfExtents": [0.583, 0.7, 0.397]
+      }
+    },
+    {
+      "id": "couch",
+      "asset": "prop.pink-couch-d315b5",
+      "position": [-364.4, 122.62, 118.403],
+      "scale": 2.0008,
+      "collider": {
+        "offset": [0, 0.442, -0.003],
+        "halfExtents": [1, 0.442, 0.538]
+      }
+    },
+    {
+      "id": "coffee-table",
+      "asset": "prop.coffee-table",
+      "position": [-364.397, 122.62, 120.202],
+      "scale": 1.1164,
+      "collider": {
+        "offset": [-0.003, 0.188, -0.002],
+        "halfExtents": [0.55, 0.188, 0.323]
+      }
+    },
+    {
+      "id": "floor-lamp",
+      "asset": "prop.floor-lamp",
+      "position": [-362.1, 122.62, 118.21],
+      "scale": 1.749,
+      "collider": {
+        "offset": [0, 0.875, -0.01],
+        "halfExtents": [0.253, 0.875, 0.49]
+      }
+    },
+    {
+      "id": "bookcase",
+      "asset": "prop.bookcase",
+      "position": [-356.345, 122.62, 119.601],
+      "yaw": -1.5708,
+      "scale": 1.7996,
+      "collider": {
+        "offset": [-0.008, 0.9, -0.001],
+        "halfExtents": [0.258, 0.9, 0.736]
+      }
+    },
+    {
+      "id": "plant",
+      "asset": "prop.monstera",
+      "position": [-370.786, 122.62, 122.74],
+      "yaw": 0.5,
+      "scale": 1.5011,
+      "collider": {
+        "offset": [-0.014, 0.75, -0.04],
+        "halfExtents": [0.786, 0.75, 0.765]
+      }
+    },
+    {
+      "id": "bed",
+      "asset": "prop.double-bed",
+      "position": [-367, 125.92, 107.246],
+      "scale": 2.1506,
+      "collider": {
+        "offset": [0, 0.443, -0.001],
+        "halfExtents": [1.064, 0.443, 1.075]
+      }
+    },
+    {
+      "id": "wardrobe",
+      "asset": "prop.wardrobe",
+      "position": [-371.537, 125.92, 110.601],
+      "yaw": 1.5708,
+      "scale": 2.0987,
+      "collider": {
+        "offset": [0.007, 1.05, -0.001],
+        "halfExtents": [0.374, 1.05, 0.759]
+      }
+    },
+    {
+      "id": "arcade",
+      "asset": "prop.arcade-cabinet",
+      "position": [-361, 125.92, 106.652],
+      "scale": 1.7493,
+      "collider": {
+        "offset": [0, 0.875, 0.002],
+        "halfExtents": [0.451, 0.875, 0.484]
+      }
+    },
+    {
+      "id": "plant-upstairs",
+      "asset": "prop.monstera",
+      "position": [-371.006, 125.92, 114.133],
+      "scale": 1.2008,
+      "collider": {
+        "offset": [0.006, 0.6, -0.033],
+        "halfExtents": [0.478, 0.6, 0.437]
+      }
+    }
+  ],
+  "structures": {
+    "walls": [
+      {
+        "id": "facade-north",
+        "from": [-380, 100],
+        "to": [-348, 100],
+        "y": 3.57,
+        "height": 133.45,
+        "thickness": 0.3,
+        "materials": {
+          "left": "tower-glass",
+          "right": "wall-panels"
+        },
+        "openings": [
+          {
+            "id": "street-doors",
+            "kind": "door",
+            "offset": 14,
+            "width": 4,
+            "height": 3.25
+          }
+        ]
+      },
+      {
+        "id": "facade-east",
+        "from": [-348, 100],
+        "to": [-348, 124],
+        "y": 3.57,
+        "height": 133.45,
+        "thickness": 0.3,
+        "materials": {
+          "left": "tower-glass",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "facade-west",
+        "from": [-380, 124],
+        "to": [-380, 100],
+        "y": 3.57,
+        "height": 133.45,
+        "thickness": 0.3,
+        "materials": {
+          "left": "tower-glass",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "facade-south-lobby",
+        "from": [-348, 124],
+        "to": [-380, 124],
+        "y": 3.57,
+        "height": 118.75,
+        "thickness": 0.3,
+        "materials": {
+          "left": "tower-glass",
+          "right": "wall-panels"
+        },
+        "openings": [
+          {
+            "id": "lobby-glass-east",
+            "kind": "window",
+            "offset": 3,
+            "width": 10,
+            "sill": 0.65,
+            "height": 5.4
+          },
+          {
+            "id": "promenade-doors",
+            "kind": "door",
+            "offset": 14,
+            "width": 4,
+            "height": 3.25
+          },
+          {
+            "id": "lobby-glass-west",
+            "kind": "window",
+            "offset": 19,
+            "width": 10,
+            "sill": 0.65,
+            "height": 5.4
+          }
+        ]
+      },
+      {
+        "id": "facade-south-home",
+        "from": [-348, 124],
+        "to": [-380, 124],
+        "y": 122.32,
+        "height": 6.9,
+        "thickness": 0.3,
+        "materials": {
+          "left": "tower-glass",
+          "right": "wall-panels"
+        },
+        "openings": [
+          {
+            "id": "harbour-window",
+            "kind": "window",
+            "offset": 8.4,
+            "width": 15.2,
+            "sill": 0.3,
+            "height": 6.1
+          }
+        ]
+      },
+      {
+        "id": "facade-south-top",
+        "from": [-348, 124],
+        "to": [-380, 124],
+        "y": 129.22,
+        "height": 7.8,
+        "thickness": 0.3,
+        "materials": {
+          "left": "tower-glass",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "stair-west",
+        "from": [-378.075, 100.15],
+        "to": [-378.075, 102.95],
+        "y": 3.57,
+        "height": 135.55,
+        "materials": {
+          "left": "stairwell",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "stair-east",
+        "from": [-372.525, 100.15],
+        "to": [-372.525, 102.875],
+        "y": 3.57,
+        "height": 135.55,
+        "materials": {
+          "left": "lift-steel",
+          "right": "stairwell"
+        }
+      },
+      {
+        "id": "lift-east",
+        "from": [-370.175, 100.15],
+        "to": [-370.175, 102.95],
+        "y": 3.57,
+        "height": 135.55,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        }
+      },
+      {
+        "id": "stair-spine",
+        "from": [-376.7, 101.475],
+        "to": [-373.9, 101.475],
+        "y": 3.57,
+        "height": 133.25,
+        "thickness": 0.2,
+        "materials": {
+          "left": "stairwell",
+          "right": "stairwell"
+        }
+      },
+      {
+        "id": "stair-south-1",
+        "from": [-372.525, 102.875],
+        "to": [-378.15, 102.875],
+        "y": 3.57,
+        "height": 3.25,
+        "materials": {
+          "left": "wall-panels",
+          "right": "stairwell"
+        },
+        "openings": [
+          {
+            "id": "stair-door",
+            "kind": "window",
+            "offset": 0.175,
+            "width": 1.1,
+            "height": 2.3,
+            "sill": 0.25
+          }
+        ]
+      },
+      {
+        "id": "lift-south-1",
+        "from": [-370.1, 102.875],
+        "to": [-372.525, 102.875],
+        "y": 3.57,
+        "height": 3.25,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        },
+        "openings": [
+          {
+            "id": "lift-door",
+            "kind": "window",
+            "offset": 0.65,
+            "width": 1.2,
+            "height": 2.3,
+            "sill": 0.25
+          }
+        ]
+      },
+      {
+        "id": "stair-south-2",
+        "from": [-372.525, 102.875],
+        "to": [-378.15, 102.875],
+        "y": 6.82,
+        "height": 115.8,
+        "materials": {
+          "left": "wall-panels",
+          "right": "stairwell"
+        }
+      },
+      {
+        "id": "lift-south-2",
+        "from": [-370.1, 102.875],
+        "to": [-372.525, 102.875],
+        "y": 6.82,
+        "height": 115.8,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        }
+      },
+      {
+        "id": "stair-south-3",
+        "from": [-372.525, 102.875],
+        "to": [-378.15, 102.875],
+        "y": 122.62,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "stairwell"
+        },
+        "openings": [
+          {
+            "id": "stair-door",
+            "kind": "door",
+            "offset": 0.175,
+            "width": 1.1,
+            "height": 2.3
+          }
+        ]
+      },
+      {
+        "id": "lift-south-3",
+        "from": [-370.1, 102.875],
+        "to": [-372.525, 102.875],
+        "y": 122.62,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        },
+        "openings": [
+          {
+            "id": "lift-door",
+            "kind": "door",
+            "offset": 0.65,
+            "width": 1.2,
+            "height": 2.3
+          }
+        ]
+      },
+      {
+        "id": "stair-south-4",
+        "from": [-372.525, 102.875],
+        "to": [-378.15, 102.875],
+        "y": 125.62,
+        "height": 10.2,
+        "materials": {
+          "left": "wall-panels",
+          "right": "stairwell"
+        }
+      },
+      {
+        "id": "lift-south-4",
+        "from": [-370.1, 102.875],
+        "to": [-372.525, 102.875],
+        "y": 125.62,
+        "height": 10.2,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        }
+      },
+      {
+        "id": "stair-south-5",
+        "from": [-372.525, 102.875],
+        "to": [-378.15, 102.875],
+        "y": 135.82,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "stairwell"
+        },
+        "openings": [
+          {
+            "id": "stair-door",
+            "kind": "door",
+            "offset": 0.175,
+            "width": 1.1,
+            "height": 2.3
+          }
+        ]
+      },
+      {
+        "id": "lift-south-5",
+        "from": [-370.1, 102.875],
+        "to": [-372.525, 102.875],
+        "y": 135.82,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        },
+        "openings": [
+          {
+            "id": "lift-door",
+            "kind": "door",
+            "offset": 0.65,
+            "width": 1.2,
+            "height": 2.3
+          }
+        ]
+      },
+      {
+        "id": "stair-south-6",
+        "from": [-372.525, 102.875],
+        "to": [-378.15, 102.875],
+        "y": 138.82,
+        "height": 0.3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "stairwell"
+        }
+      },
+      {
+        "id": "lift-south-6",
+        "from": [-370.1, 102.875],
+        "to": [-372.525, 102.875],
+        "y": 138.82,
+        "height": 0.3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "lift-steel"
+        }
+      },
+      {
+        "id": "corridor-west",
+        "from": [-378.075, 102.95],
+        "to": [-378.075, 106.075],
+        "y": 122.62,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "corridor-north",
+        "from": [-355.925, 102.875],
+        "to": [-370.1, 102.875],
+        "y": 122.62,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "corridor-east",
+        "from": [-356, 102.875],
+        "to": [-356, 106.075],
+        "y": 122.62,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "corridor-south",
+        "from": [-378.15, 106.075],
+        "to": [-372, 106.075],
+        "y": 122.62,
+        "height": 3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "home-west",
+        "from": [-372, 106.075],
+        "to": [-372, 123.85],
+        "y": 122.62,
+        "height": 6.3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "home-east",
+        "from": [-356, 106.075],
+        "to": [-356, 123.85],
+        "y": 122.62,
+        "height": 6.3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "home-north",
+        "from": [-372, 106.075],
+        "to": [-356, 106.075],
+        "y": 122.62,
+        "height": 6.3,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        },
+        "openings": [
+          {
+            "id": "front-door",
+            "kind": "door",
+            "offset": 6,
+            "width": 1.2,
+            "height": 2.3
+          }
+        ]
+      },
+      {
+        "id": "mezzanine-rail",
+        "from": [-371.925, 115],
+        "to": [-357.375, 115],
+        "y": 125.92,
+        "height": 1.05,
+        "thickness": 0.06,
+        "materials": {
+          "left": "dark-metal",
+          "right": "dark-metal"
+        }
+      },
+      {
+        "id": "stair-rail",
+        "from": [-357.375, 115],
+        "to": [-357.375, 110.47],
+        "y": 125.92,
+        "height": 1.05,
+        "thickness": 0.06,
+        "materials": {
+          "left": "dark-metal",
+          "right": "dark-metal"
+        }
+      }
+    ],
+    "ceilings": [
+      {
+        "id": "lobby-ceiling",
+        "points": [
+          [-379.85, 100.15],
+          [-378.15, 100.15],
+          [-378.15, 102.95],
+          [-370.1, 102.95],
+          [-370.1, 100.15],
+          [-348.15, 100.15],
+          [-348.15, 123.85],
+          [-379.85, 123.85]
+        ],
+        "y": 10.12,
+        "material": "dark-metal",
+        "light": false
+      },
+      {
+        "id": "corridor-ceiling",
+        "points": [
+          [-378.15, 102.95],
+          [-355.925, 102.95],
+          [-355.925, 106],
+          [-378.15, 106]
+        ],
+        "y": 125.52,
+        "material": "dark-metal",
+        "light": false
+      },
+      {
+        "id": "home-ceiling",
+        "points": [
+          [-371.925, 106.15],
+          [-356.075, 106.15],
+          [-356.075, 123.85],
+          [-371.925, 123.85]
+        ],
+        "y": 128.92,
+        "material": "dark-metal",
+        "light": false
+      }
+    ],
+    "stairs": [
+      {
+        "id": "flight-0-a",
+        "from": [-373.9, 3.82, 100.7625],
+        "to": [-376.7, 5.47, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-0-b",
+        "from": [-376.7, 5.47, 102.1875],
+        "to": [-373.9, 7.12, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-1-a",
+        "from": [-373.9, 7.12, 100.7625],
+        "to": [-376.7, 8.77, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-1-b",
+        "from": [-376.7, 8.77, 102.1875],
+        "to": [-373.9, 10.42, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-2-a",
+        "from": [-373.9, 10.42, 100.7625],
+        "to": [-376.7, 12.07, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-2-b",
+        "from": [-376.7, 12.07, 102.1875],
+        "to": [-373.9, 13.72, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-3-a",
+        "from": [-373.9, 13.72, 100.7625],
+        "to": [-376.7, 15.37, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-3-b",
+        "from": [-376.7, 15.37, 102.1875],
+        "to": [-373.9, 17.02, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-4-a",
+        "from": [-373.9, 17.02, 100.7625],
+        "to": [-376.7, 18.67, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-4-b",
+        "from": [-376.7, 18.67, 102.1875],
+        "to": [-373.9, 20.32, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-5-a",
+        "from": [-373.9, 20.32, 100.7625],
+        "to": [-376.7, 21.97, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-5-b",
+        "from": [-376.7, 21.97, 102.1875],
+        "to": [-373.9, 23.62, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-6-a",
+        "from": [-373.9, 23.62, 100.7625],
+        "to": [-376.7, 25.27, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-6-b",
+        "from": [-376.7, 25.27, 102.1875],
+        "to": [-373.9, 26.92, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-7-a",
+        "from": [-373.9, 26.92, 100.7625],
+        "to": [-376.7, 28.57, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-7-b",
+        "from": [-376.7, 28.57, 102.1875],
+        "to": [-373.9, 30.22, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-8-a",
+        "from": [-373.9, 30.22, 100.7625],
+        "to": [-376.7, 31.87, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-8-b",
+        "from": [-376.7, 31.87, 102.1875],
+        "to": [-373.9, 33.52, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-9-a",
+        "from": [-373.9, 33.52, 100.7625],
+        "to": [-376.7, 35.17, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-9-b",
+        "from": [-376.7, 35.17, 102.1875],
+        "to": [-373.9, 36.82, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-10-a",
+        "from": [-373.9, 36.82, 100.7625],
+        "to": [-376.7, 38.47, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-10-b",
+        "from": [-376.7, 38.47, 102.1875],
+        "to": [-373.9, 40.12, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-11-a",
+        "from": [-373.9, 40.12, 100.7625],
+        "to": [-376.7, 41.77, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-11-b",
+        "from": [-376.7, 41.77, 102.1875],
+        "to": [-373.9, 43.42, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-12-a",
+        "from": [-373.9, 43.42, 100.7625],
+        "to": [-376.7, 45.07, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-12-b",
+        "from": [-376.7, 45.07, 102.1875],
+        "to": [-373.9, 46.72, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-13-a",
+        "from": [-373.9, 46.72, 100.7625],
+        "to": [-376.7, 48.37, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-13-b",
+        "from": [-376.7, 48.37, 102.1875],
+        "to": [-373.9, 50.02, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-14-a",
+        "from": [-373.9, 50.02, 100.7625],
+        "to": [-376.7, 51.67, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-14-b",
+        "from": [-376.7, 51.67, 102.1875],
+        "to": [-373.9, 53.32, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-15-a",
+        "from": [-373.9, 53.32, 100.7625],
+        "to": [-376.7, 54.97, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-15-b",
+        "from": [-376.7, 54.97, 102.1875],
+        "to": [-373.9, 56.62, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-16-a",
+        "from": [-373.9, 56.62, 100.7625],
+        "to": [-376.7, 58.27, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-16-b",
+        "from": [-376.7, 58.27, 102.1875],
+        "to": [-373.9, 59.92, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-17-a",
+        "from": [-373.9, 59.92, 100.7625],
+        "to": [-376.7, 61.57, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-17-b",
+        "from": [-376.7, 61.57, 102.1875],
+        "to": [-373.9, 63.22, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-18-a",
+        "from": [-373.9, 63.22, 100.7625],
+        "to": [-376.7, 64.87, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-18-b",
+        "from": [-376.7, 64.87, 102.1875],
+        "to": [-373.9, 66.52, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-19-a",
+        "from": [-373.9, 66.52, 100.7625],
+        "to": [-376.7, 68.17, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-19-b",
+        "from": [-376.7, 68.17, 102.1875],
+        "to": [-373.9, 69.82, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-20-a",
+        "from": [-373.9, 69.82, 100.7625],
+        "to": [-376.7, 71.47, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-20-b",
+        "from": [-376.7, 71.47, 102.1875],
+        "to": [-373.9, 73.12, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-21-a",
+        "from": [-373.9, 73.12, 100.7625],
+        "to": [-376.7, 74.77, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-21-b",
+        "from": [-376.7, 74.77, 102.1875],
+        "to": [-373.9, 76.42, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-22-a",
+        "from": [-373.9, 76.42, 100.7625],
+        "to": [-376.7, 78.07, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-22-b",
+        "from": [-376.7, 78.07, 102.1875],
+        "to": [-373.9, 79.72, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-23-a",
+        "from": [-373.9, 79.72, 100.7625],
+        "to": [-376.7, 81.37, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-23-b",
+        "from": [-376.7, 81.37, 102.1875],
+        "to": [-373.9, 83.02, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-24-a",
+        "from": [-373.9, 83.02, 100.7625],
+        "to": [-376.7, 84.67, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-24-b",
+        "from": [-376.7, 84.67, 102.1875],
+        "to": [-373.9, 86.32, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-25-a",
+        "from": [-373.9, 86.32, 100.7625],
+        "to": [-376.7, 87.97, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-25-b",
+        "from": [-376.7, 87.97, 102.1875],
+        "to": [-373.9, 89.62, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-26-a",
+        "from": [-373.9, 89.62, 100.7625],
+        "to": [-376.7, 91.27, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-26-b",
+        "from": [-376.7, 91.27, 102.1875],
+        "to": [-373.9, 92.92, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-27-a",
+        "from": [-373.9, 92.92, 100.7625],
+        "to": [-376.7, 94.57, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-27-b",
+        "from": [-376.7, 94.57, 102.1875],
+        "to": [-373.9, 96.22, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-28-a",
+        "from": [-373.9, 96.22, 100.7625],
+        "to": [-376.7, 97.87, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-28-b",
+        "from": [-376.7, 97.87, 102.1875],
+        "to": [-373.9, 99.52, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-29-a",
+        "from": [-373.9, 99.52, 100.7625],
+        "to": [-376.7, 101.17, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-29-b",
+        "from": [-376.7, 101.17, 102.1875],
+        "to": [-373.9, 102.82, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-30-a",
+        "from": [-373.9, 102.82, 100.7625],
+        "to": [-376.7, 104.47, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-30-b",
+        "from": [-376.7, 104.47, 102.1875],
+        "to": [-373.9, 106.12, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-31-a",
+        "from": [-373.9, 106.12, 100.7625],
+        "to": [-376.7, 107.77, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-31-b",
+        "from": [-376.7, 107.77, 102.1875],
+        "to": [-373.9, 109.42, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-32-a",
+        "from": [-373.9, 109.42, 100.7625],
+        "to": [-376.7, 111.07, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-32-b",
+        "from": [-376.7, 111.07, 102.1875],
+        "to": [-373.9, 112.72, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-33-a",
+        "from": [-373.9, 112.72, 100.7625],
+        "to": [-376.7, 114.37, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-33-b",
+        "from": [-376.7, 114.37, 102.1875],
+        "to": [-373.9, 116.02, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-34-a",
+        "from": [-373.9, 116.02, 100.7625],
+        "to": [-376.7, 117.67, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-34-b",
+        "from": [-376.7, 117.67, 102.1875],
+        "to": [-373.9, 119.32, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-35-a",
+        "from": [-373.9, 119.32, 100.7625],
+        "to": [-376.7, 120.97, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-35-b",
+        "from": [-376.7, 120.97, 102.1875],
+        "to": [-373.9, 122.62, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-36-a",
+        "from": [-373.9, 122.62, 100.7625],
+        "to": [-376.7, 124.27, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-36-b",
+        "from": [-376.7, 124.27, 102.1875],
+        "to": [-373.9, 125.92, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-37-a",
+        "from": [-373.9, 125.92, 100.7625],
+        "to": [-376.7, 127.57, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-37-b",
+        "from": [-376.7, 127.57, 102.1875],
+        "to": [-373.9, 129.22, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-38-a",
+        "from": [-373.9, 129.22, 100.7625],
+        "to": [-376.7, 130.87, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-38-b",
+        "from": [-376.7, 130.87, 102.1875],
+        "to": [-373.9, 132.52, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-39-a",
+        "from": [-373.9, 132.52, 100.7625],
+        "to": [-376.7, 134.17, 100.7625],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "flight-39-b",
+        "from": [-376.7, 134.17, 102.1875],
+        "to": [-373.9, 135.82, 102.1875],
+        "width": 1.225,
+        "material": "stair-concrete"
+      },
+      {
+        "id": "home-stairs",
+        "from": [-356.675, 122.62, 115.6],
+        "to": [-356.675, 125.92, 110.47],
+        "width": 1.15,
+        "material": "polished-concrete"
+      }
+    ]
+  },
+  "lifts": [
+    {
+      "id": "tower-lift",
+      "halfExtents": [1.1, 1.25, 1.325],
+      "speed": 8,
+      "stops": [
+        {
+          "id": "g",
+          "label": "G",
+          "car": [-371.35, 3.82, 101.475],
+          "door": "lift-door-g",
+          "call": "lift-call-g",
+          "panel": "lift-panel-g"
+        },
+        {
+          "id": "36",
+          "label": "36",
+          "car": [-371.35, 122.62, 101.475],
+          "door": "lift-door-36",
+          "call": "lift-call-36",
+          "panel": "lift-panel-36"
+        },
+        {
+          "id": "r",
+          "label": "R",
+          "car": [-371.35, 135.82, 101.475],
+          "door": "lift-door-r",
+          "call": "lift-call-r",
+          "panel": "lift-panel-r"
+        }
+      ]
+    }
+  ],
+  "lights": [
+    {
+      "id": "home-key",
+      "kind": "spot",
+      "position": [-364, 128.72, 116],
+      "target": [-364.4, 122.62, 119.5],
+      "color": "#ffd9b8",
+      "intensity": 60,
+      "range": 14,
+      "angle": 50,
+      "penumbra": 0.7,
+      "shadows": true
+    },
+    {
+      "id": "home-window",
+      "kind": "point",
+      "position": [-364, 124.82, 122.8],
+      "color": "#ffaa66",
+      "intensity": 4,
+      "range": 12
+    },
+    {
+      "id": "home-desk",
+      "kind": "point",
+      "position": [-370.8, 123.92, 112.3],
+      "color": "#5cf6ff",
+      "intensity": 1.6,
+      "range": 4
+    },
+    {
+      "id": "home-kitchen",
+      "kind": "point",
+      "position": [-371, 124.22, 107.8],
+      "color": "#ffb35c",
+      "intensity": 2,
+      "range": 4.5
+    },
+    {
+      "id": "home-lamp",
+      "kind": "point",
+      "position": [-362.1, 124.1195, 118.1],
+      "color": "#e4ecff",
+      "intensity": 2.2,
+      "range": 5
+    },
+    {
+      "id": "home-bed",
+      "kind": "point",
+      "position": [-367, 127.52, 109.5],
+      "color": "#ff2a6d",
+      "intensity": 3,
+      "range": 6,
+      "flicker": 0.05
+    },
+    {
+      "id": "home-mezzanine",
+      "kind": "point",
+      "position": [-365, 128.52, 110.5],
+      "color": "#ffc89a",
+      "intensity": 11,
+      "range": 11
+    },
+    {
+      "id": "home-arcade",
+      "kind": "point",
+      "position": [-361, 127.12, 108],
+      "color": "#b537f2",
+      "intensity": 1.6,
+      "range": 4
+    },
+    {
+      "id": "home-stairs",
+      "kind": "point",
+      "position": [-357.045, 126.22, 114.2],
+      "color": "#ffd9b0",
+      "intensity": 16,
+      "range": 9
+    },
+    {
+      "id": "corridor",
+      "kind": "point",
+      "position": [-370, 125.22, 104.5],
+      "color": "#9fb8ff",
+      "intensity": 2.5,
+      "range": 9
+    },
+    {
+      "id": "lobby-key",
+      "kind": "spot",
+      "position": [-364, 9.92, 113],
+      "target": [-364, 3.82, 113],
+      "color": "#ffe2c4",
+      "intensity": 120,
+      "range": 16,
+      "angle": 75,
+      "penumbra": 0.8
+    },
+    {
+      "id": "lobby-west",
+      "kind": "point",
+      "position": [-374, 7.82, 116],
+      "color": "#ffd2a8",
+      "intensity": 12,
+      "range": 13
+    },
+    {
+      "id": "lobby-reception",
+      "kind": "point",
+      "position": [-356, 6.32, 110.5],
+      "color": "#ffb86c",
+      "intensity": 8,
+      "range": 10
+    },
+    {
+      "id": "lobby-hologram",
+      "kind": "point",
+      "position": [-349.5, 7.32, 112],
+      "color": "#b537f2",
+      "intensity": 6,
+      "range": 10
+    },
+    {
+      "id": "street-koi",
+      "kind": "point",
+      "position": [-364, 8.82, 98.5],
+      "color": "#ff8a3c",
+      "intensity": 5,
+      "range": 12
+    },
+    {
+      "id": "roof-billboard",
+      "kind": "point",
+      "position": [-364, 140.32, 118.5],
+      "color": "#46d7ff",
+      "intensity": 6,
+      "range": 18
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [-360.6, 122.64, 121.6],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-darkness",
+      "components": {
+        "transform": {
+          "position": [-364, 125.94, 113.9],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        }
+      }
+    },
+    {
+      "id": "lift-door-g",
+      "components": {
+        "transform": {
+          "position": [-371.35, 4.97, 102.875],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.6, 1.15, 0.05],
+          "color": "#8b939e"
+        }
+      }
+    },
+    {
+      "id": "lift-call-g",
+      "components": {
+        "transform": {
+          "position": [-370.45, 5.02, 102.97],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.07, 0.11, 0.02],
+          "color": "#ff2a6d"
+        },
+        "interactable": {
+          "label": "Lift",
+          "verbs": [
+            "call"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    },
+    {
+      "id": "lift-panel-g",
+      "components": {
+        "transform": {
+          "position": [-370.28, 5.07, 101.1],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.02, 0.18, 0.09],
+          "color": "#00e5ff"
+        },
+        "interactable": {
+          "label": "Lift buttons",
+          "verbs": [
+            "go to 36",
+            "go to R"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    },
+    {
+      "id": "lift-door-36",
+      "components": {
+        "transform": {
+          "position": [-371.35, 123.77, 102.875],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.6, 1.15, 0.05],
+          "color": "#8b939e"
+        }
+      }
+    },
+    {
+      "id": "lift-call-36",
+      "components": {
+        "transform": {
+          "position": [-370.45, 123.82, 102.97],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.07, 0.11, 0.02],
+          "color": "#ff2a6d"
+        },
+        "interactable": {
+          "label": "Lift",
+          "verbs": [
+            "call"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    },
+    {
+      "id": "lift-panel-36",
+      "components": {
+        "transform": {
+          "position": [-370.28, 123.87, 101.1],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.02, 0.18, 0.09],
+          "color": "#00e5ff"
+        },
+        "interactable": {
+          "label": "Lift buttons",
+          "verbs": [
+            "go to G",
+            "go to R"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    },
+    {
+      "id": "lift-door-r",
+      "components": {
+        "transform": {
+          "position": [-371.35, 136.97, 102.875],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.6, 1.15, 0.05],
+          "color": "#8b939e"
+        }
+      }
+    },
+    {
+      "id": "lift-call-r",
+      "components": {
+        "transform": {
+          "position": [-370.45, 137.02, 102.97],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.07, 0.11, 0.02],
+          "color": "#ff2a6d"
+        },
+        "interactable": {
+          "label": "Lift",
+          "verbs": [
+            "call"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    },
+    {
+      "id": "lift-panel-r",
+      "components": {
+        "transform": {
+          "position": [-370.28, 137.07, 101.1],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.02, 0.18, 0.09],
+          "color": "#00e5ff"
+        },
+        "interactable": {
+          "label": "Lift buttons",
+          "verbs": [
+            "go to G",
+            "go to 36"
+          ],
+          "range": 1.2,
+          "uses": 0
+        }
+      }
+    }
+  ]
+}

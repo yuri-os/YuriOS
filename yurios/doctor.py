@@ -19,6 +19,9 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -348,6 +351,48 @@ def search_lines(cfg, root: Path | None = None) -> list[str]:
     return lines
 
 
+def _node_version(node_bin: str) -> tuple[int, int, int] | None:
+    try:
+        out = subprocess.check_output(
+            [node_bin, "--version"], text=True, timeout=5, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", out)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+
+
+def engine_lines(root: Path | None = None) -> list[str]:
+    """Whether the 3D world engine runtime and assets are ready (SPEC §40.13)."""
+    root = root or Path.cwd()
+    engine_dir = root / "engine"
+    if not engine_dir.is_dir():
+        return []
+    lines = ["\nWorld engine (SPEC §40.13)\n"]
+    node_bin = os.environ.get("YURIOS_NODE_BIN") or shutil.which("node")
+    ver = _node_version(node_bin) if node_bin else None
+    if ver is None:
+        lines.append("   Node.js           MISSING — needs Node >=22.18 (install.sh installs it via nvm)")
+    elif (ver[0] == 22 and ver[1] >= 18) or ver[0] > 22:
+        lines.append(f"   Node.js           ok (v{ver[0]}.{ver[1]}.{ver[2]} at {node_bin})")
+    else:
+        lines.append(f"   Node.js           TOO OLD (v{ver[0]}.{ver[1]}.{ver[2]}) — needs >=22.18")
+    deps_ok = (engine_dir / "node_modules").is_dir()
+    lines.append("   engine deps       " + (
+        "ok (engine/node_modules present)" if deps_ok
+        else "MISSING — run `cd engine && npm ci && npm run build`"))
+    sample_vrm = engine_dir / "examples" / "m0-fixture" / "assets" / "runtime" / "victoria.vrm"
+    if sample_vrm.is_file():
+        head = sample_vrm.read_bytes()[:40]
+        if head.startswith(b"version https://git-lfs.github.com/spec"):
+            lines.append("   engine assets     LFS POINTERS ONLY — run `git lfs pull`")
+        else:
+            lines.append("   engine assets     ok (LFS assets present)")
+    return lines
+
+
 def model_probe_lines(cfg) -> tuple[list[str], bool]:
     """Probe the house model choices; a failed requested probe fails doctor.
 
@@ -450,7 +495,7 @@ def main(*, probe_models: bool = False) -> int:
     from yurios.world.config import Config      # the same config the server reads
     cfg = Config()
     missing = report(collect(cfg),
-                     network=search_lines(cfg) + network_lines(cfg))
+                     network=search_lines(cfg) + engine_lines() + network_lines(cfg))
     probe_failed = False
     if probe_models:
         lines, probe_failed = model_probe_lines(cfg)

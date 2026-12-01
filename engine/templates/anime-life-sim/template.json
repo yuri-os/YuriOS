@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "anime-life-sim",
+  "name": "Anime life-sim",
+  "description": "A small farm village in the life-sim and first-person cameras: crops, a shop, two scheduled villagers, gifts and a quest.",
+  "scenario": "village-day-loop"
+}

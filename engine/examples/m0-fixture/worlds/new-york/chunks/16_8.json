@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "chunk": [16,8],
+  "buildings": [
+    {"id":"b16-8-0","points":[268.29,-763.1,269.65,-761.75,272.37,-764.91,271.01,-766.26],"height":4,"levels":1,"kind":"shed","roof":"hipped","base":2.4},
+    {"id":"b16-8-1","points":[287.79,-749.11,296.85,-743.69,304.11,-756.33,295.49,-761.3],"height":78,"minHeight":72,"levels":2,"kind":"commercial","roof":"flat","base":4.66},
+    {"id":"b16-8-2","points":[265.57,-743.24,293.23,-726.53,300.48,-738.72,333.57,-718.85,326.32,-707.11,355.33,-689.95,381.63,-732.85,352.61,-750.46,345.81,-739.17,312.72,-759.04,319.97,-770.78,299.57,-782.97],"height":72,"levels":24,"kind":"apartments","roof":"flat","base":6.69,"name":"Ester Digital","entrance":4},
+    {"id":"b16-8-3","points":[391.15,-734.21,299.12,-789.29,259.23,-740.98,359.41,-680.92],"height":36,"levels":12,"kind":"civic","roof":"flat","base":5.57,"name":"Church Street Station Post Office","entrance":2},
+    {"id":"b16-8-4","points":[323.15,-728.34,342.64,-716.6,339.47,-711.63,351.71,-704.4,367.57,-730.14,355.33,-737.37,352.16,-732.4,332.67,-744.14],"height":78,"minHeight":72,"levels":2,"kind":"commercial","roof":"flat","base":6.38},
+    {"id":"b16-8-5","points":[371.2,-688.6,369.39,-689.5,367.57,-686.34,369.39,-685.44],"height":4,"levels":1,"kind":"shed","roof":"gabled","base":7.09},
+    {"id":"b16-8-6","points":[286.43,-700.79,277.36,-704.86,252.43,-712.53,232.48,-671.44,256.05,-656.54,264.21,-652.93,320.43,-637.12,323.6,-645.25,322.69,-645.7,334.48,-672.34],"height":374,"levels":125,"kind":"apartments","roof":"flat","base":6.02,"entrance":9}
+  ],
+  "roads": [
+    {"id":"r16-8-0","kind":"footway","points":[248,-737.72,251.52,-740.53,282.91,-776],"width":2},
+    {"id":"r16-8-1","kind":"footway","points":[349.54,-648,356.24,-665.12,358.96,-665.57,373.92,-655.19,376,-658.69],"width":2},
+    {"id":"r16-8-2","kind":"footway","points":[248,-745.64,250.61,-743.69,343.55,-689.05,353.07,-681.37,361.23,-676.86,376,-669.5],"width":2},
+    {"id":"r16-8-3","kind":"footway","points":[326.51,-776,376,-746.62],"width":2},
+    {"id":"r16-8-4","kind":"footway","points":[357.02,-776,376,-764.66],"width":2},
+    {"id":"r16-8-5","kind":"footway","points":[248.37,-776,248,-774.33],"width":2},
+    {"id":"r16-8-6","kind":"footway","points":[350.8,-684.99,348.99,-685.89,348.08,-685.44],"width":2},
+    {"id":"r16-8-7","kind":"footway","points":[256.49,-776,248,-766.44],"width":2},
+    {"id":"r16-8-8","kind":"footway","points":[376,-703.63,361.23,-676.86,358.96,-665.57],"width":2},
+    {"id":"r16-8-9","kind":"steps","points":[350.8,-684.99,354.88,-682.73],"width":2},
+    {"id":"r16-8-10","kind":"footway","points":[370.93,-648,373.92,-655.19,376,-653.93],"width":2},
+    {"id":"r16-8-11","kind":"minor","points":[363.49,-668.28,248,-738.06],"width":5.5,"oneway":true},
+    {"id":"r16-8-12","kind":"minor","points":[270.82,-776,268.29,-773.04,248,-751.2],"width":5.5,"oneway":true},
+    {"id":"r16-8-13","kind":"minor","points":[355.16,-648,369.39,-680.92,376,-692.05],"width":5.5,"oneway":true},
+    {"id":"r16-8-14","kind":"secondary","points":[364.1,-648,374.37,-670.09,376,-672.93],"width":7,"oneway":true},
+    {"id":"r16-8-15","kind":"secondary","points":[370.29,-661.51,376,-660.37],"width":7,"oneway":true},
+    {"id":"r16-8-16","kind":"secondary","points":[376,-755.37,341.78,-776],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[371.2,-650.22],"name":"Church Street & Vesey Street"},
+    {"kind":"bicycle_rental","at":[370.75,-753.17],"name":"Citi Bike - Barclay St & Church St"},
+    {"kind":"it","at":[341.73,-701.24],"name":"Ester Digital"},
+    {"kind":"restaurant","at":[373.47,-771.23],"name":"Ito"}
+  ]
+}

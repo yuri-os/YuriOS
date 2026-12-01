@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "horror-room",
+  "packs": [
+    "inventory",
+    "horror"
+  ],
+  "items": [
+    {
+      "id": "pistol",
+      "name": "Pistol",
+      "tool": "weapon"
+    },
+    {
+      "id": "bullet",
+      "name": "Bullet"
+    },
+    {
+      "id": "herb",
+      "name": "Herb"
+    },
+    {
+      "id": "brass-key",
+      "name": "Brass key"
+    }
+  ],
+  "horror": {
+    "weapons": [
+      {
+        "item": "pistol",
+        "ammo": "bullet",
+        "damage": 1
+      }
+    ],
+    "healing": [
+      {
+        "item": "herb",
+        "amount": 50
+      }
+    ]
+  }
+}

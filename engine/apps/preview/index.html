@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Yuri3D Preview</title>
+    <link rel="icon" href="data:," />
+    <style>
+      [hidden] { display: none !important; }
+      html, body { margin: 0; height: 100%; background: #101418; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+      #hud {
+        position: fixed; top: 8px; left: 8px; padding: 6px 8px; border-radius: 4px;
+        font: 12px/1.45 ui-monospace, monospace; white-space: pre; color: #eef2f5;
+        background: rgb(16 20 24 / 72%); pointer-events: none;
+      }
+      #panel {
+        position: fixed; top: 8px; right: 8px; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw;
+        font: 12px ui-monospace, monospace;
+        /* When the buttons wrap, the bar's empty corner is the world, and a click there reaches it. */
+        pointer-events: none;
+      }
+      #panel button {
+        pointer-events: auto;
+        padding: 5px 9px; border: 1px solid rgb(238 242 245 / 35%); border-radius: 4px; cursor: pointer;
+        color: #eef2f5; background: rgb(16 20 24 / 78%); font: inherit;
+      }
+      #panel button[aria-pressed="true"] { background: #2f5f8f; }
+      #queue {
+        position: fixed; top: 44px; right: 8px; padding: 6px 8px; border-radius: 4px; white-space: pre; pointer-events: none;
+        font: 12px/1.45 ui-monospace, monospace; color: #eef2f5; background: rgb(16 20 24 / 72%);
+      }
+      #queue:empty, #prompt:empty, #notice:empty { display: none; }
+      #crosshair {
+        position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+        background: rgb(255 255 255 / 85%); box-shadow: 0 0 2px #000; pointer-events: none;
+      }
+      #prompt {
+        position: fixed; top: calc(50% + 22px); left: 50%; transform: translateX(-50%); padding: 4px 9px; border-radius: 4px;
+        font: 13px ui-monospace, monospace; color: #fff; background: rgb(16 20 24 / 78%); pointer-events: none;
+      }
+      #notice {
+        position: fixed; top: 16%; left: 50%; transform: translateX(-50%); padding: 12px 16px; border-radius: 6px;
+        font: 14px ui-monospace, monospace; color: #fff; background: rgb(16 20 24 / 85%); pointer-events: none; z-index: 3;
+      }
+      #dialogue {
+        position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); width: min(640px, calc(100vw - 32px)); padding: 12px 14px;
+        box-sizing: border-box; border-radius: 6px; font: 14px/1.5 ui-sans-serif, sans-serif; color: #fff; background: rgb(16 20 24 / 88%);
+      }
+      #dialogue[hidden], #crosshair[hidden] { display: none; }
+      #dialogue strong { display: block; margin-bottom: 4px; }
+      #dialogue button {
+        display: block; width: 100%; margin-top: 6px; padding: 6px 8px; text-align: left; border: 1px solid rgb(238 242 245 / 35%);
+        border-radius: 4px; color: #fff; background: rgb(255 255 255 / 8%); font: inherit; cursor: pointer;
+      }
+      body.inspecting #queue { right: 368px; }
+      #inspector, #asset-preview {
+        box-sizing: border-box; color: #eef2f5; background: rgb(16 20 24 / 94%); color-scheme: dark;
+        font: 12px/1.45 ui-monospace, monospace; border: 1px solid rgb(238 242 245 / 22%); border-radius: 6px;
+      }
+      #inspector {
+        position: fixed; top: 44px; right: 8px; bottom: 8px; width: 350px; overflow-y: auto; padding: 8px;
+      }
+      #inspector[hidden], #asset-preview[hidden] { display: none; }
+      #inspector h2 { margin: 10px 0 4px; font: inherit; font-weight: 700; color: #a9c7e4; }
+      #inspector h3 { margin: 6px 0 2px; font: inherit; color: #9aa5ad; }
+      #inspector button, #asset-preview button, #asset-preview select {
+        padding: 3px 7px; border: 1px solid rgb(238 242 245 / 35%); border-radius: 3px; cursor: pointer;
+        color: inherit; background: rgb(255 255 255 / 7%); font: inherit;
+      }
+      #inspector button:hover, #asset-preview button:hover { background: rgb(255 255 255 / 16%); }
+      #inspector .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
+      #inspector textarea {
+        box-sizing: border-box; width: 100%; font: inherit; color: inherit; resize: vertical;
+        background: rgb(0 0 0 / 35%); border: 1px solid rgb(255 255 255 / 22%); border-radius: 3px; padding: 4px;
+      }
+      #inspector p { margin: 2px 0 4px; }
+      #inspector button:disabled { opacity: 0.45; cursor: default; }
+      #inspector label { display: inline-flex; gap: 4px; align-items: center; margin-right: 8px; }
+      #inspector ul { margin: 0; padding: 0; list-style: none; max-height: 190px; overflow-y: auto; }
+      #inspector li button { width: 100%; padding: 1px 5px; text-align: left; border-color: transparent; background: none; }
+      #inspector li button[aria-current="true"] { background: #2f5f8f; }
+      #inspector pre {
+        margin: 0; padding: 5px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+        background: rgb(0 0 0 / 28%); border-radius: 3px;
+      }
+      #asset-preview {
+        position: fixed; inset: 5vh 8vw; display: grid; grid-template: "view side" 1fr / 1fr 300px; overflow: hidden;
+      }
+      #asset-preview canvas { grid-area: view; width: 100%; height: 100%; min-height: 0; cursor: grab; }
+      #asset-preview aside { grid-area: side; padding: 10px; overflow-y: auto; }
+      #asset-preview h2 { margin: 0 0 8px; font: inherit; font-weight: 700; color: #a9c7e4; overflow-wrap: anywhere; }
+      #asset-preview .row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+      #asset-preview pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+      #character-editor {
+        position: fixed; inset: 44px 8px 8px; display: grid; grid-template: "view side" 1fr / 1fr 340px; overflow: hidden; z-index: 5;
+        box-sizing: border-box; color: #eef2f5; background: rgb(16 20 24 / 96%); color-scheme: dark;
+        font: 13px/1.45 ui-sans-serif, sans-serif; border: 1px solid rgb(238 242 245 / 22%); border-radius: 6px;
+      }
+      #character-editor[hidden] { display: none; }
+      #character-editor canvas { grid-area: view; width: 100%; height: 100%; min-height: 0; cursor: grab; }
+      #character-editor aside { grid-area: side; padding: 10px; overflow-y: auto; }
+      #character-editor h2 { margin: 0 auto 0 0; font-size: 15px; color: #a9c7e4; }
+      #character-editor h3 { margin: 12px 0 4px; font-size: 13px; color: #9aa5ad; }
+      #character-editor .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 8px; }
+      #character-editor button, #character-editor select {
+        padding: 3px 8px; border: 1px solid rgb(238 242 245 / 35%); border-radius: 3px; cursor: pointer;
+        color: inherit; background: rgb(255 255 255 / 7%); font: inherit;
+      }
+      #character-editor select { width: 100%; }
+      #character-editor button:hover { background: rgb(255 255 255 / 16%); }
+      #character-editor button:disabled, #character-editor input:disabled { opacity: 0.5; cursor: default; }
+      #character-editor ul { margin: 0 0 6px; padding: 0; list-style: none; }
+      #character-editor li { padding: 2px 0; }
+      #character-editor label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+      #character-status { min-height: 1.4em; color: #f1e3a6; }
+      #character-diff { max-height: 200px; overflow: auto; font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+      @media (max-width: 800px) {
+        #character-editor { grid-template: "view" 1fr "side" 50% / 1fr; }
+        #inspector { width: calc(100vw - 16px); }
+        #asset-preview { inset: 8px; grid-template: "view" 1fr "side" 45% / 1fr; }
+      }
+      #game-status, #quest-log, #shop-panel, #hotbar, #verb-menu {
+        box-sizing: border-box; color: #fff; background: rgb(16 20 24 / 82%); border-radius: 6px; font: 13px/1.45 ui-sans-serif, sans-serif;
+      }
+      /* Everything that reads down the left side, so a game with several of these never stacks them on top of each other. */
+      #game-column { position: fixed; top: 96px; left: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: calc(100vh - 160px); overflow-y: auto; pointer-events: none; }
+      #game-column > * { flex: none; pointer-events: auto; }
+      #game-status { padding: 6px 10px; font-weight: 600; }
+      #quest-log { width: 240px; padding: 8px 10px; }
+      #quest-log strong { display: block; }
+      #quest-log ul { margin: 4px 0 0; padding: 0; list-style: none; }
+      #quest-log li[data-done="true"] { opacity: 0.6; text-decoration: line-through; }
+      #hotbar { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; max-width: calc(100vw - 16px); overflow-x: auto; }
+      #hotbar button, #shop-panel button, #verb-menu button {
+        padding: 6px 9px; border: 1px solid rgb(238 242 245 / 35%); border-radius: 4px; color: #fff; background: rgb(255 255 255 / 8%); font: inherit; cursor: pointer; white-space: nowrap;
+      }
+      #hotbar button[aria-pressed="true"] { background: #2f5f8f; border-color: #a9c7e4; }
+      #shop-panel button:hover, #verb-menu button:hover, #hotbar button:hover { background: rgb(255 255 255 / 18%); }
+      #shop-panel button:disabled { opacity: 0.45; cursor: default; }
+      #shop-panel { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; padding: 12px 14px; }
+      #shop-panel h2 { margin: 0 0 6px; font-size: 16px; }
+      #shop-panel h3 { margin: 10px 0 4px; font-size: 13px; color: #a9c7e4; }
+      #shop-panel .line { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+      #verb-menu { position: fixed; display: flex; flex-direction: column; gap: 3px; padding: 4px; }
+      #game-status[hidden], #quest-log[hidden], #shop-panel[hidden], #hotbar[hidden], #verb-menu[hidden] { display: none; }
+      #dialogue { z-index: 2; }
+      body:has(#hotbar:not([hidden])) #dialogue { bottom: 64px; }
+      #panel button[hidden] { display: none; }
+      #horror-panel, #building-panel, #activity-panel {
+        box-sizing: border-box; padding: 8px 10px; color: #fff; background: rgb(16 20 24 / 82%); border-radius: 6px; font: 13px/1.45 ui-sans-serif, sans-serif;
+      }
+      #horror-panel { width: 200px; }
+      /* A dark track, because the browser's pale one reads as a full bar when the value is zero. */
+      #horror-panel meter { display: block; width: 100%; height: 10px; appearance: none; background: rgb(255 255 255 / 14%); border: 0; border-radius: 3px; }
+      #horror-panel meter::-webkit-meter-bar { height: 10px; background: rgb(255 255 255 / 14%); border: 0; border-radius: 3px; }
+      #horror-panel meter::-webkit-meter-optimum-value { background: #5fbf7a; }
+      #horror-panel meter::-webkit-meter-suboptimum-value, #horror-panel meter::-webkit-meter-even-less-good-value { background: #e0604f; }
+      #horror-panel meter::-moz-meter-bar { background: #5fbf7a; }
+      #horror-panel meter:-moz-meter-sub-optimum::-moz-meter-bar { background: #e0604f; }
+      #horror-panel strong { display: block; color: #ff8a8a; margin-top: 4px; }
+      #building-panel { width: 220px; display: flex; flex-direction: column; gap: 4px; }
+      #activity-panel { position: fixed; top: 30%; left: 50%; transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); }
+      #horror-panel button, #building-panel button, #activity-panel button {
+        display: block; width: 100%; margin-top: 4px; padding: 5px 8px; text-align: left; border: 1px solid rgb(238 242 245 / 35%); border-radius: 4px; color: #fff; background: rgb(255 255 255 / 8%); font: inherit; cursor: pointer;
+      }
+      #building-panel button[aria-pressed="true"] { background: #2f5f8f; }
+      #horror-panel button:disabled, #building-panel button:disabled { opacity: 0.45; cursor: default; }
+      .track { position: relative; height: 18px; margin: 8px 0; background: rgb(255 255 255 / 14%); border-radius: 3px; overflow: hidden; }
+      .track i { position: absolute; top: 0; bottom: 0; background: #5fbf7a; }
+      .track b { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #fff; }
+      #horror-panel[hidden], #building-panel[hidden], #activity-panel[hidden], #story[hidden], #story-portrait[hidden], #story-log[hidden] { display: none; }
+      #story { position: fixed; inset: 0; overflow: hidden; background: #1a1620; font: 16px/1.55 ui-sans-serif, sans-serif; color: #fff; }
+      #story-background { position: absolute; inset: 0; background-size: cover; background-position: center; }
+      #story-portrait { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); height: 86vh; max-width: 100vw; object-fit: contain; }
+      #story-panel { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); box-sizing: border-box; width: min(760px, calc(100vw - 32px)); padding: 14px 16px; background: rgb(16 20 24 / 88%); border-radius: 8px; }
+      #story-speaker { display: block; min-height: 1.5em; color: #f4c7d8; }
+      #story-text { margin: 2px 0 10px; }
+      #story-panel button { padding: 6px 10px; border: 1px solid rgb(238 242 245 / 35%); border-radius: 4px; color: #fff; background: rgb(255 255 255 / 8%); font: inherit; font-size: 13px; cursor: pointer; }
+      #story-panel button:hover:not(:disabled) { background: rgb(255 255 255 / 18%); }
+      #story-panel button:disabled { opacity: 0.45; cursor: default; }
+      #story-choices button { display: block; width: 100%; margin-bottom: 6px; text-align: left; font-size: 15px; }
+      #story-controls { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+      #story-points { margin-left: auto; font-size: 13px; color: #cfd6db; }
+      #story-log { position: absolute; top: 16px; right: 16px; bottom: 16px; width: min(420px, calc(100vw - 32px)); margin: 0; padding: 12px 12px 12px 32px; box-sizing: border-box; overflow-y: auto; font-size: 14px; background: rgb(16 20 24 / 92%); border-radius: 8px; }
+      #world-editor {
+        position: fixed; top: 44px; left: 8px; bottom: 8px; width: 330px; overflow-y: auto; padding: 8px; box-sizing: border-box;
+        color: #eef2f5; background: rgb(16 20 24 / 94%); color-scheme: dark; font: 12px/1.45 ui-sans-serif, sans-serif;
+        border: 1px solid rgb(238 242 245 / 22%); border-radius: 6px;
+      }
+      #world-editor h2 { margin: 0 auto 0 0; font-size: 14px; color: #a9c7e4; }
+      #world-editor h3 { margin: 10px 0 4px; font-size: 12px; color: #9aa5ad; }
+      #world-editor .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+      #world-editor button {
+        padding: 4px 8px; border: 1px solid rgb(238 242 245 / 35%); border-radius: 3px; cursor: pointer; color: inherit; background: rgb(255 255 255 / 7%); font: inherit;
+      }
+      #world-editor button:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
+      #world-editor button[aria-pressed="true"] { background: #2f5f8f; border-color: #a9c7e4; }
+      #world-editor button:disabled { opacity: 0.45; cursor: default; }
+      #world-editor label { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; color: #cfd6db; }
+      #world-editor input, #world-editor select, #world-editor textarea {
+        box-sizing: border-box; width: 100%; padding: 4px; font: inherit; color: inherit; background: rgb(0 0 0 / 35%); border: 1px solid rgb(255 255 255 / 22%); border-radius: 3px;
+      }
+      #world-editor textarea { resize: vertical; }
+      #world-editor ul { margin: 0; padding: 0; list-style: none; }
+      #world-editor .swatches { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+      #world-editor .swatches button { display: flex; gap: 6px; align-items: center; text-align: left; }
+      #world-editor .swatches i { flex: none; width: 22px; height: 22px; border-radius: 3px; border: 1px solid rgb(255 255 255 / 30%); }
+      #world-editor section { margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid rgb(255 255 255 / 12%); }
+      #world-editor img { display: block; width: 100%; margin: 6px 0; border-radius: 4px; background: #fff; }
+      #world-editor .note { color: #9aa5ad; font-size: 11px; }
+      #world-editor pre { margin: 4px 0; padding: 5px; max-height: 220px; overflow: auto; white-space: pre-wrap; font: 11px ui-monospace, monospace; background: rgb(0 0 0 / 28%); border-radius: 3px; }
+      #build-jobs li { margin-bottom: 6px; overflow-wrap: anywhere; }
+      #build-jobs meter { display: block; width: 100%; }
+      #build-jobs small { display: block; color: #ffb4a8; }
+      #build-status { min-height: 1.4em; color: #f1e3a6; }
+      body.building #game-column { display: none; }
+      @media (max-width: 800px) { #world-editor { width: calc(100vw - 16px); bottom: 45vh; } }
+      #asset-library {
+        --line: rgb(238 242 245 / 16%); --soft: #9aa5ad; --accent: #2f5f8f; --accent-line: #a9c7e4;
+        position: fixed; inset: 44px 8px 8px; z-index: 5; display: grid; overflow: hidden;
+        grid-template: "head head head" auto "shelves grid details" 1fr / 210px 1fr 320px;
+        box-sizing: border-box; color: #eef2f5; background: rgb(16 20 24 / 97%); color-scheme: dark;
+        font: 13px/1.45 ui-sans-serif, sans-serif; border: 1px solid rgb(238 242 245 / 22%); border-radius: 6px;
+      }
+      #asset-library[hidden] { display: none; }
+      #asset-library.dropping { outline: 3px dashed var(--accent-line); outline-offset: -6px; }
+      #asset-library.dropping::after {
+        content: "Drop to import"; position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+        font-size: 20px; color: #fff; background: rgb(47 95 143 / 30%);
+      }
+      #asset-library > header { grid-area: head; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+      #asset-library h2 { margin: 0; font-size: 15px; color: var(--accent-line); }
+      #library-count { color: var(--soft); font-size: 12px; margin-right: auto; }
+      #library-search { width: min(280px, 30vw); }
+      #asset-library button, #asset-library select, #asset-library input:not([type="checkbox"]) {
+        box-sizing: border-box; padding: 4px 8px; font: inherit; color: inherit; border: 1px solid rgb(238 242 245 / 30%); border-radius: 4px; background: rgb(255 255 255 / 7%);
+      }
+      #asset-library input:not([type="checkbox"]) { background: rgb(0 0 0 / 35%); }
+      #asset-library button { cursor: pointer; }
+      #asset-library button:hover:not(:disabled) { background: rgb(255 255 255 / 15%); }
+      #asset-library button:disabled { opacity: 0.45; cursor: default; }
+      #asset-library button.danger { border-color: rgb(255 140 120 / 55%); color: #ffc9bd; }
+      #asset-library button.danger:hover:not(:disabled) { background: rgb(224 96 79 / 30%); }
+      #asset-library :focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+      #library-shelves { grid-area: shelves; overflow-y: auto; padding: 8px 6px; border-right: 1px solid var(--line); }
+      #library-shelves h3 { margin: 10px 6px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft); }
+      #library-shelves h3:first-child { margin-top: 2px; }
+      #library-shelves ul { margin: 0; padding: 0; list-style: none; }
+      #library-shelves li { display: flex; align-items: center; position: relative; }
+      #library-shelves li button:not(.twisty) {
+        flex: 1; display: flex; justify-content: space-between; gap: 6px; padding: 4px 8px; text-align: left; border-color: transparent; background: none; min-width: 0;
+      }
+      #library-shelves li button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #library-shelves li button small { color: var(--soft); }
+      #library-shelves li button[aria-current="true"] { background: var(--accent); border-color: var(--accent-line); }
+      #library-shelves li button[aria-current="true"] small { color: #dbe8f4; }
+      #library-shelves .twisty { position: absolute; left: 0; width: 18px; padding: 0; border: 0; background: none; color: var(--soft); z-index: 1; }
+      #library-grid { grid-area: grid; overflow-y: auto; padding: 4px 12px 12px; }
+      #library-grid h3 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 0 6px; font-size: 12px; font-weight: 600; color: var(--soft); background: rgb(16 20 24); }
+      #library-grid .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; margin-bottom: 8px; }
+      #library-grid .card {
+        position: relative; display: flex; flex-direction: column; gap: 2px; padding: 6px; text-align: left; border-color: transparent; background: rgb(255 255 255 / 4%);
+      }
+      #library-grid .card[aria-selected="true"] { background: rgb(47 95 143 / 55%); border-color: var(--accent-line); }
+      #library-grid .card[data-used="unused"]::after {
+        content: ""; position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: #e0b84f; box-shadow: 0 0 0 2px rgb(16 20 24);
+      }
+      #library-grid .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      #library-grid .meta { font-size: 11px; color: var(--soft); }
+      #library-grid .empty { margin: 32px auto; max-width: 360px; text-align: center; color: var(--soft); }
+      #asset-library .thumb {
+        display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border-radius: 4px;
+        background: radial-gradient(circle at 50% 40%, #39434c, #1f262c);
+      }
+      #asset-library .thumb.kind-image { background: repeating-conic-gradient(#2b3238 0 25%, #353d44 0 50%) 0 0 / 16px 16px; }
+      #asset-library .thumb img { width: 100%; height: 100%; object-fit: contain; }
+      #asset-library .thumb.kind-image img { object-fit: cover; }
+      #asset-library .glyph { font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: #7f8b94; }
+      #library-details { grid-area: details; overflow-y: auto; padding: 10px 12px; border-left: 1px solid var(--line); }
+      #library-details h3 { margin: 8px 0 6px; font-size: 15px; overflow-wrap: anywhere; }
+      #library-details h4 { margin: 12px 0 4px; font-size: 12px; color: var(--soft); }
+      #library-details .hero { width: 100%; max-height: 220px; margin-bottom: 4px; }
+      #library-details label { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; color: #cfd6db; font-size: 12px; }
+      #library-details label.check { flex-direction: row; align-items: flex-start; gap: 6px; }
+      #library-details input:not([type="checkbox"]) { width: 100%; }
+      #library-details .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+      #library-details .row input { flex: 1; min-width: 0; width: auto; }
+      #library-details .actions { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+      #library-details .note { margin: 4px 0; font-size: 11px; color: var(--soft); }
+      #library-details dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 4px 0; font-size: 12px; }
+      #library-details dt { color: var(--soft); }
+      #library-details dd { margin: 0; overflow-wrap: anywhere; }
+      #library-details details summary { cursor: pointer; color: var(--soft); font-size: 12px; margin-top: 8px; }
+      #library-details ul { margin: 0; padding-left: 16px; font-size: 12px; }
+      #library-details ul.staged { padding: 0; list-style: none; }
+      #library-details ul.staged li { display: flex; flex-direction: column; gap: 3px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+      #library-details .confirm { margin-top: 10px; padding: 10px; border: 1px solid rgb(255 140 120 / 45%); border-radius: 5px; background: rgb(224 96 79 / 10%); }
+      #library-details .confirm p { margin: 0 0 6px; }
+      #library-details .confirm .question { font-weight: 600; }
+      #library-details .confirm button { margin: 2px 4px 2px 0; }
+      #library-status { min-height: 1.4em; margin: 0 0 4px; color: #f1e3a6; font-size: 12px; }
+      #asset-library .problem { color: #ffb4a8; }
+      #asset-preview { z-index: 7; }
+      @media (max-width: 900px) {
+        #asset-library { grid-template: "head head" auto "shelves grid" 1fr "details details" 40% / 160px 1fr; }
+        #library-details { border-left: 0; border-top: 1px solid var(--line); }
+      }
+      #furnish-search { margin-bottom: 4px; }
+      #furnish-models { max-height: 300px; overflow-y: auto; margin-bottom: 6px; }
+      #furnish-models button.group { display: block; width: 100%; margin: 4px 0 2px; padding: 2px 4px; text-align: left; border: 0; background: none; color: #9aa5ad; }
+      #furnish-models .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+      #furnish-models .tiles button { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 3px; min-width: 0; }
+      #furnish-models .tiles i { display: block; aspect-ratio: 1; border-radius: 3px; background: #2a3238 center / contain no-repeat; }
+      #furnish-models .tiles span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+      #error { position: fixed; bottom: 8px; left: 8px; right: 8px; color: #ffd7d7; font: 13px ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" tabindex="0"></canvas>
+    <div id="hud" aria-live="off">Connecting…</div>
+    <div id="panel" role="toolbar" aria-label="View controls">
+      <button id="camera-life-sim" type="button">Life-sim (V)</button>
+      <button id="camera-first-person" type="button">First person (V)</button>
+      <button id="camera-third-person" type="button" hidden>Follow (V)</button>
+      <button id="camera-fixed" type="button" hidden>Fixed (V)</button>
+      <button id="next-actor" type="button">Next actor (Tab)</button>
+      <button id="focus" type="button">Focus (F)</button>
+      <button id="save" type="button">Save (F5)</button>
+      <button id="load" type="button">Load (F9)</button>
+      <button id="build" type="button" aria-pressed="false" data-development>Build (F3)</button>
+      <button id="characters" type="button" aria-pressed="false" data-development>Characters (F4)</button>
+      <button id="assets" type="button" aria-pressed="false" data-development>Assets (F6)</button>
+      <button id="studio" type="button" data-development>Studio (F7)</button>
+      <button id="inspect" type="button" aria-pressed="false" data-development>Inspect (F2)</button>
+    </div>
+    <div id="queue"></div>
+    <aside id="inspector" aria-label="Inspector" hidden data-development></aside>
+    <aside id="world-editor" aria-label="World editor" hidden data-development></aside>
+    <div id="asset-preview" role="dialog" aria-label="Asset preview" hidden data-development></div>
+    <section id="character-editor" role="dialog" aria-label="Characters" hidden data-development></section>
+    <section id="asset-library" role="dialog" aria-label="Assets" hidden data-development></section>
+    <div id="crosshair" hidden></div>
+    <div id="prompt"></div>
+    <div id="notice" role="status"></div>
+    <div id="dialogue" hidden></div>
+    <div id="game-column">
+      <div id="game-status" role="status" hidden></div>
+      <section id="horror-panel" aria-label="Condition" hidden></section>
+      <section id="building-panel" role="toolbar" aria-label="Furnishing" hidden></section>
+      <section id="quest-log" aria-label="Quests" hidden></section>
+    </div>
+    <div id="hotbar" role="toolbar" aria-label="Items" hidden></div>
+    <section id="shop-panel" role="dialog" aria-label="Shop" hidden></section>
+    <div id="verb-menu" role="menu" hidden></div>
+    <section id="activity-panel" role="group" aria-label="Activity" hidden></section>
+    <main id="story" hidden>
+      <div id="story-background"></div>
+      <img id="story-portrait" alt="" hidden />
+      <section id="story-panel">
+        <strong id="story-speaker"></strong>
+        <p id="story-text"></p>
+        <div id="story-choices"></div>
+        <div id="story-controls">
+          <button id="story-next" type="button">Next (Space)</button>
+          <button id="story-skip" type="button">Skip read</button>
+          <button id="story-ff" type="button">Fast-forward</button>
+          <button id="story-history" type="button" aria-pressed="false">History</button>
+          <button id="story-save" type="button">Save (F5)</button>
+          <button id="story-load" type="button">Load (F9)</button>
+          <span id="story-points"></span>
+        </div>
+      </section>
+      <ol id="story-log" hidden></ol>
+    </main>
+    <div id="error" role="alert"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

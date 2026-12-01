@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "chunk": [28,26],
+  "buildings": [
+    {"id":"b28-26-0","points":[1801.92,1565.4,1801.47,1564.5,1787.42,1559.08,1785.15,1565.85,1800.11,1571.27],"height":13,"levels":4,"kind":"apartments","roof":"flat","shared":[3],"base":19.19,"entrance":1},
+    {"id":"b28-26-1","points":[1795.12,1569.47,1785.15,1565.85,1782.43,1572.63,1792.86,1576.24],"height":13,"levels":4,"kind":"apartments","roof":"flat","shared":[0,2],"base":19.11,"entrance":1},
+    {"id":"b28-26-2","points":[1792.86,1576.24,1782.43,1572.63,1780.16,1579.4,1790.59,1583.02],"height":13,"levels":4,"kind":"apartments","roof":"hipped","shared":[0,2],"base":19.08,"entrance":1},
+    {"id":"b28-26-3","points":[1790.59,1583.02,1780.16,1579.4,1777.9,1585.73,1791.5,1590.7,1792.4,1590.24,1793.76,1587.08,1789.23,1585.73],"height":13,"levels":4,"kind":"apartments","roof":"flat","shared":[0,2],"base":19.06,"name":"Sol D. Haber, DDS","entrance":1},
+    {"id":"b28-26-4","points":[1782.88,1601.99,1781.52,1605.6,1785.15,1606.96,1786.51,1602.89],"height":5,"levels":1,"kind":"shed","roof":"gabled","shared":[1,2,3],"base":18.87,"entrance":0},
+    {"id":"b28-26-5","points":[1786.06,1613.73,1784.24,1619.15,1788.32,1620.51,1790.14,1615.09],"height":3,"levels":1,"kind":"shed","roof":"gabled","base":18.79,"entrance":1},
+    {"id":"b28-26-6","points":[1797.84,1643.99,1790.14,1641.28,1785.6,1653.93,1793.31,1656.64],"height":16,"levels":5,"kind":"apartments","roof":"flat","shared":[1],"base":18.77,"entrance":0}
+  ],
+  "roads": [
+    {"id":"r28-26-0","kind":"footway","points":[1784,1555.58,1912,1601.92],"width":2},
+    {"id":"r28-26-1","kind":"footway","points":[1912,1588.39,1784,1542.61],"width":2},
+    {"id":"r28-26-2","kind":"footway","points":[1794.47,1528,1785.15,1554.11,1784,1557.15],"width":2},
+    {"id":"r28-26-3","kind":"footway","points":[1784,1635.56,1839.3,1656],"width":2},
+    {"id":"r28-26-4","kind":"footway","points":[1881.4,1656,1784,1620.5],"width":2},
+    {"id":"r28-26-5","kind":"minor","points":[1784,1550.05,1912,1595.57],"width":5.5,"oneway":true},
+    {"id":"r28-26-6","kind":"minor","points":[1858.26,1656,1784,1629.44],"width":5.5,"oneway":true},
+    {"id":"r28-26-7","kind":"minor","points":[1784,1538.48,1787.94,1528],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

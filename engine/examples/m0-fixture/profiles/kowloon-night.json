@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "kowloon-night",
+  "name": "Kowloon night",
+  "sky": "#05050c",
+  "fog": {
+    "color": "#07070f",
+    "near": 6,
+    "far": 60
+  },
+  "toneMapping": "aces",
+  "exposure": 1.08,
+  "ambient": {
+    "sky": "#4d5578",
+    "ground": "#080910",
+    "intensity": 0.35
+  },
+  "sun": {
+    "color": "#6c7fa8",
+    "intensity": 0.15,
+    "direction": [0.2, 1, -1]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "bloom": {
+    "strength": 0.64,
+    "radius": 0.54,
+    "threshold": 0.98
+  },
+  "environment": 0.24,
+  "characters": {
+    "outlines": true,
+    "toneMapped": true,
+    "giEqualization": null
+  }
+}

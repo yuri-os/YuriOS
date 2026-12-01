@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "chunk": [1,4],
+  "buildings": [
+    {"id":"b1-4-0","points":[-352.4,99.78,-348.36,100.18,-346.35,84.08,-350.38,83.68],"height":5,"levels":1,"kind":"house","roof":"gabled","base":733.47,"entrance":3},
+    {"id":"b1-4-1","points":[-364.11,124.33,-355.23,127.95,-348.36,111.45,-357.25,107.83],"height":5,"levels":1,"kind":"house","roof":"gabled","base":738.24,"entrance":3}
+  ],
+  "roads": [
+    {"id":"r1-4-0","kind":"path","points":[-324.96,55.51,-331.41,14.05,-333.43,14.46,-344.34,55.51],"width":1.5,"unpaved":true},
+    {"id":"r1-4-1","kind":"path","points":[-352.81,87.3,-368.55,131.17,-370.57,131.17,-371.38,128.76,-368.95,115.07,-367.74,57.52,-368.55,55.91,-370.16,56.31,-371.78,59.13,-372,59.98],"width":1.5,"unpaved":true},
+    {"id":"r1-4-2","kind":"path","points":[-344.33,55.51,-352.81,87.3],"width":1.5,"unpaved":true},
+    {"id":"r1-4-3","kind":"path","points":[-322.12,86.4,-324.14,60.74,-324.96,55.51],"width":1.5,"unpaved":true},
+    {"id":"r1-4-4","kind":"path","points":[-355.63,67.58,-350.79,70,-351.19,73.22,-349.98,75.23],"width":1.5,"unpaved":true},
+    {"id":"r1-4-5","kind":"rail","points":[-349.98,69.59,-355.63,67.58],"width":3},
+    {"id":"r1-4-6","kind":"path","points":[-244,100.07,-249.06,115.07,-252.69,118.69,-254.3,115.47,-256.32,77.24,-258.74,75.23,-284.73,140],"width":1.5,"unpaved":true},
+    {"id":"r1-4-7","kind":"path","points":[-319.22,140,-320.91,101.79,-322.12,86.4],"width":1.5,"unpaved":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"board","at":[-330.6,16.47],"name":"Die Salzlagerstätte - Ausrichtung, Vortrieb und Förderung"},
+    {"kind":"board","at":[-326.57,93.74],"name":"Maximilian I. - Reform des Salzwesens"},
+    {"kind":"board","at":[-351.59,69.19],"name":"Kaiser Franz Josef Stollen - Der Monarch als Namensgeber"},
+    {"kind":"board","at":[-256.32,117.89],"name":"Transportwesen - Salztransport im Laufe von Jahrtausenden"}
+  ]
+}

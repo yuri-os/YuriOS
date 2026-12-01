@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "chunk": [14,20],
+  "buildings": [
+    {"id":"b14-20-0","points":[-607.27,120.03,-586.81,126.63,-581.84,112.34,-602.85,105.74],"height":5,"levels":1,"kind":"house","roof":"gabled","base":2.49,"entrance":1},
+    {"id":"b14-20-1","points":[-602.29,168.95,-595.11,168.4,-593.45,167.3,-591.79,164,-592.89,160.15,-603.4,146.41,-624.96,126.08,-644.31,110.14,-664.76,96.4,-675.82,90.35,-675.82,90.9,-655.36,111.79,-655.36,114.53,-666.97,131.02,-668.63,132.12,-696.82,121.68,-667.53,140.92,-652.05,149.71,-627.72,160.7],"height":5,"levels":2,"kind":"house","roof":"flat","base":1.58,"entrance":18}
+  ],
+  "roads": [
+    {"id":"r14-20-0","kind":"service","points":[-670.84,172.8,-680.21,188],"width":4,"oneway":true},
+    {"id":"r14-20-1","kind":"service","points":[-684.45,188,-708,174.07],"width":4,"oneway":true},
+    {"id":"r14-20-2","kind":"footway","points":[-708,176.87,-689.25,188],"width":2},
+    {"id":"r14-20-3","kind":"service","points":[-705.84,188,-708,186.7],"width":4,"oneway":true},
+    {"id":"r14-20-4","kind":"footway","points":[-619.11,60,-580,72.91],"width":2},
+    {"id":"r14-20-5","kind":"footway","points":[-636.28,188,-708,149.58],"width":2},
+    {"id":"r14-20-6","kind":"service","points":[-586.81,156.86,-580,157.34],"width":4},
+    {"id":"r14-20-7","kind":"service","points":[-616.47,188,-660.89,165.65,-708,140.06],"width":4,"oneway":true},
+    {"id":"r14-20-8","kind":"service","points":[-660.89,165.65,-670.84,172.8],"width":4,"oneway":true},
+    {"id":"r14-20-9","kind":"service","points":[-598.29,60,-596.21,60.67],"width":4,"oneway":true},
+    {"id":"r14-20-10","kind":"service","points":[-596.21,60.67,-580,65.81],"width":4,"oneway":true},
+    {"id":"r14-20-11","kind":"service","points":[-664.21,109.04,-674.16,124.43],"width":4},
+    {"id":"r14-20-12","kind":"service","points":[-615.56,168.95,-607.82,157.96,-599.53,150.26],"width":4,"oneway":true},
+    {"id":"r14-20-13","kind":"service","points":[-618.88,177.19,-615.56,168.95],"width":4,"oneway":true},
+    {"id":"r14-20-14","kind":"service","points":[-599.53,150.26,-596.21,146.96],"width":4,"oneway":true},
+    {"id":"r14-20-15","kind":"trunk","points":[-586.81,156.86,-587.37,163.45,-589.03,168.4,-595.11,176.09,-606.72,182.69],"width":6.3,"oneway":true},
+    {"id":"r14-20-16","kind":"tertiary","points":[-623.3,66.71,-623.3,70.56,-624.96,77.71,-628.83,82.65],"width":6.5,"oneway":true},
+    {"id":"r14-20-17","kind":"tertiary","points":[-671.4,147.51,-704.56,141.47],"width":6.5,"oneway":true},
+    {"id":"r14-20-18","kind":"trunk","points":[-708,63.14,-656.47,95.3,-639.88,107.39,-619.98,124.43,-586.81,156.86],"width":6.3,"oneway":true},
+    {"id":"r14-20-19","kind":"trunk","points":[-586.81,156.86,-580.73,164.55,-580,165.26],"width":6.3,"oneway":true},
+    {"id":"r14-20-20","kind":"trunk","points":[-708,77.9,-691.3,90.9],"width":6.3,"oneway":true},
+    {"id":"r14-20-21","kind":"tertiary","points":[-606.72,182.69,-610.03,185.99,-613.67,188],"width":6.5,"oneway":true},
+    {"id":"r14-20-22","kind":"tertiary","points":[-580,98.75,-654.26,74.41,-685.36,60],"width":6.5,"oneway":true},
+    {"id":"r14-20-23","kind":"tertiary","points":[-606.72,182.69,-653.15,159.06,-708,124.26],"width":6.5,"oneway":true},
+    {"id":"r14-20-24","kind":"tertiary","points":[-595.51,188,-596.21,187.64],"width":6.5,"oneway":true},
+    {"id":"r14-20-25","kind":"tertiary","points":[-643.06,60,-638.23,61.77,-580,80.96],"width":6.5,"oneway":true},
+    {"id":"r14-20-26","kind":"tertiary","points":[-596.21,187.64,-606.72,182.69],"width":6.5,"oneway":true},
+    {"id":"r14-20-27","kind":"trunk","points":[-665.87,129.37,-674.16,124.43],"width":6.3,"oneway":true},
+    {"id":"r14-20-28","kind":"trunk","points":[-691.3,90.9,-664.21,109.04],"width":6.3,"oneway":true},
+    {"id":"r14-20-29","kind":"trunk","points":[-674.16,124.43,-696.82,110.69],"width":6.3,"oneway":true},
+    {"id":"r14-20-30","kind":"trunk","points":[-664.21,109.04,-655.92,114.53],"width":6.3,"oneway":true},
+    {"id":"r14-20-31","kind":"trunk","points":[-708,83.3,-691.3,90.9],"width":6.3,"oneway":true},
+    {"id":"r14-20-32","kind":"trunk","points":[-696.82,110.69,-708,104.79],"width":6.3,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[-591.24,69.46],"name":"Cheung Chau & Lamma Island Ferry"},
+    {"kind":"beauty","at":[-695.17,173.35],"name":"Dior"}
+  ]
+}

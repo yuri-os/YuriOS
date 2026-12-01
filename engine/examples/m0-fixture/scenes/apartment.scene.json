@@ -1,0 +1,609 @@
+{
+  "schemaVersion": 1,
+  "id": "apartment",
+  "controlled": "player",
+  "camera": "thirdPerson",
+  "cameras": [
+    "thirdPerson",
+    "lifeSim",
+    "firstPerson"
+  ],
+  "artProfile": "neon-night",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [-1.5, -0.5, 0],
+      "halfExtents": [6.6, 0.5, 4.1],
+      "invisible": true
+    },
+    {
+      "id": "city",
+      "center": [0, -2, -16],
+      "halfExtents": [15, 15, 0.05],
+      "material": "city-night"
+    },
+    {
+      "id": "tower-west",
+      "center": [-4.6, -6, -7.5],
+      "halfExtents": [1.6, 13, 1.2],
+      "material": "dark-metal"
+    },
+    {
+      "id": "tower-east",
+      "center": [4.8, -6, -9.2],
+      "halfExtents": [1.8, 13, 1.5],
+      "material": "dark-metal"
+    },
+    {
+      "id": "tower-west-light-1",
+      "center": [-2.98, 0.6, -7.2],
+      "halfExtents": [0.02, 0.025, 0.2],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "tower-west-light-2",
+      "center": [-2.98, 1.3, -6.7],
+      "halfExtents": [0.02, 0.025, 0.3],
+      "material": "neon-pink"
+    },
+    {
+      "id": "tower-west-light-3",
+      "center": [-2.98, 2.1, -7.2],
+      "halfExtents": [0.02, 0.025, 0.4],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "tower-west-light-4",
+      "center": [-2.98, 2.9, -6.7],
+      "halfExtents": [0.02, 0.025, 0.2],
+      "material": "neon-pink"
+    },
+    {
+      "id": "tower-west-light-5",
+      "center": [-2.98, 3.6, -7.2],
+      "halfExtents": [0.02, 0.025, 0.3],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "window-head",
+      "center": [0, 2.49, -4],
+      "halfExtents": [2.28, 0.045, 0.11],
+      "material": "dark-metal"
+    },
+    {
+      "id": "window-sill",
+      "center": [0, 0.91, -3.96],
+      "halfExtents": [2.28, 0.045, 0.15],
+      "material": "dark-metal"
+    },
+    {
+      "id": "window-jamb-west",
+      "center": [-2.24, 1.7, -4],
+      "halfExtents": [0.045, 0.81, 0.11],
+      "material": "dark-metal"
+    },
+    {
+      "id": "window-jamb-east",
+      "center": [2.24, 1.7, -4],
+      "halfExtents": [0.045, 0.81, 0.11],
+      "material": "dark-metal"
+    },
+    {
+      "id": "window-mullion",
+      "center": [0, 1.7, -4],
+      "halfExtents": [0.025, 0.75, 0.05],
+      "material": "dark-metal"
+    },
+    {
+      "id": "cove-north",
+      "center": [0, 2.97, -4.895],
+      "halfExtents": [4.8, 0.02, 0.02],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "cove-south",
+      "center": [0, 2.97, 4.895],
+      "halfExtents": [4.8, 0.02, 0.02],
+      "material": "neon-pink"
+    },
+    {
+      "id": "cove-west",
+      "center": [-4.895, 2.97, 0],
+      "halfExtents": [0.02, 0.02, 3.8],
+      "material": "neon-violet"
+    },
+    {
+      "id": "cove-east",
+      "center": [4.895, 2.97, 0],
+      "halfExtents": [0.02, 0.02, 3.8],
+      "material": "neon-violet"
+    },
+    {
+      "id": "accent-nw",
+      "center": [-4.6, 1.6, -3.88],
+      "halfExtents": [0.02, 1.3, 0.02],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "accent-ne",
+      "center": [4.6, 1.6, -3.88],
+      "halfExtents": [0.02, 1.3, 0.02],
+      "material": "neon-pink"
+    },
+    {
+      "id": "sign-ramen",
+      "center": [-3.5, 1.95, -3.9],
+      "halfExtents": [0.6, 0.6, 0.015],
+      "material": "sign-ramen"
+    },
+    {
+      "id": "cabinet",
+      "center": [-4.67, 2.15, -3],
+      "halfExtents": [0.25, 0.225, 0.7],
+      "material": "dark-metal"
+    },
+    {
+      "id": "cabinet-light",
+      "center": [-4.45, 1.91, -3],
+      "halfExtents": [0.15, 0.01, 0.65],
+      "material": "neon-amber"
+    },
+    {
+      "id": "rug",
+      "center": [1.2, 0.005, 1.4],
+      "halfExtents": [1.6, 0.005, 1.1],
+      "material": "rug-violet"
+    },
+    {
+      "id": "lift-door",
+      "center": [-7.9, 1.05, 2.6],
+      "halfExtents": [0.03, 1.05, 0.6],
+      "material": "brushed-metal"
+    },
+    {
+      "id": "lift-keypad",
+      "center": [-7.86, 1.15, 1.75],
+      "halfExtents": [0.015, 0.08, 0.05],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "door-keypad",
+      "center": [-4.86, 1.15, 1.85],
+      "halfExtents": [0.015, 0.08, 0.05],
+      "material": "neon-pink"
+    },
+    {
+      "id": "monitor-stand",
+      "center": [-4.655, 0.9262, -0.6],
+      "halfExtents": [0.03, 0.17, 0.03],
+      "material": "dark-metal"
+    },
+    {
+      "id": "monitor-shell",
+      "center": [-4.725, 1.2762, -0.6],
+      "halfExtents": [0.025, 0.35, 0.54],
+      "material": "dark-metal"
+    },
+    {
+      "id": "monitor-screen",
+      "center": [-4.69, 1.2762, -0.6],
+      "halfExtents": [0.01, 0.33, 0.52],
+      "material": "terminal-screen"
+    },
+    {
+      "id": "keyboard",
+      "center": [-4.4803, 0.7687, -0.55],
+      "halfExtents": [0.09, 0.0125, 0.25],
+      "material": "black-plastic"
+    },
+    {
+      "id": "keyboard-glow",
+      "center": [-4.4803, 0.7832, -0.55],
+      "halfExtents": [0.08, 0.002, 0.23],
+      "material": "neon-cyan"
+    },
+    {
+      "id": "desk-glow",
+      "center": [-4.3203, 0.6762, -0.6],
+      "halfExtents": [0.01, 0.01, 0.5612],
+      "material": "neon-violet"
+    },
+    {
+      "id": "bed-glow",
+      "center": [3.855, 0.012, -2.2],
+      "halfExtents": [0.925, 0.01, 0.6368],
+      "material": "neon-pink"
+    },
+    {
+      "id": "lamp-tube",
+      "center": [3.148, 1.6195, 3.4001],
+      "halfExtents": [0.097, 0.5389, 0.5389],
+      "material": "lamp-tube"
+    }
+  ],
+  "models": [
+    {
+      "id": "couch",
+      "asset": "prop.pink-couch-d315b5",
+      "position": [1.6, 0.431, 3.25],
+      "yaw": 3.14159,
+      "collider": {
+        "offset": [-0.004, -0.002, -0.007],
+        "halfExtents": [0.994, 0.428, 0.512]
+      }
+    },
+    {
+      "id": "desk",
+      "asset": "prop.computer-desk",
+      "position": [-4.594, 0, -0.6],
+      "yaw": 1.5708,
+      "scale": 1.3217,
+      "collider": {
+        "offset": [0.001, 0.38, 0],
+        "halfExtents": [0.312, 0.38, 0.661]
+      }
+    },
+    {
+      "id": "noodles",
+      "asset": "prop.noodle-cups",
+      "position": [-4.5, 0.756, -1.066],
+      "yaw": 1.5708,
+      "scale": 0.2668
+    },
+    {
+      "id": "chair",
+      "asset": "prop.gaming-chair",
+      "position": [-3.726, 0, -0.6],
+      "yaw": -1.5708,
+      "scale": 1.2801,
+      "collider": {
+        "offset": [-0.004, 0.64, 0],
+        "halfExtents": [0.388, 0.64, 0.38]
+      }
+    },
+    {
+      "id": "kitchenette",
+      "asset": "prop.kitchenette",
+      "position": [-4.604, 0, -3.298],
+      "yaw": 1.5708,
+      "scale": 1.1928,
+      "collider": {
+        "offset": [0.008, 0.597, -0.002],
+        "halfExtents": [0.309, 0.597, 0.55]
+      }
+    },
+    {
+      "id": "fridge",
+      "asset": "prop.mini-fridge",
+      "position": [-4.633, 0, -2.417],
+      "yaw": 1.5708,
+      "scale": 0.8596,
+      "collider": {
+        "offset": [0.002, 0.43, -0.003],
+        "halfExtents": [0.274, 0.43, 0.259]
+      }
+    },
+    {
+      "id": "kettle",
+      "asset": "prop.kettle",
+      "position": [-4.631, 0.856, -2.418],
+      "yaw": 1.5708,
+      "scale": 0.2399
+    },
+    {
+      "id": "bed",
+      "asset": "prop.loft-bed",
+      "position": [3.854, 0, -2.2],
+      "yaw": -1.5708,
+      "scale": 2.1,
+      "collider": {
+        "offset": [0.001, 0.423, 0],
+        "halfExtents": [1.05, 0.423, 0.762]
+      }
+    },
+    {
+      "id": "bookcase",
+      "asset": "prop.bookcase",
+      "position": [4.655, 0, 1.501],
+      "yaw": -1.5708,
+      "scale": 1.7996,
+      "collider": {
+        "offset": [-0.008, 0.9, -0.001],
+        "halfExtents": [0.258, 0.9, 0.736]
+      }
+    },
+    {
+      "id": "plant",
+      "asset": "prop.monstera",
+      "position": [2.762, 0, -3.314],
+      "yaw": 0.5,
+      "scale": 1.3509,
+      "collider": {
+        "offset": [-0.012, 0.675, -0.036],
+        "halfExtents": [0.707, 0.675, 0.689]
+      }
+    },
+    {
+      "id": "coffee-table",
+      "asset": "prop.coffee-table",
+      "position": [1.597, 0, 2.048],
+      "yaw": 3.1416,
+      "scale": 1.1164,
+      "collider": {
+        "offset": [0.003, 0.188, 0.002],
+        "halfExtents": [0.55, 0.188, 0.323]
+      }
+    },
+    {
+      "id": "floor-lamp",
+      "asset": "prop.floor-lamp",
+      "position": [3.15, 0, 3.41],
+      "scale": 1.749,
+      "collider": {
+        "offset": [0, 0.875, -0.01],
+        "halfExtents": [0.253, 0.875, 0.49]
+      }
+    }
+  ],
+  "structures": {
+    "walls": [
+      {
+        "id": "wall-south",
+        "from": [-5, 4],
+        "to": [5, 4],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "wall-east",
+        "from": [5, 4],
+        "to": [5, -4],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        }
+      },
+      {
+        "id": "wall-north",
+        "from": [5, -4],
+        "to": [-5, -4],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "dark-metal"
+        },
+        "openings": [
+          {
+            "id": "city-window",
+            "kind": "window",
+            "offset": 2.8,
+            "width": 4.4,
+            "height": 1.5,
+            "sill": 0.95
+          }
+        ]
+      },
+      {
+        "id": "wall-west",
+        "from": [-5, -4],
+        "to": [-5, 4],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "wall-panels"
+        },
+        "openings": [
+          {
+            "id": "front-door",
+            "kind": "door",
+            "offset": 6.1,
+            "width": 1,
+            "height": 2.1
+          }
+        ]
+      },
+      {
+        "id": "hall-north",
+        "from": [-5, 1.2],
+        "to": [-8, 1.2],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "dark-metal"
+        }
+      },
+      {
+        "id": "hall-west",
+        "from": [-8, 1.2],
+        "to": [-8, 4],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "dark-metal"
+        }
+      },
+      {
+        "id": "hall-south",
+        "from": [-8, 4],
+        "to": [-5, 4],
+        "height": 3.05,
+        "materials": {
+          "left": "wall-panels",
+          "right": "dark-metal"
+        }
+      }
+    ],
+    "floors": [
+      {
+        "id": "floor-room",
+        "points": [
+          [-5, -4],
+          [5, -4],
+          [5, 4],
+          [-5, 4]
+        ],
+        "material": "deck-metal"
+      },
+      {
+        "id": "floor-hall",
+        "points": [
+          [-8, 1.2],
+          [-5, 1.2],
+          [-5, 4],
+          [-8, 4]
+        ],
+        "material": "deck-metal"
+      }
+    ],
+    "ceilings": [
+      {
+        "id": "ceiling-room",
+        "points": [
+          [-5, -4],
+          [5, -4],
+          [5, 4],
+          [-5, 4]
+        ],
+        "y": 3.05,
+        "material": "dark-metal",
+        "light": false
+      },
+      {
+        "id": "ceiling-hall",
+        "points": [
+          [-8, 1.2],
+          [-5, 1.2],
+          [-5, 4],
+          [-8, 4]
+        ],
+        "y": 3.05,
+        "material": "dark-metal",
+        "light": {
+          "color": "#9fb8ff",
+          "intensity": 0.7
+        }
+      }
+    ]
+  },
+  "lights": [
+    {
+      "id": "key",
+      "kind": "spot",
+      "position": [2.5, 2.9, 2.5],
+      "target": [-0.5, 0.6, -1],
+      "color": "#b9c9e8",
+      "intensity": 42,
+      "range": 18,
+      "angle": 42,
+      "penumbra": 0.72,
+      "shadows": true
+    },
+    {
+      "id": "window-spill",
+      "kind": "spot",
+      "position": [0, 1.9, -3.6],
+      "target": [0.3, 0.4, 1.5],
+      "color": "#6ca9dc",
+      "intensity": 24,
+      "range": 14,
+      "angle": 33,
+      "penumbra": 0.72
+    },
+    {
+      "id": "window-fill",
+      "kind": "point",
+      "position": [0, 1.7, -3.4],
+      "color": "#4bbfff",
+      "intensity": 3.4,
+      "range": 9
+    },
+    {
+      "id": "bed-fill",
+      "kind": "point",
+      "position": [4.4, 1.35, -2.25],
+      "color": "#ff286f",
+      "intensity": 2.4,
+      "range": 6
+    },
+    {
+      "id": "desk-fill",
+      "kind": "point",
+      "position": [-4.2, 1.28, -0.58],
+      "color": "#5cf6ff",
+      "intensity": 1.4,
+      "range": 4
+    },
+    {
+      "id": "ramen-neon",
+      "kind": "point",
+      "position": [-3.4, 1.9, -3.5],
+      "color": "#00e5ff",
+      "intensity": 2.4,
+      "range": 5.5,
+      "flicker": 0.08
+    },
+    {
+      "id": "bed-neon",
+      "kind": "point",
+      "position": [3.4, 1.6, -2.6],
+      "color": "#ff2a6d",
+      "intensity": 3,
+      "range": 6,
+      "flicker": 0.06
+    },
+    {
+      "id": "desk-neon",
+      "kind": "point",
+      "position": [-4.2, 1.5, -0.6],
+      "color": "#b537f2",
+      "intensity": 2,
+      "range": 4.5
+    },
+    {
+      "id": "kitchen-lamp",
+      "kind": "point",
+      "position": [-4.4, 1.8, -3],
+      "color": "#ffb35c",
+      "intensity": 1.6,
+      "range": 3.5
+    },
+    {
+      "id": "floor-lamp",
+      "kind": "point",
+      "position": [3.148, 1.4995, 3.3001],
+      "color": "#e4ecff",
+      "intensity": 2.2,
+      "range": 5
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [-6.4, 0.02, 2.6],
+          "yaw": 1.5708
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-darkness",
+      "components": {
+        "transform": {
+          "position": [1.2, 0.02, -3],
+          "yaw": 3.14159
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        }
+      }
+    }
+  ]
+}

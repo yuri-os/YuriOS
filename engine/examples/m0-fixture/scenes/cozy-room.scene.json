@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "cozy-room",
+  "content": "cozy-room",
+  "controlled": "player",
+  "camera": "lifeSim",
+  "cameras": [
+    "lifeSim",
+    "thirdPerson",
+    "firstPerson"
+  ],
+  "artProfile": "cozy-painted",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [6, 0.5, 6],
+      "color": "#b89a78"
+    },
+    {
+      "id": "wall-back",
+      "center": [0, 1.2, -5.15],
+      "halfExtents": [5.3, 1.2, 0.15],
+      "color": "#e6d6bd"
+    },
+    {
+      "id": "wall-left",
+      "center": [-5.15, 1.2, 0],
+      "halfExtents": [0.15, 1.2, 5.3],
+      "color": "#e6d6bd"
+    },
+    {
+      "id": "wall-right",
+      "center": [5.15, 1.2, 0],
+      "halfExtents": [0.15, 1.2, 5.3],
+      "color": "#e6d6bd"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 3],
+          "yaw": 3.14
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        },
+        "inventory": {
+          "money": 100,
+          "capacity": 8,
+          "selected": null,
+          "items": []
+        }
+      }
+    },
+    {
+      "id": "tea-table",
+      "components": {
+        "transform": {
+          "position": [-3.5, 0.4, -3.5],
+          "yaw": 0
+        },
+        "prop": {
+          "halfExtents": [0.6, 0.4, 0.6],
+          "color": "#9c6b43"
+        },
+        "interactable": {
+          "label": "Tea table",
+          "verbs": [
+            "play"
+          ],
+          "range": 1,
+          "uses": 0
+        },
+        "activity": {
+          "id": "brew-tea"
+        }
+      }
+    }
+  ]
+}

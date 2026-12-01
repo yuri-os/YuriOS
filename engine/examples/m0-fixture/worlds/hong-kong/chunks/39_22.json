@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "chunk": [39,22],
+  "buildings": [],
+  "roads": [
+    {"id":"r39-22-0","kind":"footway","points":[2508.5,444,2540.48,421.79,2547.11,414.1],"width":2},
+    {"id":"r39-22-1","kind":"footway","points":[2516.15,340.44,2492,354.28],"width":2},
+    {"id":"r39-22-2","kind":"footway","points":[2522.79,408.6,2515.6,421.24,2503.99,432.78,2496.8,438.28,2492,441.09],"width":2},
+    {"id":"r39-22-3","kind":"service","points":[2498.46,339.89,2492,337.75],"width":4,"oneway":true},
+    {"id":"r39-22-4","kind":"trunk","points":[2493.49,343.19,2492,343.88],"width":6.3,"oneway":true},
+    {"id":"r39-22-5","kind":"trunk","points":[2510.62,334.95,2498.46,339.89],"width":6.3,"oneway":true},
+    {"id":"r39-22-6","kind":"trunk","points":[2498.46,339.89,2493.49,343.19],"width":6.3,"oneway":true},
+    {"id":"r39-22-7","kind":"primary","points":[2526.66,324.5,2507.86,321.75],"width":5.6,"oneway":true},
+    {"id":"r39-22-8","kind":"primary","points":[2507.86,321.75,2495.7,322.3,2492,322.96],"width":5.6,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

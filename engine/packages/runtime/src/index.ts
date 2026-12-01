@@ -1,0 +1,918 @@
+import { NavGrid } from '@yuri3d/adapter-nav-grid';
+import { FixedStepClock, Simulation, type Command, type CommandOutcome, type PhysicsWorld, type SimEvent } from '@yuri3d/core';
+import { CONTROL_ENTITY, controlOf, createControlPackage, newControl } from '@yuri3d/gameplay-control';
+import { conversationView, dialoguePackage, startConversation } from '@yuri3d/gameplay-dialogue';
+import { availableInteractions, createInteractionPackage, propBlocks, type ActionQueue, type Gesture, type Interactable, type Prop } from '@yuri3d/gameplay-interaction';
+import {
+  locomotionPackage,
+  newLocomotion,
+  type Avatar,
+  type Capsule,
+  type Locomotion,
+  type Transform,
+} from '@yuri3d/gameplay-locomotion';
+import {
+  AssetManifest,
+  Character,
+  PROTOCOL_VERSION,
+  ArtProfile,
+  DEFAULT_ART_PROFILE,
+  ProjectFile,
+  SAVE_FORMAT_VERSION,
+  SaveFile,
+  SceneFile,
+  ViewToHost,
+  newerFormat,
+  newerSaveMessage,
+  parse,
+  validate,
+  type AssetEntry,
+  type CaptureResult,
+  type HostToView,
+  type Inspection,
+  type InputKey,
+  type SessionSnapshot,
+  type StaticBox,
+  type Vec3,
+  type ViewStats,
+  type WorldSnapshot,
+} from '@yuri3d/schema';
+import type { AssetJobService, AssetResult, EditService, Outfit } from '@yuri3d/schema';
+import { gamePacks, parseContent, type GameContent } from './game-content.ts';
+import type { SimulationLink } from './view.ts';
+import { EMPTY_STRUCTURES, checkStructures, structureBoxes, structureRamps } from '@yuri3d/structures';
+import { createEnvironmentPackage, environmentOf, publicEnvironment } from '@yuri3d/gameplay-environment';
+import { checkLifts, createLiftPackage } from '@yuri3d/gameplay-lift';
+import { WorldModel, WorldNav, WorldStreamer, worldPackage } from '@yuri3d/world';
+import { WorldChunk, WorldFile } from '@yuri3d/schema';
+
+export type { SimulationLink } from './view.ts';
+export { GameContent, contentAssets } from './game-content.ts';
+export { SCENE_CLIPS, sceneAssets, sceneMaterials } from './packaging.ts';
+export { Scenario, playReplay, readSessionPath, runScenario, stateHash, type Replay, type ScenarioReport } from './scenario.ts';
+
+export interface WorldData {
+  project: ProjectFile;
+  scene: SceneFile;
+  manifest: AssetManifest;
+  artProfiles: ArtProfile[];
+  artProfile: string;
+  /** What the scene's game packs play with. Null for a scene that has none. */
+  content: GameContent | null;
+  /** The characters the scene's actors name, by character ID. */
+  characters?: Record<string, Character>;
+  /** The world the scene stands on, loaded, and its folder within the project. */
+  world?: WorldModel;
+  worldPath?: string;
+}
+
+/** A world's files as read from a project, before they are checked. */
+export interface RawWorld {
+  file: unknown;
+  terrain: Uint8Array;
+  landcover: Uint8Array;
+  chunks: unknown[];
+  /** The world's folder within the project, ending in a slash. */
+  path: string;
+}
+
+const DEFAULT_CAPSULE_RADIUS = 0.25;
+const INSPECT_EVENTS = 64;
+
+/** Validates project data as a whole, so a broken reference fails before anything loads. */
+export function validateWorldData(raw: { project: unknown; scene: unknown; manifest: unknown; artProfiles?: Record<string, unknown>; content?: unknown; characters?: Record<string, unknown>; world?: RawWorld }): WorldData {
+  const project = parse(ProjectFile, raw.project, 'project');
+  const scene = parse(SceneFile, raw.scene, 'scene');
+  const manifest = parse(AssetManifest, raw.manifest, 'asset manifest');
+
+  const assets = new Map(manifest.assets.map((asset) => [asset.id, asset]));
+  if (assets.size !== manifest.assets.length) throw new Error('Asset manifest has duplicate IDs');
+  const characters: Record<string, Character> = {};
+  for (const [id, character] of Object.entries(raw.characters ?? {})) characters[id] = parse(Character, character, `character ${id}`);
+  const ids = new Set<string>();
+  for (const entity of scene.entities) {
+    if (ids.has(entity.id)) throw new Error(`Scene ${scene.id} has duplicate entity ${entity.id}`);
+    ids.add(entity.id);
+    const avatar = entity.components['avatar'] as Avatar | undefined;
+    if (avatar) {
+      if (avatar.character) {
+        const character = characters[avatar.character];
+        if (!character) throw new Error(`Entity ${entity.id} is character ${avatar.character}, which the project does not have`);
+        // The character decides the model, so a new version of it reaches every scene that uses it.
+        avatar.asset = character.model.asset;
+      }
+      const asset = assets.get(avatar.asset);
+      if (!asset) throw new Error(`Entity ${entity.id} references unknown asset ${avatar.asset}`);
+      if (asset.kind !== 'vrm') throw new Error(`Entity ${entity.id} avatar ${avatar.asset} is not a VRM`);
+      for (const worn of avatar.outfit?.wear ?? []) {
+        const from = assets.get(worn.asset);
+        if (!from) throw new Error(`Entity ${entity.id} wears ${worn.part} from unknown asset ${worn.asset}`);
+        if (from.kind !== 'vrm') throw new Error(`Entity ${entity.id} wears ${worn.part} from ${worn.asset}, which is not a VRM`);
+      }
+    }
+  }
+  const boxIds = new Set(scene.staticBoxes.map((box) => box.id));
+  for (const model of scene.models ?? []) {
+    if (ids.has(model.id) || boxIds.has(model.id)) throw new Error(`Scene ${scene.id} has duplicate ID ${model.id}`);
+    ids.add(model.id);
+    const asset = assets.get(model.asset);
+    if (!asset) throw new Error(`Model ${model.id} references unknown asset ${model.asset}`);
+    if (asset.kind !== 'glb') throw new Error(`Model ${model.id} uses ${model.asset}, which is not a GLB`);
+  }
+  for (const box of structureBoxes(scene.structures)) {
+    if (ids.has(box.id) || boxIds.has(box.id)) throw new Error(`Scene ${scene.id} has duplicate ID ${box.id}, which a wall's parts are named`);
+  }
+  for (const structure of [...(scene.structures?.walls ?? []), ...(scene.structures?.floors ?? []), ...(scene.structures?.ceilings ?? [])]) {
+    if (ids.has(structure.id) || boxIds.has(structure.id)) throw new Error(`Scene ${scene.id} has duplicate ID ${structure.id}`);
+  }
+  const materials = project.materials ?? {};
+  for (const [id, material] of Object.entries(materials)) {
+    if (!material.texture) continue;
+    const texture = assets.get(material.texture);
+    if (!texture) throw new Error(`Material ${id} uses unknown texture ${material.texture}`);
+    if (texture.kind !== 'image') throw new Error(`Material ${id} uses ${material.texture}, which is not an image`);
+  }
+  for (const box of scene.staticBoxes) {
+    if (box.material && !materials[box.material]) throw new Error(`Box ${box.id} uses unknown material ${box.material}`);
+  }
+  const lightIds = new Set<string>();
+  for (const light of scene.lights ?? []) {
+    if (lightIds.has(light.id)) throw new Error(`Scene ${scene.id} has duplicate light ${light.id}`);
+    lightIds.add(light.id);
+    if (light.kind === 'point' && light.shadows) throw new Error(`Light ${light.id} is a bulb, and only a spot casts shadows`);
+    if (light.kind === 'point' && (light.target || light.angle !== undefined || light.penumbra !== undefined)) throw new Error(`Light ${light.id} is a bulb, which has no target, angle or penumbra`);
+    const target = light.target;
+    if (target && target.every((value, axis) => value === light.position[axis])) throw new Error(`Light ${light.id} aims at itself`);
+  }
+  const structureProblems = checkStructures(scene.structures, materials);
+  if (structureProblems.length > 0) throw new Error(`Scene ${scene.id} has broken structures: ${structureProblems.join('; ')}`);
+  const liftProblems = checkLifts(scene.lifts ?? [], scene.entities);
+  if (liftProblems.length > 0) throw new Error(`Scene ${scene.id} has broken lifts: ${liftProblems.join('; ')}`);
+  if (scene.controlled && !ids.has(scene.controlled)) throw new Error(`Scene controls unknown entity ${scene.controlled}`);
+  const zones = scene.cameraZones ?? [];
+  if (new Set(zones.map((zone) => zone.id)).size !== zones.length) throw new Error(`Scene ${scene.id} has duplicate camera zones`);
+  if ((scene.camera === 'fixedZone' || scene.cameras?.includes('fixedZone')) && zones.length === 0) throw new Error(`Scene ${scene.id} uses the fixedZone camera but has no zones`);
+  if (scene.presentation === 'story') {
+    if (scene.staticBoxes.length > 0 || scene.models?.length || scene.structures || zones.length > 0) throw new Error(`Story scene ${scene.id} cannot have boxes, models, structures or camera zones`);
+    for (const entity of scene.entities) {
+      if (entity.components['transform']) throw new Error(`Story scene ${scene.id} cannot place ${entity.id} in space`);
+    }
+  }
+
+  const artProfiles = Object.keys(project.artProfiles ?? {}).map((key) => {
+    const profile = parse(ArtProfile, raw.artProfiles?.[key], `art profile ${key}`);
+    if (profile.id !== key) throw new Error(`Art profile ${key} has the ID ${profile.id}`);
+    return profile;
+  });
+  const artProfile = scene.artProfile ?? project.artProfile ?? artProfiles[0]?.id ?? DEFAULT_ART_PROFILE.id;
+  if (artProfiles.length === 0 && artProfile === DEFAULT_ART_PROFILE.id) artProfiles.push(DEFAULT_ART_PROFILE);
+  if (!artProfiles.some((profile) => profile.id === artProfile)) throw new Error(`Project uses unknown art profile ${artProfile}`);
+  if (scene.content && !project.content?.[scene.content]) throw new Error(`Scene ${scene.id} plays unknown content ${scene.content}`);
+  const content = scene.content ? parseContent(raw.content, scene, manifest) : null;
+  if (content?.packs.includes('dating') && scene.presentation !== 'story') throw new Error(`Scene ${scene.id} plays the dating pack, which only has a story presentation so far`);
+  let world: WorldModel | undefined;
+  if (scene.world) {
+    if (scene.presentation === 'story') throw new Error(`Story scene ${scene.id} cannot stand on a world`);
+    if (!project.worlds?.[scene.world.id]) throw new Error(`Scene ${scene.id} stands on world ${scene.world.id}, which the project does not have`);
+    if (!raw.world) throw new Error(`World ${scene.world.id} was not loaded`);
+    const file = parse(WorldFile, raw.world.file, `world ${scene.world.id}`);
+    if (file.id !== scene.world.id) throw new Error(`World ${scene.world.id} has the ID ${file.id}`);
+    const chunks = raw.world.chunks.map((chunk, index) => parse(WorldChunk, chunk, `world ${file.id} chunk ${file.chunks[index] ?? index}`));
+    world = WorldModel.fromFiles(file, raw.world.terrain, raw.world.landcover, chunks, scene.world);
+  }
+  return {
+    project, scene, manifest, artProfiles, artProfile, content, ...(Object.keys(characters).length ? { characters } : {}),
+    ...(world ? { world, worldPath: raw.world!.path } : {}),
+  };
+}
+
+/** Solid props among these entities, as boxes for the renderer and navigation. */
+function boxesOfProps(entities: Iterable<[string, Record<string, unknown>]>): StaticBox[] {
+  const boxes: StaticBox[] = [];
+  for (const [id, components] of entities) {
+    const prop = components['prop'] as Prop | undefined;
+    const transform = components['transform'] as Transform | undefined;
+    if (prop && transform && propBlocks(prop)) boxes.push({ id, center: transform.position, halfExtents: prop.halfExtents, ...(prop.color ? { color: prop.color } : {}) });
+  }
+  return boxes;
+}
+
+export const propBoxes = (scene: SceneFile): StaticBox[] => boxesOfProps(scene.entities.map((entity) => [entity.id, entity.components]));
+
+const modelBoxes = (scene: SceneFile): StaticBox[] => (scene.models ?? []).flatMap((model) => {
+  if (!model.collider) return [];
+  const [x, y, z] = model.collider.offset ?? [0, 0, 0];
+  return [{ id: model.id, center: [model.position[0] + x, model.position[1] + y, model.position[2] + z] as Vec3, halfExtents: model.collider.halfExtents, invisible: true }];
+});
+
+/** What collides whatever happens in play. */
+const fixedBoxes = (scene: SceneFile) => [...scene.staticBoxes, ...modelBoxes(scene), ...structureBoxes(scene.structures)];
+const allBoxes = (scene: SceneFile) => [...scene.staticBoxes, ...propBoxes(scene), ...modelBoxes(scene), ...structureBoxes(scene.structures)];
+
+const insidePolygon = (x: number, z: number, points: readonly (readonly [number, number])[]): boolean => {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, zi] = points[i]!;
+    const [xj, zj] = points[j]!;
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+};
+
+/**
+ * The floors that the controlled actor cannot walk onto from where the scene starts it: rooms with no
+ * way in, or whose way in is blocked. A floor too small for anyone to stand on is not counted.
+ */
+export function cutOffFloors(scene: SceneFile): string[] {
+  const floors = scene.structures?.floors ?? [];
+  const start = scene.entities.find((entity) => entity.id === scene.controlled)?.components['transform'] as Transform | undefined;
+  if (!floors.length || !start || scene.presentation === 'story') return [];
+  const grid = new NavGrid(allBoxes(scene), { radius: DEFAULT_CAPSULE_RADIUS });
+  const reachable = grid.reachableFrom([start.position[0], start.position[2]]);
+  const step = 0.25;
+  return floors.filter((floor) => {
+    const xs = floor.points.map((point) => point[0]);
+    const zs = floor.points.map((point) => point[1]);
+    let standing = false;
+    for (let x = Math.min(...xs) + step / 2; x < Math.max(...xs); x += step) {
+      for (let z = Math.min(...zs) + step / 2; z < Math.max(...zs); z += step) {
+        if (!insidePolygon(x, z, floor.points) || !grid.isOpen(x, z)) continue;
+        if (reachable(x, z)) return false;
+        standing = true;
+      }
+    }
+    return standing;
+  }).map((floor) => floor.id);
+}
+
+/** Physics is loaded only by a world that uses it, so a story game never downloads it. */
+async function createPhysics(): Promise<PhysicsWorld> {
+  const { RapierPhysicsWorld, initRapier } = await import('@yuri3d/adapter-rapier');
+  await initRapier();
+  return new RapierPhysicsWorld();
+}
+
+/** Builds a world from scene data, or from a validated save of that scene. */
+export async function createSimulation(data: WorldData, seed: number, save?: SaveFile): Promise<Simulation> {
+  const story = data.scene.presentation === 'story';
+  const physics = story ? null : await createPhysics();
+  // Props can have opened or been placed since the scene began, so a save says which there are now.
+  const fixed = fixedBoxes(data.scene);
+  const props = save ? boxesOfProps(Object.entries(save.entities)) : propBoxes(data.scene);
+  const boxes = [...fixed, ...props];
+  const packs = data.content ? gamePacks(data.content, fixed) : { packages: [], verbs: {} };
+  const world = data.world;
+  const streamer = world && physics ? new WorldStreamer(world) : null;
+  const environment = data.scene.environment ? [createEnvironmentPackage(data.scene.environment, world?.file.origin.lat ?? 35, seed)] : [];
+  const lifts = data.scene.lifts?.length ? createLiftPackage(data.scene.lifts, fixed) : null;
+  const sim = new Simulation({
+    seed,
+    physics,
+    navigation: story ? null : world ? new WorldNav(world, boxes, { radius: DEFAULT_CAPSULE_RADIUS }) : new NavGrid(boxes, { radius: DEFAULT_CAPSULE_RADIUS }),
+    packages: [
+      ...(streamer ? [worldPackage(streamer)] : []),
+      locomotionPackage, createInteractionPackage({ talk: startConversation, ...packs.verbs, ...lifts?.verbs }), dialoguePackage, createControlPackage({ ...(data.scene.cameraZones ? { zones: data.scene.cameraZones } : {}), ...(data.scene.controlScheme ? { scheme: data.scene.controlScheme } : {}) }),
+      ...environment, ...(lifts ? [lifts.package] : []), ...packs.packages,
+    ],
+  });
+  for (const box of boxes) physics?.addStaticBox(box.id, box.center, box.halfExtents);
+  const ramps = structureRamps(data.scene.structures);
+  if (ramps.length) physics?.addStaticShapes?.('structures.stairs', ramps.map((ramp) => ({ kind: 'box', center: ramp.center, halfExtents: ramp.halfExtents, rotation: ramp.rotation })));
+  // The ground under everyone must be there before they are, or they fall through it.
+  const starts = (save ? Object.values(save.entities) : data.scene.entities.map((entity) => entity.components))
+    .map((components) => (components['transform'] as Transform | undefined)?.position).filter((position): position is Vec3 => !!position);
+  if (streamer && physics) streamer.update(physics, starts, Infinity);
+
+  if (save) {
+    for (const [id, components] of Object.entries(save.entities)) {
+      sim.spawnFromData(id, components);
+      const transform = components['transform'] as Transform | undefined;
+      const capsule = components['capsule'] as Capsule | undefined;
+      if (transform && capsule) physics?.addCapsule(id, transform.position, capsule.radius, capsule.height);
+    }
+    const problems = sim.checkPackageState();
+    if (problems.length > 0) throw new Error(problems.join('; '));
+    sim.restoreCounters(save as never);
+    physics?.step(sim.stepMs / 1000);
+    return sim;
+  }
+
+  const assets = new Map(data.manifest.assets.map((asset) => [asset.id, asset]));
+  for (const entity of data.scene.entities) {
+    const components = { ...entity.components };
+    const avatar = components['avatar'] as Avatar | undefined;
+    if (components['prop']) {
+      sim.spawnFromData(entity.id, components);
+      continue;
+    }
+    if (components['transform'] && components['locomotion'] === undefined) {
+      components['locomotion'] = newLocomotion();
+    }
+    // On a world, a scene places people by where they stand on the map; the ground decides how high.
+    const placed = components['transform'] as Transform | undefined;
+    if (world && placed) {
+      const ground = world.standingHeight(placed.position[0], placed.position[2]);
+      if (placed.position[1] < ground) components['transform'] = { ...placed, position: [placed.position[0], ground + 0.02, placed.position[2]] };
+    }
+    if (components['locomotion'] && !components['actionQueue']) components['actionQueue'] = { items: [] } satisfies ActionQueue;
+    if (components['locomotion'] && !components['conversation']) components['conversation'] = null;
+    if (components['locomotion'] && !components['capsule']) {
+      // Measured at import, so the simulation never has to parse a VRM.
+      const height = avatar ? assets.get(avatar.asset)?.character?.eyeHeight : undefined;
+      components['capsule'] = { radius: DEFAULT_CAPSULE_RADIUS, height: height ? height * 1.08 : 1.6 } satisfies Capsule;
+    }
+    sim.spawnFromData(entity.id, components);
+    const transform = components['transform'] as Transform | undefined;
+    const capsule = components['capsule'] as Capsule | undefined;
+    if (transform && capsule) physics?.addCapsule(entity.id, transform.position, capsule.radius, capsule.height);
+  }
+  const controlled = data.scene.controlled ?? null;
+  const yaw = controlled ? sim.world.get<Transform>(controlled, 'transform')?.yaw ?? 0 : 0;
+  sim.spawnFromData(CONTROL_ENTITY, { control: newControl(controlled, data.scene.camera ?? 'follow', yaw) });
+  sim.spawnPackageState();
+  physics?.step(sim.stepMs / 1000);
+  return sim;
+}
+
+/** How the props differ from the scene the view was told about. */
+function propChanges(sim: Simulation): NonNullable<SessionSnapshot['props']> {
+  const opened: string[] = [];
+  const placed: StaticBox[] = [];
+  for (const id of sim.world.query('prop', 'transform')) {
+    const prop = sim.world.get<Prop>(id, 'prop')!;
+    if (prop.opened) opened.push(id);
+    else if (prop.placed) placed.push({ id, center: sim.world.get<Transform>(id, 'transform')!.position, halfExtents: prop.halfExtents, ...(prop.color ? { color: prop.color } : {}) });
+  }
+  return { opened, placed };
+}
+
+function sessionOf(sim: Simulation): SessionSnapshot | undefined {
+  const control = controlOf(sim.world);
+  if (!control) return undefined;
+  const actor = control.controlled;
+  const reader = { world: sim.world, physics: sim.physics, tick: sim.tick };
+  const queue = actor ? sim.world.get<ActionQueue>(actor, 'actionQueue') : undefined;
+  return {
+    controlled: actor,
+    camera: control.camera,
+    lookYaw: control.lookYaw,
+    lookPitch: control.lookPitch,
+    available: actor ? availableInteractions(reader, actor) : [],
+    interactables: sim.world.query('interactable', 'transform').map((id) => {
+      const interactable = sim.world.get<Interactable>(id, 'interactable')!;
+      const verbs = interactable.disabled ? interactable.verbs.filter((verb) => !interactable.disabled!.includes(verb)) : interactable.verbs;
+      return { id, label: interactable.label, verbs, uses: interactable.uses, position: sim.world.get<Transform>(id, 'transform')!.position };
+    }),
+    queue: (queue?.items ?? []).map((item) => ({ id: item.id, kind: item.kind, target: item.target, x: item.x, z: item.z, walking: item.navId !== null })),
+    conversation: actor ? conversationView(sim, actor) : null,
+    packs: sim.observePackages(actor),
+    messages: [...sim.messages],
+    cameraZone: control.zone ?? null,
+    props: propChanges(sim),
+    visuals: sim.packageVisuals(),
+  };
+}
+
+export function snapshotOf(sim: Simulation): WorldSnapshot {
+  const actors = sim.world.query('transform', 'locomotion').map((id) => {
+    const transform = sim.world.get<Transform>(id, 'transform')!;
+    const locomotion = sim.world.get<Locomotion>(id, 'locomotion')!;
+    const avatar = sim.world.get<Avatar>(id, 'avatar');
+    const gesture = sim.world.get<Gesture>(id, 'gesture');
+    return {
+      id,
+      position: transform.position,
+      yaw: transform.yaw,
+      speed: locomotion.speed,
+      mode: locomotion.mode,
+      grounded: locomotion.grounded,
+      avatar: avatar?.asset ?? null,
+      ...(gesture ? { gesture } : {}),
+    };
+  });
+  const session = sessionOf(sim);
+  const environment = environmentOf(sim.world);
+  return {
+    tick: sim.tick,
+    actors,
+    ...(session ? { session } : {}),
+    ...(environment ? { environment: publicEnvironment(environment) } : {}),
+  };
+}
+
+export interface ViewConnection {
+  id: string;
+  /** Handles a raw message from the view. Invalid messages are reported, never thrown. */
+  receive(message: unknown): void;
+  detach(): void;
+}
+
+/** What a view may ask for. It cannot move other actors except through the controlled one. */
+const VIEW_COMMANDS = new Set(['Look', 'SetCamera', 'SelectActor', 'Interact', 'QueueAction', 'CancelAction', 'ReorderAction', 'ChooseDialogue', 'EndDialogue', 'SelectItem', 'Buy', 'Sell', 'CloseShop', 'UseItem', 'RestoreCheckpoint', 'PlaceObject', 'RotateObject', 'UndoPlacement', 'RedoPlacement', 'ActivityAct', 'StoryAdvance', 'StoryChoose', 'StorySkip']);
+
+export class SaveError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(`${code}: ${message}`);
+    this.code = code;
+  }
+}
+
+interface AttachedView {
+  id: string;
+  send(message: HostToView): void;
+}
+
+export interface CaptureOutcome extends CaptureResult {
+  viewId: string;
+}
+
+export interface TickTiming {
+  p50: number;
+  p95: number;
+  max: number;
+  samples: number;
+}
+
+export interface WorldHostOptions {
+  data: WorldData;
+  seed?: number;
+  session?: string;
+  assetBase?: string;
+  /** Snapshots are sent every N ticks. */
+  snapshotEvery?: number;
+  captureTimeoutMs?: number;
+  /** Lets views read the whole world and pause it. For authoring only, never a shipped game. */
+  inspection?: boolean;
+  /** Lets views change project files. For authoring only, never a shipped game. */
+  editor?: EditService;
+  /** Lets views run generation jobs. For authoring only, never a shipped game. */
+  assets?: AssetJobService;
+}
+
+/** Owns one running world. Works the same whether or not any view is attached. */
+export class WorldHost {
+  readonly session: string;
+  private worldData: WorldData;
+  private readonly assetBase: string;
+  private readonly snapshotEvery: number;
+  private readonly captureTimeoutMs: number;
+  private readonly inspectionEnabled: boolean;
+  private readonly editor: EditService | undefined;
+  private readonly assets: AssetJobService | undefined;
+  private sim: Simulation;
+  private clock: FixedStepClock;
+  private paused = false;
+  private seed: number;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private lastAdvance = 0;
+  private readonly views = new Map<string, AttachedView>();
+  private readonly stats = new Map<string, ViewStats>();
+  private readonly pendingCaptures = new Map<string, { resolve(result: CaptureOutcome): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>; viewId: string }>();
+  private counter = 0;
+  private lastKeys: readonly InputKey[] = [];
+  private readonly tickWork: number[] = [];
+  protocolErrors = 0;
+
+  private constructor(options: WorldHostOptions, sim: Simulation, seed: number) {
+    this.worldData = options.data;
+    this.session = options.session ?? `world-${Date.now().toString(36)}`;
+    this.assetBase = options.assetBase ?? '';
+    this.snapshotEvery = options.snapshotEvery ?? 2;
+    this.captureTimeoutMs = options.captureTimeoutMs ?? 10_000;
+    this.inspectionEnabled = options.inspection ?? false;
+    this.editor = options.editor;
+    this.assets = options.assets;
+    this.sim = sim;
+    this.seed = seed;
+    this.clock = new FixedStepClock(sim.stepMs);
+  }
+
+  static async create(options: WorldHostOptions): Promise<WorldHost> {
+    const seed = options.seed ?? options.data.project.seed;
+    return new WorldHost(options, await createSimulation(options.data, seed), seed);
+  }
+
+  get data(): WorldData {
+    return this.worldData;
+  }
+
+  /**
+   * Replaces the running world with validated new data, restarting it from the new scene: actors go
+   * back to where the scene places them, and nothing from the old world is kept. If the new world
+   * cannot be built this throws, and the old one keeps running as if nothing happened.
+   */
+  async reload(data: WorldData): Promise<void> {
+    const next = await createSimulation(data, this.seed);
+    const previous = this.sim;
+    this.worldData = data;
+    this.sim = next;
+    previous.physics?.dispose();
+    this.clock = new FixedStepClock(this.sim.stepMs);
+    this.lastKeys = [];
+    for (const view of this.views.values()) view.send(this.welcome());
+  }
+
+  /**
+   * Takes a new asset manifest, as written when a generation job registers an asset, without
+   * restarting: views get a new welcome, so a new asset can be chosen at once, and actors stay where
+   * they are. The scene keeps every asset it used, because registering only adds or replaces.
+   */
+  useManifest(manifest: AssetManifest): void {
+    this.worldData = { ...this.worldData, manifest };
+    for (const view of this.views.values()) view.send(this.welcome());
+  }
+
+  /** What each actor wears, when any wears something other than its model as it comes. */
+  private outfits(): { outfits?: Record<string, Outfit> } {
+    const outfits: Record<string, Outfit> = {};
+    for (const id of this.sim.world.query('avatar')) {
+      const outfit = this.sim.world.get<Avatar>(id, 'avatar')?.outfit;
+      if (outfit && (outfit.hide?.length || outfit.wear?.length)) outfits[id] = outfit;
+    }
+    return Object.keys(outfits).length ? { outfits } : {};
+  }
+
+  /** The definition of each actor that is a character of the project. */
+  private characters(): { characters?: Record<string, Character> } {
+    const characters: Record<string, Character> = {};
+    for (const id of this.sim.world.query('avatar')) {
+      const name = this.sim.world.get<Avatar>(id, 'avatar')?.character;
+      const character = name ? this.worldData.characters?.[name] : undefined;
+      if (character) characters[id] = character;
+    }
+    return Object.keys(characters).length ? { characters } : {};
+  }
+
+  private welcome(): HostToView {
+    return {
+      type: 'welcome',
+      protocol: PROTOCOL_VERSION,
+      session: this.session,
+      stepMs: this.sim.stepMs,
+      scene: {
+        id: this.data.scene.id,
+        controlled: this.controlled,
+        staticBoxes: allBoxes(this.data.scene),
+        models: this.data.scene.models ?? [],
+        structures: this.data.scene.structures ?? EMPTY_STRUCTURES,
+        presentation: this.data.scene.presentation ?? 'world',
+        cameras: this.data.scene.cameras ?? ['lifeSim', 'firstPerson'],
+        cameraZones: this.data.scene.cameraZones ?? [],
+        ...this.outfits(),
+        ...this.characters(),
+        ...(this.data.world && this.data.scene.world ? { world: { settings: this.data.scene.world, data: this.data.world.file, base: this.data.worldPath ?? '' } } : {}),
+        ...(this.data.scene.environment ? { environment: this.data.scene.environment } : {}),
+        ...(this.data.scene.lights?.length ? { lights: this.data.scene.lights } : {}),
+      },
+      assets: this.data.manifest.assets,
+      snapshot: snapshotOf(this.sim),
+      assetBase: this.assetBase,
+      artProfiles: this.data.artProfiles,
+      artProfile: this.data.artProfile,
+      materials: this.data.project.materials ?? {},
+    };
+  }
+
+  get simulation(): Simulation {
+    return this.sim;
+  }
+
+  get tick(): number {
+    return this.sim.tick;
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  get controlled(): string | null {
+    return controlOf(this.sim.world)?.controlled ?? null;
+  }
+
+  get viewCount(): number {
+    return this.views.size;
+  }
+
+  get droppedSteps(): number {
+    return this.clock.droppedSteps;
+  }
+
+  /** Starts real-time ticking. Time spent paused does not build up. */
+  start(now: () => number = () => performance.now()): void {
+    if (this.timer) return;
+    this.lastAdvance = now();
+    this.timer = setInterval(() => {
+      const current = now();
+      this.advance(current - this.lastAdvance);
+      this.lastAdvance = current;
+    }, Math.max(1, Math.floor(this.sim.stepMs / 2)));
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  advance(elapsedMs: number): number {
+    if (this.paused) return 0;
+    const steps = this.clock.advance(elapsedMs);
+    for (let i = 0; i < steps; i++) this.runTick();
+    return steps;
+  }
+
+  pause(): void {
+    this.paused = true;
+    this.clock.reset();
+  }
+
+  resume(): void {
+    this.paused = false;
+    this.clock.reset();
+  }
+
+  /** Advances an exact number of ticks. Requires a paused world, so nothing else moves it. */
+  stepTicks(count: number): void {
+    if (!this.paused) throw new Error('Pause the world before stepping it');
+    for (let i = 0; i < count; i++) this.runTick();
+  }
+
+  async reset(seed = this.seed): Promise<void> {
+    const previous = this.sim;
+    this.sim = await createSimulation(this.data, seed);
+    this.seed = seed;
+    previous.physics?.dispose();
+    this.clock = new FixedStepClock(this.sim.stepMs);
+    this.lastKeys = [];
+    this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+  }
+
+  /** The whole world as plain data. Restoring it continues exactly as if never interrupted. */
+  checkpoint(): SaveFile {
+    const { tick, rng, actionCounter, eventSeq, pendingCommands, entities } = this.sim.serialize();
+    return {
+      formatVersion: SAVE_FORMAT_VERSION,
+      projectId: this.data.project.id,
+      sceneId: this.data.scene.id,
+      packages: { ...this.sim.packageVersions },
+      savedAt: new Date().toISOString(),
+      tick,
+      rng,
+      actionCounter,
+      eventSeq,
+      pendingCommands,
+      entities,
+    };
+  }
+
+  /** Replaces the running world, or throws SaveError and leaves it untouched. */
+  async restore(raw: unknown): Promise<void> {
+    // Checked before the rest, because a newer save may hold fields this engine has never heard of.
+    const newer = newerFormat(raw, SAVE_FORMAT_VERSION, 'formatVersion');
+    if (newer !== null) throw new SaveError('FUTURE_SAVE', newerSaveMessage(newer));
+    const parsed = validate(SaveFile, raw);
+    if (!parsed.ok) throw new SaveError('INVALID_SAVE', parsed.errors.join('; '));
+    const save = parsed.value;
+    if (save.projectId !== this.data.project.id) throw new SaveError('WRONG_PROJECT', `Save belongs to project ${save.projectId}, not ${this.data.project.id}`);
+    if (save.sceneId !== this.data.scene.id) throw new SaveError('WRONG_SCENE', `Save belongs to scene ${save.sceneId}, not ${this.data.scene.id}`);
+    for (const [id, version] of Object.entries(this.sim.packageVersions)) {
+      const saved = save.packages[id];
+      if (saved === undefined) throw new SaveError('PACKAGE_MISMATCH', `Save was made without package ${id}`);
+      if (saved.split('.')[0] !== version.split('.')[0]) throw new SaveError('PACKAGE_MISMATCH', `Save used ${id} ${saved}, this build has ${version}`);
+    }
+
+    let next: Simulation;
+    try {
+      next = await createSimulation(this.data, this.seed, save);
+    } catch (error) {
+      throw new SaveError('INVALID_SAVE', (error as Error).message);
+    }
+    const previous = this.sim;
+    this.sim = next;
+    previous.physics?.dispose();
+    this.clock = new FixedStepClock(this.sim.stepMs);
+    this.lastKeys = [...(controlOf(this.sim.world)?.keys ?? [])];
+    this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+  }
+
+  submit(command: Command): void {
+    this.sim.submit(command);
+  }
+
+  outcome(requestId: string): CommandOutcome | undefined {
+    return this.sim.outcome(requestId);
+  }
+
+  eventsSince(seq: number): SimEvent[] {
+    return this.sim.eventsSince(seq);
+  }
+
+  snapshot(): WorldSnapshot {
+    return snapshotOf(this.sim);
+  }
+
+  /** The one path from held keys to movement, for browser keyboards and agents alike. */
+  applyKeys(keys: readonly InputKey[]): void {
+    if (!this.controlled) return;
+    const unchanged = keys.length === this.lastKeys.length && keys.every((key) => this.lastKeys.includes(key));
+    this.lastKeys = [...keys];
+    if (!unchanged) this.sim.submit({ type: 'Input', keys: [...keys] });
+  }
+
+  attachView(send: (message: HostToView) => void): ViewConnection {
+    const id = `view-${++this.counter}`;
+    const view: AttachedView = { id, send };
+    this.views.set(id, view);
+    send(this.welcome());
+    return {
+      id,
+      receive: (raw) => this.receiveFromView(id, raw),
+      detach: () => this.detachView(id),
+    };
+  }
+
+  viewStats(): ViewStats | null {
+    for (const id of this.views.keys()) {
+      const stats = this.stats.get(id);
+      if (stats) return stats;
+    }
+    return null;
+  }
+
+  /** Asks the first attached view for a rendered frame. A headless world has none to give. */
+  capture(): Promise<CaptureOutcome> {
+    const view = this.views.values().next().value as AttachedView | undefined;
+    if (!view) return Promise.reject(new Error('NO_VIEW: no view is attached to render a capture'));
+    const id = `capture-${++this.counter}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingCaptures.delete(id);
+        reject(new Error('CAPTURE_TIMEOUT: the view did not return a capture'));
+      }, this.captureTimeoutMs);
+      this.pendingCaptures.set(id, { resolve, reject, timer, viewId: view.id });
+      view.send({ type: 'capture.request', id });
+    });
+  }
+
+  /** The whole world as data. `nav` adds the walkable grid, which is large. */
+  inspect(nav = false): Inspection {
+    return {
+      tick: this.sim.tick,
+      paused: this.paused,
+      entities: this.sim.serialize().entities as Inspection['entities'],
+      events: this.sim.eventsSince(0).slice(-INSPECT_EVENTS) as Inspection['events'],
+      ...(nav ? { nav: this.sim.navigation?.describeGrid?.() ?? null } : {}),
+    };
+  }
+
+  tickTiming(): TickTiming {
+    const sorted = [...this.tickWork].sort((a, b) => a - b);
+    const at = (fraction: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
+    return { p50: at(0.5), p95: at(0.95), max: sorted.at(-1) ?? 0, samples: sorted.length };
+  }
+
+  dispose(): void {
+    this.stop();
+    for (const id of [...this.views.keys()]) this.detachView(id);
+    this.sim.physics?.dispose();
+  }
+
+  private runTick(): void {
+    const started = performance.now();
+    this.sim.step();
+    this.tickWork.push(performance.now() - started);
+    if (this.tickWork.length > 1200) this.tickWork.shift();
+    if (this.views.size > 0 && this.sim.tick % this.snapshotEvery === 0) {
+      this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+    }
+  }
+
+  /** Shows every view the current state, for a caller stepping a paused world. */
+  publish(): void {
+    this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+  }
+
+  private broadcast(message: HostToView): void {
+    for (const view of this.views.values()) view.send(message);
+  }
+
+  private detachView(id: string): void {
+    this.views.delete(id);
+    this.stats.delete(id);
+    for (const [captureId, pending] of this.pendingCaptures) {
+      if (pending.viewId !== id) continue;
+      clearTimeout(pending.timer);
+      this.pendingCaptures.delete(captureId);
+      pending.reject(new Error('NO_VIEW: the view left before returning a capture'));
+    }
+  }
+
+  private receiveFromView(id: string, raw: unknown): void {
+    const result = validate(ViewToHost, raw);
+    if (!result.ok) {
+      this.protocolErrors += 1;
+      this.views.get(id)?.send({ type: 'error', code: 'INVALID_MESSAGE', message: result.errors.join('; ') });
+      return;
+    }
+    const message = result.value;
+    if (message.type === 'input') this.applyKeys(message.keys);
+    else if (message.type === 'stats') this.stats.set(id, message.stats);
+    else if (message.type === 'inspect.request' || message.type === 'inspect.control') {
+      if (!this.inspectionEnabled) {
+        this.protocolErrors += 1;
+        this.views.get(id)?.send({ type: 'error', code: 'INSPECTION_DISABLED', message: 'This world does not allow inspection' });
+      } else if (message.type === 'inspect.request') {
+        this.views.get(id)?.send({ type: 'inspect.result', id: message.id, inspection: this.inspect(message.nav) });
+      } else {
+        if (message.action === 'pause') this.pause();
+        else if (message.action === 'resume') this.resume();
+        else if (this.paused) {
+          this.stepTicks(message.ticks ?? 1);
+          // Snapshots normally skip ticks, but a step must always show its result.
+          this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+        }
+      }
+    } else if (message.type === 'edit.request') {
+      const fail = (code: string, text: string) => this.views.get(id)?.send({ type: 'edit.result', id: message.id, ok: false, code, message: text });
+      if (!this.editor) {
+        this.protocolErrors += 1;
+        fail('EDITING_DISABLED', 'This world does not allow editing');
+      } else {
+        this.editor.run(message.call).then(
+          (outcome) => this.views.get(id)?.send({ type: 'edit.result', id: message.id, ok: true, outcome }),
+          (error: Error & { code?: string }) => fail(error.code ?? 'EDIT_FAILED', error.message),
+        );
+      }
+    } else if (message.type === 'asset.request') {
+      const reply = (result: AssetResult) => this.views.get(id)?.send(result);
+      if (!this.assets) {
+        this.protocolErrors += 1;
+        reply({ type: 'asset.result', id: message.id, ok: false, code: 'GENERATION_DISABLED', message: 'This world does not run generation jobs' });
+      } else {
+        const assets = this.assets;
+        const { call } = message;
+        Promise.resolve().then((): unknown => {
+          switch (call.action) {
+            case 'generate': return assets.submit(call.request);
+            case 'cancel': return assets.cancel(call.job);
+            case 'status': return call.job ? assets.status(call.job) : { jobs: assets.list() };
+            case 'describe': return assets.describe(call.assets, call.changes);
+            case 'usage': return assets.usage();
+            case 'delete': return assets.remove(call.assets);
+            case 'deleted': return assets.deleted().then((deleted) => ({ deleted }));
+            case 'restore': return assets.restore(call.entry);
+          }
+        }).then(
+          (result) => reply({ type: 'asset.result', id: message.id, ok: true, result }),
+          (error: Error & { code?: string }) => reply({ type: 'asset.result', id: message.id, ok: false, code: error.code ?? 'JOB_FAILED', message: error.message }),
+        );
+      }
+    } else if (message.type === 'save.request') {
+      this.views.get(id)?.send({ type: 'save.result', id: message.id, save: this.checkpoint() });
+    } else if (message.type === 'load.request') {
+      this.restore(message.save).then(
+        () => this.views.get(id)?.send({ type: 'load.result', id: message.id }),
+        (error: unknown) => this.views.get(id)?.send({ type: 'load.result', id: message.id, error: (error as Error).message }),
+      );
+    } else if (message.type === 'command') {
+      if (VIEW_COMMANDS.has(message.command.type)) this.sim.submit(message.command);
+      else {
+        this.protocolErrors += 1;
+        this.views.get(id)?.send({ type: 'error', code: 'COMMAND_NOT_ALLOWED', message: `A view cannot send ${message.command.type}` });
+      }
+    }
+    else {
+      const pending = this.pendingCaptures.get(message.id);
+      if (!pending || pending.viewId !== id) return;
+      clearTimeout(pending.timer);
+      this.pendingCaptures.delete(message.id);
+      if (message.error) pending.reject(new Error(`CAPTURE_FAILED: ${message.error}`));
+      else pending.resolve({ ...message, viewId: id });
+    }
+  }
+}
+
+/** A link for a world that runs in the same page as its view. */
+export function createLocalLink(host: WorldHost): SimulationLink {
+  const listeners: Array<(message: HostToView) => void> = [];
+  const closers: Array<() => void> = [];
+  const backlog: HostToView[] = [];
+  const connection = host.attachView((message) => {
+    if (listeners.length === 0) backlog.push(message);
+    for (const listener of listeners) listener(message);
+  });
+  return {
+    send: (message) => connection.receive(message),
+    onMessage(listener) {
+      listeners.push(listener);
+      for (const message of backlog.splice(0)) listener(message);
+    },
+    onClose: (listener) => closers.push(listener),
+    close() {
+      connection.detach();
+      for (const closer of closers) closer();
+    },
+  };
+}
+
+export type { AssetEntry };

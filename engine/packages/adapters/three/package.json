@@ -1,0 +1,9 @@
+{
+  "name": "@yuri3d/adapter-three",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./world": "./src/world/index.ts" },
+  "dependencies": { "@yuri3d/core": "*", "@yuri3d/schema": "*", "@yuri3d/structures": "*", "@yuri3d/world": "*", "three": "0.185.1" }
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "chunk": [26,28],
+  "buildings": [
+    {"id":"b26-28-0","points":[1604.27,1783.57,1600.64,1782.21,1601.55,1779.05,1598.83,1778.15,1593.39,1792.6,1600.19,1794.86],"height":16,"levels":5,"kind":"apartments","roof":"flat","shared":[3,5],"base":14.39,"entrance":4},
+    {"id":"b26-28-1","points":[1612.43,1782.66,1605.63,1780.4,1600.19,1794.86,1607.44,1797.57],"height":18,"levels":6,"kind":"apartments","roof":"flat","shared":[1,3],"base":14.52,"entrance":2},
+    {"id":"b26-28-2","points":[1619.68,1785.37,1612.43,1782.66,1607.44,1797.57,1614.24,1800.28],"height":18,"levels":6,"kind":"apartments","roof":"flat","shared":[1,3],"base":14.62,"entrance":2},
+    {"id":"b26-28-3","points":[1626.94,1789.44,1619.23,1786.73,1614.24,1800.28,1621.95,1802.99],"height":17,"levels":6,"kind":"apartments","roof":"flat","shared":[1,3],"base":14.71,"entrance":2},
+    {"id":"b26-28-4","points":[1634.19,1792.15,1626.94,1789.44,1621.95,1802.99,1629.66,1805.7],"height":16,"levels":5,"kind":"apartments","roof":"flat","shared":[1],"base":14.83,"entrance":2}
+  ],
+  "roads": [
+    {"id":"r26-28-0","kind":"footway","points":[1554.85,1784,1656,1820.59],"width":2},
+    {"id":"r26-28-1","kind":"footway","points":[1528,1786.07,1656,1832.49],"width":2},
+    {"id":"r26-28-2","kind":"footway","points":[1656,1902.96,1645.52,1899.2,1528,1856.68],"width":2},
+    {"id":"r26-28-3","kind":"footway","points":[1656,1906.63,1654.03,1912],"width":2},
+    {"id":"r26-28-4","kind":"minor","points":[1646.6,1912,1647.79,1908.69,1656,1886.47],"width":5.5,"oneway":true},
+    {"id":"r26-28-5","kind":"minor","points":[1656,1827.04,1538.2,1784],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

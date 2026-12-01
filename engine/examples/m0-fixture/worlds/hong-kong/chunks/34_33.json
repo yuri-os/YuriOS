@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "chunk": [34,33],
+  "buildings": [],
+  "roads": [
+    {"id":"r34-33-0","kind":"footway","points":[1852,1740.67,1852.22,1741.03,1866.59,1747.08,1907.68,1724],"width":2},
+    {"id":"r34-33-1","kind":"footway","points":[1942.33,1849.33,1945.53,1852],"width":2},
+    {"id":"r34-33-2","kind":"service","points":[1980,1751.12,1966.69,1724],"width":4},
+    {"id":"r34-33-3","kind":"steps","points":[1970.09,1852,1970.52,1851.53],"width":2}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"multi","at":[1870.46,1819.09],"name":"Artificial Turf Hockey Pitch No. 11"},
+    {"kind":"rugby","at":[1932.38,1780.61],"name":"Artificial Turf Rugby Pitch No. 6"}
+  ]
+}

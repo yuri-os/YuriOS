@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "chunk": [19,13],
+  "buildings": [
+    {"id":"b19-13-0","points":[25.71,-802.26,16.31,-800.61,16.86,-796.76,26.26,-798.96],"height":24,"minHeight":18,"levels":2,"kind":"commercial","roof":"flat","shared":[2],"base":2},
+    {"id":"b19-13-1","points":[19.07,-785.77,50.03,-792.36,47.82,-802.81,16.86,-796.76],"height":22,"minHeight":17,"levels":2,"kind":"commercial","roof":"flat","base":2},
+    {"id":"b19-13-2","points":[-6.36,-792.36,10.23,-796.21,12.44,-784.12,-4.14,-780.27,0.83,-758.84,34.55,-765.98,30.68,-786.32,41.19,-788.52,37.87,-803.9,27.37,-801.71,22.94,-822.04,-11.33,-814.9],"height":18,"minHeight":10,"levels":3,"kind":"commercial","roof":"flat","shared":[4,5,6,7,8,9,10],"base":1.97,"name":"Ocean Terminal Deck"},
+    {"id":"b19-13-3","points":[-5.8,-757.74,34.55,-765.98,30.68,-786.32,41.19,-788.52,37.87,-803.9,27.37,-801.71,22.94,-822.04,-17.41,-813.8],"height":11,"minHeight":7,"levels":1,"kind":"commercial","roof":"flat","shared":[0,1,2,3,4,5,6],"base":1.99,"name":"Ocean Terminal Deck"},
+    {"id":"b19-13-4","points":[-14.65,-756.09,34.55,-765.98,33.45,-773.13,43.95,-774.77,35.11,-817.1,24.6,-815.45,22.94,-822.04,-26.26,-811.6],"height":4,"levels":1,"kind":"commercial","roof":"flat","shared":[0,1,3,5,6],"base":2.12,"name":"Ocean Terminal Deck","entrance":4},
+    {"id":"b19-13-5","points":[22.94,-822.04,-22.39,-812.7,-10.22,-756.64,34.55,-765.98,30.68,-786.32,41.19,-788.52,37.87,-803.9,27.37,-801.71,24.6,-815.45],"height":8,"minHeight":3,"levels":2,"kind":"commercial","roof":"flat","shared":[0,2,3,4,5,6,7,8],"base":2,"name":"Ocean Terminal Deck"},
+    {"id":"b19-13-6","points":[28.47,-787.97,19.07,-785.77,20.18,-781.92,29.58,-783.57],"height":24,"minHeight":18,"levels":2,"kind":"commercial","roof":"flat","shared":[0],"base":2}
+  ],
+  "roads": [
+    {"id":"r19-13-0","kind":"service","points":[60,-834.15,-8.57,-819.84,-7.46,-816],"width":4,"oneway":true},
+    {"id":"r19-13-1","kind":"service","points":[-7.46,-816,4.15,-759.94],"width":4,"oneway":true},
+    {"id":"r19-13-2","kind":"service","points":[4.15,-759.94,5.25,-754.99,60,-766.27],"width":4,"oneway":true}
+  ],
+  "water": [
+    {"id":"w19-13-0","kind":"ocean","points":[-68,-836,-68,-708,60,-708,60,-761.47,-21.83,-744,-24.6,-744.55,-25.7,-746.74,-40.63,-817.1,-38.42,-819.29,40.95,-836],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"viewpoint","at":[16.86,-789.61],"name":"Ocean Terminal Deck"}
+  ]
+}

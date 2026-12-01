@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "chunk": [39,24],
+  "buildings": [],
+  "roads": [
+    {"id":"r39-24-0","kind":"footway","points":[2525.55,611.98,2520.02,603.73,2503.99,596.58,2492,580.54],"width":2},
+    {"id":"r39-24-1","kind":"footway","points":[2492,636.41,2580.69,572],"width":2},
+    {"id":"r39-24-2","kind":"footway","points":[2538.6,700,2620,640.92],"width":2},
+    {"id":"r39-24-3","kind":"footway","points":[2501.78,593.29,2492,596.53],"width":2},
+    {"id":"r39-24-4","kind":"pedestrian","points":[2519.45,700,2492,662.69],"width":5},
+    {"id":"r39-24-5","kind":"pedestrian","points":[2492,698.11,2493.37,700],"width":5},
+    {"id":"r39-24-6","kind":"pedestrian","points":[2492,619.36,2509.52,604.28,2554.51,572],"width":5},
+    {"id":"r39-24-7","kind":"pedestrian","points":[2557.79,700,2620,654.98],"width":5},
+    {"id":"r39-24-8","kind":"secondary","points":[2595.03,700,2620,682.01],"width":7,"oneway":true},
+    {"id":"r39-24-9","kind":"tram","points":[2605.15,700,2620,689.2],"width":2.6},
+    {"id":"r39-24-10","kind":"tram","points":[2620,692.5,2609.69,700],"width":2.6}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

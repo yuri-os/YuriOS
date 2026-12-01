@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "victoria",
+  "name": "Victoria",
+  "model": {
+    "asset": "vrm.victoria"
+  },
+  "version": 0
+}

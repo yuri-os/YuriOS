@@ -1,0 +1,9 @@
+{
+  "name": "@yuri3d/asset-pipeline",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./jobs": "./src/jobs.ts", "./png": "./src/png.ts" },
+  "dependencies": { "@yuri3d/schema": "*" }
+}

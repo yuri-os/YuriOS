@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "chunk": [39,23],
+  "buildings": [],
+  "roads": [
+    {"id":"r39-23-0","kind":"footway","points":[2492,455.46,2508.5,444],"width":2},
+    {"id":"r39-23-1","kind":"footway","points":[2580.69,572,2613.45,548.21,2620,557.27],"width":2},
+    {"id":"r39-23-2","kind":"footway","points":[2492,483.51,2500.12,494.9],"width":2},
+    {"id":"r39-23-3","kind":"pedestrian","points":[2554.51,572,2606.81,534.47,2618.42,539.97,2620,541.26],"width":5}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

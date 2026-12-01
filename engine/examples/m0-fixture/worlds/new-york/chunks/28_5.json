@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "chunk": [28,5],
+  "buildings": [],
+  "roads": [
+    {"id":"r28-5-0","kind":"footway","points":[1902.1,-1160,1852.13,-1032],"width":2},
+    {"id":"r28-5-1","kind":"footway","points":[1800.17,-1032,1789.68,-1036.28,1784,-1038.05],"width":2},
+    {"id":"r28-5-2","kind":"footway","points":[1824.59,-1150.06,1784,-1046.39],"width":2},
+    {"id":"r28-5-3","kind":"footway","points":[1790.45,-1032,1835.02,-1145.55],"width":2},
+    {"id":"r28-5-4","kind":"footway","points":[1798.71,-1160,1824.59,-1150.06,1835.02,-1145.55,1888.06,-1124.33],"width":2},
+    {"id":"r28-5-5","kind":"footway","points":[1892.59,-1136.07,1839.1,-1156.84,1829.57,-1160],"width":2},
+    {"id":"r28-5-6","kind":"minor","points":[1814.79,-1160,1896.67,-1127.49],"width":5.5,"oneway":true},
+    {"id":"r28-5-7","kind":"minor","points":[1784.83,-1032,1834.61,-1160],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"school","at":[1794.22,-1127.49],"name":"Emma Lazarus High School"},
+    {"kind":"convenience","at":[1799.2,-1035.38],"name":"Highline"}
+  ]
+}

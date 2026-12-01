@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "hallstatt",
+  "controlled": "player",
+  "camera": "thirdPerson",
+  "cameras": [
+    "thirdPerson",
+    "firstPerson",
+    "lifeSim"
+  ],
+  "world": {
+    "id": "hallstatt"
+  },
+  "environment": {
+    "time": 10,
+    "weather": "clear",
+    "timeScale": 1,
+    "cycle": true
+  },
+  "staticBoxes": [],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [14.96, 511.29, 5.2],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    }
+  ]
+}

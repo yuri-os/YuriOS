@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "chunk": [21,24],
+  "buildings": [],
+  "roads": [
+    {"id":"r21-24-0","kind":"footway","points":[219.28,700,202.06,694.43,198.19,690.03,197.08,683.98,196.53,666.94,198.19,653.2,210.9,619.12,215.88,610.33,225.83,602.63,236.33,597.68,252.36,594.94,292.17,594.94,304.88,597.68,316,604.04],"width":2},
+    {"id":"r21-24-1","kind":"footway","points":[316,694.14,314.71,700],"width":2},
+    {"id":"r21-24-2","kind":"footway","points":[188,594.45,208.69,594.94,221.96,605.38],"width":2},
+    {"id":"r21-24-3","kind":"footway","points":[188,614.34,192.66,594.39],"width":2},
+    {"id":"r21-24-4","kind":"pedestrian","points":[250.15,574.6,250.59,572],"width":5},
+    {"id":"r21-24-5","kind":"minor","points":[251.26,586.69,218.09,597.68],"width":5.5,"oneway":true},
+    {"id":"r21-24-6","kind":"minor","points":[188,682.05,189.9,694.98],"width":5.5,"oneway":true},
+    {"id":"r21-24-7","kind":"secondary","points":[316,590.84,313.73,589.44],"width":7,"oneway":true},
+    {"id":"r21-24-8","kind":"tertiary","points":[188,661.2,195.42,633.41,200.95,620.77,218.09,597.68],"width":6.5},
+    {"id":"r21-24-9","kind":"tertiary","points":[218.09,597.68,217.54,585.59],"width":6.5,"oneway":true},
+    {"id":"r21-24-10","kind":"tertiary","points":[250.15,574.6,261.99,572],"width":6.5,"oneway":true},
+    {"id":"r21-24-11","kind":"secondary","points":[313.73,589.44,251.26,586.69],"width":7,"oneway":true},
+    {"id":"r21-24-12","kind":"secondary","points":[316,589.44,313.73,589.44],"width":7,"oneway":true},
+    {"id":"r21-24-13","kind":"secondary","points":[251.26,586.69,217.54,585.59],"width":7,"oneway":true},
+    {"id":"r21-24-14","kind":"secondary","points":[217.54,585.59,196.53,583.94],"width":7,"oneway":true},
+    {"id":"r21-24-15","kind":"secondary","points":[196.53,583.94,188,583.45],"width":7,"oneway":true},
+    {"id":"r21-24-16","kind":"secondary","points":[189.9,694.98,195.42,697.17,197.63,700],"width":7,"oneway":true},
+    {"id":"r21-24-17","kind":"secondary","points":[188,695.18,189.9,694.98],"width":7,"oneway":true},
+    {"id":"r21-24-18","kind":"primary","points":[188,572.85,196.53,573.5],"width":5.6,"oneway":true},
+    {"id":"r21-24-19","kind":"primary","points":[250.15,574.6,292.72,575.7],"width":5.6,"oneway":true},
+    {"id":"r21-24-20","kind":"primary","points":[216.98,574.05,250.15,574.6],"width":5.6,"oneway":true},
+    {"id":"r21-24-21","kind":"primary","points":[196.53,573.5,216.98,574.05],"width":5.6,"oneway":true},
+    {"id":"r21-24-22","kind":"primary","points":[292.72,575.7,316,576.11],"width":5.6,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"brownfield","at":[265.63,655.95],"name":"New Central Harbourfront Site 5"}
+  ]
+}

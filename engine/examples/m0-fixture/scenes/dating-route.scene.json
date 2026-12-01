@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "dating-route",
+  "content": "dating-route",
+  "controlled": "player",
+  "presentation": "story",
+  "staticBoxes": [],
+  "entities": [
+    {
+      "id": "player",
+      "components": {}
+    }
+  ]
+}

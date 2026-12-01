@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "chunk": [22,11],
+  "buildings": [
+    {"id":"b22-11-0","points":[385.59,-1073.22,388.36,-1061.67,404.39,-1064.97,402.18,-1076.51],"height":8,"minHeight":3,"levels":2,"kind":"commercial","roof":"flat","shared":[1,3],"base":11.91},
+    {"id":"b22-11-1","points":[318.15,-1010.56,320.36,-998.47,414.34,-1017.7,412.13,-1028.7],"height":12,"minHeight":3,"levels":3,"kind":"commercial","roof":"flat","shared":[1,3],"base":2.67},
+    {"id":"b22-11-2","points":[375.64,-991.87,418.21,-1000.12,414.34,-1017.7,345.79,-1003.96],"height":15,"minHeight":3,"levels":4,"kind":"commercial","roof":"flat","shared":[0,2,3],"base":10.65,"name":"Bvlgari"},
+    {"id":"b22-11-3","points":[416.55,-1000.12,412.68,-1017.7,345.79,-1003.96,375.64,-991.87,384.49,-993.52],"height":4,"levels":1,"kind":"retail","roof":"flat","shared":[1,2,3,4],"base":12.03,"name":"Bvlgari","entrance":0},
+    {"id":"b22-11-4","points":[335.84,-1001.77,318.15,-997.92,320.36,-985.83,338.05,-989.67],"height":15,"minHeight":3,"levels":4,"kind":"commercial","roof":"flat","shared":[0,2],"base":2.02},
+    {"id":"b22-11-5","points":[384.49,-993.52,385.59,-986.93,419.31,-992.97,418.21,-1000.12,416.55,-1000.12],"height":15,"minHeight":3,"levels":4,"kind":"commercial","roof":"flat","shared":[1,4],"base":11.91}
+  ],
+  "roads": [
+    {"id":"r22-11-0","kind":"service","points":[444,-1053.53,428.71,-1051.23],"width":4,"oneway":true},
+    {"id":"r22-11-1","kind":"service","points":[428.71,-1051.23,417.66,-1049.03],"width":4,"oneway":true},
+    {"id":"r22-11-2","kind":"footway","points":[317.14,-964,316,-969.5],"width":2},
+    {"id":"r22-11-3","kind":"footway","points":[426.92,-964,400.31,-1092],"width":2},
+    {"id":"r22-11-4","kind":"service","points":[322.66,-964,316,-995.65],"width":4},
+    {"id":"r22-11-5","kind":"service","points":[319.25,-979.78,324.23,-980.88],"width":4},
+    {"id":"r22-11-6","kind":"service","points":[337.5,-995.17,346.9,-996.82,375.09,-989.12,385.04,-991.32],"width":4,"oneway":true},
+    {"id":"r22-11-7","kind":"footway","points":[434.79,-1008.91,444,-1010.74],"width":2},
+    {"id":"r22-11-8","kind":"footway","points":[430.37,-1031.44,432.58,-1031.99],"width":2},
+    {"id":"r22-11-9","kind":"footway","points":[443.94,-964,417.96,-1092],"width":2},
+    {"id":"r22-11-10","kind":"service","points":[316.49,-991.32,319.25,-991.87],"width":4,"oneway":true},
+    {"id":"r22-11-11","kind":"service","points":[385.04,-991.32,418.76,-997.92],"width":4,"oneway":true},
+    {"id":"r22-11-12","kind":"service","points":[319.25,-991.87,337.5,-995.17],"width":4,"oneway":true},
+    {"id":"r22-11-13","kind":"service","points":[413.23,-1024.85,422.63,-1027.05],"width":4,"oneway":true},
+    {"id":"r22-11-14","kind":"service","points":[413.79,-1020.45,423.74,-1022.1],"width":4,"oneway":true},
+    {"id":"r22-11-15","kind":"service","points":[316,-1004.74,319.25,-1005.06],"width":4,"oneway":true},
+    {"id":"r22-11-16","kind":"service","points":[364.59,-1018.25,377.3,-1017.15,413.23,-1024.85],"width":4,"oneway":true},
+    {"id":"r22-11-17","kind":"service","points":[319.25,-1005.06,360.72,-1014.41,378.41,-1012.76,413.79,-1020.45],"width":4,"oneway":true},
+    {"id":"r22-11-18","kind":"service","points":[418.76,-997.92,428.16,-1000.12],"width":4,"oneway":true},
+    {"id":"r22-11-19","kind":"secondary","points":[408.88,-1092,435.4,-964],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"mall","at":[352.42,-1052.33],"name":"Harbour City"},
+    {"kind":"jewelry","at":[409.92,-1007.26],"name":"Bvlgari"},
+    {"kind":"jewelry","at":[416,-978.68],"name":"Louis Vuitton"},
+    {"kind":"jewelry","at":[426.5,-1085.86],"name":"Lukfook Jewellery"},
+    {"kind":"cosmetics","at":[436.45,-1039.14],"name":"T Galleria"},
+    {"kind":"jewelry","at":[399.97,-1056.18],"name":"De Beers"},
+    {"kind":"coffee","at":[334.73,-982.53],"name":"Cupping Room Coffee Roasters"},
+    {"kind":"furniture","at":[365.14,-977.58],"name":"OSIM"},
+    {"kind":"clothes","at":[429.82,-1071.57],"name":"H&M"},
+    {"kind":"clothes","at":[338.05,-1028.7],"name":"Fendi"},
+    {"kind":"clothes","at":[402.73,-1041.89],"name":"Gucci"},
+    {"kind":"clothes","at":[394.99,-1040.24],"name":"Uniqlo"}
+  ]
+}

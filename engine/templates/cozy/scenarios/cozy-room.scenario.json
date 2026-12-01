@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "id": "cozy-room",
+  "scene": "cozy-room",
+  "seed": 5,
+  "steps": [
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": 2,
+        "z": 2,
+        "rotation": 0
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 85
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/#placed-1/x",
+      "equals": 2
+    },
+    {
+      "do": "capture",
+      "name": "lamp"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": 2,
+        "z": 2,
+        "rotation": 0
+      },
+      "fails": "OVERLAP"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": -3.5,
+        "z": -3.5,
+        "rotation": 0
+      },
+      "fails": "OVERLAP"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": 0,
+        "z": 3,
+        "rotation": 0
+      },
+      "fails": "OVERLAP"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": 9,
+        "z": 0,
+        "rotation": 0
+      },
+      "fails": "OUT_OF_AREA"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "piano",
+        "x": -2,
+        "z": 2,
+        "rotation": 0
+      },
+      "fails": "NOT_ENOUGH_MONEY"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 85
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/length",
+      "equals": 1
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "sofa",
+        "x": -1.5,
+        "z": -3,
+        "rotation": 1
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 25
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/#placed-2/rotation",
+      "equals": 1
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "RotateObject",
+        "id": "placed-2"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/#placed-2/rotation",
+      "equals": 2
+    },
+    {
+      "do": "capture",
+      "name": "sofa"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "UndoPlacement"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/#placed-2/rotation",
+      "equals": 1
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "UndoPlacement"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/length",
+      "equals": 1
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 85
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "RedoPlacement"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/length",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 25
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/canRedo",
+      "equals": true
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "RedoPlacement"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/#placed-2/rotation",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/canRedo",
+      "equals": false
+    },
+    {
+      "do": "use",
+      "target": "tea-table",
+      "verb": "play"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.activities/current/id",
+      "equals": "brew-tea"
+    },
+    {
+      "do": "until",
+      "path": "packs/gameplay.activities/current/inWindow",
+      "equals": true
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "ActivityAct"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.activities/completed",
+      "equals": 1
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 35
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#tea/count",
+      "equals": 1
+    },
+    {
+      "do": "save",
+      "slot": "room"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": 3,
+        "z": -3,
+        "rotation": 0
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/length",
+      "equals": 3
+    },
+    {
+      "do": "load",
+      "slot": "room"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/length",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.building/placed/#placed-2/rotation",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 35
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#tea/count",
+      "equals": 1
+    },
+    {
+      "do": "capture",
+      "name": "restored"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "PlaceObject",
+        "furnishing": "lamp",
+        "x": -1.5,
+        "z": -3,
+        "rotation": 0
+      },
+      "fails": "OVERLAP"
+    }
+  ]
+}

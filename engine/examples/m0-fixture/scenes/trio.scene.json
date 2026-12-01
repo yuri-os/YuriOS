@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "trio",
+  "controlled": "player",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fa77c"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 0],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    },
+    {
+      "id": "npc-darkness",
+      "components": {
+        "transform": {
+          "position": [-2, 0.02, -1.5],
+          "yaw": 0.4
+        },
+        "avatar": {
+          "asset": "vrm.darkness"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [-2, -1.5],
+          "nextTick": 30
+        }
+      }
+    },
+    {
+      "id": "npc-vita",
+      "components": {
+        "transform": {
+          "position": [2, 0.02, -1.5],
+          "yaw": -0.4
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        },
+        "wander": {
+          "radius": 2.5,
+          "home": [2, -1.5],
+          "nextTick": 40
+        }
+      }
+    }
+  ]
+}

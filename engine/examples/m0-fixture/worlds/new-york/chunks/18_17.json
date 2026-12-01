@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "chunk": [18,17],
+  "buildings": [],
+  "roads": [
+    {"id":"r18-17-0","kind":"footway","points":[504,412.51,550.17,376],"width":2},
+    {"id":"r18-17-1","kind":"cycleway","points":[504,405.01,540.99,376],"width":2},
+    {"id":"r18-17-2","kind":"motorway","points":[504,398.15,531.7,376],"width":7.699999999999999,"oneway":true},
+    {"id":"r18-17-3","kind":"motorway","points":[504,388.09,519.25,376],"width":7.699999999999999,"oneway":true}
+  ],
+  "water": [
+    {"id":"w18-17-0","kind":"river","points":[632,504,632,376,554.07,376,504,415.94,504,504],"level":1.73},
+    {"id":"w18-17-1","kind":"ocean","points":[504,504,632,504,632,376,554.07,376,504,415.94],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

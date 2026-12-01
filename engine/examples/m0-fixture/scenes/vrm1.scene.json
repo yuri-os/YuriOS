@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "vrm1",
+  "controlled": "player",
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [30, 0.5, 30],
+      "color": "#8fa77c"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 0],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.seed-san"
+        }
+      }
+    },
+    {
+      "id": "npc-avatar-d",
+      "components": {
+        "transform": {
+          "position": [-2, 0.02, -1.5],
+          "yaw": 0.4
+        },
+        "avatar": {
+          "asset": "vrm.avatar-sample-d"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "avatar-sample-d",
+  "name": "Avatar Sample D",
+  "model": {
+    "asset": "vrm.avatar-sample-d"
+  },
+  "version": 0
+}

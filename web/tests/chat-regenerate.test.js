@@ -116,7 +116,7 @@ it('locks the composer like any turn and streams the new reply into her line', a
   // the composer, exactly as for a line you typed
   // the input stays live while she answers (a line typed now is queued),
   // so what marks the turn in flight is Send wearing Stop
-  expect(locked()).toEqual({ input: false, stop: true, title: 'stop processing' });
+  expect(locked()).toEqual({ input: false, stop: true, title: 'queue (enter) — escape stops her' });
   const [asked] = posts('/api/regenerate');
   expect(asked).toMatchObject({ id: 'h1', channel: 'web' });
   expect(asked.client_id).toBeTruthy();
@@ -146,7 +146,7 @@ it('locks the composer like any turn and streams the new reply into her line', a
   expect(enabled).toEqual([['prev', false], ['again', false]]);
 });
 
-it('Stop cancels the redo and puts her line back as it was', async () => {
+it('Escape cancels the redo and puts her line back as it was', async () => {
   await openRoom();
   const before = line('h1').innerHTML;
   routes['/api/regenerate'] = (init) => new Promise((_, reject) => {
@@ -157,7 +157,8 @@ it('Stop cancels the redo and puts her line back as it was', async () => {
 
   again().click();
   const { client_id: clientId } = posts('/api/regenerate')[0];
-  els.send.click();                                   // it is the Stop button now
+  // there is no Stop button any more — Escape is the way out of a redo
+  els.text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(posts('/api/chat/cancel')).toEqual([{ client_id: clientId, selfie_ids: [] }]);
   expect(locked().input).toBe(false);
   expect(line('h1').innerHTML).toBe(before);

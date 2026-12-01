@@ -105,14 +105,14 @@ it('keeps the input live and queues what you type while she answers', async () =
   await vi.waitFor(() => expect(window.WorldChat.confirmUser).toHaveBeenCalled());
 });
 
-it('Stop takes the queue with it — a stop that leaves work behind is not one', async () => {
+it('Escape takes the queue with the turn — a stop that leaves work behind is not one', async () => {
   const { els, calls } = await roomWithHeldGreeting();
 
   els.text.value = 'never sent';
   typed(els);
   const [, queuedId] = window.WorldChat.addPendingUser.mock.calls[0];
 
-  els.send.click();                                      // Send wears Stop now
+  els.text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
   expect(window.WorldChat.stopPending).toHaveBeenCalledWith(queuedId);
   expect(calls).toContain('/api/chat/cancel');

@@ -711,8 +711,14 @@ composer's, not the server's, so Stop can still mean "the one thing in flight".
 
 Sending **MUST NOT** interrupt her. It never did — the host serialises turns on one lock and one
 inference gate (§10.5, §17.4) — but a queue that says so is worth more than a locked box that
-implies the opposite. **Stop clears the queue with the turn**, because a stop that leaves more
-work behind it is not what the button says.
+implies the opposite.
+
+**The send control carries one word, and it is not Stop.** While a turn is in flight it reads
+`QUEUE` (and a press or Enter queues, exactly as above); idle it reads `SEND`. A button that
+turns into a square and cancels what you were waiting for is two actions wearing one affordance,
+and at a glance it reads as neither. Cancelling still exists, off that control: `Escape` cancels
+the running turn — and **clears the queue with it**, because a stop that leaves more work behind
+is not what the word means. It is the way out of a turn that will not end, not a routine action.
 **A draft is unfolded, not swapped in.** The runner publishes a `draft` a sentence or a line at a
 time, on purpose (§10.5) — but replacing the bubble's whole text in one frame reads as a new
 message arriving, and on a local model each one lands seconds apart. So the column **SHOULD**
@@ -4590,9 +4596,9 @@ kept, and the corpus learns which one that was.
   newest is published with `regenerable: false` the moment the next line is drawn, so the control
   leaves every open room without a reload.
 
-  Asking again is a turn, and the room draws it as one. The composer runs it: the input locks and
-  Send becomes Stop, exactly as for a line you typed, and Stop cancels it through
-  `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
+  Asking again is a turn, and the room draws it as one. The composer runs it: the input stays live
+  and the send control reads Queue, exactly as for a line you typed (§2.6), and `Escape` cancels it
+  through `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
   flight, or a new line is arriving as a draft from any room, the control's buttons are
   disabled — a redo pressed then would only be refused once that line lands. The new reply streams *into* her line, not under
   it: the run publishes `draft {text: "", again: <id>}` before the first token, every draft after

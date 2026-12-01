@@ -400,11 +400,12 @@ export function initVoice({ viseme, els }) {
     if (!els.send) return;
     els.send.disabled = warming && !processing;
     els.send.classList.toggle('processing', processing);
-    els.send.title = processing ? 'stop processing' : 'send';
-    els.send.setAttribute('aria-label', els.send.title);
-    els.send.innerHTML = processing
-      ? '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/></svg>'
-      : sendMarkup;
+    // The button never carries two meanings. Idle it sends; while she answers
+    // it queues — the word is the affordance, because "the arrow turned into a
+    // square" is a puzzle and "QUEUE" is not (SPEC §2.6).
+    els.send.title = processing ? 'queue (enter) — escape stops her' : 'send';
+    els.send.setAttribute('aria-label', processing ? 'queue' : 'send');
+    els.send.innerHTML = processing ? '<span class="send-queue">QUEUE</span>' : sendMarkup;
   }
 
   // The chat column's ‹ ↻ › wait on the composer too (SPEC §39.5): one request
@@ -912,9 +913,13 @@ export function initVoice({ viseme, els }) {
   }
 
   els.text.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); sendText(); }
+    if (e.key === 'Enter') { e.preventDefault(); sendText(); return; }
+    // There is no Stop button any more: the one word on it is the one action it
+    // has. Cancelling still exists for the turn that will not end — Escape, and
+    // it takes the queue with it.
+    if (e.key === 'Escape' && processing) { e.preventDefault(); stopProcessing(); }
   });
-  els.send?.addEventListener('click', () => processing ? stopProcessing() : sendText());
+  els.send?.addEventListener('click', () => sendText());
 
   // chat.js draws the per-message "read it out" button; this owns the socket
   // that answers it. A global handle, like WorldChat and WorldControls, for the

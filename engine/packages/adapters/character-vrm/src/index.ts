@@ -110,6 +110,38 @@ export function mergePrimitives(root: THREE.Object3D): { before: number; after: 
   return { before, after: before - removed };
 }
 
+/**
+ * Points skinned copies at the skeleton of the mesh each was copied from. three-vrm's first-person
+ * setup binds every headless copy to `new Skeleton(source.bones, source.boneInverses)`: the same bones
+ * and the very same inverse array, but a skeleton of its own. Three.js computes and uploads bone
+ * matrices once a frame per skeleton object, so each copy repeated its source's work: about twenty
+ * extra skeletons for one VRoid player, 2.6 ms a frame. A copy is only repointed when its bones match
+ * the source's one for one. Returns how many were.
+ */
+export function shareCopiedSkeletons(sources: Iterable<THREE.SkinnedMesh>, copies: Iterable<THREE.SkinnedMesh>): number {
+  const byInverses = new Map<THREE.Matrix4[], THREE.Skeleton>();
+  for (const mesh of sources) if (!byInverses.has(mesh.skeleton.boneInverses)) byInverses.set(mesh.skeleton.boneInverses, mesh.skeleton);
+  let shared = 0;
+  for (const copy of copies) {
+    const own = copy.skeleton;
+    const source = byInverses.get(own.boneInverses);
+    if (!source || source === own) continue;
+    if (own.bones.length !== source.bones.length || own.bones.some((bone, index) => bone !== source.bones[index])) continue;
+    own.dispose();
+    copy.skeleton = source;
+    shared += 1;
+  }
+  return shared;
+}
+
+function skinnedMeshesOf(root: THREE.Object3D): THREE.SkinnedMesh[] {
+  const meshes: THREE.SkinnedMesh[] = [];
+  root.traverse((object) => {
+    if ((object as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(object as THREE.SkinnedMesh);
+  });
+  return meshes;
+}
+
 interface TextureRecord {
   textures: Map<string, THREE.Texture>;
   refs: number;
@@ -644,7 +676,10 @@ export class VrmBody implements CharacterBody {
     if (this.firstPersonLayer !== null) return true;
     const firstPerson = this.vrm.firstPerson;
     if (!firstPerson) return false;
+    const before = new Set(skinnedMeshesOf(this.vrm.scene));
     firstPerson.setup({ firstPersonOnlyLayer: firstPersonLayer, thirdPersonOnlyLayer: thirdPersonLayer });
+    // Before the shadow proxies below bind to the originals' skeletons, so every pair ends on one.
+    shareCopiedSkeletons(before, skinnedMeshesOf(this.vrm.scene).filter((mesh) => !before.has(mesh)));
     const shadowOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     this.vrm.scene.traverse((object) => {
       const mesh = object as THREE.SkinnedMesh;

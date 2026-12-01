@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { BATCHED_LAYER, StaticBatches } from './static-batches.ts';
+import { BATCHED_LAYER, StaticBatches, freezeTransforms } from './static-batches.ts';
 export { ProceduralCat, perchesFromUnit, type CatPerch, type CatPoseName, type ProceduralCatOptions } from './cat.ts';
 
 export interface RenderInfo {
@@ -834,6 +834,8 @@ export class ThreeStage {
     mesh.name = box.id;
     mesh.userData = { center: box.center, halfExtents: box.halfExtents };
     this.scene.add(mesh);
+    // Boxes, and props placed in play, never move: opening one hides it and moving one rebuilds it.
+    freezeTransforms(mesh);
     return mesh;
   }
 
@@ -897,6 +899,7 @@ export class ThreeStage {
       if (part.kind === 'ceiling') this.ceilings.push(root);
       this.structureRoot.add(root);
     }
+    freezeTransforms(this.structureRoot);
     this.roomPointSources = roomLights(structures, Infinity).map((light) => ({
       id: light.id,
       position: light.position,
@@ -1040,6 +1043,7 @@ export class ThreeStage {
     };
     buildInstancedGroup(instancedAlways, this.modelRoot, 'models');
     buildInstancedGroup(instancedCutaway, this.cutawayModelBatches, 'models-batch');
+    freezeTransforms(this.modelRoot);
     this.renderer.shadowMap.needsUpdate = true;
     for (const texture of texturesOf(this.modelRoot)) this.coldTextures.add(texture);
     void this.renderer.compileAsync(this.modelRoot, this.camera, this.scene).catch(() => undefined);
@@ -1174,6 +1178,8 @@ export class ThreeStage {
         this.playRoot.add(batch);
       });
     }
+    // Play models come and go by being replaced, never moved.
+    freezeTransforms(this.playRoot);
     this.renderer.shadowMap.needsUpdate = true;
     return errors;
   }
@@ -1197,6 +1203,7 @@ export class ThreeStage {
     mesh.name = 'ground-patches';
     this.groundPatches = mesh;
     this.scene.add(mesh);
+    freezeTransforms(mesh);
   }
 
   /** How many play models are showing, counting each instance. */

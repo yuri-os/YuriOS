@@ -233,6 +233,9 @@ export function fitParts(wearer: VRM, from: VRM, parts: readonly string[]): { me
   const match = boneMatcher(wearer, from);
   const toWearer = wearer.scene.matrixWorld.clone().invert();
   let skin: ReturnType<typeof skinOf> | null = null;
+  // Parts skinned to the same donor bones get the same wearer bones and inverses, so they share one
+  // skeleton: three.js computes bone matrices once a frame per skeleton object, not per mesh.
+  const skeletons = new Map<string, THREE.Skeleton>();
   for (const source of meshesOf(from.scene)) {
     const part = partOf(source);
     const skinned = source as THREE.SkinnedMesh;
@@ -240,15 +243,21 @@ export function fitParts(wearer: VRM, from: VRM, parts: readonly string[]): { me
     found.add(part);
     const geometry = posedGeometry(skinned);
     geometry.applyMatrix4(toWearer);
-    const bones: THREE.Bone[] = [];
-    const inverses: THREE.Matrix4[] = [];
-    for (const bone of skinned.skeleton.bones) {
-      const { wearer: target, matched } = match(bone);
-      // A vertex keeps its offset from the matched bone, measured in the wearer's bone orientation.
-      target.getWorldQuaternion(wearerQuaternion);
-      matched.getWorldPosition(matchedPosition);
-      bones.push(target as THREE.Bone);
-      inverses.push(new THREE.Matrix4().compose(matchedPosition, wearerQuaternion, unitScale).invert());
+    const key = skinned.skeleton.bones.map((bone) => bone.uuid).join();
+    let skeleton = skeletons.get(key);
+    if (!skeleton) {
+      const bones: THREE.Bone[] = [];
+      const inverses: THREE.Matrix4[] = [];
+      for (const bone of skinned.skeleton.bones) {
+        const { wearer: target, matched } = match(bone);
+        // A vertex keeps its offset from the matched bone, measured in the wearer's bone orientation.
+        target.getWorldQuaternion(wearerQuaternion);
+        matched.getWorldPosition(matchedPosition);
+        bones.push(target as THREE.Bone);
+        inverses.push(new THREE.Matrix4().compose(matchedPosition, wearerQuaternion, unitScale).invert());
+      }
+      skeleton = new THREE.Skeleton(bones, inverses);
+      skeletons.set(key, skeleton);
     }
     // Its own materials, so disposing one wearer leaves the other model and other wearers drawing.
     const material = Array.isArray(skinned.material) ? skinned.material.map((each) => each.clone()) : skinned.material.clone();
@@ -259,7 +268,7 @@ export function fitParts(wearer: VRM, from: VRM, parts: readonly string[]): { me
     mesh.renderOrder = skinned.renderOrder;
     wearer.scene.add(mesh);
     mesh.updateMatrixWorld(true);
-    mesh.bind(new THREE.Skeleton(bones, inverses), mesh.matrixWorld);
+    mesh.bind(skeleton, mesh.matrixWorld);
     // The part is still shaped for the other body until its bones move it, so the skin is compared
     // with where it is drawn. Its bones only move it, never turn it, so a push there is the same push here.
     skin ??= skinOf(wearer, toWearer);

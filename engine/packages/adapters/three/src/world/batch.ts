@@ -138,6 +138,8 @@ export class ChunkBatch {
     mesh.renderOrder = this.options.renderOrder ?? 0;
     // The batch is all around the camera; each chunk in it is culled on its own.
     mesh.frustumCulled = false;
+    // Chunks are placed by their geometry, so the batch itself never moves.
+    mesh.matrixAutoUpdate = false;
     this.parent.add(mesh);
     this.mesh = mesh;
     return mesh;

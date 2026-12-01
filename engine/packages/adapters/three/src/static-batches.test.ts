@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BATCHED_LAYER, StaticBatches } from './static-batches.ts';
+import { BATCHED_LAYER, StaticBatches, freezeTransforms } from './static-batches.ts';
 
 function box(scene: THREE.Object3D, color: string, x: number, parent: THREE.Object3D = scene): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color, transparent: true }));
@@ -76,5 +76,37 @@ describe('static batches', () => {
     batches.dispose();
     expect(second.layers.isEnabled(0)).toBe(true);
     expect(scene.getObjectByName('structures')).toBeUndefined();
+  });
+
+  it('builds batches whose own transforms are frozen', () => {
+    const scene = new THREE.Scene();
+    const batches = new StaticBatches(scene, 'boxes');
+    batches.build([box(scene, '#808080', 0)]);
+    scene.getObjectByName('boxes')!.traverse((object) => expect(object.matrixAutoUpdate).toBe(false));
+  });
+});
+
+describe('freezeTransforms', () => {
+  it('fixes where a placed subtree is once, so rendering stops recomposing it every frame', () => {
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    root.position.set(10, 0, 0);
+    const child = box(scene, '#808080', 2, root);
+    child.rotation.y = Math.PI / 2;
+    scene.add(root);
+    freezeTransforms(root);
+
+    root.traverse((object) => expect(object.matrixAutoUpdate).toBe(false));
+    expect(child.getWorldPosition(new THREE.Vector3()).toArray()).toEqual([12, 2, 0]);
+    // A position written later is not composed in: frozen objects are moved by updateMatrix() only.
+    child.position.x = 50;
+    scene.updateMatrixWorld();
+    expect(child.matrixWorld.elements[12]).toBe(12);
+    // Hiding still works, and a parent that is made to move still carries its frozen children.
+    child.visible = false;
+    root.position.x = 20;
+    root.updateMatrix();
+    scene.updateMatrixWorld();
+    expect(child.matrixWorld.elements[12]).toBe(22);
   });
 });

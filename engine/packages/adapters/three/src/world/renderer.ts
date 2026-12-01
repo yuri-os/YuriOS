@@ -785,6 +785,8 @@ export class WorldRenderer {
       mesh.castShadow = cast;
       mesh.receiveShadow = true;
       mesh.name = `building ${entry.index}`;
+      // Built in world space and never moved; a city block can have dozens of these in reach.
+      mesh.matrixAutoUpdate = false;
       this.root.add(mesh);
       entry.objects.push(mesh);
     };
@@ -799,6 +801,8 @@ export class WorldRenderer {
       doors.castShadow = true;
       doors.receiveShadow = true;
       doors.name = `doors ${entry.index}`;
+      // The doors swing through their instance matrices; the mesh itself stays where it is.
+      doors.matrixAutoUpdate = false;
       doors.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       const outside = new THREE.Color('#5a3a26');
       const inside = new THREE.Color('#b59a78');

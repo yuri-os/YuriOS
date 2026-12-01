@@ -87,6 +87,11 @@ describe('outfits on a loaded character', () => {
     expect(drawn).toEqual(expect.arrayContaining([...shoes, ...top]));
     expect(body.capabilities.diagnostics).toContain("outfit: player's model has no part no such part to take off");
 
+    // Parts skinned to the same bones of the other model share one skeleton.
+    const worn = body.root.getObjectsByProperty('isSkinnedMesh', true).filter((mesh) => mesh.name.startsWith('worn ')) as THREE.SkinnedMesh[];
+    expect(worn.length).toBeGreaterThan(1);
+    expect(new Set(worn.map((mesh) => mesh.skeleton)).size).toBeLessThan(worn.length);
+
     // Standing still, the borrowed shoes are on the ground under her feet and the top is on her chest.
     body.update({ position: [0, 0, 0], yaw: 0, speed: 0, mode: 'idle' }, 0);
     const shoeBox = drawnBounds(body, `worn ${shoes[0]}`);

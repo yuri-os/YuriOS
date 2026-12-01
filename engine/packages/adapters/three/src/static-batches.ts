@@ -113,6 +113,8 @@ export class StaticBatches {
       this.root.add(batch);
     }
     for (const [mesh, where] of drawn) this.pieces.push({ mesh, drawn: where, shown: true });
+    // The batches carry their pieces' places in their instances, so they never move themselves.
+    freezeTransforms(this.root);
     if (this.active) for (const piece of this.pieces) moveToBatchedLayer(piece.mesh, true);
     this.sync();
   }
@@ -158,6 +160,23 @@ export class StaticBatches {
     this.materials = [];
     this.casterMaterials = [];
   }
+}
+
+/**
+ * Stops three.js recomposing the matrices of objects that never move once placed. With
+ * `matrixAutoUpdate` on, every render rebuilt each one's matrix from its position, rotation and scale
+ * and multiplied its world matrix again. In the New York tower that was about 850 boxes, structure
+ * pieces and models, 2 ms of a frame whose budget is 16.7. Their matrices are brought up to date once
+ * here. Hiding, fading and layers still work; anything that later moves a frozen object must call its
+ * `updateMatrix()`.
+ */
+export function freezeTransforms(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    if (!object.matrixAutoUpdate) return;
+    object.updateMatrix();
+    object.matrixAutoUpdate = false;
+  });
+  root.updateWorldMatrix(true, true);
 }
 
 /** What a mesh looks like, as far as a batch shares it, or null if it cannot be batched. */

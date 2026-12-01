@@ -1,7 +1,7 @@
 import { VRM } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { EXPRESSION_PALETTE, VrmBody, boneRotation, mergePrimitives, stripRootTravel } from './index.ts';
+import { EXPRESSION_PALETTE, VrmBody, boneRotation, mergePrimitives, shareCopiedSkeletons, stripRootTravel } from './index.ts';
 
 describe('SDK update order', () => {
   // The spec relies on this order. If an SDK upgrade changes it, this must fail first.
@@ -169,5 +169,33 @@ describe('VrmBody §4 presentation extensions (SPEC §40.7)', () => {
     body.update({ position: [0, 0, 0], yaw: 0, speed: 0, mode: 'idle' }, 0.05);
     expect(head.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0, 4);
     body.dispose();
+  });
+});
+
+describe('shareCopiedSkeletons', () => {
+  const skinned = (skeleton: THREE.Skeleton) => {
+    const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    mesh.bind(skeleton, new THREE.Matrix4());
+    return mesh;
+  };
+
+  it('points copies made the way three-vrm makes headless meshes at their source skeleton', () => {
+    const bones = [new THREE.Bone(), new THREE.Bone()];
+    bones[0]!.add(bones[1]!);
+    const source = skinned(new THREE.Skeleton(bones));
+    // As VRMFirstPerson._createErasedMesh binds a copy: new skeleton, same bones and inverse array.
+    const copy = skinned(new THREE.Skeleton(source.skeleton.bones, source.skeleton.boneInverses));
+    const unrelated = skinned(new THREE.Skeleton([new THREE.Bone()]));
+    // Same inverses but different bones is not a copy, and is left alone.
+    const rebound = skinned(new THREE.Skeleton([bones[1]!, bones[0]!], source.skeleton.boneInverses));
+    const unrelatedSkeleton = unrelated.skeleton;
+    const reboundSkeleton = rebound.skeleton;
+
+    expect(shareCopiedSkeletons([source], [copy, unrelated, rebound])).toBe(1);
+    expect(copy.skeleton).toBe(source.skeleton);
+    expect(unrelated.skeleton).toBe(unrelatedSkeleton);
+    expect(rebound.skeleton).toBe(reboundSkeleton);
+    // Sharing again changes nothing.
+    expect(shareCopiedSkeletons([source], [copy])).toBe(0);
   });
 });

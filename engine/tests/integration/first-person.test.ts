@@ -72,7 +72,12 @@ describe.each(['vrm.victoria', 'vrm.darkness', 'vrm.vita', 'vrm.seed-san', 'vrm.
     const thirdPerson = cameraLayers(false);
     const prepare = (target: VrmBody) => expect(target.enableFirstPerson(FIRST_PERSON_ONLY_LAYER, THIRD_PERSON_ONLY_LAYER)).toBe(true);
 
+    // The headless copies are skinned by their originals' skeletons, not copies of them: three.js
+    // computes bone matrices once a frame per skeleton object.
+    const skeletons = (target: VrmBody) => new Set(target.root.getObjectsByProperty('isSkinnedMesh', true).map((mesh) => (mesh as THREE.SkinnedMesh).skeleton));
+    const skeletonsBefore = skeletons(body);
     prepare(body);
+    expect(skeletons(body)).toEqual(skeletonsBefore);
     const whole = headTriangles(body, thirdPerson);
     expect(whole.drawn).toBeGreaterThan(0);
     expect(whole.shadow).toBe(whole.drawn);

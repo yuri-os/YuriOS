@@ -1039,6 +1039,27 @@ class Runtime:
         if self.mind:
             self.mind.turn_started(proactive=proactive)
 
+    @asynccontextmanager
+    async def busy(self, label: str):
+        """The model is hers, not yours, for a moment — and the room says so.
+
+        One process-wide inference gate means a background call (the memory
+        extractor after a turn, a night's consolidation, her own goal work)
+        stands in front of the next thing you ask her. On a local model that
+        wait is seconds to minutes, and the room's only signal was dots that
+        say "she is writing" while she is in fact doing something else. So the
+        holder of the model names the work: `busy {on, label}` on the bus, one
+        label per runtime, cleared when the call returns (SPEC §2.6).
+
+        The event is sticky so a room opened mid-call learns it too, and it is
+        published through the hub like everything else — no polling, and the
+        CLI and the switchboard see the same sentence the room does."""
+        self.hub.publish("busy", {"on": True, "label": label}, sticky="busy")
+        try:
+            yield
+        finally:
+            self.hub.publish("busy", {"on": False, "label": ""}, sticky="busy")
+
     def turn_ended(self) -> None:
         if self._turns_in_flight > 0:      # a stray end must not spend a
             self.park_gate.leave()         # neighbour's count on the door

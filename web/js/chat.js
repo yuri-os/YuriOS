@@ -177,20 +177,38 @@
    *
    * `role="status"` rather than a bare div: a screen reader hears "Yuri is
    * typing" once, and the dots themselves are decoration. */
-  function addTyping() {
-    if (!messages || typingEl) return;
-    typingEl = document.createElement('div');
-    typingEl.className = 'msg her typing';
-    typingEl.setAttribute('role', 'status');
-    typingEl.setAttribute('aria-label', `${charName || 'She'} is typing`);
-    // `herName()` is markup, not text — a `data-char-name` span the `hello`
-    // renames afterwards. Escaped into `innerHTML` it printed the tag itself.
-    typingEl.innerHTML =
-      `<span class="who">${herName()}</span>` +
-      '<span class="typing-dots" aria-hidden="true">' +
-      '<span></span><span></span><span></span></span>';
-    messages.insertBefore(typingEl, draftAnchor());
+  /* What the wait looks like (SPEC §2.6). Three dots by default — "she is
+   * writing" — but when the host says the one model is busy with her own work
+   * (`busy {on, label}`), the same bubble says what that work is instead:
+   * "Yuri is writing in her journal — just a sec." The dots would be a lie
+   * while the gate is held by the memory extractor, and on a local model that
+   * is exactly the minute you are sitting through. */
+  let busyLabel = '';
+
+  function paintTyping() {
+    if (!typingEl) return;
+    typingEl.innerHTML = busyLabel
+      ? `<span class="typing-note">${herName()} is ${esc(busyLabel)} — just a sec.</span>`
+      : `<span class="who">${herName()}</span>` +
+        '<span class="typing-dots" aria-hidden="true">' +
+        '<span></span><span></span><span></span></span>';
+    typingEl.setAttribute('aria-label',
+      busyLabel ? `${charName || 'She'} is ${busyLabel}`
+                : `${charName || 'She'} is typing`);
     scroll();
+  }
+
+  function addTyping() {
+    if (!messages) return;
+    if (!typingEl) {
+      typingEl = document.createElement('div');
+      typingEl.className = 'msg her typing';
+      typingEl.setAttribute('role', 'status');
+      // `herName()` is markup, not text — a `data-char-name` span the `hello`
+      // renames afterwards. Escaped into `innerHTML` it printed the tag itself.
+      messages.insertBefore(typingEl, draftAnchor());
+    }
+    paintTyping();
   }
 
   function dropTyping() {
@@ -1613,6 +1631,10 @@
         if (m.again) againDraft(m.again, m.text); else addDraft(m.text);
       } else if (m.type === 'draft_cancel') {
         if (m.again) releaseLine(m.again); else dropDraft();
+      } else if (m.type === 'busy') {
+        // Her own work is holding the model — say which work (SPEC §2.6).
+        busyLabel = m.on ? String(m.label || '') : '';
+        paintTyping();
       } else if (m.type === 'typing') {
         // She is composing — or stopped (SPEC §2.6). Sticky, so this also
         // arrives for a turn another room, a phone or Telegram started.

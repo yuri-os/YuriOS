@@ -122,6 +122,28 @@ async def test_a_turn_that_says_nothing_does_not_leave_her_typing(cfg):
     assert rt.hub.sticky["typing"] == {"type": "typing", "on": False}
 
 
+async def test_the_memory_write_names_itself_in_the_room(cfg):
+    """SPEC §2.6: the post-turn memory write holds the one inference gate, so
+    the room is told what is holding it — a sticky `busy {on, label}` — and told
+    when it lets go. Without it the wait reads as her composing, which is not
+    what she is doing."""
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    q = rt.hub.subscribe()
+    await rt.turns.run("hello", channel="web")
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+
+    busy = [(e["on"], e["label"]) for e in events if e["type"] == "busy"]
+    assert busy == [(True, "writing in her journal"), (False, "")]
+
+    kinds = [e["type"] for e in events]
+    last_message = len(kinds) - 1 - kinds[::-1].index("message")
+    assert kinds.index("busy") > last_message, "the label must follow her reply"
+    assert rt.hub.sticky["busy"] == {"type": "busy", "on": False, "label": ""}
+
+
 async def test_a_turn_is_counted_on_the_process_wide_door(cfg):
     """A neighbour's camera may lend out the model THIS character's turn is
     streaming from (§7.6a — the park lends every LLM LM Studio has loaded),

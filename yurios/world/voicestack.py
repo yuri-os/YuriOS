@@ -41,6 +41,9 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from yurios.desktop.main import build_stt, build_tts, build_vad
 from yurios.desktop.voice.fillers import FillerBank
@@ -51,6 +54,119 @@ from .boot import BootBoard, FAILED, PENDING, READY, SKIPPED
 log = logging.getLogger("world.voice")
 
 UNLOADED = "unloaded"          # what /api/health calls a stage nobody is holding
+
+
+@dataclass
+class _PoolEntry:
+    obj: Any
+    name: str
+    refs: int = 0
+
+
+class SharedVoicePool:
+    """Process-wide ref-counted pool sharing STT, VAD, and identical TTS weights (SPEC §40.7).
+
+    Separates user-mic STT/VAD from per-character TTS so focusing or hearing
+    multiple residents on the same backend reuses one loaded weight graph instead
+    of multiplying the ~2.2 GB RSS per stack by N.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[tuple[Any, ...], _PoolEntry] = {}
+
+    def acquire(
+        self,
+        key: tuple[Any, ...],
+        build: Callable[[], tuple[Any, str]],
+    ) -> tuple[Any, str, bool]:
+        """Return `(obj, name, reused)` and increment the ref count for `key`."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None:
+                entry.refs += 1
+                return entry.obj, entry.name, True
+        # Build outside the pool lock so unrelated backends (e.g. TTS vs STT) or
+        # another pool key never block each other.
+        obj, name = build()
+        with self._lock:
+            existing = self._entries.get(key)
+            if existing is not None:
+                existing.refs += 1
+                return existing.obj, existing.name, True
+            self._entries[key] = _PoolEntry(obj=obj, name=name, refs=1)
+            return obj, name, False
+
+    def release(self, key: tuple[Any, ...]) -> bool:
+        """Decrement ref count; drops and returns True when the last holder leaves."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return False
+            entry.refs -= 1
+            if entry.refs <= 0:
+                del self._entries[key]
+                return True
+            return False
+
+    def stats(self) -> dict[str, int]:
+        """Snapshot of live shared models by role (`stt`, `vad`, `tts`)."""
+        with self._lock:
+            counts: dict[str, int] = {"stt": 0, "vad": 0, "tts": 0}
+            for key in self._entries:
+                role = str(key[0])
+                counts[role] = counts.get(role, 0) + 1
+            return counts
+
+    def clear(self) -> None:
+        """Drop all cached handles (used in test isolation)."""
+        with self._lock:
+            self._entries.clear()
+
+
+_SHARED_POOL = SharedVoicePool()
+
+
+def shared_voice_pool() -> SharedVoicePool:
+    """Return the process-wide `SharedVoicePool` singleton (SPEC §40.7)."""
+    return _SHARED_POOL
+
+
+def _stt_key(cfg: Any, factory: Any) -> tuple[Any, ...]:
+    return (
+        "stt",
+        getattr(cfg, "stt_backend", ""),
+        getattr(cfg, "whisper_model", ""),
+        getattr(cfg, "whisper_device", ""),
+        getattr(cfg, "whisper_compute_type", ""),
+        id(factory),
+    )
+
+
+def _vad_key(cfg: Any, factory: Any) -> tuple[Any, ...]:
+    return (
+        "vad",
+        getattr(cfg, "vad_backend", ""),
+        getattr(cfg, "vad_threshold", 0.5),
+        id(factory),
+    )
+
+
+def _tts_key(cfg: Any, factory: Any) -> tuple[Any, ...]:
+    return (
+        "tts",
+        getattr(cfg, "tts_backend", ""),
+        getattr(cfg, "kokoro_register", ""),
+        getattr(cfg, "tts_voice", ""),
+        getattr(cfg, "qwen_tts_model", ""),
+        getattr(cfg, "qwen_tts_mode", ""),
+        getattr(cfg, "qwen_tts_device", ""),
+        getattr(cfg, "qwen_tts_speaker", ""),
+        getattr(cfg, "qwen_tts_ref_audio", ""),
+        getattr(cfg, "sovits_url", ""),
+        getattr(cfg, "sovits_ref_audio", ""),
+        id(factory),
+    )
 
 
 class VoiceStack:
@@ -66,9 +182,11 @@ class VoiceStack:
     #: the boot-panel services this stack owns (world/boot.py)
     KEYS = ("tts", "stt", "vad", "fillers")
 
-    def __init__(self, cfg, boot: BootBoard):
+    def __init__(self, cfg, boot: BootBoard, *, pool: SharedVoicePool | None = None):
         self.cfg = cfg
         self.boot = boot
+        self._pool = pool if pool is not None else shared_voice_pool()
+        self._held_keys: list[tuple[Any, ...]] = []
         self.tts = self.stt = self.vad = None
         self.filler_bank: FillerBank | None = None
         self.tts_name = self.stt_name = self.vad_name = UNLOADED
@@ -146,12 +264,18 @@ class VoiceStack:
             log.info("voice: warming up (loading local models — this is the slow part)…")
             landed = False
             try:
+                tts_k = _tts_key(self.cfg, build_tts)
                 self.tts, self.tts_name = self._stage(
-                    "tts", "TTS", self.cfg.tts_backend, lambda: build_tts(self.cfg))
+                    "tts", "TTS", self.cfg.tts_backend,
+                    lambda: self._acquire_shared(tts_k, lambda: build_tts(self.cfg)))
+                stt_k = _stt_key(self.cfg, build_stt)
                 self.stt, self.stt_name = self._stage(
-                    "stt", "STT", self.cfg.stt_backend, lambda: build_stt(self.cfg))
+                    "stt", "STT", self.cfg.stt_backend,
+                    lambda: self._acquire_shared(stt_k, lambda: build_stt(self.cfg)))
+                vad_k = _vad_key(self.cfg, build_vad)
                 self.vad, self.vad_name = self._stage(
-                    "vad", "VAD", self.cfg.vad_backend, lambda: build_vad(self.cfg))
+                    "vad", "VAD", self.cfg.vad_backend,
+                    lambda: self._acquire_shared(vad_k, lambda: build_vad(self.cfg)))
                 if self.cfg.mask_latency:
                     log.info("voice: priming filler phrases (MASK_LATENCY)…")
                     self.boot.start("fillers")
@@ -182,6 +306,7 @@ class VoiceStack:
                     log.info("voice: ready — she can hear and speak (%.1fs total)",
                              time.perf_counter() - t0)
                 else:
+                    self._release_held()
                     self.tts = self.stt = self.vad = None
                     self.filler_bank = None
                     self.tts_name = self.stt_name = self.vad_name = UNLOADED
@@ -190,16 +315,33 @@ class VoiceStack:
                               "voice this connection; the next one retries",
                               time.perf_counter() - t0)
 
+    def _acquire_shared(self, key: tuple[Any, ...], build: Callable[[], tuple[Any, str]]) -> tuple[Any, str]:
+        obj, name, reused = self._pool.acquire(key, build)
+        self._held_keys.append(key)
+        if reused:
+            log.info("voice: reusing shared %s handle [%s]", key[0], name)
+        return obj, name
+
+    def _release_held(self) -> bool:
+        keys, self._held_keys = self._held_keys, []
+        dropped_any = False
+        for key in keys:
+            if self._pool.release(key):
+                dropped_any = True
+        return dropped_any
+
     def unload(self) -> None:
         """Drop the weights. A no-op while anyone is still listening — the check
         is inside the lock so a connection that arrived during the grace period
         can never have its stack pulled out from under it."""
+        dropped_any = False
         with self._lock:
             with self._count_lock:
                 if self.listeners:
                     return
             if not self._loaded:
                 return
+            dropped_any = self._release_held()
             self.tts = self.stt = self.vad = None
             self.filler_bank = None
             self.tts_name = self.stt_name = self.vad_name = UNLOADED
@@ -209,13 +351,14 @@ class VoiceStack:
                 self.boot.done(key, state=SKIPPED, detail=UNLOADED)
         # outside the lock: freeing a torch graph is not instant, and nothing
         # else may touch the stack until it's actually gone anyway.
-        gc.collect()
-        _release_torch_cache()
-        # Recovers less than the load cost — see the honest accounting in
-        # docs/voice.md: most of a CPU stack's footprint is torch's own
-        # allocator, which keeps and *reuses* its arena, so a reload costs
-        # nothing extra rather than compounding. Free to call, so called.
-        trim_heap()
+        if dropped_any:
+            gc.collect()
+            _release_torch_cache()
+            # Recovers less than the load cost — see the honest accounting in
+            # docs/voice.md: most of a CPU stack's footprint is torch's own
+            # allocator, which keeps and *reuses* its arena, so a reload costs
+            # nothing extra rather than compounding. Free to call, so called.
+            trim_heap()
         log.info("voice: unloaded — nobody is in the room")
 
     # ---- the room's door ----------------------------------------------------

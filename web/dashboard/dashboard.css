@@ -654,9 +654,46 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   padding-top: 18px;
 }
 .world-checkbox-field input { width: auto; }
-.drawer-residence {
-  display: block;
+.drawer-residence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin-top: 4px;
+}
+.drawer-residence {
+  display: inline-block;
   color: var(--mint);
   font: 11px var(--font-mono);
 }
+.drawer-residence-toggle {
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--soft);
+  font: 10px var(--font-mono);
+  cursor: pointer;
+}
+.drawer-residence-toggle:hover { border-color: var(--acid); color: var(--acid); }
+.drawer-residence-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+.drawer-residence-form select,
+.drawer-residence-form input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--well);
+  color: var(--ink);
+  font: 11px var(--font-mono);
+}
+.drawer-residence-form input { width: 110px; }
+.drawer-residence-form .button { height: 28px; padding: 0 10px; font-size: 11px; }
+a.world-resident-pill { text-decoration: none; color: var(--ink); }
+a.world-resident-pill:hover { border-color: var(--acid); color: var(--acid); }

@@ -337,3 +337,42 @@ def make_user_arrive(*, unit_id: str | None = None, actor_id: str | None = None)
     if actor_id is not None:
         msg["actorId"] = actor_id
     return msg
+
+
+def make_resident_add(
+    *,
+    actor_id: str,
+    character_id: str,
+    name: str,
+    unit_id: str | None = None,
+    vrm_url: str | None = None,
+    metrics: dict[str, float] | None = None,
+    driver: str = "external",
+) -> dict[str, Any]:
+    msg: dict[str, Any] = {
+        "type": "resident.add",
+        "actorId": actor_id,
+        "characterId": character_id,
+        "name": name[:120] or actor_id,
+        "driver": driver,
+    }
+    if unit_id:
+        msg["unitId"] = unit_id
+    if vrm_url:
+        msg["vrmUrl"] = vrm_url
+    if metrics:
+        clean = {k: float(v) for k, v in metrics.items() if k in ("height", "eyeHeight", "radius") and v is not None and float(v) > 0}
+        if clean:
+            msg["metrics"] = clean
+    return msg
+
+
+def make_resident_remove(actor_id: str) -> dict[str, Any]:
+    return {"type": "resident.remove", "actorId": actor_id}
+
+
+def make_presentation(actor_id: str, op: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    msg: dict[str, Any] = {"type": "presentation", "actorId": actor_id, "op": op}
+    if params:
+        msg["params"] = dict(params)
+    return msg

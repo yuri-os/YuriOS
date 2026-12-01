@@ -411,6 +411,10 @@ class Runtime:
         # When the last viewer left. A new session inside GREET_REJOIN_S is a
         # flap (SSE reconnect, room switch), not someone walking in.
         self.presence_left_at: float | None = None
+        # Combined spatial + non-world presence (SPEC §40.7):
+        # effective_present = (hub.viewers > 0) OR spatial_present.
+        self.spatial_present: bool = False
+        self._effective_present: bool = False
 
     # The voice stack used to be four attributes on the Runtime and everything
     # downstream reads them by name (the route, /api/health, the desktop route's
@@ -426,6 +430,40 @@ class Runtime:
         """Keep every room's pending-countdown view current (SPEC §7.5, §10)."""
         self.hub.publish("timers", self.timers.snapshot(), sticky="timers")
 
+    @property
+    def effective_present(self) -> bool:
+        """Combined presence (SPEC §40.7): non-world SSE viewer OR spatial earshot in a 3D World."""
+        return self.hub.viewers > 0 or self.spatial_present
+
+    def _sync_presence(self, *, source: str) -> None:
+        """Emit ``user_present`` / ``user_absent`` strictly on transitions of effective presence."""
+        now_present = self.effective_present
+        if now_present == self._effective_present:
+            return
+        self._effective_present = now_present
+        if now_present:
+            self.signals.post(
+                "user_present",
+                {"viewers": self.hub.viewers, "spatial": self.spatial_present},
+                source=source,
+            )
+        elif not self.stopping.is_set():
+            self.presence_left_at = self.clock.now()
+            self.signals.post("user_absent", {}, source=source)
+
+    def on_viewer_connected(self) -> None:
+        """Called by `/api/events?presence=1` when a non-world viewer attaches (SPEC §40.7)."""
+        self._sync_presence(source="frontend")
+
+    def on_viewer_disconnected(self) -> None:
+        """Called by `/api/events?presence=1` when a non-world viewer detaches (SPEC §40.7)."""
+        self._sync_presence(source="frontend")
+
+    def set_spatial_presence(self, near: bool, *, source: str = "world") -> None:
+        """Update spatial presence from a running 3D World's `user.near` state (SPEC §40.7)."""
+        self.spatial_present = bool(near)
+        self._sync_presence(source=source)
+
     def still_in_the_room(self) -> bool:
         """True when a greeting would be a reconnect, not an arrival (§9.8).
 
@@ -433,7 +471,7 @@ class Runtime:
         GREET_REJOIN_S. The arriving page is itself a viewer, so the count
         that means "already company" is more than one.
         """
-        if self.hub.viewers > 1:
+        if self.hub.viewers > 1 or (self.spatial_present and self.hub.viewers >= 1):
             return True
         if self.presence_left_at is None:
             return False

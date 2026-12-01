@@ -103,10 +103,18 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         }
 
     def _wear(record: CharacterRecord, state: dict[str, Any]) -> None:
-        """Put her VRM on in any VRM room of hers that is open — the desktop window too."""
+        """Put her VRM on in any VRM room of hers that is open — the desktop window and world too."""
         rt = host.runtime(record.id)
         if rt is not None:
             rt.controller.load_model(state["vrm_url"])
+        bridge = getattr(app.state, "world_bridge", None)
+        if bridge is not None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
+            if loop is not None:
+                loop.create_task(bridge.on_body_changed(record.id, state["vrm_url"]))
 
     # ---- the library ----
 

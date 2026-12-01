@@ -5,7 +5,7 @@ import {
   createVRMAnimationClip,
   type VRMAnimation,
 } from '@pixiv/three-vrm-animation';
-import type { ArtProfile, Vec3 } from '@yuri3d/schema';
+import type { ActorPresentation, ArtProfile, Vec3 } from '@yuri3d/schema';
 import { SeededRng, hashSeed, type AudioLevelSource, type BodyPresentationState, type BodyTier, type CharacterBody, type CharacterCapabilities } from '@yuri3d/core';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -304,6 +304,14 @@ export class VrmLibrary {
     return body;
   }
 
+  /** Loads a VRM animation clip and retargets it onto an already-loaded `VrmBody`. */
+  async loadOverlayClip(body: VrmBody, url: string): Promise<THREE.AnimationClip> {
+    const vrma = await this.fetchClip(url);
+    const clip = createVRMAnimationClip(vrma, body.vrm);
+    const hips = body.vrm.humanoid.getNormalizedBoneNode('hips');
+    return hips ? stripRootTravel(clip, hips.name) : clip;
+  }
+
   /**
    * Lets go of every model kept for borrowing from. Textures that live bodies draw with stay until
    * those bodies are disposed.
@@ -453,6 +461,28 @@ const NO_GESTURE = -1;
 const WALK_BONES: VRMHumanBoneName[] = ['leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg', 'leftUpperArm', 'rightUpperArm'];
 const scratch = new THREE.Quaternion();
 const eyeScratch = new THREE.Vector3();
+const DEG2RAD = Math.PI / 180;
+
+/**
+ * YuriOS §3.4 / §4 expression palette realised as VRM preset composites (SPEC §40.7).
+ * Never touches `blink` or `aa` — those channels stay owned by blink and live lip-sync.
+ */
+export const EXPRESSION_PALETTE: Readonly<Record<string, { expr: readonly (readonly [string, number])[]; blend: number }>> = {
+  happy:     { expr: [['happy', 0.7]],                                  blend: 0.4 },
+  sad:       { expr: [['sad', 0.7], ['oh', 0.15]],                      blend: 0.4 },
+  angry:     { expr: [['angry', 0.7], ['ee', 0.3]],                     blend: 0.3 },
+  surprised: { expr: [['surprised', 0.8], ['oh', 0.4]],                 blend: 0.15 },
+  neutral:   { expr: [['neutral', 1.0]],                                blend: 0.6 },
+  relaxed:   { expr: [['relaxed', 0.75]],                               blend: 0.5 },
+  shy:       { expr: [['sad', 0.25], ['happy', 0.3], ['relaxed', 0.35]], blend: 0.45 },
+  thinking:  { expr: [['relaxed', 0.45], ['ee', 0.12]],                 blend: 0.5 },
+  playful:   { expr: [['happy', 0.6], ['surprised', 0.2]],              blend: 0.25 },
+  tender:    { expr: [['relaxed', 0.6], ['happy', 0.25]],               blend: 0.55 },
+};
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
+}
 
 export class VrmBody implements CharacterBody {
   /** Parent this under the scene. It carries the simulation's position and yaw. */
@@ -490,6 +520,21 @@ export class VrmBody implements CharacterBody {
   private outlinesAllowed = true;
   private audioLevel: AudioLevelSource | null = null;
   private mouth = 0;
+  private scriptedMouth = 0;
+  // §4 presentation state (single final writer inside VrmBody, SPEC §40.7).
+  private expressionName: string | null = null;
+  private expressionProgress = 1;
+  private expressionBlend = 0.4;
+  private expressionResetRemaining = -1;
+  private readonly expressionStart = new Map<string, number>();
+  private readonly expressionTarget = new Map<string, number>();
+  private readonly expressionRaw = new Map<string, number>();
+  private readonly boneOverrides = new Map<string, { node: THREE.Object3D; target: THREE.Quaternion; applied: THREE.Quaternion }>();
+  private readonly materialColors = new Map<string, string>();
+  private lastPresentationSeq = -1;
+  private lastExpressionSeq = -1;
+  private lastAnimationSeq = -1;
+  private overlayAction: THREE.AnimationAction | null = null;
   private firstPersonLayer: number | null = null;
   private firstPersonActive = false;
   /** The copies without a head, and the full meshes they stand in for. */
@@ -693,6 +738,168 @@ export class VrmBody implements CharacterBody {
     this.audioLevel = source;
   }
 
+  /** Channel 4 scripted mouth override in [0, 1]; combined as max(liveAudio, scriptedMouth). */
+  setScriptedMouth(value: number): void {
+    this.scriptedMouth = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  }
+
+  /** Channel 2 — trigger a §3.4/§4 expression with eased blend and optional auto-reset. */
+  setExpression(name: string, intensity = 1, resetMs = 3000): void {
+    const spec = EXPRESSION_PALETTE[name];
+    if (!spec) return;
+    const manager = this.vrm.expressionManager;
+    this.expressionName = name;
+    this.expressionProgress = 0;
+    this.expressionBlend = spec.blend;
+    this.expressionResetRemaining = resetMs > 0 && name !== 'neutral' ? resetMs / 1000 : -1;
+    this.expressionStart.clear();
+    this.expressionTarget.clear();
+    const scale = Math.min(1, Math.max(0, intensity));
+    if (manager) {
+      for (const expr of manager.expressions) {
+        const key = expr.expressionName;
+        if (key === 'blink' || key === 'aa') continue;
+        this.expressionStart.set(key, manager.getValue(key) ?? 0);
+        this.expressionTarget.set(key, 0);
+      }
+    }
+    for (const [key, weight] of spec.expr) {
+      if (key === 'blink' || key === 'aa') continue;
+      if (!this.expressionStart.has(key)) {
+        this.expressionStart.set(key, manager?.getValue(key) ?? 0);
+      }
+      this.expressionTarget.set(key, weight * scale);
+    }
+  }
+
+  /** Channel 2 — direct raw blendshape weight overrides (respects `aa` ownership). */
+  setExpressionRaw(values: Readonly<Record<string, number>>): void {
+    this.expressionRaw.clear();
+    for (const [key, value] of Object.entries(values)) {
+      if (key === 'aa') continue;
+      if (Number.isFinite(value)) this.expressionRaw.set(key, Math.min(1, Math.max(0, value)));
+    }
+  }
+
+  /** Channel 5 — aim gaze at an Object3D or clear (`null` = straight ahead). */
+  setGazeTarget(target: THREE.Object3D | null): void {
+    if (this.vrm.lookAt) this.vrm.lookAt.target = target ?? undefined;
+  }
+
+  /** Channel 6 — override a humanoid bone's local rotation in Euler degrees. */
+  setBoneOverride(name: string, eulerDeg: Vec3): void {
+    const node = this.vrm.humanoid.getNormalizedBoneNode(name as VRMHumanBoneName);
+    if (!node) return;
+    const target = boneRotation(
+      this.version,
+      eulerDeg[0] * DEG2RAD,
+      eulerDeg[1] * DEG2RAD,
+      eulerDeg[2] * DEG2RAD,
+      new THREE.Quaternion(),
+    );
+    const existing = this.boneOverrides.get(name);
+    if (existing) {
+      existing.target.copy(target);
+    } else {
+      this.boneOverrides.set(name, { node, target, applied: new THREE.Quaternion() });
+    }
+  }
+
+  /** Release one bone override, or all overrides when `name` is omitted. */
+  resetBoneOverride(name?: string): void {
+    if (!name) {
+      this.restoreBoneOverrides();
+      this.boneOverrides.clear();
+      return;
+    }
+    const existing = this.boneOverrides.get(name);
+    if (existing) {
+      existing.node.quaternion.multiply(existing.applied.clone().invert());
+      existing.applied.identity();
+      this.boneOverrides.delete(name);
+    }
+  }
+
+  /** Tint a material by name (CSS hex string). Persistent on this body instance. */
+  setMaterialColor(materialName: string, hexColor: string): void {
+    this.materialColors.set(materialName, hexColor);
+    const tint = new THREE.Color();
+    try {
+      tint.set(hexColor);
+    } catch {
+      return;
+    }
+    for (const mesh of this.meshes) {
+      for (const material of materialsOf(mesh)) {
+        if (material.name !== materialName) continue;
+        const matRecord = material as THREE.Material & { color?: THREE.Color; shadeColorFactor?: THREE.Color };
+        if (matRecord.color) matRecord.color.copy(tint);
+        if (matRecord.shadeColorFactor) matRecord.shadeColorFactor.copy(tint).multiplyScalar(0.72);
+        material.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Play an overlay VRM animation clip (upper-body/gesture channel) through the single mixer. */
+  playOverlayClip(clip: THREE.AnimationClip, loop = true, fadeIn = 0.3): void {
+    if (!this.mixer) return;
+    if (this.overlayAction) {
+      this.overlayAction.fadeOut(Math.max(0.05, fadeIn));
+      this.overlayAction = null;
+    }
+    const action = this.mixer.clipAction(clip);
+    action.reset();
+    action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    action.clampWhenFinished = !loop;
+    action.fadeIn(Math.max(0.05, fadeIn));
+    action.play();
+    this.overlayAction = action;
+  }
+
+  /**
+   * Synchronises the latest host `ActorPresentation` snapshot onto this `VrmBody` (SPEC §40.7).
+   * Idempotent by `presentation.seq`, so calling every frame is O(1) when unchanged.
+   */
+  applyPresentation(
+    presentation: ActorPresentation | undefined,
+    resolveLookAt?: (lookAt: NonNullable<ActorPresentation['lookAt']>) => THREE.Object3D | null,
+    onAnimationUrl?: (spec: NonNullable<ActorPresentation['animation']>) => void,
+  ): void {
+    if (!presentation || presentation.seq === this.lastPresentationSeq) return;
+    this.lastPresentationSeq = presentation.seq;
+
+    if (presentation.expression && presentation.expression.seq !== this.lastExpressionSeq) {
+      this.lastExpressionSeq = presentation.expression.seq;
+      this.setExpression(presentation.expression.name, presentation.expression.intensity, presentation.expression.resetMs);
+    }
+    if (presentation.expressionRaw) {
+      this.setExpressionRaw(presentation.expressionRaw);
+    }
+    if (presentation.mouth !== undefined) {
+      this.setScriptedMouth(presentation.mouth);
+    }
+    if (presentation.bones) {
+      for (const existing of [...this.boneOverrides.keys()]) {
+        if (!(existing in presentation.bones)) this.resetBoneOverride(existing);
+      }
+      for (const [bone, euler] of Object.entries(presentation.bones)) {
+        this.setBoneOverride(bone, euler);
+      }
+    }
+    if (presentation.materialColors) {
+      for (const [matName, hex] of Object.entries(presentation.materialColors)) {
+        if (this.materialColors.get(matName) !== hex) this.setMaterialColor(matName, hex);
+      }
+    }
+    if (presentation.lookAt && resolveLookAt) {
+      this.setGazeTarget(resolveLookAt(presentation.lookAt));
+    }
+    if (presentation.animation && presentation.animation.seq !== this.lastAnimationSeq) {
+      this.lastAnimationSeq = presentation.animation.seq;
+      onAnimationUrl?.(presentation.animation);
+    }
+  }
+
   get currentTier(): BodyTier {
     return this.tier;
   }
@@ -708,10 +915,12 @@ export class VrmBody implements CharacterBody {
     const dt = this.pendingDt;
     this.pendingDt = 0;
 
+    this.restoreBoneOverrides();
     this.feet.restoreClipPose();
     this.composePose(state, dt);
     if (this.tier === 'distant') this.feet.release();
     else this.feet.apply(dt, state.speed);
+    this.applyBoneOverrides();
     this.composeFace(dt);
 
     if (this.tier === 'distant') {
@@ -722,6 +931,20 @@ export class VrmBody implements CharacterBody {
       this.vrm.nodeConstraintManager?.update();
     } else {
       this.vrm.update(dt);
+    }
+  }
+
+  private restoreBoneOverrides(): void {
+    for (const override of this.boneOverrides.values()) {
+      override.node.quaternion.multiply(scratch.copy(override.applied).invert());
+      override.applied.identity();
+    }
+  }
+
+  private applyBoneOverrides(): void {
+    for (const override of this.boneOverrides.values()) {
+      override.applied.copy(override.target);
+      override.node.quaternion.multiply(override.applied);
     }
   }
 
@@ -837,26 +1060,53 @@ export class VrmBody implements CharacterBody {
       }
       return;
     }
-    if (this.audioLevel || this.mouth !== 0) {
-      const heard = this.audioLevel?.level() ?? 0;
-      const target = Number.isFinite(heard) ? Math.min(1, Math.max(0, heard)) : 0;
+
+    // Channel 2: eased §3.4/§4 expression palette (never touches blink or aa).
+    if (this.expressionResetRemaining > 0) {
+      this.expressionResetRemaining -= dt;
+      if (this.expressionResetRemaining <= 0) {
+        this.expressionResetRemaining = -1;
+        this.setExpression('neutral', 1, 0);
+      }
+    }
+    if (this.expressionName && this.expressionProgress < 1) {
+      this.expressionProgress = Math.min(1, this.expressionProgress + dt / Math.max(0.01, this.expressionBlend));
+      const eased = easeInOutCubic(this.expressionProgress);
+      for (const [key, target] of this.expressionTarget) {
+        const start = this.expressionStart.get(key) ?? 0;
+        manager.setValue(key, start + (target - start) * eased);
+      }
+    }
+    for (const [key, value] of this.expressionRaw) {
+      manager.setValue(key, value);
+    }
+
+    // Channel 4: live WebAudio analyser lip-sync blended with scripted mouth (max wins).
+    const heard = this.audioLevel?.level() ?? 0;
+    const liveLevel = Number.isFinite(heard) ? Math.min(1, Math.max(0, heard)) : 0;
+    const target = Math.max(liveLevel, this.scriptedMouth);
+    if (this.audioLevel || this.scriptedMouth > 0 || this.mouth !== 0) {
       const rate = target > this.mouth ? MOUTH_OPEN_RATE : MOUTH_CLOSE_RATE;
       this.mouth += (target - this.mouth) * (1 - Math.exp(-dt * rate));
       if (this.mouth < 0.001 && target === 0) this.mouth = 0;
       manager.setValue('aa', this.mouth);
     }
-    this.blinkClock += dt;
-    if (this.blinkStart < 0 && this.blinkClock >= this.blinkAt) this.blinkStart = this.blinkClock;
-    let blink = 0;
-    if (this.blinkStart >= 0) {
-      const t = this.blinkClock - this.blinkStart;
-      blink = t < 0.06 ? t / 0.06 : t < 0.09 ? 1 : t < 0.2 ? 1 - (t - 0.09) / 0.11 : 0;
-      if (t >= 0.2) {
-        this.blinkStart = -1;
-        this.blinkAt = this.blinkClock + this.cosmetic.range(BLINK_MIN_S, BLINK_MAX_S);
+
+    // Blink controller (only when raw didn't explicitly override blink).
+    if (!this.expressionRaw.has('blink')) {
+      this.blinkClock += dt;
+      if (this.blinkStart < 0 && this.blinkClock >= this.blinkAt) this.blinkStart = this.blinkClock;
+      let blink = 0;
+      if (this.blinkStart >= 0) {
+        const t = this.blinkClock - this.blinkStart;
+        blink = t < 0.06 ? t / 0.06 : t < 0.09 ? 1 : t < 0.2 ? 1 - (t - 0.09) / 0.11 : 0;
+        if (t >= 0.2) {
+          this.blinkStart = -1;
+          this.blinkAt = this.blinkClock + this.cosmetic.range(BLINK_MIN_S, BLINK_MAX_S);
+        }
       }
+      manager.setValue('blink', blink);
     }
-    manager.setValue('blink', blink);
   }
 
   private applyRelaxedPose(): void {

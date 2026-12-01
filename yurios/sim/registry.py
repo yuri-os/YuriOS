@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +52,14 @@ class WorldPreset:
 
 
 WORLD_PRESETS: tuple[WorldPreset, ...] = (
+    WorldPreset(
+        id="house-tower",
+        label="House Tower (Manhattan)",
+        kind="city",
+        scene="house-tower",
+        description="Shared residential tower in Manhattan with furnished apartments and auto-expanding floors.",
+        source_kind="library",
+    ),
     WorldPreset(
         id="new-york",
         label="New York (Manhattan)",
@@ -208,6 +218,148 @@ def scaffold_world_project(
 
     _atomic_write_json(project_dir / "project.json", new_proj)
     return preset.scene
+
+
+def read_scene_units(project_dir: Path, scene_id: str) -> list[dict[str, Any]]:
+    """Read authored ``units`` from a world project's scene JSON (SPEC §40.7)."""
+    proj_path = project_dir / "project.json"
+    if not proj_path.is_file():
+        return []
+    try:
+        proj = json.loads(proj_path.read_text(encoding="utf-8"))
+        scene_rel = proj.get("scenes", {}).get(scene_id) if isinstance(proj, dict) else None
+        if not isinstance(scene_rel, str):
+            return []
+        scene_path = (project_dir / scene_rel).resolve()
+        scene_path.relative_to(project_dir.resolve())
+        if not scene_path.is_file():
+            return []
+        scene = json.loads(scene_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return []
+    raw_units = scene.get("units") if isinstance(scene, dict) else None
+    if not isinstance(raw_units, list):
+        return []
+    return [dict(u) for u in raw_units if isinstance(u, dict) and isinstance(u.get("id"), str)]
+
+
+def expand_tower_units(
+    project_dir: Path,
+    *,
+    scene_id: str,
+    min_units: int,
+    engine_dir: Path,
+    node_bin: str = "",
+) -> list[str]:
+    """Auto-expand a tower world's residential units when >8 residents are assigned (SPEC §40.7).
+
+    Prefers regenerating via ``engine/tools/make-house-tower.ts`` when Node and the
+    world dataset are present; falls back to extending ``scene.units`` in place for
+    lightweight/offline projects so unit assignment never fails.
+    """
+    existing = read_scene_units(project_dir, scene_id)
+    if len(existing) >= min_units:
+        return [str(u["id"]) for u in existing]
+
+    maker = engine_dir / "tools" / "make-house-tower.ts"
+    if node_bin and maker.is_file() and (project_dir / "worlds").is_dir():
+        try:
+            proc = subprocess.run(
+                [
+                    node_bin,
+                    str(maker),
+                    str(project_dir),
+                    "--scene", scene_id,
+                    "--min-units", str(min_units),
+                ],
+                cwd=str(engine_dir),
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            if proc.returncode == 0:
+                updated = read_scene_units(project_dir, scene_id)
+                if len(updated) >= min_units:
+                    return [str(u["id"]) for u in updated]
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    # Lightweight/offline fallback: append extra residential floor unit entries to scene JSON.
+    proj_path = project_dir / "project.json"
+    if not proj_path.is_file():
+        return [str(u["id"]) for u in existing]
+    try:
+        proj = json.loads(proj_path.read_text(encoding="utf-8"))
+        scene_rel = proj.get("scenes", {}).get(scene_id) if isinstance(proj, dict) else None
+        if not isinstance(scene_rel, str):
+            return [str(u["id"]) for u in existing]
+        scene_path = (project_dir / scene_rel).resolve()
+        scene_path.relative_to(project_dir.resolve())
+        scene = json.loads(scene_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return [str(u["id"]) for u in existing]
+
+    units = list(existing)
+    used_ids = {str(u["id"]) for u in units}
+    units_per_floor = 4
+    base_floor = max((int(u.get("floor", 19)) for u in units), default=19) + 1
+    needed = max(0, min_units - len(units))
+    extra_floors = math.ceil(needed / units_per_floor)
+    template = units[0] if units else None
+    letters = "abcd"
+    for f_off in range(extra_floors):
+        floor_num = base_floor + f_off
+        dy = (f_off + 1) * 3.3
+        for idx, letter in enumerate(letters):
+            uid = f"unit-{floor_num}{letter}"
+            if uid in used_ids:
+                continue
+            used_ids.add(uid)
+            if template is not None:
+                bmin = template["bounds"]["min"]
+                bmax = template["bounds"]["max"]
+                arr = template["arrival"]
+                spw = template["spawn"]
+                dx = idx * 7.8
+                anchors = {
+                    k: [round(v[0] + dx, 3), round(v[1] + dy, 3), round(v[2], 3)]
+                    for k, v in template.get("anchors", {}).items()
+                    if isinstance(v, list) and len(v) == 3
+                }
+                units.append({
+                    "id": uid,
+                    "label": f"Apt {floor_num}{letter.upper()}",
+                    "floor": floor_num,
+                    "bounds": {
+                        "min": [round(bmin[0] + dx, 3), round(bmin[1] + dy, 3), round(bmin[2], 3)],
+                        "max": [round(bmax[0] + dx, 3), round(bmax[1] + dy, 3), round(bmax[2], 3)],
+                    },
+                    "arrival": [round(arr[0] + dx, 3), round(arr[1] + dy, 3), round(arr[2], 3)],
+                    "spawn": [round(spw[0] + dx, 3), round(spw[1] + dy, 3), round(spw[2], 3)],
+                    "anchors": anchors,
+                })
+            else:
+                y = round(floor_num * 3.3, 3)
+                x0 = round(idx * 8.0, 3)
+                units.append({
+                    "id": uid,
+                    "label": f"Apt {floor_num}{letter.upper()}",
+                    "floor": floor_num,
+                    "bounds": {"min": [x0, y, 6.0], "max": [x0 + 7.8, y + 3.0, 23.0]},
+                    "arrival": [x0 + 3.9, y + 0.02, 7.6],
+                    "spawn": [x0 + 3.9, y + 0.02, 14.5],
+                    "anchors": {
+                        "door": [x0 + 3.9, y + 0.02, 6.4],
+                        "bed": [x0 + 1.8, y + 0.02, 9.8],
+                        "desk": [x0 + 6.4, y + 0.02, 12.2],
+                        "seat": [x0 + 3.9, y + 0.02, 18.2],
+                        "window": [x0 + 3.9, y + 0.02, 22.2],
+                    },
+                })
+    scene["units"] = units
+    _atomic_write_json(scene_path, scene)
+    return [str(u["id"]) for u in units]
 
 
 class WorldRegistry:

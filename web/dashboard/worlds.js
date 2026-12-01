@@ -70,9 +70,9 @@ export function initWorldsBoard({ toast }) {
 
     const assigned = Array.isArray(world.assigned_residents) ? world.assigned_residents : [];
     const residentCount = assigned.length;
-    const freeUnits = Array.isArray(world.units) && world.units.length > 0
-      ? Math.max(0, world.units.length - residentCount)
-      : null;
+    const freeUnits = Array.isArray(world.free_units)
+      ? world.free_units.length
+      : (Array.isArray(world.units) && world.units.length > 0 ? Math.max(0, world.units.length - residentCount) : null);
 
     const facts = element("dl", { className: "world-facts" },
       element("div", {}, element("dt", {}, "Scene"), element("dd", {}, world.scene || world.preset || "—")),
@@ -145,8 +145,10 @@ export function initWorldsBoard({ toast }) {
 
     const residentStrip = assigned.length > 0
       ? element("div", { className: "world-residents" },
-        ...assigned.map((r) => element("span", { className: "world-resident-pill" },
-          r.unit ? `${r.name} · ${r.unit}` : r.name)))
+        ...assigned.map((r) => element("a", {
+          className: "world-resident-pill",
+          attrs: { href: `/worlds/${encodeURIComponent(world.id)}/?resident=${encodeURIComponent(r.id)}` },
+        }, r.unit ? `${r.name} · ${r.unit}` : r.name)))
       : null;
 
     const errNote = world.error
@@ -318,5 +320,8 @@ export function initWorldsBoard({ toast }) {
   window.addEventListener("pagehide", () => state.source?.close());
   void refresh();
   connectEvents();
-  return { refresh };
+  return {
+    refresh,
+    listWorlds: () => [...state.worlds.values()].sort((a, b) => a.name.localeCompare(b.name)),
+  };
 }

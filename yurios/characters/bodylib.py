@@ -67,6 +67,8 @@ class BodyEntry:
     url: str                # what a room loads: the .vrm, or the rig's model3.json
     added: str = ""
     source: str = ""        # the filename it was uploaded as
+    height: float | None = None      # VRM capsule height in metres (SPEC §40.5)
+    eye_height: float | None = None  # VRM eye height in metres (SPEC §40.5)
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -159,9 +161,18 @@ class BodyLibrary:
         folder = self.root / "vrm"
         body_id = self._new_id("vrm", Path(filename).stem)
         info = vrmbody.store(source, folder / f"{body_id}.vrm")
-        return self._write("vrm", body_id, {
-            "title": info.title or Path(filename).stem, "detail": f"VRM {info.version}",
-            "bytes": info.size, "added": _now(), "source": Path(filename).name})
+        meta: dict[str, object] = {
+            "title": info.title or Path(filename).stem,
+            "detail": f"VRM {info.version}",
+            "bytes": info.size,
+            "added": _now(),
+            "source": Path(filename).name,
+        }
+        if info.height is not None:
+            meta["height"] = info.height
+        if info.eye_height is not None:
+            meta["eye_height"] = info.eye_height
+        return self._write("vrm", body_id, meta)
 
     def adopt_vrm(self, path: Path, title_hint: str = "") -> BodyEntry:
         """File a `.vrm` already on disk into the library, moving it (the migration)."""
@@ -260,6 +271,8 @@ class BodyLibrary:
             return None
         if not isinstance(meta, dict):
             return None
+        height: float | None = None
+        eye_height: float | None = None
         if kind == "vrm":
             model = self.root / "vrm" / f"{body_id}.vrm"
             if not model.is_file():
@@ -267,6 +280,17 @@ class BodyLibrary:
             # The URL changes with the bytes, so a body replaced under the same
             # id is never answered from yesterday's cache.
             url = f"/api/bodies/vrm/{body_id}.vrm?v={model.stat().st_mtime_ns}"
+            raw_h = meta.get("height")
+            raw_e = meta.get("eye_height")
+            if isinstance(raw_h, (int, float)):
+                height = float(raw_h)
+            if isinstance(raw_e, (int, float)):
+                eye_height = float(raw_e)
+            if height is None and eye_height is None:
+                info = vrmbody.read_info(model)
+                if info is not None:
+                    height = info.height
+                    eye_height = info.eye_height
         else:
             entry = str(meta.get("entry", ""))
             if not entry or self.live2d_file(body_id, entry) is None:
@@ -274,7 +298,8 @@ class BodyLibrary:
             url = f"/api/bodies/live2d/{body_id}/files/{entry}"
         return BodyEntry(kind, body_id, str(meta.get("title") or body_id),
                          str(meta.get("detail", "")), int(meta.get("bytes", 0) or 0),
-                         False, url, str(meta.get("added", "")), str(meta.get("source", "")))
+                         False, url, str(meta.get("added", "")), str(meta.get("source", "")),
+                         height=height, eye_height=eye_height)
 
     def _bundled_vrm(self) -> BodyEntry:
         if self._bundled_entry is not None:
@@ -284,7 +309,9 @@ class BodyLibrary:
         self._bundled_entry = BodyEntry(
             "vrm", BUNDLED_VRM, (info.title if info else "") or "Bundled body",
             f"VRM {info.version}" if info else "VRM", info.size if info else 0,
-            True, BUNDLED_VRM_URL)
+            True, BUNDLED_VRM_URL,
+            height=info.height if info else None,
+            eye_height=info.eye_height if info else None)
         return self._bundled_entry
 
     def _vendor_rigs(self) -> list[BodyEntry]:

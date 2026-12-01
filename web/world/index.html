@@ -18,6 +18,7 @@
         <strong id="world-name">World</strong>
         <span id="world-meta" class="hud-mono">connecting</span>
       </div>
+      <div id="resident-bar" class="resident-bar" aria-label="Residents" hidden></div>
     </div>
     <div class="hud-right">
       <span id="world-clock" class="hud-chip hud-mono" hidden></span>
@@ -32,13 +33,45 @@
         <span class="sr-only">Render quality</span>
         <select id="quality-select" aria-label="Render quality">
           <option value="auto">Quality: Auto</option>
-          <option value="low">Quality: Low</option>
+          <option value="low">Quality: Low (Mobile)</option>
           <option value="medium">Quality: Medium</option>
           <option value="high">Quality: High</option>
+          <option value="ultra">Quality: Ultra</option>
         </select>
       </label>
+      <button id="panel-toggle" class="hud-chip hud-panel-btn" type="button" hidden>Chat</button>
     </div>
   </header>
+
+  <aside id="companion-panel" class="companion-panel" aria-label="Focused resident" hidden>
+    <div class="cp-head">
+      <img id="cp-portrait" class="cp-portrait" alt="">
+      <div class="cp-identity">
+        <div class="cp-name-row">
+          <strong id="cp-name">Resident</strong>
+          <span id="cp-presence" class="cp-presence">Away</span>
+        </div>
+        <span id="cp-unit" class="hud-mono"></span>
+      </div>
+      <div class="cp-head-actions">
+        <button id="cp-visit" class="world-btn world-btn-quiet" type="button" title="Go to her unit">Visit</button>
+        <button id="cp-close" class="world-btn world-btn-quiet" type="button" aria-label="Hide panel">&times;</button>
+      </div>
+    </div>
+    <div class="cp-links">
+      <a id="cp-link-text" href="#">Text</a>
+      <a id="cp-link-mind" href="#">Mind</a>
+      <a id="cp-link-studio" href="#">Studio</a>
+      <span id="cp-inner-life" class="cp-inner-life"></span>
+    </div>
+    <div id="cp-messages" class="cp-messages" aria-live="polite"></div>
+    <form id="cp-form" class="cp-form">
+      <button id="cp-voice" class="world-btn world-btn-quiet" type="button" aria-pressed="false" title="Toggle voice &amp; lip-sync">Voice</button>
+      <button id="cp-mic" class="world-btn world-btn-quiet" type="button" aria-pressed="false" title="Toggle microphone" hidden>Mic</button>
+      <input id="cp-input" class="cp-input" type="text" placeholder="Say something…" autocomplete="off">
+      <button id="cp-send" class="world-btn world-btn-primary" type="submit">Send</button>
+    </form>
+  </aside>
 
   <div id="lease-banner" class="lease-banner" role="status" aria-live="polite" hidden>
     <span>Spectating — another tab controls the walking avatar.</span>

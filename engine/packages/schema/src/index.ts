@@ -317,6 +317,21 @@ export type CameraZone = Static<typeof CameraZone>;
 export const ControlScheme = Type.Union([Type.Literal('cameraRelative'), Type.Literal('tank')]);
 export type ControlScheme = Static<typeof ControlScheme>;
 
+/** An addressable residential home inside a World (SPEC §40.1, §40.7). */
+export const SceneUnit = Type.Object({
+  id: Id,
+  label: Type.String({ minLength: 1, maxLength: 80 }),
+  floor: Type.Integer(),
+  bounds: Type.Object({ min: Vec3, max: Vec3 }, { additionalProperties: false }),
+  /** Safe arrival position for the user's walking avatar when entering this unit. */
+  arrival: Vec3,
+  /** Default resident spawn / home-anchor position inside the unit. */
+  spawn: Vec3,
+  /** Semantic anchors (`bed`, `window`, `desk`, `seat`, `door`, etc.) in world coordinates. */
+  anchors: Type.Record(Type.String({ minLength: 1, maxLength: 32 }), Vec3),
+}, { additionalProperties: false });
+export type SceneUnit = Static<typeof SceneUnit>;
+
 export const SceneFile = Type.Object({
   schemaVersion: Type.Literal(SCHEMA_VERSION),
   id: Id,
@@ -346,6 +361,8 @@ export const SceneFile = Type.Object({
   world: Type.Optional(SceneWorld),
   /** Time of day and weather. A scene without it has fixed light from its art profile. */
   environment: Type.Optional(SceneEnvironment),
+  /** Addressable residential units and semantic home anchors (SPEC §40.7). */
+  units: Type.Optional(Type.Array(SceneUnit)),
   entities: Type.Array(SceneEntity),
 }, { additionalProperties: false });
 export type SceneFile = Static<typeof SceneFile>;
@@ -442,6 +459,24 @@ export type AssetManifest = Static<typeof AssetManifest>;
 export const LocomotionMode = Type.Union([Type.Literal('idle'), Type.Literal('walk'), Type.Literal('run')]);
 export type LocomotionMode = Static<typeof LocomotionMode>;
 
+/** Live presentation state driven by host `presentation` commands (SPEC §4, §40.7). */
+export interface ActorPresentation {
+  /** Monotonic sequence incremented on every presentation change. */
+  seq: number;
+  expression?: { name: string; intensity: number; resetMs: number; seq: number };
+  expressionRaw?: Record<string, number>;
+  lookAt?: {
+    mode?: 'camera' | 'none';
+    target?: Vec3;
+    entity?: string;
+    anchor?: string;
+  };
+  bones?: Record<string, Vec3>;
+  materialColors?: Record<string, string>;
+  mouth?: number;
+  animation?: { url: string; loop: boolean; fadeIn: number; seq: number };
+}
+
 export interface ActorSnapshot {
   id: string;
   position: Vec3;
@@ -450,6 +485,17 @@ export interface ActorSnapshot {
   mode: LocomotionMode;
   grounded: boolean;
   avatar: string | null;
+  /** Optional display name for host-spawned residents (SPEC §40.7). */
+  name?: string;
+  /** Optional host-supplied VRM URL bypassing manifest pre-registration (SPEC §40.7). */
+  vrmUrl?: string;
+  /** Optional resident unit ID (SPEC §40.7). */
+  unitId?: string;
+  /** Optional capsule/eye metrics provided by host VRM inspection (SPEC §40.5). */
+  height?: number;
+  eyeHeight?: number;
+  /** Live §4 presentation channels for this actor (SPEC §40.7). */
+  presentation?: ActorPresentation;
   /** The latest one-shot motion, restarted whenever its tick changes. Presentation only. */
   gesture?: { name: string; tick: number };
 }
@@ -503,6 +549,7 @@ export interface Welcome {
     world?: { settings: SceneWorld; data: WorldFile; base: string };
     environment?: SceneEnvironment;
     lights?: SceneLight[];
+    units?: SceneUnit[];
   };
   /** The project's material library, for drawing structures and painted boxes. */
   materials: Record<string, SurfaceMaterial>;
@@ -852,6 +899,7 @@ export type CaptureResult = Static<typeof CaptureResult>;
 
 export const ViewToHost = Type.Union([
   Type.Object({ type: Type.Literal('input'), keys: Type.Array(InputKey, { maxItems: 5 }) }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal('view.state'), freecam: Type.Boolean() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('stats'), stats: ViewStats }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('save.request'), id: Type.String({ maxLength: 64 }) }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('load.request'), id: Type.String({ maxLength: 64 }), save: Type.Unknown() }, { additionalProperties: false }),

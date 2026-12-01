@@ -88,8 +88,15 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.get("/characters/{character_id}/sanctuary")
     @app.get("/characters/{character_id}/sanctuary/")
-    async def sanctuary(character_id: str):
-        require(character_id)
+    async def sanctuary(character_id: str, request: Request):
+        record = require(character_id)
+        # Desktop Pet (?desktop=1, SPEC §6.5) and explicit legacy capture view (?legacy=1)
+        # continue serving the VrmStage page; residents redirect to their World (SPEC §40.6).
+        if "desktop" not in request.query_params and "legacy" not in request.query_params:
+            wid = record.residence.world
+            worlds = getattr(app.state, "worlds", None)
+            if wid and (worlds is None or worlds.registry.get(wid) is not None):
+                return RedirectResponse(f"/worlds/{wid}/?resident={character_id}")
         return _html(DIST_DIR / "index.html")
 
     # The studio's Live2D body preview (SPEC §6.8): the Live2D room's runtime

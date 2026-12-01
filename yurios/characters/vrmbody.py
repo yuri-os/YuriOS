@@ -39,6 +39,162 @@ class VrmInfo:
     version: str                  # "0.x" (UniVRM's `VRM`) or "1.0" (`VRMC_vrm`)
     title: str                    # the model's own name, from its meta; may be ""
     size: int                     # bytes on disk
+    height: float | None = None      # total model height in metres (SPEC §40.5)
+    eye_height: float | None = None  # eye elevation above feet in metres (SPEC §40.5)
+
+
+def _node_world_y(nodes: list[object]) -> dict[int, float]:
+    """Compute approximate world-space Y for each glTF node from translation chains."""
+    count = len(nodes)
+    parents: dict[int, int] = {}
+    local_y: dict[int, float] = {}
+    for idx, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            continue
+        t = node.get("translation")
+        if isinstance(t, list) and len(t) >= 2 and isinstance(t[1], (int, float)):
+            local_y[idx] = float(t[1])
+        else:
+            m = node.get("matrix")
+            if isinstance(m, list) and len(m) == 16 and isinstance(m[13], (int, float)):
+                local_y[idx] = float(m[13])
+            else:
+                local_y[idx] = 0.0
+        children = node.get("children")
+        if isinstance(children, list):
+            for child in children:
+                if isinstance(child, int) and 0 <= child < count:
+                    parents[child] = idx
+
+    world_y: dict[int, float] = {}
+
+    def resolve(idx: int) -> float:
+        if idx in world_y:
+            return world_y[idx]
+        seen: set[int] = set()
+        cur = idx
+        total = 0.0
+        while cur not in seen:
+            seen.add(cur)
+            total += local_y.get(cur, 0.0)
+            parent = parents.get(cur)
+            if parent is None:
+                break
+            cur = parent
+        world_y[idx] = total
+        return total
+
+    for idx in range(count):
+        resolve(idx)
+    return world_y
+
+
+def _mesh_y_bounds(doc: dict[str, object]) -> tuple[float, float] | None:
+    """Read min/max Y across POSITION accessors without touching the binary chunk."""
+    meshes = doc.get("meshes")
+    accessors = doc.get("accessors")
+    if not isinstance(meshes, list) or not isinstance(accessors, list):
+        return None
+    min_y: float | None = None
+    max_y: float | None = None
+    for mesh in meshes:
+        if not isinstance(mesh, dict):
+            continue
+        primitives = mesh.get("primitives")
+        if not isinstance(primitives, list):
+            continue
+        for prim in primitives:
+            if not isinstance(prim, dict):
+                continue
+            attrs = prim.get("attributes")
+            if not isinstance(attrs, dict):
+                continue
+            pos_idx = attrs.get("POSITION")
+            if not isinstance(pos_idx, int) or not (0 <= pos_idx < len(accessors)):
+                continue
+            acc = accessors[pos_idx]
+            if not isinstance(acc, dict):
+                continue
+            lo = acc.get("min")
+            hi = acc.get("max")
+            if isinstance(lo, list) and len(lo) >= 2 and isinstance(lo[1], (int, float)):
+                val = float(lo[1])
+                min_y = val if min_y is None else min(min_y, val)
+            if isinstance(hi, list) and len(hi) >= 2 and isinstance(hi[1], (int, float)):
+                val = float(hi[1])
+                max_y = val if max_y is None else max(max_y, val)
+    if min_y is None or max_y is None or max_y <= min_y:
+        return None
+    return min_y, max_y
+
+
+def _humanoid_bones(ext: dict[str, object], version: str) -> dict[str, int]:
+    """Map VRM humanoid bone name -> glTF node index for VRM 0.x or 1.0."""
+    humanoid = ext.get("humanoid")
+    if not isinstance(humanoid, dict):
+        return {}
+    raw = humanoid.get("humanBones")
+    bones: dict[str, int] = {}
+    if version == "1.0" and isinstance(raw, dict):
+        for name, spec in raw.items():
+            if isinstance(name, str) and isinstance(spec, dict) and isinstance(spec.get("node"), int):
+                bones[name] = spec["node"]
+    elif isinstance(raw, list):
+        for entry in raw:
+            if isinstance(entry, dict) and isinstance(entry.get("bone"), str) and isinstance(entry.get("node"), int):
+                bones[entry["bone"]] = entry["node"]
+    return bones
+
+
+def _extract_metrics(doc: dict[str, object], ext: dict[str, object], version: str) -> tuple[float | None, float | None]:
+    """Extract `(height, eye_height)` in metres strictly from the glTF JSON chunk (SPEC §40.5)."""
+    nodes = doc.get("nodes")
+    world_y = _node_world_y(nodes) if isinstance(nodes, list) else {}
+    bones = _humanoid_bones(ext, version)
+    mesh_bounds = _mesh_y_bounds(doc)
+
+    foot_candidates = [
+        world_y[bones[name]]
+        for name in ("leftToes", "rightToes", "leftFoot", "rightFoot")
+        if name in bones and bones[name] in world_y
+    ]
+    foot_y = mesh_bounds[0] if mesh_bounds is not None else (min(foot_candidates) if foot_candidates else 0.0)
+
+    eye_y: float | None = None
+    eye_candidates = [
+        world_y[bones[name]]
+        for name in ("leftEye", "rightEye")
+        if name in bones and bones[name] in world_y
+    ]
+    if eye_candidates:
+        eye_y = sum(eye_candidates) / len(eye_candidates)
+    elif "head" in bones and bones["head"] in world_y:
+        offset_y = 0.08
+        fp = ext.get("firstPerson")
+        if isinstance(fp, dict):
+            off = fp.get("firstPersonBoneOffset")
+            if isinstance(off, dict) and isinstance(off.get("y"), (int, float)):
+                offset_y = float(off["y"])
+        eye_y = world_y[bones["head"]] + offset_y
+
+    eye_height: float | None = None
+    if eye_y is not None:
+        raw_eye = eye_y - foot_y
+        if 0.4 <= raw_eye <= 3.0:
+            eye_height = round(raw_eye, 3)
+
+    height: float | None = None
+    if mesh_bounds is not None:
+        raw_h = mesh_bounds[1] - mesh_bounds[0]
+        if 0.5 <= raw_h <= 3.5:
+            height = round(raw_h, 3)
+    elif eye_height is not None:
+        height = round(min(3.5, max(0.5, eye_height / 0.92)), 3)
+
+    if eye_height is None and height is not None:
+        eye_height = round(height * 0.92, 3)
+
+    return height, eye_height
 
 
 def inspect(stream: BinaryIO, size: int) -> VrmInfo:
@@ -61,11 +217,15 @@ def inspect(stream: BinaryIO, size: int) -> VrmInfo:
     extensions = doc.get("extensions") if isinstance(doc, dict) else None
     extensions = extensions if isinstance(extensions, dict) else {}
     if isinstance(extensions.get("VRMC_vrm"), dict):
-        meta = extensions["VRMC_vrm"].get("meta")
-        return VrmInfo("1.0", _text(meta, "name"), size)
+        ext = extensions["VRMC_vrm"]
+        meta = ext.get("meta")
+        height, eye_height = _extract_metrics(doc, ext, "1.0")
+        return VrmInfo("1.0", _text(meta, "name"), size, height=height, eye_height=eye_height)
     if isinstance(extensions.get("VRM"), dict):
-        meta = extensions["VRM"].get("meta")
-        return VrmInfo("0.x", _text(meta, "title"), size)
+        ext = extensions["VRM"]
+        meta = ext.get("meta")
+        height, eye_height = _extract_metrics(doc, ext, "0.x")
+        return VrmInfo("0.x", _text(meta, "title"), size, height=height, eye_height=eye_height)
     raise ValueError("that is a glTF model but not a VRM — export it as .vrm "
                      "(VRoid Studio, or UniVRM in Unity)")
 

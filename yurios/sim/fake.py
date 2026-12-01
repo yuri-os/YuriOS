@@ -40,8 +40,19 @@ class FakeWorld:
         self.tick = 0
         self.time_of_day = record.fixed_hour if record.clock_mode == "fixed" else 12.0
         self.weather = "clear"
-        self.units: list[str] = ["unit_1a", "unit_1b"]
+        self.units: list[str] = [
+            "unit-20a", "unit-20b", "unit-20c", "unit-20d",
+            "unit-21a", "unit-21b", "unit-21c", "unit-21d",
+        ]
         self.residents: list[str] = []
+        self.resident_meta: dict[str, dict[str, Any]] = {}
+        self.presentations: list[dict[str, Any]] = []
+        self.arrivals: list[dict[str, Any]] = []
+        self.focused_actor: str | None = None
+        self.active_views: int = 0
+        self.freecam: bool = False
+        self.user_unit: str | None = None
+        self.near: list[str] = []
         self.received: list[dict[str, Any]] = []
         self.started = False
         self.stopped = False
@@ -94,11 +105,33 @@ class FakeWorld:
             actor_id = str(message["actorId"])
             if actor_id not in self.residents:
                 self.residents.append(actor_id)
+            self.resident_meta[actor_id] = dict(message)
             self._emit({"type": "lifecycle", "kind": "body_ready", "actorId": actor_id})
         elif msg_type == "resident.remove":
             actor_id = str(message["actorId"])
             if actor_id in self.residents:
                 self.residents.remove(actor_id)
+            self.resident_meta.pop(actor_id, None)
+            if actor_id in self.near:
+                self.near.remove(actor_id)
+        elif msg_type == "presentation":
+            self.presentations.append(dict(message))
+        elif msg_type == "user.focus":
+            raw_actor = message.get("actorId")
+            self.focused_actor = str(raw_actor) if isinstance(raw_actor, str) else None
+        elif msg_type == "user.arrive":
+            self.arrivals.append(dict(message))
+            arrive_actor = message.get("actorId")
+            arrive_unit = message.get("unitId")
+            if isinstance(arrive_unit, str):
+                self.user_unit = arrive_unit
+            elif isinstance(arrive_actor, str) and arrive_actor in self.resident_meta:
+                raw_unit = self.resident_meta[arrive_actor].get("unitId")
+                self.user_unit = str(raw_unit) if isinstance(raw_unit, str) else None
+            if self.active_views > 0 and not self.freecam and isinstance(arrive_actor, str) and arrive_actor in self.residents:
+                if arrive_actor not in self.near:
+                    self.near.append(arrive_actor)
+                self._emit_user()
         elif msg_type == "save.now":
             self._write_autosave()
             self._emit({
@@ -106,6 +139,39 @@ class FakeWorld:
                 "kind": "saved",
                 "requestId": str(message["requestId"]),
             })
+
+    def set_user_state(
+        self,
+        *,
+        near: list[str] | None = None,
+        unit: str | None = None,
+        freecam: bool | None = None,
+        active_views: int | None = None,
+    ) -> None:
+        """Drive spatial presence directly in offline tests (SPEC §40.7)."""
+        if active_views is not None:
+            self.active_views = active_views
+        if freecam is not None:
+            self.freecam = freecam
+        if unit is not None:
+            self.user_unit = unit
+        if near is not None:
+            self.near = list(near)
+        self._emit_user()
+
+    def _emit_user(self) -> None:
+        effective_near = list(self.near) if (self.active_views > 0 and not self.freecam) else []
+        self._emit({
+            "type": "user",
+            "position": [0.0, 0.0, 0.0],
+            "unit": self.user_unit,
+            "near": effective_near,
+            "freecam": self.freecam,
+            "active_views": self.active_views,
+            "tick": self.tick,
+            "timeOfDay": self.time_of_day,
+            "weather": self.weather,
+        })
 
     async def save_now(self, *, timeout_s: float = 5.0) -> bool:
         del timeout_s

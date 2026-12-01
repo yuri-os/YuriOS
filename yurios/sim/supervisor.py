@@ -34,7 +34,7 @@ from yurios.kernel.hub import EventHub
 from .connector import HostConnector
 from .models import WorldJob, WorldRecord, WorldState, WorldStatus, new_world_id
 from .proxy import InputLeaseManager
-from .registry import PRESET_BY_ID, WorldRegistry, scaffold_world_project
+from .registry import PRESET_BY_ID, WorldRegistry, expand_tower_units, read_scene_units, scaffold_world_project
 
 log = logging.getLogger("sim.supervisor")
 
@@ -350,13 +350,69 @@ class WorldSupervisor:
         self._slots: dict[str, _WorldSlot] = {}
         self._jobs: dict[str, WorldJob] = {}
         self._job_tasks: set[asyncio.Task[None]] = set()
+        self._message_listeners: list[Callable[[str, dict[str, Any]], None]] = []
+        self._state_listeners: list[Callable[[str, WorldState], None]] = []
         self._sync_slots()
+
+    def add_message_listener(
+        self,
+        callback: Callable[[str, dict[str, Any]], None],
+    ) -> Callable[[], None]:
+        """Subscribe to raw ``host-v1`` engine->host messages across all worlds."""
+        self._message_listeners.append(callback)
+        return lambda: self._message_listeners.remove(callback) if callback in self._message_listeners else None
+
+    def add_state_listener(
+        self,
+        callback: Callable[[str, WorldState], None],
+    ) -> Callable[[], None]:
+        """Subscribe to world lifecycle state transitions (`STARTING`/`RUNNING`/`STOPPED`/`CRASHED`)."""
+        self._state_listeners.append(callback)
+        return lambda: self._state_listeners.remove(callback) if callback in self._state_listeners else None
+
+    async def send_to_world(self, world_id: str, message: dict[str, Any]) -> bool:
+        """Send one validated ``host-v1`` message to a running World (SPEC §40.4)."""
+        slot = self._slots.get(world_id)
+        if slot is None or slot.state != "RUNNING" or slot.runner is None:
+            return False
+        await slot.runner.send(message)
+        return True
+
+    def units_for_world(self, world_id: str) -> list[str]:
+        """Return known unit IDs for a world (live welcome list, else scene JSON)."""
+        slot = self._slots.get(world_id)
+        if slot is not None and slot.units:
+            return list(slot.units)
+        record = self.registry.get(world_id)
+        if record is None:
+            return []
+        project_dir = self.registry.project_dir(world_id)
+        return [str(u["id"]) for u in read_scene_units(project_dir, record.scene)]
+
+    def ensure_unit_capacity(self, world_id: str, min_units: int) -> list[str]:
+        """Auto-expand residential tower units when assigned residents exceed current capacity (SPEC §40.7)."""
+        record = self.registry.require(world_id)
+        project_dir = self.registry.project_dir(world_id)
+        node_bin = resolve_node_bin(self._configured_node_bin) or ""
+        units = expand_tower_units(
+            project_dir,
+            scene_id=record.scene,
+            min_units=min_units,
+            engine_dir=self.engine_dir,
+            node_bin=node_bin,
+        )
+        slot = self._slots.get(world_id)
+        if slot is not None and units:
+            slot.units = list(units)
+        return units
 
     def _sync_slots(self) -> None:
         for record in self.registry.list():
             if record.id not in self._slots:
-                self._slots[record.id] = _WorldSlot(record)
-                self._publish_world(self._slots[record.id])
+                slot = _WorldSlot(record)
+                slot.units = [str(u["id"]) for u in read_scene_units(self.registry.project_dir(record.id), record.scene)]
+                self._slots[record.id] = slot
+                self._publish_world(slot)
             else:
                 self._slots[record.id].record = record
 
@@ -365,6 +421,7 @@ class WorldSupervisor:
         slot = self._slots.get(world_id)
         if slot is None:
             slot = _WorldSlot(record)
+            slot.units = [str(u["id"]) for u in read_scene_units(self.registry.project_dir(record.id), record.scene)]
             self._slots[world_id] = slot
         else:
             slot.record = record
@@ -789,10 +846,20 @@ class WorldSupervisor:
             self._publish_world(slot)
         elif msg_type == "lifecycle":
             self.hub.publish("world_lifecycle", {"world_id": slot.record.id, **msg})
+        for listener in list(self._message_listeners):
+            try:
+                listener(slot.record.id, msg)
+            except Exception:
+                log.warning("world %s message listener error", slot.record.id, exc_info=True)
 
     def _publish_world(self, slot: _WorldSlot) -> None:
         payload = self.status(slot.record.id).to_dict()
         self.hub.publish("world", {"world": payload}, sticky=("world", slot.record.id))
+        for listener in list(self._state_listeners):
+            try:
+                listener(slot.record.id, slot.state)
+            except Exception:
+                log.warning("world %s state listener error", slot.record.id, exc_info=True)
 
     def _update_job(
         self,

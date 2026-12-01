@@ -289,6 +289,16 @@ export interface TowerSceneOptions {
   viewDistance?: number;
   storeys?: number;
   homeStorey?: number;
+  /** Number of multi-unit residential floors below the penthouse (SPEC §40.7). */
+  residentialFloors?: number;
+  /** Units per residential floor (2..6, default 4 when residentialFloors or minUnits is set). */
+  unitsPerFloor?: number;
+  /** Minimum addressable units; auto-expands residentialFloors when >8 residents exist (SPEC §40.7). */
+  minUnits?: number;
+  /** Starting storey for residential floors (default 20). */
+  firstResidentialStorey?: number;
+  /** Whether to include the built-in static companion NPC entity (default true for legacy scenes, false when YuriOS spawns residents dynamically). */
+  includeDefaultNpc?: boolean;
   playerAvatar?: string;
   companionAvatar?: string;
   /** Include architectural canopy, landscaped plaza planters and promenade bollards (default true). */
@@ -302,7 +312,7 @@ export interface BuiltTowerScene {
   profileId: string;
   materials: Record<string, Record<string, unknown>>;
   site: { x0: number; z0: number; groundY: number; reason: string };
-  counts: { boxes: number; walls: number; stairs: number; models: number; lights: number; liftStops: number };
+  counts: { boxes: number; walls: number; stairs: number; models: number; lights: number; liftStops: number; units: number };
   missingProps: string[];
 }
 
@@ -312,8 +322,13 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   const W = 32;
   const D = 24;
   const STOREY = 3.3;
-  const TOP = options.storeys ?? 34;
-  const HOME = options.homeStorey ?? Math.min(30, TOP - 4);
+  const unitsPerFloor = Math.max(2, Math.min(6, options.unitsPerFloor ?? 4));
+  const minResFloors = options.minUnits && options.minUnits > 0 ? Math.ceil(options.minUnits / unitsPerFloor) : 0;
+  const resFloors = Math.max(options.residentialFloors ?? 0, minResFloors);
+  const firstResFloor = options.firstResidentialStorey ?? 20;
+  const minHomeStorey = resFloors > 0 ? firstResFloor + resFloors + 2 : 30;
+  const HOME = options.homeStorey ?? Math.max(30, minHomeStorey);
+  const TOP = options.storeys ?? Math.max(34, HOME + 4);
   const SLAB = 0.3;
   const FACADE = 0.3;
 
@@ -407,11 +422,49 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   wall('facade-west', [0, D], [0, 0], BASE, PARAPET - BASE, OUT, INSIDE, [], FACADE);
   const southFrom = (u: number) => W - u;
   const homeBase = floorY(HOME) - SLAB;
-  wall('facade-south-lobby', [W, D], [0, D], BASE, homeBase - BASE, OUT, INSIDE, [
-    { id: 'lobby-glass-east', kind: 'window', offset: southFrom(29), width: 10, sill: 0.65, height: 5.4 },
-    { id: 'promenade-doors', kind: 'door', offset: southFrom(18), width: 4, height: 3.25 },
-    { id: 'lobby-glass-west', kind: 'window', offset: southFrom(13), width: 10, sill: 0.65, height: 5.4 },
-  ], FACADE);
+  const resStoreys: number[] = [];
+  for (let i = 0; i < resFloors; i++) resStoreys.push(firstResFloor + i);
+  if (resStoreys.length > 0) {
+    const resBase = floorY(firstResFloor) - SLAB;
+    const resTop = floorY(firstResFloor + resFloors) - SLAB;
+    wall('facade-south-lobby', [W, D], [0, D], BASE, resBase - BASE, OUT, INSIDE, [
+      { id: 'lobby-glass-east', kind: 'window', offset: southFrom(29), width: 10, sill: 0.65, height: 5.4 },
+      { id: 'promenade-doors', kind: 'door', offset: southFrom(18), width: 4, height: 3.25 },
+      { id: 'lobby-glass-west', kind: 'window', offset: southFrom(13), width: 10, sill: 0.65, height: 5.4 },
+    ], FACADE);
+    const spanW = W - 2 * IN;
+    const unitW = spanW / unitsPerFloor;
+    for (const rf of resStoreys) {
+      const rfBase = floorY(rf) - SLAB;
+      const winOpenings: Opening[] = [];
+      for (let uIdx = 0; uIdx < unitsPerFloor; uIdx++) {
+        const u0 = IN + uIdx * unitW;
+        const u1 = u0 + unitW;
+        const pad = 0.55;
+        const winW = Math.max(1.8, unitW - pad * 2);
+        const winRight = u1 - pad;
+        winOpenings.push({
+          id: `res-win-${rf}-${uIdx + 1}`,
+          kind: 'window',
+          offset: southFrom(winRight),
+          width: round(winW),
+          sill: round(SLAB + 0.55),
+          height: 2.15,
+        });
+        box(`res-glass-${rf}-${uIdx + 1}`, [u0 + pad, u1 - pad], [floorY(rf) + 0.5, floorY(rf) + 2.75], [D - IN - 0.04, D - IN], undefined, true);
+      }
+      wall(`facade-south-res-${rf}`, [W, D], [0, D], rfBase, STOREY, OUT, INSIDE, winOpenings, FACADE);
+    }
+    if (homeBase > resTop + 1e-6) {
+      wall('facade-south-mid', [W, D], [0, D], resTop, homeBase - resTop, OUT, INSIDE, [], FACADE);
+    }
+  } else {
+    wall('facade-south-lobby', [W, D], [0, D], BASE, homeBase - BASE, OUT, INSIDE, [
+      { id: 'lobby-glass-east', kind: 'window', offset: southFrom(29), width: 10, sill: 0.65, height: 5.4 },
+      { id: 'promenade-doors', kind: 'door', offset: southFrom(18), width: 4, height: 3.25 },
+      { id: 'lobby-glass-west', kind: 'window', offset: southFrom(13), width: 10, sill: 0.65, height: 5.4 },
+    ], FACADE);
+  }
   const homeTop = floorY(HOME + 2);
   wall('facade-south-home', [W, D], [0, D], homeBase, homeTop - homeBase, OUT, INSIDE, [
     { id: 'harbour-window', kind: 'window', offset: southFrom(23.6), width: 15.2, sill: SLAB, height: 6.1 },
@@ -520,7 +573,7 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   wall('stair-spine', [LANDING_WEST, spine], [LANDING_EAST, spine], BASE, ROOF + 1 - BASE, 'stairwell', 'stairwell', [], 0.2);
   if (Math.abs(LANDING_EAST - LANDING_WEST - FLIGHT) > 1e-6) throw new Error('The flights do not fit between the landings');
 
-  const stops = new Set([0, HOME, TOP]);
+  const stops = new Set([0, ...resStoreys, HOME, TOP]);
   const coreHeights: [number, number, number | null][] = [];
   {
     let y = BASE;
@@ -555,7 +608,10 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   box(`landing-${TOP}`, [LANDING_EAST, STAIR.east], [ROOF - 0.2, ROOF], [STAIR.north, STAIR.south], 'stair-concrete');
 
   // --- The lift
-  const LABELS = new Map([[0, 'G'], [HOME, String(HOME)], [TOP, 'R']]);
+  const LABELS = new Map<number, string>([[0, 'G']]);
+  for (const rf of resStoreys) LABELS.set(rf, String(rf));
+  LABELS.set(HOME, String(HOME));
+  LABELS.set(TOP, 'R');
   const CAR_HEIGHT = 2.5;
   const entities: Record<string, unknown>[] = [];
   const liftStops: Record<string, unknown>[] = [];
@@ -696,6 +752,146 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   await place({ id: 'arcade', prop: 'arcade-cabinet', fit: { height: 1.75 }, faces: 'south', at: [X(19.0), 0], against: 'north', y: H31 }, up);
   await place({ id: 'plant-upstairs', prop: 'monstera', fit: { height: 1.2 }, faces: 'south', at: [X(9.0), Z(14.1)], y: H31 }, up);
 
+  // --- Multi-unit residential floors (SPEC §40.7)
+  const units: Array<{
+    id: string;
+    label: string;
+    floor: number;
+    bounds: { min: [number, number, number]; max: [number, number, number] };
+    arrival: [number, number, number];
+    spawn: [number, number, number];
+    anchors: Record<string, [number, number, number]>;
+  }> = [];
+
+  if (resStoreys.length > 0) {
+    const spanW = W - 2 * IN;
+    const unitW = spanW / unitsPerFloor;
+    const unitLetters = 'abcdefghijklmnopqrstuvwxyz';
+    for (const rf of resStoreys) {
+      const y = floorY(rf);
+      const ceilY = y + STOREY - SLAB;
+      // Full-floor slab from corridor through all apartments.
+      box(`res-floor-${rf}`, [IN, W - IN], [y - SLAB, y], [STAIR.south, D - IN], 'polished-concrete');
+      // Corridor ceiling & north/west walls closing the hall beside the lift/stair core.
+      ceilings.push({
+        id: `res-corr-ceil-${rf}`,
+        points: plan([[IN, CORE_OUT], [W - IN, CORE_OUT], [W - IN, 6.0], [IN, 6.0]]),
+        y: round(ceilY),
+        material: 'dark-metal',
+        light: { color: '#cfe0ff', intensity: 0.7 },
+      });
+      wall(`res-corr-north-w-${rf}`, [IN, CORE_SOUTH], [1.925, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
+      wall(`res-corr-north-e-${rf}`, [W - IN, CORE_SOUTH], [9.9, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
+      box(`res-corr-neon-${rf}`, [1.9, W - 0.3], [ceilY - 0.05, ceilY - 0.02], [3.0, 3.04], theme.neonPrimary);
+
+      // North apartment partition wall along v = 6.075 with one 1.2m door into each unit.
+      const doorOpenings: Opening[] = [];
+      for (let uIdx = 0; uIdx < unitsPerFloor; uIdx++) {
+        const u0 = IN + uIdx * unitW;
+        const doorCenterU = u0 + unitW * 0.5;
+        doorOpenings.push({
+          id: `door-${rf}-${uIdx + 1}`,
+          kind: 'door',
+          offset: round(Math.max(0.2, doorCenterU - 0.6 - IN)),
+          width: 1.2,
+          height: 2.3,
+        });
+      }
+      wall(`res-north-${rf}`, [IN, 6.075], [W - IN, 6.075], y, STOREY - SLAB, INSIDE, INSIDE, doorOpenings);
+
+      // Demising walls between neighbouring units.
+      for (let uIdx = 1; uIdx < unitsPerFloor; uIdx++) {
+        const divU = IN + uIdx * unitW;
+        wall(`res-div-${rf}-${uIdx}`, [divU, 6.075], [divU, D - IN], y, STOREY - SLAB, INSIDE, INSIDE);
+      }
+
+      // Furnish each unit and record its semantic home anchors.
+      for (let uIdx = 0; uIdx < unitsPerFloor; uIdx++) {
+        const letter = unitLetters[uIdx] ?? String(uIdx + 1);
+        const unitId = `unit-${rf}${letter}`;
+        const label = `Apt ${rf}${letter.toUpperCase()}`;
+        const u0 = IN + uIdx * unitW + 0.08;
+        const u1 = IN + (uIdx + 1) * unitW - 0.08;
+        const v0 = 6.15;
+        const v1 = D - IN;
+        const midU = (u0 + u1) / 2;
+        const roomWalls: Walls = { west: X(u0), east: X(u1), north: Z(v0), south: Z(v1) };
+
+        ceilings.push({
+          id: `res-ceil-${unitId}`,
+          points: plan([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]),
+          y: round(ceilY),
+          material: 'dark-metal',
+          light: { color: theme.keyLightColor, intensity: 0.9 },
+        });
+        box(`res-cove-${unitId}`, [u0 + 0.1, u1 - 0.1], [ceilY - 0.05, ceilY - 0.02], [v1 - 0.08, v1 - 0.04], theme.neonPrimary);
+        box(`res-rug-${unitId}`, [midU - 1.5, midU + 1.5], [y, y + 0.01], [17.2, 20.4], 'rug-violet');
+
+        const uBed = await place(
+          { id: `${unitId}-bed`, prop: 'double-bed', fit: { long: 2.05 }, faces: 'east', at: [0, Z(9.8)], against: 'west', y },
+          roomWalls,
+        );
+        const uDesk = await place(
+          { id: `${unitId}-desk`, prop: 'computer-desk', fit: { height: 0.76 }, faces: 'west', at: [0, Z(12.2)], against: 'east', y },
+          roomWalls,
+        );
+        const uDeskFrontU = uDesk.x[0] - x0;
+        const uDeskV = middle(uDesk.z) - z0;
+        await place(
+          { id: `${unitId}-chair`, prop: 'gaming-chair', fit: { height: 1.24 }, faces: 'east', at: [X(uDeskFrontU - 0.52), Z(uDeskV)], y },
+          roomWalls,
+        );
+        const uCouch = await place(
+          { id: `${unitId}-couch`, prop: 'pink-couch-d315b5', fit: { width: 1.9 }, faces: 'south', at: [X(midU), Z(18.2)], y },
+          roomWalls,
+        );
+        await place(
+          { id: `${unitId}-table`, prop: 'coffee-table', fit: { long: 1.0 }, faces: 'south', at: [X(midU), Z(19.9)], y },
+          roomWalls,
+        );
+        await place(
+          { id: `${unitId}-lamp`, prop: 'floor-lamp', fit: { height: 1.7 }, faces: 'south', at: [X(u1 - 0.55), Z(18.2)], y },
+          roomWalls,
+        );
+        await place(
+          { id: `${unitId}-plant`, prop: 'monstera', fit: { height: 1.4 }, faces: 'south', at: [X(u0 + 0.65), Z(v1 - 0.75)], y },
+          roomWalls,
+        );
+        await place(
+          { id: `${unitId}-kitchen`, prop: 'kitchenette', fit: { width: 1.45 }, faces: 'west', at: [0, Z(7.5)], against: 'east', y },
+          roomWalls,
+        );
+
+        const doorAnchor: [number, number, number] = [round(X(midU)), round(y + 0.02), round(Z(v0 + 0.35))];
+        const arrivalPoint: [number, number, number] = [round(X(midU)), round(y + 0.02), round(Z(v0 + 1.6))];
+        const spawnPoint: [number, number, number] = [round(X(midU)), round(y + 0.02), round(Z(14.8))];
+        const windowAnchor: [number, number, number] = [round(X(midU)), round(y + 0.02), round(Z(v1 - 1.1))];
+        const bedAnchor: [number, number, number] = [round(middle(uBed.x) + 1.2), round(y + 0.02), round(middle(uBed.z))];
+        const deskAnchor: [number, number, number] = [round(X(uDeskFrontU - 0.6)), round(y + 0.02), round(Z(uDeskV))];
+        const seatAnchor: [number, number, number] = [round(middle(uCouch.x)), round(y + 0.02), round(middle(uCouch.z) + 0.9)];
+
+        units.push({
+          id: unitId,
+          label,
+          floor: rf,
+          bounds: {
+            min: [round(X(u0)), round(y), round(Z(v0))],
+            max: [round(X(u1)), round(ceilY), round(Z(v1))],
+          },
+          arrival: arrivalPoint,
+          spawn: spawnPoint,
+          anchors: {
+            door: doorAnchor,
+            bed: bedAnchor,
+            desk: deskAnchor,
+            seat: seatAnchor,
+            window: windowAnchor,
+          },
+        });
+      }
+    }
+  }
+
   // --- The roof, helipad markings and hologram
   box('roof', [IN, W - IN], [ROOF - SLAB, ROOF], [STAIR.south, D - IN], 'deck-metal');
   box('roof-west', [IN, 1.85], [ROOF - SLAB, ROOF], [IN, STAIR.south], 'deck-metal');
@@ -730,6 +926,11 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     light('roof-billboard', 16, ROOF + 4.5, 18.5, '#46d7ff', 6, 18),
   ];
 
+  const playerPos: [number, number, number] = units.length > 0
+    ? units[0]!.arrival
+    : [round(X(19.4)), round(H30 + 0.02), round(Z(21.6))];
+  const includeDefaultNpc = options.includeDefaultNpc ?? (units.length === 0);
+
   const scene = {
     schemaVersion: 1,
     id: options.sceneId,
@@ -744,9 +945,12 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     structures: { walls, ceilings, stairs },
     lifts: [{ id: 'tower-lift', halfExtents: [round((LIFT.east - LIFT.west) / 2), CAR_HEIGHT / 2, round((LIFT.south - LIFT.north) / 2)], speed: 8, stops: liftStops }],
     lights,
+    ...(units.length > 0 ? { units } : {}),
     entities: [
-      { id: 'player', components: { transform: { position: [round(X(19.4)), round(H30 + 0.02), round(Z(21.6))], yaw: 0 }, avatar: { asset: options.playerAvatar ?? 'vrm.victoria' } } },
-      { id: 'npc-darkness', components: { transform: { position: [round(X(16)), round(H31 + 0.02), round(Z(13.9))], yaw: 0 }, avatar: { asset: options.companionAvatar ?? 'vrm.darkness' } } },
+      { id: 'player', components: { transform: { position: playerPos, yaw: 0 }, avatar: { asset: options.playerAvatar ?? 'vrm.victoria' } } },
+      ...(includeDefaultNpc
+        ? [{ id: 'npc-darkness', components: { transform: { position: [round(X(16)), round(H31 + 0.02), round(Z(13.9))], yaw: 0 }, avatar: { asset: options.companionAvatar ?? 'vrm.darkness' } } }]
+        : []),
       ...entities,
     ],
   };
@@ -765,7 +969,7 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     profileId: theme.id,
     materials,
     site: { x0, z0, groundY: G, reason },
-    counts: { boxes: boxes.length, walls: walls.length, stairs: stairs.length, models: furnisher.models.length, lights: lights.length, liftStops: liftStops.length },
+    counts: { boxes: boxes.length, walls: walls.length, stairs: stairs.length, models: furnisher.models.length, lights: lights.length, liftStops: liftStops.length, units: units.length },
     missingProps: furnisher.missing,
   };
 }

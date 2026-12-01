@@ -9,6 +9,7 @@ import { WorldHost } from '@yuri3d/runtime';
 import { loadProject } from '@yuri3d/runtime/node';
 import { EngineToHost, HOST_PROTOCOL_VERSION, HostToEngine, validate, type EngineToHost as EngineMsg } from '@yuri3d/schema';
 import { startWorldServer, type WorldServer } from '@yuri3d/world-host';
+import { buildTowerScene } from '../../tools/tower-builder.ts';
 
 const ENGINE_ROOT = resolve(import.meta.dirname, '../..');
 const FIXTURE = resolve(ENGINE_ROOT, 'examples/m0-fixture');
@@ -213,4 +214,117 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     second.proc.kill('SIGTERM');
     expect(await exit2).toBe(0);
   }, 15_000);
+
+  it('builds a multi-unit house tower and auto-expands residential floors past 8 residents (SPEC §40.7)', async () => {
+    const base = await buildTowerScene({
+      projectDir: FIXTURE,
+      sceneId: 'test-house-8',
+      worldId: 'new-york',
+      theme: 'manhattan-dusk',
+      residentialFloors: 2,
+      unitsPerFloor: 4,
+      includeDefaultNpc: false,
+      leaveOutMissing: true,
+    });
+    expect(base.counts.units).toBe(8);
+    expect(base.counts.liftStops).toBe(5); // G, 20, 21, 30, R
+
+    const expanded = await buildTowerScene({
+      projectDir: FIXTURE,
+      sceneId: 'test-house-10',
+      worldId: 'new-york',
+      theme: 'manhattan-dusk',
+      residentialFloors: 2,
+      unitsPerFloor: 4,
+      minUnits: 10,
+      includeDefaultNpc: false,
+      leaveOutMissing: true,
+    });
+    expect(expanded.counts.units).toBe(12); // auto-expanded to 3 residential floors × 4
+    expect(expanded.counts.liftStops).toBe(6); // G, 20, 21, 22, 30, R
+    const units = expanded.scene['units'] as Array<{ id: string; anchors: Record<string, unknown>; arrival: number[]; spawn: number[] }>;
+    expect(units.length).toBe(12);
+    for (const unit of units) {
+      expect(unit.anchors['bed']).toBeDefined();
+      expect(unit.anchors['window']).toBeDefined();
+      expect(unit.anchors['desk']).toBeDefined();
+      expect(unit.anchors['seat']).toBeDefined();
+      expect(unit.anchors['door']).toBeDefined();
+      expect(unit.arrival.length).toBe(3);
+      expect(unit.spawn.length).toBe(3);
+    }
+  });
+
+  it('spawns dynamic residents with host vrmUrl, relays presentation, teleports user.arrive, and gates spatial presence by freecam (SPEC §40.7)', async () => {
+    const data = await loadProject(FIXTURE, 'house-tower');
+    const host = await WorldHost.create({ data, assetBase: '/worlds/ht/world/', personaBound: true });
+    hosts.push(host);
+    const bridge = createYuriOSHostBridge({ host, statusIntervalMs: 0 });
+    const received: EngineMsg[] = [];
+    const conn = bridge.attach((msg) => received.push(msg));
+
+    // Welcome lists all 8 house-tower units.
+    const welcome = received.find((m) => m.type === 'welcome');
+    expect(welcome?.type).toBe('welcome');
+    if (welcome?.type === 'welcome') expect(welcome.units.length).toBe(8);
+
+    // Spawn 3 dynamic residents in 3 different units with host-supplied VRM URLs.
+    for (const [id, unitId] of [['yuri', 'unit-20a'], ['adia', 'unit-20b'], ['mika', 'unit-21a']] as const) {
+      conn.receive({
+        type: 'resident.add',
+        actorId: id,
+        characterId: id,
+        name: id.toUpperCase(),
+        unitId,
+        vrmUrl: `/api/bodies/vrm/${id}.vrm`,
+        metrics: { height: 1.62, eyeHeight: 1.49 },
+      });
+    }
+    const snap1 = host.snapshot();
+    const yuri = snap1.actors.find((a) => a.id === 'yuri');
+    expect(yuri?.vrmUrl).toBe('/api/bodies/vrm/yuri.vrm');
+    expect(yuri?.unitId).toBe('unit-20a');
+    expect(yuri?.height).toBeCloseTo(1.62);
+
+    // Forward §4 presentation op and verify it surfaces on ActorSnapshot.
+    conn.receive({
+      type: 'presentation',
+      actorId: 'yuri',
+      op: 'expression',
+      params: { name: 'tender', intensity: 0.9, reset_ms: 4000 },
+    });
+    const snap2 = host.snapshot();
+    expect(snap2.actors.find((a) => a.id === 'yuri')?.presentation?.expression?.name).toBe('tender');
+
+    // Attach a non-freecam view and arrive at mika's unit (floor 21).
+    const view = host.attachView(() => undefined);
+    received.length = 0;
+    conn.receive({ type: 'user.arrive', actorId: 'mika' });
+    const afterArrive = [...received].reverse().find((m) => m.type === 'user');
+    expect(afterArrive?.type).toBe('user');
+    if (afterArrive?.type === 'user') {
+      expect(afterArrive.unit).toBe('unit-21a');
+      expect(afterArrive.near).toContain('mika');
+      expect(afterArrive.near).not.toContain('yuri');
+      expect(afterArrive.freecam).toBe(false);
+    }
+
+    // Switching the sole view into freecam immediately clears spatial presence.
+    received.length = 0;
+    view.receive({ type: 'view.state', freecam: true });
+    const inFreecam = [...received].reverse().find((m) => m.type === 'user');
+    expect(inFreecam?.type).toBe('user');
+    if (inFreecam?.type === 'user') {
+      expect(inFreecam.freecam).toBe(true);
+      expect(inFreecam.near).toEqual([]);
+    }
+
+    // Despawning a resident removes her actor cleanly.
+    conn.receive({ type: 'resident.remove', actorId: 'adia' });
+    expect(host.snapshot().actors.some((a) => a.id === 'adia')).toBe(false);
+
+    view.detach();
+    conn.detach();
+    bridge.dispose();
+  });
 });

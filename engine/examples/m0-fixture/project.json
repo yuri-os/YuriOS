@@ -21,7 +21,8 @@
     "hallstatt": "scenes/hallstatt.scene.json",
     "apartment": "scenes/apartment.scene.json",
     "highrise": "scenes/highrise.scene.json",
-    "new-york": "scenes/new-york.scene.json"
+    "new-york": "scenes/new-york.scene.json",
+    "house-tower": "scenes/house-tower.scene.json"
   },
   "content": {
     "village": "content/village.json",

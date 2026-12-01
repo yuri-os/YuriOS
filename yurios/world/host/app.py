@@ -33,6 +33,7 @@ from . import backups, bodies, brains, checkpoints, house, modules, pages, studi
 from . import debug as debug_routes
 from . import worlds as worlds_routes
 from .hosting import CharacterBusy, CharacterHost, _RuntimeDispatcher, _turn_away
+from .world_bridge import WorldBridge
 
 ENGINE_DIR = Path(__file__).resolve().parents[3] / "engine"
 
@@ -83,6 +84,9 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
         # a download's thread is a daemon and its .part file resumes next time;
         # this only stops it writing while the house goes down
         app.state.checkpoint_downloads.stop_all()
+        world_bridge = getattr(app.state, "world_bridge", None)
+        if world_bridge is not None:
+            await world_bridge.close()
         await worlds.stop_all()
         proxy_session = getattr(app.state, "world_proxy_session", None)
         if proxy_session is not None and not proxy_session.closed:
@@ -142,7 +146,9 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     # …and the local camera's checkpoints from Civitai (SPEC §11.5)
     checkpoints.register(app, host, require)
     modules.register(app, host, require)
-    worlds_routes.register(app, host, worlds, require)
+    world_bridge = WorldBridge(host, worlds, app.state.bodies)
+    app.state.world_bridge = world_bridge
+    worlds_routes.register(app, host, worlds, require, bridge=world_bridge)
     pages.register(app, host, require)
 
 

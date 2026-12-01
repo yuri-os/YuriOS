@@ -26,11 +26,13 @@ import {
   newerSaveMessage,
   parse,
   validate,
+  type ActorPresentation,
   type AssetEntry,
   type CaptureResult,
   type HostToView,
   type Inspection,
   type InputKey,
+  type SceneUnit,
   type SessionSnapshot,
   type StaticBox,
   type Vec3,
@@ -373,12 +375,65 @@ function sessionOf(sim: Simulation): SessionSnapshot | undefined {
   };
 }
 
-export function snapshotOf(sim: Simulation): WorldSnapshot {
+/** Host-managed resident metadata stored on a dynamic resident entity (SPEC §40.7). */
+export interface ResidentComponent {
+  characterId: string;
+  name: string;
+  unitId?: string;
+  vrmUrl?: string;
+  height?: number;
+  eyeHeight?: number;
+  driver: 'external' | 'schedule';
+}
+
+/** Input specification for spawning or updating a dynamic resident in a live WorldHost. */
+export interface ResidentSpec {
+  actorId: string;
+  characterId: string;
+  name: string;
+  unitId?: string;
+  vrmUrl?: string;
+  avatarAsset?: string;
+  height?: number;
+  eyeHeight?: number;
+  radius?: number;
+  position?: Vec3;
+  yaw?: number;
+  driver?: 'external' | 'schedule';
+}
+
+function clonePresentation(pres: ActorPresentation): ActorPresentation {
+  return {
+    seq: pres.seq,
+    ...(pres.expression ? { expression: { ...pres.expression } } : {}),
+    ...(pres.expressionRaw ? { expressionRaw: { ...pres.expressionRaw } } : {}),
+    ...(pres.lookAt ? {
+      lookAt: {
+        ...(pres.lookAt.mode !== undefined ? { mode: pres.lookAt.mode } : {}),
+        ...(pres.lookAt.target ? { target: [...pres.lookAt.target] as Vec3 } : {}),
+        ...(pres.lookAt.entity !== undefined ? { entity: pres.lookAt.entity } : {}),
+        ...(pres.lookAt.anchor !== undefined ? { anchor: pres.lookAt.anchor } : {}),
+      },
+    } : {}),
+    ...(pres.bones ? { bones: Object.fromEntries(Object.entries(pres.bones).map(([k, v]) => [k, [...v] as Vec3])) } : {}),
+    ...(pres.materialColors ? { materialColors: { ...pres.materialColors } } : {}),
+    ...(pres.mouth !== undefined ? { mouth: pres.mouth } : {}),
+    ...(pres.animation ? { animation: { ...pres.animation } } : {}),
+  };
+}
+
+export function snapshotOf(
+  sim: Simulation,
+  residents?: ReadonlyMap<string, ResidentComponent>,
+  presentations?: ReadonlyMap<string, ActorPresentation>,
+): WorldSnapshot {
   const actors = sim.world.query('transform', 'locomotion').map((id) => {
     const transform = sim.world.get<Transform>(id, 'transform')!;
     const locomotion = sim.world.get<Locomotion>(id, 'locomotion')!;
     const avatar = sim.world.get<Avatar>(id, 'avatar');
     const gesture = sim.world.get<Gesture>(id, 'gesture');
+    const resident = residents?.get(id);
+    const presentation = presentations?.get(id);
     return {
       id,
       position: transform.position,
@@ -387,6 +442,12 @@ export function snapshotOf(sim: Simulation): WorldSnapshot {
       mode: locomotion.mode,
       grounded: locomotion.grounded,
       avatar: avatar?.asset ?? null,
+      ...(resident?.name ? { name: resident.name } : {}),
+      ...(resident?.vrmUrl ? { vrmUrl: resident.vrmUrl } : {}),
+      ...(resident?.unitId ? { unitId: resident.unitId } : {}),
+      ...(resident?.height !== undefined ? { height: resident.height } : {}),
+      ...(resident?.eyeHeight !== undefined ? { eyeHeight: resident.eyeHeight } : {}),
+      ...(presentation ? { presentation: clonePresentation(presentation) } : {}),
       ...(gesture ? { gesture } : {}),
     };
   });
@@ -470,6 +531,10 @@ export class WorldHost {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastAdvance = 0;
   private readonly views = new Map<string, AttachedView>();
+  private readonly viewFreecam = new Map<string, boolean>();
+  private readonly viewChangeListeners = new Set<() => void>();
+  private readonly residents = new Map<string, ResidentComponent>();
+  private readonly presentations = new Map<string, ActorPresentation>();
   private readonly stats = new Map<string, ViewStats>();
   private readonly pendingCaptures = new Map<string, { resolve(result: CaptureOutcome): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>; viewId: string }>();
   private counter = 0;
@@ -568,9 +633,10 @@ export class WorldHost {
         ...(this.data.world && this.data.scene.world ? { world: { settings: this.data.scene.world, data: this.data.world.file, base: this.data.worldPath ?? '' } } : {}),
         ...(this.data.scene.environment ? { environment: this.data.scene.environment } : {}),
         ...(this.data.scene.lights?.length ? { lights: this.data.scene.lights } : {}),
+        ...(this.data.scene.units?.length ? { units: this.data.scene.units } : {}),
       },
       assets: this.data.manifest.assets,
-      snapshot: snapshotOf(this.sim),
+      snapshot: this.snapshot(),
       assetBase: this.assetBase,
       artProfiles: this.data.artProfiles,
       artProfile: this.data.artProfile,
@@ -597,6 +663,267 @@ export class WorldHost {
 
   get viewCount(): number {
     return this.views.size;
+  }
+
+  /** Number of attached views operating in walking-avatar mode (not freecam, SPEC §40.7). */
+  get nonFreecamViewCount(): number {
+    let count = 0;
+    for (const id of this.views.keys()) {
+      if (this.viewFreecam.get(id) !== true) count += 1;
+    }
+    return count;
+  }
+
+  /** True when at least one view is connected and every connected view is in freecam mode. */
+  get allViewsFreecam(): boolean {
+    return this.views.size > 0 && this.nonFreecamViewCount === 0;
+  }
+
+  /** Subscribe to view attach/detach/freecam changes. Returns an unsubscribe handle. */
+  onViewChange(listener: () => void): () => void {
+    this.viewChangeListeners.add(listener);
+    return () => this.viewChangeListeners.delete(listener);
+  }
+
+  private notifyViewChange(): void {
+    for (const listener of this.viewChangeListeners) listener();
+  }
+
+  /** Addressable residential units authored in the current scene (SPEC §40.7). */
+  get units(): readonly SceneUnit[] {
+    return this.data.scene.units ?? [];
+  }
+
+  /**
+   * Spawns or updates a dynamic resident actor in the running Rapier world and notifies
+   * attached views immediately (SPEC §40.7).
+   */
+  addResident(spec: ResidentSpec): { position: Vec3; unitId: string | null } {
+    const unit = spec.unitId ? this.units.find((u) => u.id === spec.unitId) : undefined;
+    const radius = spec.radius ?? DEFAULT_CAPSULE_RADIUS;
+    const height = spec.height ?? (spec.eyeHeight ? spec.eyeHeight * 1.08 : 1.6);
+    const defaultAsset = spec.avatarAsset
+      ?? this.data.manifest.assets.find((asset) => asset.kind === 'vrm')?.id
+      ?? null;
+
+    if (this.sim.world.has(spec.actorId)) {
+      const existingRes = this.residents.get(spec.actorId);
+      const updatedRes: ResidentComponent = {
+        characterId: spec.characterId,
+        name: spec.name,
+        ...(spec.unitId ? { unitId: spec.unitId } : {}),
+        ...(spec.vrmUrl ? { vrmUrl: spec.vrmUrl } : existingRes?.vrmUrl ? { vrmUrl: existingRes.vrmUrl } : {}),
+        ...(spec.height !== undefined ? { height: spec.height } : existingRes?.height !== undefined ? { height: existingRes.height } : {}),
+        ...(spec.eyeHeight !== undefined ? { eyeHeight: spec.eyeHeight } : existingRes?.eyeHeight !== undefined ? { eyeHeight: existingRes.eyeHeight } : {}),
+        driver: spec.driver ?? existingRes?.driver ?? 'external',
+      };
+      this.residents.set(spec.actorId, updatedRes);
+      const existingInteractable = this.sim.world.get<Interactable>(spec.actorId, 'interactable');
+      if (existingInteractable) {
+        existingInteractable.label = spec.name;
+      }
+      if (spec.position) {
+        this.teleportActor(spec.actorId, spec.position, spec.yaw);
+      } else if (unit && existingRes?.unitId !== spec.unitId) {
+        this.teleportActor(spec.actorId, unit.spawn, spec.yaw ?? 0);
+      } else if (this.views.size > 0) {
+        this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
+      }
+      const transform = this.sim.world.get<Transform>(spec.actorId, 'transform');
+      return {
+        position: transform ? [...transform.position] as Vec3 : [0, 0, 0],
+        unitId: updatedRes.unitId ?? null,
+      };
+    }
+
+    let pos: Vec3;
+    if (spec.position) {
+      pos = [...spec.position] as Vec3;
+    } else if (unit) {
+      pos = [...unit.spawn] as Vec3;
+    } else {
+      const ctrl = this.controlled ? this.sim.world.get<Transform>(this.controlled, 'transform') : undefined;
+      pos = ctrl ? [ctrl.position[0] + 1.5, ctrl.position[1], ctrl.position[2]] : [0, 0.02, 0];
+    }
+
+    const resident: ResidentComponent = {
+      characterId: spec.characterId,
+      name: spec.name,
+      ...(spec.unitId ? { unitId: spec.unitId } : {}),
+      ...(spec.vrmUrl ? { vrmUrl: spec.vrmUrl } : {}),
+      ...(spec.height !== undefined ? { height: spec.height } : {}),
+      ...(spec.eyeHeight !== undefined ? { eyeHeight: spec.eyeHeight } : {}),
+      driver: spec.driver ?? 'external',
+    };
+    const components: Record<string, unknown> = {
+      transform: { position: pos, yaw: spec.yaw ?? 0 } satisfies Transform,
+      locomotion: newLocomotion(),
+      actionQueue: { items: [] } satisfies ActionQueue,
+      conversation: null,
+      capsule: { radius, height } satisfies Capsule,
+      interactable: { label: spec.name, verbs: ['talk'], range: 2.8, uses: 0 } satisfies Interactable,
+      ...(defaultAsset ? { avatar: { asset: defaultAsset } satisfies Avatar } : {}),
+    };
+    this.sim.spawnFromData(spec.actorId, components);
+    this.residents.set(spec.actorId, resident);
+    this.sim.physics?.addCapsule(spec.actorId, pos, radius, height);
+    if (this.views.size > 0) {
+      this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
+    }
+    return { position: pos, unitId: resident.unitId ?? null };
+  }
+
+  /** Despawns a dynamic resident actor and removes its Rapier capsule (SPEC §40.7). */
+  removeResident(actorId: string): boolean {
+    if (!this.sim.world.has(actorId)) return false;
+    this.residents.delete(actorId);
+    this.presentations.delete(actorId);
+    this.sim.physics?.removeBody(actorId);
+    this.sim.world.despawn(actorId);
+    if (this.views.size > 0) {
+      this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
+    }
+    return true;
+  }
+
+  /** Teleports an actor (including the user's walking avatar for `user.arrive`) safely. */
+  teleportActor(actorId: string, position: Vec3, yaw?: number): boolean {
+    const transform = this.sim.world.get<Transform>(actorId, 'transform');
+    if (!transform) return false;
+    transform.position = [position[0], position[1], position[2]];
+    if (yaw !== undefined) transform.yaw = yaw;
+    const locomotion = this.sim.world.get<Locomotion>(actorId, 'locomotion');
+    if (locomotion) {
+      locomotion.speed = 0;
+      locomotion.mode = 'idle';
+      locomotion.input = [0, 0];
+      locomotion.path = [];
+    }
+    const queue = this.sim.world.get<ActionQueue>(actorId, 'actionQueue');
+    if (queue) queue.items = [];
+    const capsule = this.sim.world.get<Capsule>(actorId, 'capsule');
+    if (capsule && this.sim.physics) {
+      this.sim.physics.removeBody(actorId);
+      this.sim.physics.addCapsule(actorId, transform.position, capsule.radius, capsule.height);
+    }
+    if (actorId === this.controlled && yaw !== undefined) {
+      const ctrl = controlOf(this.sim.world);
+      if (ctrl) ctrl.lookYaw = yaw;
+    }
+    if (this.views.size > 0) {
+      this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
+    }
+    return true;
+  }
+
+  /** Applies a YuriOS §4 presentation op onto a resident actor and pushes to attached views. */
+  applyPresentation(actorId: string, op: string, params: Record<string, unknown> = {}): boolean {
+    if (!this.sim.world.has(actorId)) return false;
+    const existing = this.presentations.get(actorId);
+    const pres: ActorPresentation = existing ? clonePresentation(existing) : { seq: 0 };
+    pres.seq += 1;
+
+    switch (op) {
+      case 'expression': {
+        const name = typeof params['name'] === 'string' ? params['name'] : 'neutral';
+        const intensity = typeof params['intensity'] === 'number' ? Math.max(0, Math.min(1, params['intensity'])) : 1;
+        const resetMs = typeof params['reset_ms'] === 'number' ? Math.max(0, Math.round(params['reset_ms'])) : 3000;
+        pres.expression = { name, intensity, resetMs, seq: pres.seq };
+        break;
+      }
+      case 'expression_raw': {
+        const raw = params['values'];
+        if (raw && typeof raw === 'object') {
+          const next: Record<string, number> = { ...(pres.expressionRaw ?? {}) };
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            if (typeof v === 'number' && Number.isFinite(v)) next[k] = Math.max(0, Math.min(1, v));
+          }
+          pres.expressionRaw = next;
+        }
+        break;
+      }
+      case 'look_at': {
+        const next: NonNullable<ActorPresentation['lookAt']> = {};
+        if (params['mode'] === 'camera' || params['mode'] === 'none') next.mode = params['mode'];
+        if (typeof params['entity'] === 'string' && params['entity']) next.entity = params['entity'];
+        if (typeof params['anchor'] === 'string' && params['anchor']) next.anchor = params['anchor'];
+        const target = params['target'];
+        if (Array.isArray(target) && target.length === 3 && typeof target[0] === 'number' && typeof target[1] === 'number' && typeof target[2] === 'number') {
+          next.target = [target[0], target[1], target[2]];
+        } else if (target && typeof target === 'object') {
+          const tObj = target as Record<string, unknown>;
+          if (typeof tObj['x'] === 'number' && typeof tObj['y'] === 'number' && typeof tObj['z'] === 'number') {
+            next.target = [tObj['x'], tObj['y'], tObj['z']];
+          }
+        }
+        pres.lookAt = next;
+        break;
+      }
+      case 'bone': {
+        const name = typeof params['name'] === 'string' ? params['name'] : '';
+        const euler = params['euler'];
+        if (name && euler && typeof euler === 'object') {
+          const eObj = euler as Record<string, unknown>;
+          const x = typeof eObj['x'] === 'number' ? eObj['x'] : 0;
+          const y = typeof eObj['y'] === 'number' ? eObj['y'] : 0;
+          const z = typeof eObj['z'] === 'number' ? eObj['z'] : 0;
+          pres.bones = { ...(pres.bones ?? {}), [name]: [x, y, z] };
+        }
+        break;
+      }
+      case 'bone_reset': {
+        const name = typeof params['name'] === 'string' ? params['name'] : '';
+        if (!name) {
+          pres.bones = {};
+        } else if (pres.bones) {
+          const next = { ...pres.bones };
+          delete next[name];
+          pres.bones = next;
+        }
+        break;
+      }
+      case 'mouth': {
+        const value = typeof params['value'] === 'number' ? Math.max(0, Math.min(1, params['value'])) : 0;
+        pres.mouth = value;
+        break;
+      }
+      case 'material_color': {
+        const material = typeof params['material'] === 'string' ? params['material'] : '';
+        const color = typeof params['color'] === 'string' ? params['color'] : '';
+        if (material && color) {
+          pres.materialColors = { ...(pres.materialColors ?? {}), [material]: color };
+        }
+        break;
+      }
+      case 'animation': {
+        const url = typeof params['url'] === 'string' ? params['url'] : '';
+        if (url) {
+          pres.animation = {
+            url,
+            loop: params['loop'] !== false,
+            fadeIn: typeof params['fadeIn'] === 'number' ? Math.max(0, params['fadeIn']) : 0.3,
+            seq: pres.seq,
+          };
+        }
+        break;
+      }
+      case 'load_model': {
+        const url = typeof params['url'] === 'string' ? params['url'] : '';
+        const res = this.residents.get(actorId);
+        if (url && res) {
+          res.vrmUrl = url;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+
+    this.presentations.set(actorId, pres);
+    if (this.views.size > 0) {
+      this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
+    }
+    return true;
   }
 
   get droppedSteps(): number {
@@ -713,7 +1040,7 @@ export class WorldHost {
   }
 
   snapshot(): WorldSnapshot {
-    return snapshotOf(this.sim);
+    return snapshotOf(this.sim, this.residents, this.presentations);
   }
 
   /** The one path from held keys to movement, for browser keyboards and agents alike. */
@@ -728,7 +1055,9 @@ export class WorldHost {
     const id = `view-${++this.counter}`;
     const view: AttachedView = { id, send };
     this.views.set(id, view);
+    this.viewFreecam.set(id, false);
     send(this.welcome());
+    this.notifyViewChange();
     return {
       id,
       receive: (raw) => this.receiveFromView(id, raw),
@@ -788,13 +1117,13 @@ export class WorldHost {
     this.tickWork.push(performance.now() - started);
     if (this.tickWork.length > 1200) this.tickWork.shift();
     if (this.views.size > 0 && this.sim.tick % this.snapshotEvery === 0) {
-      this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+      this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
     }
   }
 
   /** Shows every view the current state, for a caller stepping a paused world. */
   publish(): void {
-    this.broadcast({ type: 'snapshot', snapshot: snapshotOf(this.sim) });
+    this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
   }
 
   private broadcast(message: HostToView): void {
@@ -803,6 +1132,7 @@ export class WorldHost {
 
   private detachView(id: string): void {
     this.views.delete(id);
+    this.viewFreecam.delete(id);
     this.stats.delete(id);
     for (const [captureId, pending] of this.pendingCaptures) {
       if (pending.viewId !== id) continue;
@@ -810,6 +1140,7 @@ export class WorldHost {
       this.pendingCaptures.delete(captureId);
       pending.reject(new Error('NO_VIEW: the view left before returning a capture'));
     }
+    this.notifyViewChange();
   }
 
   private receiveFromView(id: string, raw: unknown): void {
@@ -821,6 +1152,13 @@ export class WorldHost {
     }
     const message = result.value;
     if (message.type === 'input') this.applyKeys(message.keys);
+    else if (message.type === 'view.state') {
+      const prev = this.viewFreecam.get(id) === true;
+      if (prev !== message.freecam) {
+        this.viewFreecam.set(id, message.freecam);
+        this.notifyViewChange();
+      }
+    }
     else if (message.type === 'stats') this.stats.set(id, message.stats);
     else if (message.type === 'inspect.request' || message.type === 'inspect.control') {
       if (!this.inspectionEnabled) {

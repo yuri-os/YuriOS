@@ -1,18 +1,19 @@
 /// <reference types="vite/client" />
 import { watchKeyboard } from '@yuri3d/adapter-browser-input';
-import { VrmLibrary, outfitOptions, type VrmBody } from '@yuri3d/adapter-character-vrm';
+import { VrmLibrary, analyserLevelSource, outfitOptions, type VrmBody } from '@yuri3d/adapter-character-vrm';
 import { dressBody } from '@yuri3d/adapter-companion';
-import { FIRST_PERSON_ONLY_LAYER, THIRD_PERSON_ONLY_LAYER, ThreeStage, type PickVolume } from '@yuri3d/adapter-three';
+import { FIRST_PERSON_ONLY_LAYER, ProceduralCat, THIRD_PERSON_ONLY_LAYER, ThreeStage, perchesFromUnit, type PickVolume } from '@yuri3d/adapter-three';
 import { AutoQuality, WorldRenderer, type AdaptiveSnapshot, type GrassFootprint, type WorldFiles, type WorldQuality, type WorldQualityMode } from '@yuri3d/adapter-three/world';
 import { DEFAULT_LIFE_SIM_LIMITS, EyeFollower, FixedZoneRig, LifeSimRig, ThirdPersonRig, applyLookDelta, firstPersonPose, segmentHitsBox, type CameraBlocker } from '@yuri3d/camera';
-import { selectBodyTier, type BodyTier } from '@yuri3d/core';
+import { DEFAULT_TIER_THRESHOLDS, selectBodyTier, type AudioLevelSource, type BodyTier } from '@yuri3d/core';
 import { SnapshotBuffer, type SimulationLink } from '@yuri3d/runtime/view';
 import { DEFAULT_ART_PROFILE } from '@yuri3d/schema';
-import type { ActorSnapshot, ArtProfile, AssetEntry, CameraMode, EnvironmentState, HostToView, InputKey, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome, WorldChunk } from '@yuri3d/schema';
+import type { ActorPresentation, ActorSnapshot, ArtProfile, AssetEntry, CameraMode, EnvironmentState, HostToView, InputKey, SceneUnit, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome, WorldChunk } from '@yuri3d/schema';
 import * as THREE from 'three';
 import WorldWorker from './world-worker.ts?worker&inline';
 
-export type { CameraMode, EnvironmentState, HostToView, SimulationLink, ViewStats, ViewToHost, Welcome, WorldQuality, WorldQualityMode };
+export { analyserLevelSource };
+export type { AudioLevelSource, CameraMode, EnvironmentState, HostToView, SceneUnit, SimulationLink, ViewStats, ViewToHost, Welcome, WorldQuality, WorldQualityMode };
 
 const LOOK_SEND_MS = 33;
 const ORBIT_DRAG_RADIANS = 0.005;
@@ -129,6 +130,7 @@ export interface MountWorldViewOptions {
   profile?: string;
   onWelcome?: (welcome: Welcome) => void;
   onState?: (state: WorldViewState) => void;
+  onActorSelect?: (actorId: string) => void;
   onInputAttempt?: () => void;
   onError?: (message: string) => void;
   onClose?: () => void;
@@ -139,6 +141,7 @@ export interface WorldViewHandle {
   setFreeCam(enabled: boolean): void;
   setQuality(mode: WorldQualityMode): void;
   setInputEnabled(enabled: boolean): void;
+  setSpeakerAudioLevel(actorId: string, source: AudioLevelSource | null): void;
   focusControlled(immediately?: boolean): void;
   getState(): WorldViewState;
   dispose(): void;
@@ -180,8 +183,22 @@ async function fetchWorldFiles(assetBase: string, world: NonNullable<Welcome['sc
 interface ActorView {
   body: VrmBody | null;
   placeholder: THREE.Object3D;
+  gazeTarget: THREE.Object3D;
   height: number;
   key: string;
+}
+
+const LOW_TIER_THRESHOLDS = { fullDistance: 3, reducedDistance: 9 };
+
+function isConstrainedViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  const narrow = Math.min(window.innerWidth || 1280, window.innerHeight || 720) <= 768;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return narrow || coarse;
+}
+
+function yieldMainThread(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**
@@ -213,9 +230,12 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   resize();
 
   const actors = new Map<string, ActorView>();
+  const speakerAudio = new Map<string, AudioLevelSource | null>();
   const bodyLoadMs: Record<string, number> = {};
   const diagnostics = new Set<string>();
   const tierCounts: Record<BodyTier, number> = { full: 0, reduced: 0, distant: 0 };
+  let bodyLoadQueue: Promise<void> = Promise.resolve();
+  let apartmentCat: ProceduralCat | null = null;
   const frameTimes: number[] = [];
   const updateTimes: number[] = [];
   const renderTimes: number[] = [];
@@ -360,7 +380,8 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         }
         grassExclusions.push({ kind: 'poly', points, minX, maxX, minZ, maxZ, y: floor.y ?? 0 });
       }
-      const quality: WorldQuality = worldQualityMode === 'auto' ? 'high' : worldQualityMode;
+      const effectiveLow = worldQualityMode === 'low' || (worldQualityMode === 'auto' && isConstrainedViewport());
+      const quality: WorldQuality = worldQualityMode === 'auto' ? (effectiveLow ? 'low' : 'high') : worldQualityMode;
       const view = new WorldRenderer(stage.renderer, stage.scene, {
         files,
         quality,
@@ -377,9 +398,19 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       });
       worldView = view;
       if (worldQualityMode === 'auto') {
-        autoQuality = new AutoQuality();
+        autoQuality = new AutoQuality({ initialStep: effectiveLow ? 0 : 4 });
         adaptiveState = autoQuality.snapshot();
+        if (effectiveLow) {
+          stage.setLowQuality(true);
+          view.setDetailScale(0.7);
+        }
+      } else if (worldQualityMode === 'low') {
+        stage.setLowQuality(true);
+        view.setDetailScale(0.65);
+      } else {
+        stage.setLowQuality(false, artProfile);
       }
+      apartmentCat?.setLowQuality(effectiveLow);
       stage.setGroundProbe((origin, direction) => view.groundHit(origin, direction));
       emitState();
     } catch (error) {
@@ -416,32 +447,85 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     return { ...outfit, hide: [...new Set([...(outfit?.hide ?? []), ...off])] };
   };
 
+  const resolveActorUrl = (actor: ActorSnapshot): { url: string; footOffset?: number; height: number } | null => {
+    // Host-supplied VRM URL takes precedence without requiring manifest pre-registration (SPEC §40.7).
+    if (actor.vrmUrl) {
+      return { url: actor.vrmUrl, height: actor.height ?? 1.55 };
+    }
+    const asset = actor.avatar ? assets.get(actor.avatar) : undefined;
+    if (!asset || !welcome) return null;
+    return {
+      url: `${welcome.assetBase}${asset.uri}`,
+      ...(asset.character?.footOffset !== undefined ? { footOffset: asset.character.footOffset } : {}),
+      height: actor.height ?? asset.character?.height ?? 1.5,
+    };
+  };
+
   const bodyKey = (actor: ActorSnapshot) => {
     const asset = actor.avatar ? assets.get(actor.avatar) : undefined;
-    return JSON.stringify([asset?.uri, asset?.sha256, asset?.character, welcome?.scene.outfits?.[actor.id] ?? null, welcome?.scene.characters?.[actor.id] ?? null, idleUrl, clipOptions(), artProfile.id]);
+    return JSON.stringify([actor.vrmUrl ?? null, asset?.uri, asset?.sha256, asset?.character, welcome?.scene.outfits?.[actor.id] ?? null, welcome?.scene.characters?.[actor.id] ?? null, idleUrl, clipOptions(), artProfile.id]);
+  };
+
+  const removeActorView = (id: string) => {
+    const existing = actors.get(id);
+    if (!existing) return;
+    if (existing.body && existing.body === firstPersonBody) firstPersonBody = null;
+    existing.body?.dispose();
+    existing.placeholder.removeFromParent();
+    existing.gazeTarget.removeFromParent();
+    actors.delete(id);
+    delete bodyLoadMs[id];
   };
 
   const ensureActor = (actor: ActorSnapshot) => {
-    if (actors.has(actor.id) || !welcome) return;
-    const view: ActorView = { body: null, placeholder: stage.createPlaceholder(actor.id), height: 1.5, key: bodyKey(actor) };
+    if (!welcome) return;
+    const nextKey = bodyKey(actor);
+    const existing = actors.get(actor.id);
+    if (existing) {
+      if (existing.key === nextKey) return;
+      // Hot body swap (e.g. Studio changed her VRM): replace cleanly.
+      removeActorView(actor.id);
+    }
+    const actorGaze = new THREE.Object3D();
+    actorGaze.position.copy(gaze.position);
+    stage.scene.add(actorGaze);
+    const view: ActorView = {
+      body: null,
+      placeholder: stage.createPlaceholder(actor.id),
+      gazeTarget: actorGaze,
+      height: actor.height ?? 1.5,
+      key: nextKey,
+    };
     actors.set(actor.id, view);
-    const asset = actor.avatar ? assets.get(actor.avatar) : undefined;
-    if (!asset) {
+    const resolved = resolveActorUrl(actor);
+    if (!resolved) {
       diagnostics.add(`asset: ${actor.id} has no loadable avatar, showing a placeholder`);
       return;
     }
-    view.height = asset.character?.height ?? view.height;
+    view.height = resolved.height;
     const started = performance.now();
-    library.load({
-      url: `${welcome.assetBase}${asset.uri}`,
-      actorId: actor.id,
-      footOffset: asset.character?.footOffset,
-      idleClipUrl: idleUrl,
-      ...clipOptions(),
-      gazeTarget: gaze,
-      art: artProfile.characters,
-      ...outfitOptions(outfitOf(actor.id), outfitUrl, (line) => diagnostics.add(line)),
-    }).then(async (body) => {
+
+    // Stagger asynchronous VRM parse + GPU upload one resident at a time with main-thread
+    // yields so dynamically arriving residents never stall active views (SPEC §40.7).
+    const loadTask = async () => {
+      if (disposed || actors.get(actor.id) !== view) return;
+      await yieldMainThread();
+      if (disposed || actors.get(actor.id) !== view) return;
+      const body = await library.load({
+        url: resolved.url,
+        actorId: actor.id,
+        ...(resolved.footOffset !== undefined ? { footOffset: resolved.footOffset } : {}),
+        idleClipUrl: idleUrl,
+        ...clipOptions(),
+        gazeTarget: actorGaze,
+        art: artProfile.characters,
+        ...outfitOptions(outfitOf(actor.id), outfitUrl, (line) => diagnostics.add(line)),
+      });
+      if (disposed || actors.get(actor.id) !== view) {
+        body.dispose();
+        return;
+      }
+      await yieldMainThread();
       if (!disposed && actors.get(actor.id) === view) await stage.prepare(body.root);
       if (disposed || actors.get(actor.id) !== view) {
         body.dispose();
@@ -451,14 +535,37 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       for (const diagnostic of body.capabilities.diagnostics) diagnostics.add(diagnostic);
       const character = welcome?.scene.characters?.[actor.id];
       if (character) dressBody(body.vrm, character);
+      const audioSrc = speakerAudio.get(actor.id) ?? null;
+      if (audioSrc) body.setAudioLevelSource(audioSrc);
       view.body = body;
       view.placeholder.removeFromParent();
       stage.scene.add(body.root);
-    }).catch((error: unknown) => {
+      emitState();
+    };
+
+    bodyLoadQueue = bodyLoadQueue.then(loadTask).catch((error: unknown) => {
       const msg = `asset: ${actor.id} failed to load: ${String(error)}`;
       diagnostics.add(msg);
       options.onError?.(msg);
     });
+  };
+
+  const mountApartmentCat = (message: Welcome) => {
+    apartmentCat?.dispose();
+    apartmentCat = null;
+    const firstUnit = message.scene.units?.[0];
+    if (!firstUnit) return;
+    const { perches, floorY, windowTarget, lanePoint } = perchesFromUnit(firstUnit);
+    const low = worldQualityMode === 'low' || (worldQualityMode === 'auto' && isConstrainedViewport());
+    apartmentCat = new ProceduralCat({
+      perches,
+      floorY,
+      windowTarget,
+      lanePoint,
+      camera: stage.camera,
+      lowQuality: low,
+    });
+    stage.scene.add(apartmentCat.root);
   };
 
   link.onMessage((message) => {
@@ -494,6 +601,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         for (const [id, view] of previousActors) {
           view.body?.dispose();
           view.placeholder.removeFromParent();
+          view.gazeTarget.removeFromParent();
           delete bodyLoadMs[id];
         }
         {
@@ -509,6 +617,11 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
           for (const error of stage.setStructures(message.scene.structures, message.materials, urlOfAsset, reportStructure)) reportStructure(error);
           stage.setLights(message.scene.lights ?? []);
         }
+        mountApartmentCat(message);
+        if (worldQualityMode === 'low' || (worldQualityMode === 'auto' && isConstrainedViewport())) {
+          stage.setLowQuality(true);
+        }
+        link.send({ type: 'view.state', freecam });
         void setWorld(message);
         void stage.setModels(message.scene.models, (id) => {
           const asset = message.assets.find((candidate) => candidate.id === id);
@@ -550,7 +663,9 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   };
 
   const setCameraMode = (mode: CameraMode) => {
+    const wasFreecam = freecam;
     freecam = false;
+    if (wasFreecam) link.send({ type: 'view.state', freecam: false });
     command({ type: 'SetCamera', camera: mode });
     if (looksWithPointer(mode)) capturePointer();
     else if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -559,6 +674,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
 
   const setFreeCam = (enabled: boolean) => {
     freecam = enabled;
+    link.send({ type: 'view.state', freecam });
     if (freecam) {
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       focusControlled(true);
@@ -594,6 +710,9 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   const actOnPick = (x: number, y: number, queue: boolean, verbIndex?: number) => {
     const hit = stage.pick(x, y, pickVolumes());
     if (!hit || !controlled) return;
+    if (hit.id !== controlled && actors.has(hit.id)) {
+      options.onActorSelect?.(hit.id);
+    }
     const target = session?.interactables.find((item) => item.id === hit.id);
     if (target && target.id !== controlled && target.verbs.length > 0) {
       const verb = target.verbs[verbIndex ?? 0];
@@ -895,6 +1014,40 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
 
     const updateStart = performance.now();
     tierCounts.full = tierCounts.reduced = tierCounts.distant = 0;
+    const activeIds = new Set(sampled.map((a) => a.id));
+    for (const id of [...actors.keys()]) {
+      if (!activeIds.has(id)) removeActorView(id);
+    }
+
+    const resolveLookAtTarget = (actor: ActorSnapshot, view: ActorView, lookAt: NonNullable<ActorPresentation['lookAt']>): THREE.Object3D | null => {
+      if (lookAt.mode === 'none') return null;
+      if (lookAt.mode === 'camera') return gaze;
+      if (lookAt.entity) {
+        const other = sampled.find((candidate) => candidate.id === lookAt.entity);
+        if (other) {
+          const otherHeight = actors.get(other.id)?.height ?? 1.5;
+          view.gazeTarget.position.set(other.position[0], other.position[1] + otherHeight * 0.88, other.position[2]);
+          return view.gazeTarget;
+        }
+      }
+      if (lookAt.anchor && welcome?.scene.units) {
+        const unit = (actor.unitId ? welcome.scene.units.find((u) => u.id === actor.unitId) : welcome.scene.units[0]);
+        const anchorPos = unit?.anchors[lookAt.anchor];
+        if (anchorPos) {
+          view.gazeTarget.position.set(anchorPos[0], anchorPos[1] + 1.3, anchorPos[2]);
+          return view.gazeTarget;
+        }
+      }
+      if (lookAt.target) {
+        view.gazeTarget.position.set(lookAt.target[0], lookAt.target[1], lookAt.target[2]);
+        return view.gazeTarget;
+      }
+      return gaze;
+    };
+
+    const lowQualityActive = worldQualityMode === 'low' || adaptiveState?.tier === 'low';
+    const tierThresholds = lowQualityActive ? LOW_TIER_THRESHOLDS : DEFAULT_TIER_THRESHOLDS;
+
     for (const actor of sampled) {
       ensureActor(actor);
       const view = actors.get(actor.id)!;
@@ -904,12 +1057,38 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         continue;
       }
       const distance = focus ? Math.hypot(actor.position[0] - focus.position[0], actor.position[2] - focus.position[2]) : 0;
-      const tier = selectBodyTier({ controlled: actor.id === controlledId, visible, distance });
+      const tier = selectBodyTier({ controlled: actor.id === controlledId, visible, distance }, tierThresholds);
       tierCounts[tier] += 1;
       view.body.setTier(tier);
       view.body.root.visible = visible;
+      if (actor.presentation) {
+        view.body.applyPresentation(
+          actor.presentation,
+          (lookAt) => resolveLookAtTarget(actor, view, lookAt),
+          (animSpec) => {
+            const targetBody = view.body;
+            if (!targetBody) return;
+            void library.loadOverlayClip(targetBody, animSpec.url)
+              .then((clip) => {
+                if (!disposed && view.body === targetBody) {
+                  targetBody.playOverlayClip(clip, animSpec.loop, animSpec.fadeIn);
+                }
+              })
+              .catch((err: unknown) => {
+                diagnostics.add(`animation: failed to load ${animSpec.url}: ${String(err)}`);
+              });
+          },
+        );
+      }
       view.body.update(actor, dt);
     }
+
+    if (apartmentCat) {
+      const env = buffer.latest()?.environment;
+      apartmentCat.setRain(env?.weather === 'rain' ? 0.9 : env?.weather === 'overcast' ? 0.35 : 0);
+      apartmentCat.update(dt);
+    }
+
     const renderStart = performance.now();
     stage.render();
     updateTimes.push(renderStart - updateStart);
@@ -968,6 +1147,9 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     setQuality(mode: WorldQualityMode) {
       if (mode === worldQualityMode) return;
       worldQualityMode = mode;
+      const low = mode === 'low' || (mode === 'auto' && isConstrainedViewport());
+      stage.setLowQuality(low, artProfile);
+      apartmentCat?.setLowQuality(low);
       if (welcome) void setWorld(welcome, true);
       emitState();
     },
@@ -980,6 +1162,11 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       }
       sendKeys();
       emitState();
+    },
+    setSpeakerAudioLevel(actorId: string, source: AudioLevelSource | null) {
+      if (source) speakerAudio.set(actorId, source);
+      else speakerAudio.delete(actorId);
+      actors.get(actorId)?.body?.setAudioLevelSource(source);
     },
     focusControlled,
     getState: currentState,
@@ -1001,11 +1188,15 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       window.removeEventListener('blur', onBlur);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       worldView?.dispose();
+      apartmentCat?.dispose();
+      apartmentCat = null;
       for (const view of actors.values()) {
         view.body?.dispose();
         view.placeholder.removeFromParent();
+        view.gazeTarget.removeFromParent();
       }
       actors.clear();
+      speakerAudio.clear();
       stage.dispose();
       link.close();
     },

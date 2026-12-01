@@ -8,6 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BATCHED_LAYER, StaticBatches } from './static-batches.ts';
+export { ProceduralCat, perchesFromUnit, type CatPerch, type CatPoseName, type ProceduralCatOptions } from './cat.ts';
 
 export interface RenderInfo {
   drawCalls: number;
@@ -1120,9 +1121,9 @@ export class ThreeStage {
     return this.frustum.intersectsSphere(this.sphere);
   }
 
-  /** Scales the renderer's pixel ratio (0.75..1) for adaptive quality without resizing the canvas layout. */
+  /** Scales the renderer's pixel ratio (0.5..1) for adaptive/mobile quality without resizing layout. */
   setPixelRatioScale(scale: number): void {
-    const clamped = Math.max(0.75, Math.min(1, scale));
+    const clamped = Math.max(0.5, Math.min(1, scale));
     if (Math.abs(clamped - this.pixelRatioScale) < 0.01) return;
     this.pixelRatioScale = clamped;
     const ratio = Math.min(window.devicePixelRatio || 1, 2) * clamped;
@@ -1130,6 +1131,21 @@ export class ThreeStage {
     this.renderer.setSize(this.size.x, this.size.y, false);
     this.composer?.composer.setPixelRatio(ratio);
     this.composer?.composer.setSize(this.size.x, this.size.y);
+  }
+
+  /**
+   * Toggles the low/mobile quality preset (SPEC §40.7): drops bloom and shadow passes
+   * on constrained/mobile viewports while keeping full quality on desktop.
+   */
+  setLowQuality(low: boolean, artProfile?: ArtProfile): void {
+    if (low) {
+      this.applyBloom(null);
+      this.renderer.shadowMap.enabled = false;
+      this.setPixelRatioScale(0.75);
+    } else if (artProfile) {
+      this.applyArtProfile(artProfile);
+      this.setPixelRatioScale(1);
+    }
   }
 
   resize(width: number, height: number): void {

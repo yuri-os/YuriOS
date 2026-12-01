@@ -1,7 +1,7 @@
 import { VRM } from '@pixiv/three-vrm';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { boneRotation, mergePrimitives, stripRootTravel } from './index.ts';
+import { EXPRESSION_PALETTE, VrmBody, boneRotation, mergePrimitives, stripRootTravel } from './index.ts';
 
 describe('SDK update order', () => {
   // The spec relies on this order. If an SDK upgrade changes it, this must fail first.
@@ -90,5 +90,84 @@ describe('boneRotation', () => {
     const expected = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.5, 0.2, -0.1));
     expect(v0.angleTo(expected)).toBeLessThan(1e-6);
     expect(v1.angleTo(expected)).toBeGreaterThan(0.1);
+  });
+});
+
+describe('VrmBody §4 presentation extensions (SPEC §40.7)', () => {
+  function makeStubBody(): { body: VrmBody; values: Map<string, number>; head: THREE.Object3D; mat: THREE.MeshStandardMaterial } {
+    const scene = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff' });
+    mat.name = 'HairMat';
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), mat);
+    scene.add(mesh);
+    const head = new THREE.Object3D();
+    const values = new Map<string, number>([
+      ['happy', 0], ['sad', 0], ['angry', 0], ['surprised', 0], ['neutral', 0], ['relaxed', 0],
+      ['ee', 0], ['oh', 0], ['aa', 0], ['blink', 0],
+    ]);
+    const fakeVrm = {
+      meta: { metaVersion: '1' },
+      scene,
+      humanoid: {
+        getNormalizedBoneNode: (name: string) => (name === 'head' ? head : null),
+        normalizedRestPose: {},
+        update: () => undefined,
+      },
+      expressionManager: {
+        expressions: [...values.keys()].map((expressionName) => ({ expressionName })),
+        getValue: (k: string) => values.get(k) ?? 0,
+        setValue: (k: string, v: number) => { values.set(k, v); },
+        update: () => undefined,
+      },
+      lookAt: { target: undefined as THREE.Object3D | undefined, update: () => undefined },
+      nodeConstraintManager: { update: () => undefined },
+      springBoneManager: { joints: new Set(), reset: () => undefined },
+      update: () => undefined,
+    } as unknown as VRM;
+
+    const body = new VrmBody(
+      fakeVrm,
+      { idle: null, walk: null, run: null, interact: null },
+      { url: '/api/bodies/vrm/test.vrm', actorId: 'yuri' },
+      () => undefined,
+    );
+    return { body, values, head, mat };
+  }
+
+  it('realises the full §3.4 / §4 palette without touching aa or blink', () => {
+    for (const name of ['happy', 'sad', 'angry', 'surprised', 'neutral', 'relaxed', 'shy', 'thinking', 'playful', 'tender']) {
+      expect(EXPRESSION_PALETTE[name]).toBeDefined();
+    }
+    const { body, values } = makeStubBody();
+    body.setAudioLevelSource({ level: () => 0.8 });
+    body.setExpression('tender', 1.0, 0);
+    for (let i = 0; i < 40; i++) {
+      body.update({ position: [0, 0, 0], yaw: 0, speed: 0, mode: 'idle' }, 0.03);
+    }
+    expect(values.get('relaxed')).toBeCloseTo(0.6, 1);
+    expect(values.get('happy')).toBeCloseTo(0.25, 1);
+    expect(values.get('aa') ?? 0).toBeGreaterThan(0.5);
+    body.dispose();
+  });
+
+  it('applies bone overrides, material color tints, and scripted mouth via applyPresentation', () => {
+    const { body, values, head, mat } = makeStubBody();
+    body.applyPresentation({
+      seq: 1,
+      bones: { head: [15, 20, 0] },
+      materialColors: { HairMat: '#ff3366' },
+      mouth: 0.65,
+      expressionRaw: { ee: 0.4 },
+    });
+    body.update({ position: [0, 0, 0], yaw: 0, speed: 0, mode: 'idle' }, 0.1);
+    expect(head.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1);
+    expect(`#${mat.color.getHexString()}`).toBe('#ff3366');
+    expect(values.get('ee')).toBeCloseTo(0.4, 2);
+    expect(values.get('aa') ?? 0).toBeGreaterThan(0.4);
+
+    body.resetBoneOverride('head');
+    body.update({ position: [0, 0, 0], yaw: 0, speed: 0, mode: 'idle' }, 0.05);
+    expect(head.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0, 4);
+    body.dispose();
   });
 });

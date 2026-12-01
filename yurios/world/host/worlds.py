@@ -30,6 +30,7 @@ from yurios.sim import (
 )
 
 from .hosting import CharacterHost
+from .world_bridge import WorldBridge
 
 log = logging.getLogger("world.host.worlds")
 
@@ -70,12 +71,30 @@ def _residents_for_world(host: CharacterHost, world_id: str) -> list[dict[str, A
     return out
 
 
-def _enrich_world(host: CharacterHost, status_dict: dict[str, Any]) -> dict[str, Any]:
+def _enrich_world(
+    host: CharacterHost,
+    worlds: WorldSupervisor,
+    bridge: WorldBridge | None,
+    status_dict: dict[str, Any],
+) -> dict[str, Any]:
     wid = str(status_dict["id"])
     assigned = _residents_for_world(host, wid)
     status_dict["assigned_residents"] = assigned
     if not status_dict.get("residents"):
         status_dict["residents"] = [item["id"] for item in assigned]
+    units = list(status_dict.get("units") or []) or worlds.units_for_world(wid)
+    status_dict["units"] = units
+    occupied_units = {item["unit"] for item in assigned if item.get("unit")}
+    status_dict["free_units"] = [u for u in units if u not in occupied_units]
+    if bridge is not None:
+        active_ids, dormant_ids = bridge.active_and_dormant(wid)
+        status_dict["active_residents"] = active_ids
+        status_dict["dormant_residents"] = dormant_ids
+        status_dict["near_residents"] = bridge.near_residents(wid)
+    else:
+        status_dict["active_residents"] = [item["id"] for item in assigned]
+        status_dict["dormant_residents"] = []
+        status_dict["near_residents"] = []
     return status_dict
 
 
@@ -84,8 +103,13 @@ def register(
     host: CharacterHost,
     worlds: WorldSupervisor,
     require,
+    *,
+    bridge: WorldBridge | None = None,
 ) -> None:
     """Declare every `/api/worlds*`, `/worlds/{wid}/world/*`, and `/ws/worlds/{wid}/view` route."""
+
+    def _enrich(status_dict: dict[str, Any]) -> dict[str, Any]:
+        return _enrich_world(host, worlds, bridge, status_dict)
 
     def _require_world(wid: str):
         try:
@@ -108,7 +132,7 @@ def register(
 
     @app.get("/api/worlds")
     async def list_worlds():
-        items = [_enrich_world(host, st.to_dict()) for st in worlds.list_statuses()]
+        items = [_enrich(st.to_dict()) for st in worlds.list_statuses()]
         presets = [
             {
                 "id": p.id,
@@ -163,13 +187,13 @@ def register(
             except WorldCapacityError as exc:
                 return JSONResponse(
                     {
-                        "world": _enrich_world(host, worlds.status(record.id).to_dict()),
+                        "world": _enrich(worlds.status(record.id).to_dict()),
                         "warning": str(exc),
                     },
                     status_code=201,
                 )
         return JSONResponse(
-            {"world": _enrich_world(host, worlds.status(record.id).to_dict())},
+            {"world": _enrich(worlds.status(record.id).to_dict())},
             status_code=201,
         )
 
@@ -181,7 +205,7 @@ def register(
 
         async def stream():
             try:
-                snapshot = [_enrich_world(host, st.to_dict()) for st in worlds.list_statuses()]
+                snapshot = [_enrich(st.to_dict()) for st in worlds.list_statuses()]
                 yield "data: " + json.dumps(
                     {
                         "type": "hello",
@@ -193,7 +217,7 @@ def register(
                 while not q.empty():
                     item = q.get_nowait()
                     if item.get("type") == "world" and isinstance(item.get("world"), dict):
-                        item = {**item, "world": _enrich_world(host, dict(item["world"]))}
+                        item = {**item, "world": _enrich(dict(item["world"]))}
                     yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
                 idle = 0
                 while not (server and server.should_exit):
@@ -209,7 +233,7 @@ def register(
                         continue
                     idle = 0
                     if item.get("type") == "world" and isinstance(item.get("world"), dict):
-                        item = {**item, "world": _enrich_world(host, dict(item["world"]))}
+                        item = {**item, "world": _enrich(dict(item["world"]))}
                     yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
             finally:
                 worlds.hub.unsubscribe(q)
@@ -260,7 +284,7 @@ def register(
     @app.get("/api/worlds/{wid}")
     async def get_world(wid: str):
         _require_world(wid)
-        return {"world": _enrich_world(host, worlds.status(wid).to_dict())}
+        return {"world": _enrich(worlds.status(wid).to_dict())}
 
     @app.patch("/api/worlds/{wid}")
     async def patch_world(wid: str, request: Request):
@@ -298,10 +322,10 @@ def register(
         worlds.registry.upsert(record)
         worlds.hub.publish(
             "world",
-            {"world": _enrich_world(host, worlds.status(wid).to_dict())},
+            {"world": _enrich(worlds.status(wid).to_dict())},
             sticky=("world", wid),
         )
-        return {"world": _enrich_world(host, worlds.status(wid).to_dict())}
+        return {"world": _enrich(worlds.status(wid).to_dict())}
 
     @app.delete("/api/worlds/{wid}")
     async def delete_world(wid: str):
@@ -321,13 +345,13 @@ def register(
             st = worlds.start_world(wid)
         except WorldCapacityError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return JSONResponse({"world": _enrich_world(host, st.to_dict())}, status_code=202)
+        return JSONResponse({"world": _enrich(st.to_dict())}, status_code=202)
 
     @app.post("/api/worlds/{wid}/stop")
     async def stop_world(wid: str):
         _require_world(wid)
         st = await worlds.stop_world(wid)
-        return {"world": _enrich_world(host, st.to_dict())}
+        return {"world": _enrich(st.to_dict())}
 
     @app.post("/api/worlds/{wid}/restart")
     async def restart_world(wid: str):
@@ -336,15 +360,49 @@ def register(
             st = await worlds.restart_world(wid)
         except WorldCapacityError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return JSONResponse({"world": _enrich_world(host, st.to_dict())}, status_code=202)
+        return JSONResponse({"world": _enrich(st.to_dict())}, status_code=202)
+
+    @app.post("/api/worlds/{wid}/arrive")
+    async def arrive_in_world(wid: str, request: Request):
+        """Place the user's walking avatar at a resident's unit arrival spot (SPEC §40.7)."""
+        _require_world(wid)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        actor_id = str(body.get("actor_id") or "").strip() or None
+        unit_id = str(body.get("unit_id") or "").strip() or None
+        if not actor_id and not unit_id:
+            raise HTTPException(400, "actor_id or unit_id is required")
+        if bridge is None:
+            return {"ok": False, "detail": "world bridge unavailable"}
+        ok = await bridge.arrive(wid, actor_id=actor_id, unit_id=unit_id)
+        return {"ok": ok, "world_id": wid, "actor_id": actor_id, "unit_id": unit_id}
+
+    @app.post("/api/worlds/{wid}/focus")
+    async def focus_in_world(wid: str, request: Request):
+        """Focus a resident in the running World (SPEC §40.7)."""
+        _require_world(wid)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        raw = body.get("actor_id")
+        actor_id = str(raw).strip() if isinstance(raw, str) and raw.strip() else None
+        if bridge is None:
+            return {"ok": False}
+        ok = await bridge.focus(wid, actor_id)
+        return {"ok": ok, "world_id": wid, "actor_id": actor_id}
 
     @app.get("/api/worlds/{wid}/residents")
     async def get_world_residents(wid: str):
         _require_world(wid)
+        units = worlds.units_for_world(wid)
+        residents = _residents_for_world(host, wid)
+        occupied = {r["unit"] for r in residents if r.get("unit")}
         return {
             "world_id": wid,
-            "residents": _residents_for_world(host, wid),
-            "units": worlds.status(wid).units,
+            "residents": residents,
+            "units": units,
+            "free_units": [u for u in units if u not in occupied],
         }
 
     @app.put("/api/worlds/{wid}/residents")
@@ -363,17 +421,26 @@ def register(
             wanted[cid] = str(item.get("unit") or "").strip()
         for rec in host.registry.list():
             if rec.id in wanted:
-                rec.residence = ResidenceBinding(world=wid, unit=wanted[rec.id])
+                unit = wanted[rec.id]
+                if not unit and bridge is not None:
+                    unit = await asyncio.to_thread(bridge.assign_unit_for, wid, rec.id, "")
+                rec.residence = ResidenceBinding(world=wid, unit=unit)
                 host.registry.upsert(rec)
             elif rec.residence.world == wid:
                 rec.residence = ResidenceBinding()
                 host.registry.upsert(rec)
+        if bridge is not None:
+            await bridge.sync_world_residents(wid)
         worlds.hub.publish(
             "world",
-            {"world": _enrich_world(host, worlds.status(wid).to_dict())},
+            {"world": _enrich(worlds.status(wid).to_dict())},
             sticky=("world", wid),
         )
-        return {"world_id": wid, "residents": _residents_for_world(host, wid)}
+        return {
+            "world_id": wid,
+            "residents": _residents_for_world(host, wid),
+            "units": worlds.units_for_world(wid),
+        }
 
     @app.put("/api/characters/{character_id}/residence")
     async def set_character_residence(character_id: str, request: Request):
@@ -386,13 +453,17 @@ def register(
         prev_world = record.residence.world
         if world_id:
             _require_world(world_id)
+            if not unit and bridge is not None:
+                unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, "")
         record.residence = ResidenceBinding(world=world_id, unit=unit if world_id else "")
         host.registry.upsert(record)
         for affected in {prev_world, world_id}:
             if affected and worlds.registry.get(affected) is not None:
+                if bridge is not None:
+                    await bridge.sync_world_residents(affected)
                 worlds.hub.publish(
                     "world",
-                    {"world": _enrich_world(host, worlds.status(affected).to_dict())},
+                    {"world": _enrich(worlds.status(affected).to_dict())},
                     sticky=("world", affected),
                 )
         return {

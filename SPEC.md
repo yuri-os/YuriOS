@@ -809,6 +809,8 @@ Command shapes ride the envelope `{"type":"avatar", "op": …}`:
 {"type":"expression_raw", "values":{"blink":1.0}}
 {"type":"look_at",        "mode":"camera"|"none"}
 {"type":"look_at",        "target":{"x":0,"y":1.2,"z":-1}}
+{"type":"look_at",        "entity":"player"}                 // simulated world actor (§40.7)
+{"type":"look_at",        "anchor":"window"}                 // simulated unit anchor (§40.7)
 {"type":"bone",           "name":"rightUpperArm", "euler":{"x":0,"y":0,"z":-75}}
 {"type":"bone_reset",     "name":"rightUpperArm"}            // name optional
 {"type":"mouth",          "value":0.5}                       // manual override (§5)
@@ -1645,8 +1647,11 @@ keeps a socket of its own is sound.
   company. `user_absent` **MUST** fire when the last viewer leaves even if
   drains remain. Found live: adapters held `hub.subscribers` ≥ 1, so
   `user_absent` never posted and expensive hands stayed gated after the tab
-  closed; the debug page then did the same with one engineer tab. `/api/health`'s
-  `viewers` is this count. `GET /api/history` backfills the chat (§2.6).
+  closed; the debug page then did the same with one engineer tab. For a resident
+  in a simulated World (§40.7), the world page attaches with `presence=0` and
+  effective presence is `(non_world_viewers > 0) OR spatial_near`; `user_present`
+  and `user_absent` fire strictly on transitions of that combined boolean.
+  `/api/health`'s `viewers` is the non-world viewer count. `GET /api/history` backfills the chat (§2.6).
 - **`GET /api/worlds/events`** — the house-level world bus (§40.4): one `EventHub`
   publishing sticky `world` status snapshots and `world_job` progress over SSE so the
   switchboard and world pages never poll. Simulated worlds run as supervised loopback
@@ -4764,7 +4769,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.5 Data on disk, time, and saves
 
-*Status: planned (phases P1–P2).*
+*Status: implemented (phases P1–P2).*
 
 - **`DATA_DIR/worlds.json`** stores world records
   `{id, name, project, scene, clock_mode, lifecycle {enabled, autostart}, max_active_residents, budget, created_at}`,
@@ -4801,7 +4806,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.6 Switchboard "Worlds" section and pages
 
-*Status: implemented (phase P1; resident assignment UI in P2; edit mode in P5).*
+*Status: implemented (phases P1–P2; edit mode in P5).*
 
 - **Switchboard UI.** The board (`web/dashboard/`) gains a second `section.board` reusing
   `board-head` and the existing card classes. Each world card shows name, scene/preset, live state
@@ -4829,7 +4834,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.7 Residents, bodies, and spatial presence
 
-*Status: planned (phase P2).*
+*Status: implemented (phase P2; sanctuary deletion gated on human approval of side-by-side captures).*
 
 - **Default house tower.** `tools/tower-builder.ts` is extended to generate N residential floors
   × M units, each with a door, TRELLIS (MIT) + CC0 furnishings, semantic home anchors (`bed`,

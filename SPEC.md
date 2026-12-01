@@ -1665,7 +1665,11 @@ a frontend:
   breaks kept — a text is shown as it was written, so three lines are three bubbles, not one
   sentence; but a line that was *entirely* stripped markup — an asterisk or bracketed stage
   direction, a consumed `[[tool …]]` marker — leaves only its newlines behind, so the runner
-  **MUST** collapse a run of blank lines to one: the break she wrote survives, the hole does not)
+  **MUST** collapse a run of blank lines to one: the break she wrote survives, the hole does not; and one
+  break is *added* — a line that opens with one or more `*stage directions*` and then carries on
+  with speech **MUST** be shown with the speech on its own line, because the action frames the
+  words and rendered inline it reads as one italic clause running into them (the verbatim text is
+  untouched: this is the shown text))
   → verbatim persist → `message` commit
   + `turn_committed` signal. The runner **MUST** announce the wait as hers (§2.6): `typing {on:
   true}` on the bus when the stream starts, and `{on: false}` either at her first `draft` — the

@@ -20,6 +20,23 @@ from yurios.world.main import create_app                      # noqa: E402
 from yurios.world.turns import _text_of                       # noqa: E402
 
 
+def test_a_leading_stage_direction_gets_its_own_line():
+    """The shape a stage direction means (SPEC §10.5): an action that opens a
+    line and runs straight into speech reads as one italic clause, so the shown
+    text breaks after it. Her verbatim text keeps what she wrote."""
+    assert _text_of(["*She nods, already filing it away.* Less frequent, then."]) == (
+        "*She nods, already filing it away.*\nLess frequent, then.")
+    assert _text_of(["*A* *B* two actions, then speech"]) == "*A* *B*\ntwo actions, then speech"
+
+
+def test_the_break_does_not_touch_an_action_that_stands_alone():
+    """No speech after it, nothing to move — and an aside mid-sentence is not a
+    leading action either."""
+    assert _text_of(["*She nods.*"]) == "*She nods.*"
+    assert _text_of(["she said *quietly* that it was fine"]) == (
+        "she said *quietly* that it was fine")
+
+
 def make_brain(cfg, vault, chat, clock, controller):
     cfg = cfg.model_copy(update={
         "vault_dir": vault, "embed_dim": FakeEmbedder.dim,

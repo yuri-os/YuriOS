@@ -62,11 +62,29 @@ def _text_of(chunks: list[str]) -> str:
     Three or four of those in a row is the dead space she never wrote: the model
     put a beat there, not a hole. So a run of blank lines collapses to one,
     which is the paragraph break it meant and the only one markdown renders
-    anyway. Single breaks are untouched — three lines are still three bubbles."""
+    anyway. Single breaks are untouched — three lines are still three bubbles.
+
+     One break is *added*, deliberately. A stage direction that opens a line and
+     is followed by speech on the same line — `*She nods.* Less frequent.` — is
+     hard to read as two things: the action vanishes into the sentence it was
+     meant to frame, and the room renders one italic clause running straight into
+     her words. So it goes on its own line (`_ACTION_THEN_SPEECH`), which is what
+     the shape means. Her verbatim text is untouched: this is the *shown* text,
+     and the corpus keeps what the model actually wrote (§10.5)."""
     text = re.sub(r"[ \t]{2,}", " ", "".join(chunks))
     text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
+    text = _ACTION_THEN_SPEECH.sub(
+        lambda m: m.group(1).rstrip() + "\n" + m.group(2), text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
+
+#: A line that opens with one or more `*stage directions*` and carries on with
+#: speech on the same line. Group 1 is the run of actions (and the spaces after
+#: them), group 2 the speech; the shown text puts one newline between them. A
+#: line that is *only* an action does not match — there is no speech to move —
+#: and nothing mid-sentence does: this is anchored at the start of a line,
+#: because a leading action is the one that frames a reply.
+_ACTION_THEN_SPEECH = re.compile(r"^((?:\*[^*\n]+\*[ \t]*)+)(\S.*)$", re.M)
 
 #: Sentence enders and the line break. Cadence only — this decides when the room
 #: gets a repaint, never what it shows — so `Dr.` flushing early costs one event

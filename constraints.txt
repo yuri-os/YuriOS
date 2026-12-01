@@ -239,7 +239,7 @@ language-tags==1.3.2
     # via csvw
 litellm==1.108.3
     # via yurios (pyproject.toml)
-llama-cpp-python==0.3.36
+llama-cpp-python==0.3.38
     # via yurios (pyproject.toml)
 loguru==0.7.3
     # via kokoro

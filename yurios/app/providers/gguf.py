@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -212,7 +213,7 @@ def _probe_model(path: Path, requested: _Options) -> _Options:
     for candidate in _candidate_options(requested):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            failures.append(f"preflight budget exhausted after {_PROBE_TIMEOUT_SECONDS} seconds")
+            failures.append(("preflight", f"budget exhausted after {_PROBE_TIMEOUT_SECONDS} seconds"))
             break
         ok, detail = _probe_options(path, candidate, timeout=remaining)
         if ok:
@@ -221,8 +222,82 @@ def _probe_model(path: Path, requested: _Options) -> _Options:
                             path.name, _describe_options(requested),
                             _describe_options(candidate))
             return candidate
-        failures.append(f"{_describe_options(candidate)} — {detail}")
-    raise RuntimeError("GGUF failed every llama.cpp preflight: " + "; ".join(failures))
+        failures.append((_describe_options(candidate), detail))
+    raise RuntimeError("GGUF failed every llama.cpp preflight: " + _failure_summary(failures))
+
+
+#: What llama.cpp says about a file written by a newer converter than itself:
+#: an architecture it has never heard of, or one whose tensors have since been
+#: renamed or fused (YuriCore's `attn_qkv_gate` / `ssm_beta_alpha` under 0.3.36).
+_TOO_OLD = re.compile(r"unknown model architecture|tensor '[^']+' not found"
+                      r"|wrong number of tensors", re.I)
+
+
+def _failure_summary(failures: list[tuple[str, str]]) -> str:
+    """Every option tried and why it failed — once, when the why is the same.
+
+    A file this llama.cpp cannot read fails identically at every context size
+    and offload, and four copies of one reason pushed the reason itself past
+    the 300 characters a boot line keeps."""
+    if not failures:
+        return "no option was tried"
+    reasons = {detail for _, detail in failures}
+    if len(reasons) == 1:
+        (detail,) = reasons
+        hint = ""
+        if _TOO_OLD.search(detail):
+            hint = (f" — the installed llama-cpp-python ({_llama_version()}) is likely "
+                    f"older than this GGUF; upgrading it is the fix")
+        tried = "; ".join(name for name, _ in failures)
+        return f"{detail}{hint} (tried {tried})"
+    return "; ".join(f"{name} — {detail}" for name, detail in failures)
+
+
+def _llama_version() -> str:
+    try:
+        from importlib.metadata import version
+        return version("llama-cpp-python")
+    except Exception:  # noqa: BLE001 — a hint, never a failure of its own
+        return "unknown version"
+
+
+#: The child's llama.cpp log callback, kept alive for as long as llama.cpp
+#: may call it (a collected ctypes callback is a crash, not an exception).
+_error_hook: list = []
+
+
+def _collect_llama_errors() -> list[str]:
+    """llama.cpp's own ERROR lines, from here on, into the returned list.
+
+    `verbose=False` sends them to /dev/null, so a load that failed said only
+    "Failed to load model from file" — the Python wrapper's line. On 1 Dec 2026
+    that hid the one fact that mattered: `check_tensor_dims: tensor
+    'blk.0.ssm_beta.weight' not found`, i.e. this llama.cpp predates the file.
+    """
+    import ctypes
+
+    try:
+        import torch  # noqa: F401 — before llama_cpp, as in _load_llama
+    except Exception:
+        pass
+    import llama_cpp
+    import llama_cpp._logger  # noqa: F401 — installs its own hook on import; ours replaces it
+
+    errors: list[str] = []
+    last = [0]
+
+    @llama_cpp.llama_log_callback
+    def hook(level: int, text: bytes, user_data) -> None:
+        if level != 5:                       # 5 continues the previous line
+            last[0] = level
+        # GGML_LOG_LEVEL_ERROR is 4 in today's ggml (NONE, DEBUG, INFO, WARN,
+        # ERROR, CONT) — not the 3 llama_cpp/_logger.py's stale comment says
+        if last[0] == 4:
+            errors.append(text.decode("utf-8", errors="replace").strip())
+
+    _error_hook.append(hook)
+    llama_cpp.llama_log_set(hook, ctypes.c_void_p(0))
+    return errors
 
 
 def _probe_main(argv: list[str]) -> int:
@@ -232,7 +307,18 @@ def _probe_main(argv: list[str]) -> int:
         return 2
     options = _Options(context_length=int(argv[2]), gpu_layers=int(argv[3]),
                        threads=int(argv[4]), flash_attn=argv[5] == "1")
-    _load_llama(Path(argv[1]), options)
+    try:
+        errors = _collect_llama_errors()
+    except Exception:  # noqa: BLE001 — a diagnostic, never a reason to fail the probe
+        errors = []
+    try:
+        _load_llama(Path(argv[1]), options)
+    except Exception:
+        traceback.print_exc()
+        cause = next((line for line in errors if line), "")
+        if cause:                            # the parent reads the last line
+            print(f"llama.cpp: {cause}", file=sys.stderr, flush=True)
+        return 1
     return 0
 
 
@@ -663,7 +749,10 @@ class ModelNotReady(RuntimeError):
 #: before the log hears about it (once per 10%, not once a second per character).
 _WATCH_SECONDS = 1.0
 _LOG_STEP = 0.10
-#: How long a failed fetch rests before the next caller starts it again.
+#: How long a failed download rests before the next caller starts it again.
+#: A file that downloaded and then failed to *load* is not retried at all:
+#: the same file under the same llama.cpp fails the same way, and each try is
+#: minutes of sacrificial loads. It waits for a restart or a different pick.
 _RETRY_SECONDS = 60.0
 #: How long a transfer runs before its speed and time left are worth saying.
 _SETTLE_SECONDS = 10.0
@@ -707,6 +796,7 @@ class Fetch:
         self.rate = 0.0                      # bytes/s, smoothed
         self.since = 0.0                     # when the bytes began to move
         self.first_load = False              # the one-time preflight runs on this load
+        self.retryable = True                # False once it failed loading, not fetching
         self._logged = -1.0
         self._lock = threading.Lock()
         self._listeners: list = []
@@ -907,7 +997,8 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> F
     key = _fetch_key(model, cfg)
     with _fetches_lock:
         fetch = _fetches.get(key)
-        rested = (fetch is not None and fetch.state == FAILED and fetch.finished is not None
+        rested = (fetch is not None and fetch.state == FAILED and fetch.retryable
+                  and fetch.finished is not None
                   and time.monotonic() - fetch.finished >= _RETRY_SECONDS)
         fresh = fetch is None or rested
         if fresh:
@@ -938,14 +1029,16 @@ def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
         return _progress_bar(fetch)
 
     try:
-        path = resolve_model_file(model, cfg, on_download=on_download)
+        resolve_model_file(model, cfg, on_download=on_download)
         stop.set()
-        fetch.filename = path.name
+        # the name stays the hub's: the resolved path is a content-addressed
+        # blob (`bbd8f4db…`), which is what the boot line said on 1 Dec
         if fetch.total_bytes:
             fetch.progress(fetch.total_bytes)
         if warm:
             fetch.first_load = preflight_pending(model, cfg)
             fetch.move(CHECKING)
+            fetch.retryable = False          # from here a failure is the file's, not the wire's
             _load_model(model, cfg)
         fetch.move(READY)
     except Exception as e:  # noqa: BLE001 — told to every watcher, never raised
@@ -962,6 +1055,9 @@ def gate(model: str, cfg) -> None:
         return
     if fetch.active:
         raise ModelNotReady(f"her model isn't ready yet — {fetch.line()}")
+    if fetch.state == FAILED and not fetch.retryable:
+        raise ModelNotReady(f"her model failed to load ({fetch.error}) — not retried "
+                            f"until a restart or another model is picked")
     if fetch.state == FAILED:
         retry = ensure_downloaded(model, cfg)        # after its rest, a new attempt
         if retry is not None and retry.active:

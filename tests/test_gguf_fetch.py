@@ -54,7 +54,8 @@ class Hub:
             hub.half.set()
             assert hub.go.wait(5)
             partial.unlink()
-            out = tmp_path / FILE
+            # the hub hands back a content-addressed blob, as the real cache does
+            out = blobs / "bbd8f4db4d4e6d16e6abbf6d847eda0abf601516bec9a1257ebcf1be0aa68389"
             out.write_bytes(b"GGUF" + b"\0" * (SIZE - 4))
             return str(out)
 
@@ -94,6 +95,34 @@ def test_a_fetch_says_how_far_it_is_and_callers_are_told_not_kept(tmp_path, monk
     assert hub.downloads == 1
     assert loaded == [MODEL]                 # ready means loaded, not just on disk
     assert gguf.downloaded(MODEL, cfg)
+    # named as the hub names it, never as the blob it landed in (1 Dec: "bbd8f4db… ready")
+    assert fetch.snapshot()["filename"] == FILE and fetch.line() == f"{FILE} ready"
+
+
+def test_a_file_that_will_not_load_is_not_loaded_again_every_minute(tmp_path, monkeypatch):
+    """1 Dec 2026: YuriCore downloaded, then failed every preflight under a
+    llama.cpp too old for it. The 60 s rest is for a network that may come
+    back; the same file under the same llama.cpp fails the same way, and each
+    try is minutes of sacrificial loads."""
+    hub = Hub(tmp_path, monkeypatch)
+    hub.go.set()
+    loads = []
+
+    def load(model, cfg):
+        loads.append(model)
+        raise RuntimeError("GGUF failed every llama.cpp preflight: tensor 'x' not found")
+
+    monkeypatch.setattr(gguf, "_load_model", load)
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+
+    fetch = gguf.ensure_downloaded(MODEL, cfg)
+    _until(lambda: fetch.state == gguf.FAILED)
+    fetch.finished -= 10 * gguf._RETRY_SECONDS           # long past any rest
+    with pytest.raises(gguf.ModelNotReady, match="failed to load .*tensor 'x' not found"
+                                                  ".* not retried until a restart"):
+        gguf.get_model(MODEL, cfg)
+    assert gguf.ensure_downloaded(MODEL, cfg) is fetch
+    assert loads == [MODEL] and hub.downloads == 1
 
 
 def test_a_failed_fetch_says_why_and_is_tried_again_after_a_rest(tmp_path, monkeypatch):

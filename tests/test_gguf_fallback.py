@@ -1,6 +1,8 @@
 """The direct GGUF route used when the configured LM Studio server is down."""
 from __future__ import annotations
 
+import itertools
+
 import sys
 from dataclasses import replace
 from types import SimpleNamespace
@@ -177,6 +179,56 @@ def test_gguf_preflight_failure_is_an_exception_not_a_daemon_abort(tmp_path, mon
 
     with pytest.raises(RuntimeError, match="failed every llama.cpp preflight"):
         gguf._probe_model(path, gguf._Options(32768, 20, 0, True))
+
+
+def test_a_file_this_llama_cpp_cannot_read_says_why_once_and_names_the_fix(tmp_path, monkeypatch):
+    """1 Dec 2026: YuriCore failed four preflights with four copies of the
+    wrapper's "Failed to load model", cut off before the reason. One reason,
+    llama.cpp's own, said once — and an old llama-cpp-python named."""
+    path = _gguf_file(tmp_path / "model.gguf")
+    why = ("exit 1: llama.cpp: llama_model_load: error loading model: check_tensor_dims: "
+           "tensor 'blk.0.ssm_beta.weight' not found")
+    monkeypatch.setattr(gguf, "_probe_options", lambda *_a, **_k: (False, why))
+    monkeypatch.setattr(gguf, "_llama_version", lambda: "0.3.36")
+
+    with pytest.raises(RuntimeError) as raised:
+        gguf._probe_model(path, gguf._Options(32768, 20, 0, True))
+
+    message = str(raised.value)
+    assert message.count("ssm_beta.weight") == 1
+    assert message.index("not found") < 300            # survives the boot line's cut
+    assert "llama-cpp-python (0.3.36) is likely older than this GGUF" in message
+    assert "(tried 32768 ctx, 20 GPU layers" in message
+
+
+def test_different_preflight_failures_are_each_kept(tmp_path, monkeypatch):
+    path = _gguf_file(tmp_path / "model.gguf")
+    reasons = itertools.cycle(["SIGABRT: out of memory", "exit 1: something else"])
+    monkeypatch.setattr(gguf, "_probe_options", lambda *_a, **_k: (False, next(reasons)))
+
+    with pytest.raises(RuntimeError) as raised:
+        gguf._probe_model(path, gguf._Options(32768, 20, 0, True))
+
+    assert "out of memory" in str(raised.value) and "something else" in str(raised.value)
+    assert "likely older" not in str(raised.value)
+
+
+def test_the_probe_child_ends_on_llama_cpps_own_reason(monkeypatch, tmp_path, capsys):
+    """`verbose=False` sends llama.cpp's ERROR lines to /dev/null; the child
+    collects them and prints the first last, where the parent reads."""
+    errors: list[str] = []
+
+    def load(path, options):
+        errors.extend(["llama_model_load: error loading model: tensor 'x' not found",
+                       "llama_model_load_from_file_impl: failed to load model"])
+        raise ValueError(f"Failed to load model from file: {path}")
+
+    monkeypatch.setattr(gguf, "_collect_llama_errors", lambda: errors)
+    monkeypatch.setattr(gguf, "_load_llama", load)
+
+    assert gguf._probe_main(["--probe", str(tmp_path / "m.gguf"), "512", "0", "4", "1"]) == 1
+    last = capsys.readouterr().err.strip().splitlines()[-1]
+    assert last == "llama.cpp: llama_model_load: error loading model: tensor 'x' not found"
 
 
 def test_gguf_cache_entries_are_checked_before_llama_cpp_loads_them(tmp_path):

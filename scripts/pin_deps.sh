@@ -20,6 +20,14 @@
 # transitive updates. Then run `./scripts/smoke_install.sh` and the test suite, and
 # commit the two together — the file is a claim that this set works, and the claim
 # is only worth what was run against it.
+#
+#   ./scripts/pin_deps.sh                       re-resolve everything (takes every update)
+#   ./scripts/pin_deps.sh llama-cpp-python      move only the named packages (and what
+#                                               they force); every other pin stays put
+#
+# The second form exists because the first is a different change: on 1 Dec 2026 a
+# llama-cpp-python bump for one model file would have dragged 45 other packages
+# along, huggingface-hub across a major version among them.
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,6 +38,14 @@ command -v uv >/dev/null 2>&1 \
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+
+# Named packages: start from the current pins — uv takes an existing output file
+# as its preferences — and let only those packages move.
+UPGRADE=()
+if (($#)); then
+    cp "$OUT" "$TMP/full.txt"
+    for pkg in "$@"; do UPGRADE+=(--upgrade-package "$pkg"); done
+fi
 
 # --universal: one file for Linux, macOS and Windows, and for every Python in
 # requires-python — resolved with markers rather than to whatever this machine is.
@@ -50,7 +66,7 @@ trap 'rm -rf "$TMP"' EXIT
 printf '==> Resolving\n'
 uv pip compile --universal --quiet --prerelease disallow --python-version 3.11 \
     --extra test --extra llm --extra voice --extra forge-local \
-    -o "$TMP/full.txt" "$ROOT_DIR/pyproject.toml"
+    "${UPGRADE[@]}" -o "$TMP/full.txt" "$ROOT_DIR/pyproject.toml"
 
 # Torch is left OUT, and so is everything that exists only because torch is there.
 # pyproject says why at length: the default PyPI wheel is the CUDA one (4.5 GB), the

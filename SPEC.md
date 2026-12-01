@@ -555,10 +555,17 @@ gate waits on), under the picker's GGUF row, on the switchboard while it runs
 (`GET /api/models/gguf/downloads`), and in the log at each tenth. After the download, boot loads it
 once — the one-time preflight — so the line reads ready only when she can answer. A turn or tick that
 needs the model meanwhile **MUST** fail at once with that progress (`ModelNotReady`), not queue behind
-the transfer; the mind logs it as a wait, without a traceback. A failed fetch says why, rests
-60 s, and the next caller starts it again. On 1 Dec 2026 a restart onto
-`gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M` said she was ready, then pulled 5.8 GB inside her first mind
-tick with nothing on any page and nothing in the log.
+the transfer; the mind logs it as a wait, without a traceback. A failed download says why, rests
+60 s, and the next caller starts it again. A file that downloaded and then failed to load **MUST
+NOT** be retried until a restart or a different pick: the same file under the same llama.cpp fails
+the same way, and each try is minutes of sacrificial loads. Its failure **MUST** carry llama.cpp's
+own reason (not only the wrapper's "Failed to load model"), once rather than once per option tried,
+and **SHOULD** name an outdated llama-cpp-python when the reason is an unknown architecture or a
+missing tensor. The line names the file by its repository name, never by its cache blob. On 1 Dec
+2026 a restart onto `gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M` said she was ready, then pulled 5.8 GB
+inside her first mind tick with nothing on any page and nothing in the log; the same day the fetch
+that replaced it downloaded the file in view and then failed every preflight as `bbd8f4db…`, because
+llama-cpp-python 0.3.36 predates the fused `attn_qkv_gate` / `ssm_beta_alpha` tensors it carries.
 
 **A GGUF is read before it is run.** The direct GGUF route (`gguf/<repo>`, and the fallback an
 `lm_studio/` model takes while its server is away) loads whatever file the repository serves. In

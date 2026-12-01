@@ -229,6 +229,11 @@ The seams past this build are already shaped:
   needs `SEARCH_BACKEND`, which defaults off. This seam is where a shell would run, and it lives outside the Vault for
   exactly that reason.
 - **The temporal knowledge graph** behind `WorldModelStore`'s unchanged contract.
+- **The 3D world engine (`SPEC §40`)** — a supervised headless Node simulation (`engine/`,
+  managed by `yurios/sim/`) that replaces the static sanctuary room with shared multi-unit
+  worlds, spatial presence, embodied MCP intents, arbitrated character-to-character speech, and
+  live world authoring. See [`docs/world-engine.md`](world-engine.md) for the design and P0–P5
+  phase plan.
 
 New provider? Write one `ImageBackend` and register it (`forge/backends/__init__.py`). New medium?
 Write one `Channel` (`world/channels/base.py`). New model route? It's a LiteLLM prefix.

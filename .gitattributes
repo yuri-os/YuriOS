@@ -1,0 +1,5 @@
+engine/**/*.vrm !text !filter !merge !diff
+engine/**/*.vrma !text !filter !merge !diff
+engine/**/*.glb !text !filter !merge !diff
+engine/**/generated/**/*.png !text !filter !merge !diff
+engine/**/worlds/**/*.bin !text !filter !merge !diff

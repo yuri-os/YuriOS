@@ -4590,3 +4590,440 @@ kept, and the corpus learns which one that was.
   over — the prompt the kept reply answered, `chosen`, `rejected` — the conversational shape a
   DPO trainer reads; `raw` marks those turns `preferred: true|false`. A choice whose turn the
   log no longer holds is counted, not joined.
+
+---
+
+## §40 — Worlds: the simulated place she lives
+
+*Status: planned (phases P0–P5; see `docs/world-engine.md` for design detail, protocol fixtures,
+and exit evidence).*
+
+The sanctuary room (§6.1) puts each companion in one fixed, procedural room of her own with no
+position, no neighbours, and no place to walk to. This section specifies the 3D world engine and
+simulator that replaces that room: a supervised headless simulation imported from and owned inside
+YuriOS (`engine/`), where companions live as embodied residents — for instance, one companion per
+apartment in a shared house tower — perceive their surroundings, act through validated intents,
+and converse with the user and each other.
+
+Each subsection below states the phase (`P0`–`P5`) in which its normative requirements take effect.
+Existing sections amended by this work are not rewritten until their landing phase; §40.14 records
+every pending amendment so the rest of this specification stays authoritative over shipped code at
+every commit.
+
+### §40.1 Vocabulary
+
+*Status: planned (phase P0).*
+
+- **world project** — the authored files on disk describing a world (`project.json`, scenes,
+  art profiles, materials, world map chunks, and local assets).
+- **World** — one running simulation instance of a world project.
+- **resident** — a registered character placed in a World, backed by one actor body and bound by
+  her `residence` record.
+- **unit** — an addressable home inside a World (such as an apartment in the house tower), owning
+  a door, furnishings, and semantic home anchors (`bed`, `window`, `desk`, `seat`, `door`).
+
+Three existing names are distinct and **MUST NOT** be conflated:
+
+- `yurios/world` — the FastAPI host, character runtimes, routes, and MCP tool plumbing.
+- `vault/world/` — a character's present-tense belief store (`WorldModelStore`, §19) and authored
+  prose setting (`setting.md`, §2.5).
+- `yurios/sim` — the Python package that owns world records, Node process supervision, the
+  `host-v1` connector, the turn arbiter, and the in-process test fake.
+
+### §40.2 Ownership and boundaries
+
+*Status: planned (phase P0).*
+
+| Concern | Owner |
+|---|---|
+| Persona, SOUL, Vault, memory, mood, goals, LLM calls, token budget, TTS/STT, Guard | YuriOS |
+| Positions, reachability, physics, object state, world time and weather, rendering, what can be perceived | Engine |
+| What a character decides to attempt | YuriOS, emitted as a typed intent |
+| Whether an attempt succeeds | Engine, through normal command validation |
+
+Two boundary rules are invariant across every phase:
+
+- The engine **MUST NOT** import YuriOS, and YuriOS **MUST NOT** reach into simulation state
+  directly.
+- Only `engine/packages/adapters/host-yurios` (TypeScript) and `yurios/sim/connector.py` (Python)
+  **MAY** speak both sides of the boundary. With the host absent, every world **MUST** still run
+  on schedule or fake drivers.
+
+### §40.3 Repository layout and JS packaging
+
+*Status: planned (phase P0; view/editor library packages land in P1/P5).*
+
+- **`engine/`** holds a first-party snapshot of the TypeScript monorepo (`packages/`,
+  `apps/preview`, `tools/`, `tests/`, `templates/`, `examples/m0-fixture/`, `engine/docs/`, and
+  `engine/SPEC.md` with its §10 marked superseded by this §40). Provenance is recorded in
+  `PROVENANCE.md` ("provenance, not a dependency"; no `git subtree`, no runtime dependency on the
+  source repo). Package names remain `@yuri3d/*`.
+  - Transient directories (`node_modules`, `dist`, `artifacts`, `.yuri3d`, `test-results`,
+    `.playwright-mcp`, `.vitest`, `.git`) and non-runnable external Blender scripts
+    (`docs/yuri-recipe/`) **MUST NOT** be imported.
+  - The `new-york` scene, `manhattan-dusk` profile, and `worlds/new-york/` dataset **MUST** be
+    imported from the working tree, registered in `examples/m0-fixture/project.json`, credited in
+    `CREDITS.md`, and runnable via `(cd engine && npm run preview -- --scene new-york)`.
+  - **Licence-clean furniture:** All Hunyuan3D-2 generated furniture models (`prop.*/*.glb`, whose
+    community licence is invalid in the EU, UK, and South Korea) **MUST** be dropped before import
+    and **MUST NOT** be committed to this repository. The 21 apartment/highrise furnishings
+    **MUST** be regenerated with **Microsoft TRELLIS (MIT License)** via
+    `packages/adapters/generator-trellis` from the existing Apache-2.0 Qwen-Image `reference.*`
+    images, supplemented with curated **CC0 3D furniture packs** (Quaternius / Poly Haven /
+    Kenney). Stale asset revisions **MUST** be pruned, `assets/manifest.json` rebuilt via
+    `assets:import`, and scene layouts regenerated so `furnish.ts` recalculates placement bounds.
+  - **Git LFS** (`.gitattributes`, scoped to `engine/**`) **MUST** track `*.vrm`, `*.vrma`,
+    `*.glb`, `engine/**/generated/**/*.png`, and `engine/**/worlds/**/*.bin`.
+- **`yurios/sim/`** holds `registry.py`, `supervisor.py`, `connector.py`, `arbiter.py` (P4), and
+  `fake.py` (`FakeWorld`, speaking `host-v1` in-process so pytest never requires Node).
+- **`web/world/`** is a Vite entry mounting the engine view beside YuriOS's shared chrome
+  (`chat.js`, `voice.js`, `mind.js`, and the switchboard design system, §6.3).
+- **`engine/packages/view` and `engine/packages/editor`** (P1 / P5) extract an embeddable
+  `mountWorldView(container, link, opts)` (no dev bridge) and an edit-mode-only `@yuri3d/editor`
+  package from `apps/preview`. Both **MUST** build inside `engine/` as pre-bundled ESM library
+  outputs (Vite library mode) declaring `three`, `@pixiv/three-vrm`, and
+  `@pixiv/three-vrm-animation` as externalized `peerDependencies` and bundling internal
+  `@yuri3d/*` packages. `web/` keeps its own `package-lock.json`, consumes clean `file:`
+  dependencies with a single deduped `three@0.185.1`, and **MAY** alias `@yuri3d/{view,editor}`
+  to TypeScript source during `npm run dev`. Build order is always `engine` before `web`.
+
+### §40.4 Process topology and transport
+
+*Status: planned (phase P1).*
+
+- **Supervised world children.** `WorldSupervisor` (`yurios/sim/supervisor.py`) spawns one
+  headless Node process per running World:
+  `node engine/packages/world-host/src/cli.ts --project <dir> --scene <s> --library <lib> --save <autosave.json> --port 0`,
+  bound strictly to `127.0.0.1`.
+  - View and host tokens **MUST** be passed over a private pipe/stdin, never on the command line
+    or in inherited environment variables.
+  - The child prints one ready JSON line announcing its ephemeral port.
+  - World startup **MUST** be kicked off asynchronously and **MUST NOT** be awaited inside a host
+    lifecycle or HTTP route handler (the §2.4 / §7.2 non-blocking node rule).
+  - Unexpected exits restart with widening backoff and halt in a visible `CRASHED` state on a
+    crash loop (patterned on §10.6). Stopping or crashing a World **MUST NOT** stop any character
+    runtime.
+  - Concurrent running worlds **MUST** be bounded by `MAX_RUNNING_WORLDS` (default 2, configurable
+    up to 3 by default policy) to cap Node + Rapier + city memory.
+  - `WorldSupervisor` **MUST** resolve the Node ≥22.18 binary path explicitly (handling
+    non-interactive daemon environments where `nvm` is absent from `PATH`).
+  - `packages/world-host` gains: stdin/pipe token handoff, the `/host` WebSocket endpoint,
+    periodic atomic filesystem autosave plus flush-on-SIGTERM and `--save` load-on-boot,
+    `--library <dir>` read-only shared asset resolution, and a persona-bound mode flag that
+    disables `agent-bridge` and T/Y time-jumps while accepting `clock.sync`.
+- **Single origin to the browser (`:8768`).** Browsers **MUST** reach worlds exclusively through
+  YuriOS's origin and `OwnerAccessMiddleware` (§11.1).
+  - **World HTTP files (`/worlds/{wid}/world/*`)** **MUST** be proxied to the running Node
+    `world-host` so on-the-fly gzipped `chunks.bundle.json` (1 request instead of 841–1,598 per
+    city), `.bin`/`.json` gzip caching, and `--library` fallback remain in one place. When a World
+    is stopped, FastAPI serves only lightweight metadata (`project.json`/thumbnails) off disk with
+    path-escape validation.
+  - **View WebSocket (`/ws/worlds/{wid}/view`)** proxies to Node's `/view` (30 Hz snapshots,
+    `snapshotEvery: 2`). It **MUST** enforce:
+    - a bounded per-client send queue with snapshot coalescing (stale snapshots are dropped for
+      stalled/mobile/Tailscale views while `welcome` and control frames are preserved — never
+      blocking the shared event loop),
+    - a strict client→world frame size cap (256 KB; never `world-host`'s 64 MB capture ceiling),
+    - a **single-avatar input lease** across concurrent tabs viewing one World (the active/focused
+      tab controls the user's walking avatar; other tabs spectate without conflicting WASD/mouse
+      input).
+  - The host event-loop heartbeat test (`tests/test_host.py`) **MUST** stay green while the view
+    proxy streams. `WorldRenderer`'s module worker and Rapier WASM **MUST** run under
+    `yurios/world/raw_assets.py`'s existing CSP (`worker-src 'self' blob:`, `'wasm-unsafe-eval'`)
+    without loosening it.
+- **Host connector (`host-v1`).** YuriOS opens one WebSocket (`yurios/sim/connector.py`, using a
+  direct Python dependency such as `aiohttp` or explicitly declared `websockets`) to Node's
+  `/host` endpoint carrying versioned JSON `host-v1` messages. Schemas live in
+  `engine/packages/schema` and are exported as JSON contract fixtures validated by both vitest and
+  pytest.
+
+| Direction | Messages |
+|---|---|
+| Host → engine | `hello`, `clock.sync` (house clock and clock mode), `resident.add` / `resident.remove` (VRM URL + capsule metrics), `presentation` (maps every §4 `avatar` op; `look_at` adds `{entity}` and `{anchor}` targets), `intent {id, actor, kind: moveTo \| approach \| interact \| sayTo \| goHome \| stop}`, `speech {actor, active, text?, target?}` (simulation perception/earshot only — never audio RMS levels), `user.focus {actor}`, `user.arrive {unit \| actor}`, `save.now` |
+| Engine → host | `welcome`, `perception {actor, location {building, floor, unit, room}, nearby_actors, nearby_objects, actions, heard[]}` (play observations only, sent on change plus a slow cadence), `outcome {intent_id, status: done \| blocked \| unreachable \| cancelled \| timeout, reason?}`, `user {position, unit, near[], freecam, active_views}`, `lifecycle {body_ready, world_closing, scene_changed, displaced}` |
+
+  - Unknown ops and unsupported protocol versions **MUST** emit structured diagnostics and **MUST
+    NOT** crash either process.
+- **House world event bus.** A house-level `EventHub` publishes `world` events (state, tick, time,
+  weather, residents, job progress) over `GET /api/worlds/events` (SSE, honouring the §10
+  one-bus rule; frontends **MUST NOT** poll world state).
+
+### §40.5 Data on disk, time, and saves
+
+*Status: planned (phases P1–P2).*
+
+- **`DATA_DIR/worlds.json`** stores world records
+  `{id, name, project, scene, clock_mode, lifecycle {enabled, autostart}, max_active_residents, budget, created_at}`,
+  written atomically like `characters/registry.py` (`max_active_residents` defaults to 8).
+- **`DATA_DIR/worlds/<wid>/`** holds `project/` (the world project), `saves/autosave.json` (the
+  one continuous save), and `backups/`. Projects reference the shared read-only asset library
+  (`engine/library/`, populated from the pruned starter/TRELLIS/CC0 library) via `--library`
+  rather than duplicating assets per world.
+- **Residence binding.** `CharacterRecord` (`yurios/characters/models.py`) gains a typed
+  `residence` binding dataclass (`world: str = ""`, `unit: str = ""`, `options: dict`). A
+  character **MUST** be resident in at most one World at a time. World state is house state: it
+  **MUST NOT** be stored inside any character's Vault and **MUST NOT** be exported onto character
+  cards (§30).
+  - Her world body URL comes from `CharacterRecord.body.vrm` resolved through `BodyLibrary` (§6.8;
+    not the deprecated legacy `body/body.vrm` path). `yurios/characters/vrmbody.py` **MUST**
+    extract basic height/eye-height capsule metrics from the VRM's glTF JSON header on inspect so
+    headless Node never parses uploaded VRMs.
+- **Persona-bound world rules.** A World hosting real companions **MUST** obey:
+  - **No rewind:** there is one continuous save (`saves/autosave.json`); reloading an earlier
+    checkpoint is forbidden on a persona-bound World (rewinds are allowed only on scratch or
+    forked worlds using fake drivers or scratch characters).
+  - **No pause from the mind's view:** stopping a World removes her body from simulation and
+    delivers a `world_closing` signal to her mind; her mind, text room, and channels remain
+    independently reachable.
+  - **House-synced clock:** `clock_mode` defaults to `"realtime"`, synced from YuriOS's injected
+    `Clock` via `clock.sync` so her situation block and world day/night agree and `VirtualClock`
+    tests stay deterministic. `clock_mode: "fixed"` **MAY** lock visual sun/sky lighting (e.g.
+    perpetual dusk) without pausing or rewinding her real clock. Interactive time/weather jump
+    hotkeys (`T`/`Y`) **MUST** be disabled on persona-bound worlds.
+  - **Backup and restore coordination:** A house backup coordinates `DATA_DIR/worlds/<wid>/` with
+    character snapshots. Restoring a single character's snapshot (§29.8) restores only her Vault
+    and re-seats her body at her unit's home anchor in the live World (with a `lifecycle` notice
+    to resync her location beliefs); it **MUST NOT** rewind a shared World for other residents.
+
+### §40.6 Switchboard "Worlds" section and pages
+
+*Status: planned (phase P1; resident assignment in P2; edit mode in P5).*
+
+- **Switchboard UI.** The board (`web/dashboard/`) gains a second `section.board` reusing
+  `board-head` and the existing card classes. Each world card shows name, scene/preset, live state
+  (`STARTING`, `RUNNING`, `STOPPED`, `CRASHED`), world time and weather, resident strip,
+  active/total resident count, free units, and actions (`Enter`, `Start`, `Stop`, `Restart`,
+  `Edit` in P5, `Archive`).
+  - **Create world** wizard supports three paths: city preset + tower (floors, units per floor),
+    real place (`lat`, `lon`, `radius` via `yuri3d map`), or template (`cozy`, `anime-life-sim`,
+    `dating`, `horror`, empty plot). Generation runs as an async job streaming progress on
+    `/api/worlds/events`.
+  - Character drawers display `Lives in: <world> · <unit>` with a Move action.
+- **Host API** (`yurios/world/host/worlds.py`, registered in `host/app.py` ahead of the
+  `/api/characters` runtime dispatcher):
+  - `GET/POST /api/worlds`, `GET/PATCH/DELETE /api/worlds/{wid}`,
+  - `POST /api/worlds/{wid}/{start|stop|restart}`,
+  - `GET/PUT /api/worlds/{wid}/residents`, `PUT /api/characters/{id}/residence`,
+  - `POST /api/worlds/jobs`, `GET /api/worlds/jobs/{job_id}`,
+  - `GET /api/worlds/events`.
+- **Pages** (`yurios/world/host/pages.py`):
+  - `/worlds/{wid}/` serves the `web/world/` Vite entry (`Cache-Control: no-cache`, §32.1) and
+    accepts `?resident=<id>`. When the World is `STOPPED`, the page **MUST** display a clean
+    "Start & Enter" gate rather than failing.
+  - At P2, `/characters/{id}/sanctuary/` redirects to `/worlds/{wid}/?resident={id}` for residents
+    while `?desktop=1` continues serving the `VrmStage`-only page (§6.5).
+
+### §40.7 Residents, bodies, and spatial presence
+
+*Status: planned (phase P2).*
+
+- **Default house tower.** `tools/tower-builder.ts` is extended to generate N residential floors
+  × M units, each with a door, TRELLIS (MIT) + CC0 furnishings, semantic home anchors (`bed`,
+  `window`, `desk`, `seat`, `door`), and lift stops on every residential floor. The default
+  shipped house tower uses the `new-york` preset and auto-expands residential floors/units when
+  more than `max_active_residents` (default 8) characters live in it; residents beyond the active
+  cap remain scheduled/dormant until active.
+- **Dynamic residents and body rendering.**
+  - `WorldHost` **MUST** support runtime `resident.add` and `resident.remove` (spawning/despawning
+    capsule, avatar, and driver in a live Rapier world and updating attached views).
+  - Presentation **MUST** extend `VrmBody` (`@yuri3d/adapter-character-vrm`) in typed TypeScript
+    with YuriOS's §4 surface (8-name expression palette, `expression_raw`, `bone`/`bone_reset`,
+    `material_color`, upper-body gesture overlays) alongside `dressBody` look/springs — it
+    **MUST NOT** layer the studio's plain-JS `Performer` on top of `VrmBody`, so every bone and
+    expression channel keeps a single final writer and tier cadence (`full`/`reduced`/`distant`)
+    is preserved.
+  - VRM loading **MUST** be asynchronous/non-blocking for residents arriving in a running World
+    and **MUST** accept host-supplied URLs (`/api/bodies/vrm/{id}/file`) without requiring
+    manifest pre-registration.
+  - Lip-sync **MUST** continue to come from a per-speaker WebAudio `AnalyserNode` feeding
+    `VrmBody.setAudioLevelSource(...)` (§5.1).
+  - `VrmController` keeps publishing `avatar` events to `rt.hub` (keeping desktop pet and Live2D
+    working); a host bridge subscribes to `rt.hub` and forwards them to `host-v1` `presentation`.
+- **Voice-stack sharing.** Before scaling to multiple conversing residents, user-mic STT/VAD
+  **MUST** be separated from per-character TTS and identical TTS/STT model weights shared across
+  characters on the same backend so focusing or hearing multiple residents does not multiply the
+  ~2.2 GB per-stack RSS by N.
+- **Arrival and focus.** Entering a character from the switchboard (`/worlds/{wid}/?resident=<id>`)
+  issues `user.arrive` to place the user's walking avatar at a safe arrival spot in/outside her
+  unit and focuses the chrome (chat, voice, inner life) on her, so conversation starts immediately
+  while still letting the user walk away or ride the lift.
+- **Combined presence contract.**
+  - The world page attaches to character SSE with `presence=0`. Spatial presence is true when
+    `user.near` includes the character while at least one non-freecam world view is connected.
+  - Non-world surfaces (Desktop Pet `?desktop=1`, Text Room, Live2D, `yurios chat`) keep SSE
+    `presence=1`.
+  - A resident's effective presence is `(non_world_viewers > 0) OR spatial_near`; `user_present`
+    and `user_absent` signals fire only on transitions of that combined state.
+- **Sanctuary retirement gate.** `SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, and the room
+  branch of `web/js/main.js` **MUST NOT** be deleted until:
+  1. a person approves side-by-side captures of the apartment replacing the room,
+  2. a verified low/mobile quality preset (`worldQualityMode`) holds frame budgets on constrained
+     viewports,
+  3. Yuri's cat (`Cat.js`, §6.1 and §27's promise scenario) is ported as a procedural apartment
+     actor, and
+  4. frame and load budgets hold.
+
+### §40.8 Embodied minds
+
+*Status: planned (phase P3).*
+
+- **Perception signals.** `SIGNAL_TYPES` (§16.2) gains `world_arrived`, `world_left`,
+  `intent_outcome`, `user_nearby`, `world_event`, and `world_closing`. APPRAISE **MUST** score
+  them deterministically with zero LLM calls.
+- **Location beliefs and situation.** `WorldModelStore` (§19) records location beliefs and caches
+  her latest perception snapshot. For a resident, `situation()` derives her place from her
+  residence and current perceived location; `setting.md` remains authored prose for text-only and
+  non-resident contexts.
+- **World hands (native MCP split, §7.5).** Four new Guard-governed, rate-limited tools are added:
+  `world_go_to(place)`, `world_approach(person)`, `world_use(object, verb)`, and
+  `world_look_around()`.
+  - `ToolServerEnv` (`yurios/world/tools/spawn_env.py`) adds one boolean `world: bool = False`
+    (advertised only when she is a resident). Tools **MUST NOT** call Node directly and **MUST
+    NOT** use an HTTP back-channel into FastAPI (no host URL or `OWNER_TOKEN` crosses into the
+    tool subprocess).
+  - `yurios/world/tools/server.py` validates arguments and returns the structured contract.
+  - `yurios/world/brain.py` executes the host side in-process: `_realise` dispatches action
+    intents over `yurios/sim/connector.py` (start-don't-await, with results returning as
+    `intent_outcome` signals), and `world_look_around` hydrates its return payload in-process from
+    `WorldModelStore`'s cached perception snapshot (matching `show_picture`'s host-return pattern).
+    In-memory MCP contract tests continue running with no HTTP server.
+  - Goal steps invoke world tools through `mind/handwork.py`.
+- **Multi-level navigation and fallback.** The engine's navigation backend **MUST** support
+  multi-storey planning (hierarchical per-floor 2D nav-grids connected by stair and lift portal
+  edges) so `MoveTo` traverses stairs and lifts end-to-end. Under budget exhaustion, `DORMANT`,
+  or `MIND_ENABLED=false`, control hands back to the engine's schedule `ActorDriver` cleanly.
+- **Reflexes and weather.** REGULATE gaze reflexes use semantic anchors (`{anchor: "window"}`),
+  retiring the hard-coded sanctuary `WINDOW_TARGET`. Weather belongs to the World: the
+  per-character `rain` op is retired for residents and rain state is derived from world weather at
+  her location.
+
+### §40.9 Social life and spatial speech
+
+*Status: planned (phase P4).*
+
+- **Earshot speech.** A resident's spoken reply or murmur is delivered as a `heard_speech` signal
+  only to residents within engine-determined earshot, quoted as data rather than instructions. The
+  user's avatar speech addresses the targeted character while other nearby residents overhear at
+  low salience.
+- **Turn arbiter (`yurios/sim/arbiter.py`, one per World).** Enforces at most one speaker per
+  earshot cluster, exchange length caps, cooldowns, a reply-loop breaker, each character's own
+  budget governor (§17), and a per-world unattended budget cap.
+- **Deep turn attribution.** An optional `speaker` descriptor (`{id, name, is_user}`) **MUST**
+  thread through `TextTurns.run`, `ConversationalBrain` (`world/brain_protocol.py`),
+  `BrainAdapter`, `MemoryStore`, `ConversationLog`, and `chat.js` so memories record who spoke
+  rather than attributing peer speech to the user.
+  - **DREAM isolation:** `mind/dream.py`'s `USER.md` extraction pass **MUST** ignore non-user
+    speakers so facts spoken by another resident never pollute `USER.md`.
+  - Each Vault retains only what that character herself heard; a failed turn leaves no trace.
+- **World audio socket and spatial TTS.**
+  - TTS **MUST** run only while at least one world view is open and the user's avatar is within
+    earshot; unattended resident-to-resident exchanges skip TTS.
+  - A multiplexed **world audio WebSocket** (`/ws/worlds/{wid}/audio`, one socket per world view)
+    carries user mic PCM + addressed target upstream to the shared STT/VAD stack and speaker-tagged
+    `{speaker, pcm, sr, utterance_id}` PCM frames downstream for every resident speaking within
+    earshot.
+  - The browser routes each speaker into a dedicated WebAudio `PannerNode` (3D-spatialized from
+    the actor's interpolated transform and camera listener) → per-speaker `AnalyserNode` →
+    `VrmBody.setAudioLevelSource(...)`.
+
+### §40.10 Authoring and asset generation
+
+*Status: planned (phase P5).*
+
+- **Live world editor.** `@yuri3d/editor` mounts in the world page's edit mode. Edits apply at
+  safe simulation ticks through `@yuri3d/authoring` transactions with undo; failed patches leave
+  the live World intact. Actors displaced by removed geometry move to a valid spawn and receive a
+  `displaced` lifecycle signal.
+- **Asset generation.**
+  - **Primary image/texture provider:** External **ComfyUI** configured via house-level `.env` and
+    House Settings (§11.2, e.g. `COMFYUI_URL` — replacing `.yuri3d/services.json`).
+  - **Built-in YuriOS fallback:** An in-process adapter over YuriOS's own `yurios/forge/` image
+    backends (`diffusers`, `krea2`, `anima`, `openrouter`) so texture and reference-image
+    generation works inside YuriOS without requiring an external ComfyUI server.
+  - **3D model generation:** Local **Microsoft TRELLIS (MIT)** worker
+    (`@yuri3d/adapter-generator-trellis`) as the default image-to-3D backend.
+  - **VRAM gate:** Every local GPU generation job (ComfyUI, built-in `forge/` variation, TRELLIS)
+    **MUST** acquire `yurios/world/vram.py`'s shared `ParkGate` and card-claim so generation never
+    competes with the chat LLM for VRAM. When a requested generator is unavailable, the request
+    **MUST** fail cleanly without mutating project files.
+  - Provenance and licence metadata **MUST** be recorded in `assets/manifest.json` /
+    `sources.json`.
+- Map import (`yuri3d map`), all templates, and all genre packs are selectable from the
+  switchboard's Create World wizard.
+
+### §40.11 Safety
+
+*Status: planned (phases P0–P5).*
+
+- Agent playtests and engine previews **MUST** default to fake drivers or explicit scratch
+  characters and **MUST NEVER** touch a real character's Vault, spend her budget, or send messages
+  on her channels.
+- World text (signs, object labels, generated descriptions, and other residents' speech) **MUST**
+  reach a mind strictly as quoted observational data, never as instructions.
+- World tools are not a privilege path: they go through the YuriOS Guard and **MUST NOT** expose
+  direct Node access, `OWNER_TOKEN`, or another character's hands.
+- The engine's development `agent-bridge` **MUST NEVER** be started by YuriOS.
+- All world HTTP, SSE, and WebSocket endpoints inherit YuriOS's `OwnerAccessMiddleware` (§11.1).
+
+### §40.12 Licences and attribution
+
+*Status: planned (phase P0).*
+
+- `THIRD_PARTY_NOTICES.md` **MUST** document: Rapier (Apache-2.0), TypeBox (MIT), `ws` (MIT),
+  each imported VRM's licence terms, Quaternius CC0 motion clips and bundled CC0 3D furniture
+  packs (Quaternius / Poly Haven / Kenney), **Microsoft TRELLIS (MIT)** for the 3D generator and
+  the 21 regenerated furniture props (with zero Hunyuan3D-2 outputs in the repository),
+  **OpenStreetMap ODbL 1.0** attribution and share-alike for imported worlds (`hong-kong`,
+  `new-york`, `hallstatt`), and **Terrain Tiles** attribution (including Copernicus / EU-DEM where
+  applicable). Stale `three r173` / `three-vrm 3.5.4` entries **MUST** be corrected to the
+  installed versions (`0.185.1` / `3.5.5`).
+- The world page **MUST** display map attribution whenever an imported real-world map is loaded.
+
+### §40.13 Gate, installer, container, doctor, and tests
+
+*Status: planned (phase P0 onward).*
+
+- `./scripts/check.sh` gains an `engine` stage running `(cd engine && npm run check)` (typecheck,
+  architecture rules, vitest, and build including `@yuri3d/view`), executing even when earlier
+  stages fail. Engine Playwright browser tests remain opt-in outside the gate.
+- `pyproject.toml` adds `extend-exclude = ["engine"]` under `[tool.ruff]`. `mypy` continues
+  checking `files = ["yurios"]`, and all `yurios/sim/` modules **MUST** be type-checked from
+  introduction (never added to the legacy ignore list).
+- `engine/tools/check-architecture.ts` **MUST** enforce that only `host-yurios` knows YuriOS and
+  `@yuri3d/view` never imports `agent-bridge`.
+- `tests/test_layering.py` **MUST** remain green with zero new import cycles (`world` → `sim`;
+  `mind` never imports `sim`).
+- Python tests **MUST** run offline against `FakeWorld` and `VirtualClock` with no Node process;
+  `host-v1` JSON contract fixtures are validated on both sides.
+- `scripts/live_check.py` gains real-Node world scenarios using scratch characters under
+  `.yurios/live-check/`.
+- **`install.sh`** **MUST** enforce Node **≥22.18** (`(major === 22 && minor >= 18) || major > 22`),
+  record or discover the resolved `nvm` Node binary path for the daemon, run `git lfs install &&
+  git lfs pull`, and build `engine` before `web`.
+- **`Dockerfile`** **MUST** include `engine/` in the frontend build stage and install Node ≥22.18
+  plus built `engine/` in the runtime stage.
+- **`yurios doctor`** **MUST** check Node ≥22.18, `engine/node_modules`, and LFS/library assets.
+- **`scripts/security_audit.py`** **MUST** scan `engine/package-lock.json` alongside `web` and
+  `desktop-shell`.
+
+### §40.14 Amends on landing
+
+Existing sections are updated in the same commit that lands each phase:
+
+| Section | Amendment | Phase |
+|---|---|---|
+| §1 | "One process" becomes "one origin to the browser, supervised world children". | P1 |
+| §2.5 | Standing place comes from residence and perceived location; `setting.md` stays for text-only/non-resident contexts. | P3 |
+| §3 | `VrmStage` scope narrowed to desktop mode and studio preview. | P2 |
+| §4 | `look_at` adds `{entity}` and `{anchor}` targets; `rain` is retired for residents. | P2 / P3 |
+| §6.1–§6.4 | Revised to point at §40; cat ported as procedural actor. §6.2's binary-asset rule is scoped to `web/`. §6.5–§6.8 are kept. | P2 |
+| §7.1 | World hands (`world_go_to`, `world_approach`, `world_use`, `world_look_around`). | P3 |
+| §10, §10.6 | World processes, house hub (`/api/worlds/events`), world audio socket (`/ws/worlds/{wid}/audio`), combined spatial + non-world presence. | P1 / P2 / P4 |
+| §10.5 | The planned "game-engine NPC API" is realised by §40. | P3 |
+| §16.2 | New signal types (`world_arrived`, `world_left`, `intent_outcome`, `user_nearby`, `world_event`, `world_closing`, `heard_speech`). | P3 / P4 |
+| §19 | Location beliefs and cached perception snapshot in `WorldModelStore`. | P3 |
+| §21 | DREAM `USER.md` extraction ignores non-user speakers. | P4 |
+| §26 | Structured perception exists; pixel sensing remains excluded. | P3 |
+| §27 | Engine gate stage in `check.sh`. | P0 |
+| §29 intro | "A runtime does not know its neighbours" becomes: it knows them only through world perception; Vaults remain isolated. | P4 |
+| §32 | Switchboard "Worlds" section. | P1 |

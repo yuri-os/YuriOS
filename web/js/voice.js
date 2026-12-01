@@ -440,10 +440,15 @@ export function initVoice({ viseme, els }) {
     window.WorldChat?.typing?.(false);
     renderProcessing();
     if (!wantsVoice()) disconnectVoice();
-    // Only reclaim focus if the composer still has it — if the user dismissed
-    // the mobile keyboard (or never focused it, e.g. a mic turn) to read her
-    // reply, don't yank the keyboard back open under them.
-    if (document.activeElement === els.text) els.text?.focus();
+    // Reclaim the caret only while the person is still *in the conversation*:
+    // the box itself, the send button they just pressed, or nothing at all.
+    // Anything else — the inner-life tab, a file control, the transcript — is a
+    // deliberate move, and on a phone a keyboard appearing over her reply is
+    // exactly the thing not to do.
+    const active = document.activeElement;
+    if (active === els.text || active === els.send || active === document.body) {
+      els.text?.focus();
+    }
     drainQueue();
   }
 
@@ -456,6 +461,7 @@ export function initVoice({ viseme, els }) {
     window.WorldChat?.addPendingUser?.(text, clientId, sent?.url, 'queued');
     els.text.value = '';
     clearPicture();
+    els.text?.focus();                  // queued or sent, the next line is typed here
   }
 
   function drainQueue() {
@@ -854,6 +860,10 @@ export function initVoice({ viseme, els }) {
     window.WorldChat?.addPendingUser?.(text, clientId, sent?.url);
     els.text.value = '';
     clearPicture();
+    // The next line is typed here too, so the caret comes back at once — a
+    // click on Send used to leave focus on the button and make you reach for
+    // the box again before you could keep talking (SPEC §2.6).
+    els.text?.focus();
     if (wantsVoice() && ws?.readyState === 1) {
       beginProcessing(clientId, 'voice');
       if (playing) { stopPlayback(); ws.send(JSON.stringify({ type: 'bargein' })); }

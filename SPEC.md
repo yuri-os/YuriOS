@@ -713,6 +713,13 @@ Sending **MUST NOT** interrupt her. It never did — the host serialises turns o
 inference gate (§10.5, §17.4) — but a queue that says so is worth more than a locked box that
 implies the opposite.
 
+**The caret belongs in the box.** Sending is not the end of the exchange — the next line is typed
+in the same place — so the composer **MUST** return focus to the input the moment a line is sent
+or queued, and a finished turn **MUST** return it too, unless focus is somewhere the person
+deliberately put it (a panel, a control, the transcript). On a phone that distinction is the whole
+of it: a keyboard appearing over her reply is the thing not to do, and a keyboard that stays away
+while you are mid-sentence is the thing not to have done.
+
 **The send control carries one word, and it is not Stop.** While a turn is in flight it reads
 `QUEUE` (and a press or Enter queues, exactly as above); idle it reads `SEND`. A button that
 turns into a square and cancels what you were waiting for is two actions wearing one affordance,

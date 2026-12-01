@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070a09">
+  <title>YuriOS / World</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 1.5 14.5 8 8 14.5 1.5 8Z' fill='none' stroke='%23d7ff58' stroke-width='1.6'/></svg>">
+  <link rel="stylesheet" href="./world.css">
+</head>
+<body>
+  <div id="world-stage" class="world-stage" aria-label="3D world viewport"></div>
+
+  <header class="world-hud-top">
+    <div class="hud-left">
+      <a class="hud-chip hud-back" href="/" title="Back to switchboard">&larr; Switchboard</a>
+      <div class="hud-title-group">
+        <strong id="world-name">World</strong>
+        <span id="world-meta" class="hud-mono">connecting</span>
+      </div>
+    </div>
+    <div class="hud-right">
+      <span id="world-clock" class="hud-chip hud-mono" hidden></span>
+      <div id="camera-bar" class="hud-seg" role="group" aria-label="Camera mode" hidden>
+        <button type="button" data-camera="thirdPerson">3rd</button>
+        <button type="button" data-camera="firstPerson">1st</button>
+        <button type="button" data-camera="lifeSim">Overview</button>
+        <button type="button" data-camera="fixedZone">Fixed</button>
+        <button type="button" id="freecam-btn">Free cam</button>
+      </div>
+      <label id="quality-wrap" class="hud-select-wrap" hidden>
+        <span class="sr-only">Render quality</span>
+        <select id="quality-select" aria-label="Render quality">
+          <option value="auto">Quality: Auto</option>
+          <option value="low">Quality: Low</option>
+          <option value="medium">Quality: Medium</option>
+          <option value="high">Quality: High</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <div id="lease-banner" class="lease-banner" role="status" aria-live="polite" hidden>
+    <span>Spectating — another tab controls the walking avatar.</span>
+    <button id="claim-lease" class="world-btn world-btn-primary" type="button">Take control</button>
+  </div>
+
+  <div id="prompt-pill" class="prompt-pill" hidden></div>
+  <div id="world-toast" class="world-toast" role="status" aria-live="polite" hidden></div>
+
+  <section id="world-gate" class="world-gate" aria-live="polite">
+    <div class="gate-card">
+      <p class="gate-eyebrow" id="gate-eyebrow">Simulated world</p>
+      <h1 id="gate-title">Loading world…</h1>
+      <p id="gate-copy" class="gate-copy">Checking world state on this YuriOS node.</p>
+      <p id="gate-error" class="gate-error" role="alert" hidden></p>
+      <div class="gate-actions">
+        <button id="gate-start" class="world-btn world-btn-primary" type="button" hidden>Start &amp; Enter</button>
+        <a class="world-btn world-btn-quiet" href="/">Back to switchboard</a>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./world.js"></script>
+</body>
+</html>

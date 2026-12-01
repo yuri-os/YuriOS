@@ -998,6 +998,10 @@ PAGES: list[dict] = [
              ("RAIN_INTENSITY", "Rain"),
              ("EXPRESSION_DEFAULT", "Resting face"),
          ]},
+         {"title": "Simulated worlds", "fields": [
+             ("MAX_RUNNING_WORLDS", "Max running worlds"),
+             ("YURIOS_NODE_BIN", "Node.js binary"),
+         ]},
          {"title": "Idle life", "fields": [
              ("IDLE_SETTLE_S", "Quiet after a turn (s)"),
              ("IDLE_ACT_MIN_S", "Reflex, soonest (s)"),

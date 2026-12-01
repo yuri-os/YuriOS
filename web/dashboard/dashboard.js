@@ -1,6 +1,7 @@
 import { $, $$, element, errorMessage, setBusy, showToast } from "../shared/dom.js";
 import { backupsApi, charactersApi } from "./api.js";
 import { startDownloadBanner } from "./downloads.js";
+import { initWorldsBoard } from "./worlds.js";
 import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
 import {
@@ -383,11 +384,18 @@ function syncDrawer() {
   // does not take an "updated" in front of it.
   const seen = character.updatedAt
     ? `updated ${formatRelativeTime(character.updatedAt)}` : formatRelativeTime(null);
+  const residenceLine = character.residence?.world
+    ? element("small", {
+      className: "drawer-residence",
+      text: `Lives in: ${character.residence.world}${character.residence.unit ? ` · ${character.residence.unit}` : ""}`,
+    })
+    : null;
   elements.drawerIdentity.replaceChildren(
     portrait(character),
     element("div", { className: "drawer-meta" },
       statusChip(character),
-      element("small", { text: `${seen} / ${character.model}` })));
+      element("small", { text: `${seen} / ${character.model}` }),
+      ...(residenceLine ? [residenceLine] : [])));
 }
 
 function openDrawer(id) {
@@ -1889,3 +1897,4 @@ wireEvents();
 setView(state.view);
 loadCharacters();
 loadUserNameAsk();
+initWorldsBoard({ toast });

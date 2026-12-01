@@ -831,6 +831,7 @@ class CharacterHost:
             "connection_profile": record.connection.profile,
             "body_backend": record.body.backend,
             "body_model": record.body.model,
+            "residence": {"world": record.residence.world, "unit": record.residence.unit},
             "portrait_url": f"/api/characters/{record.id}/portrait",
             "context": rt.context.snapshot() if rt else None,
             "activity": activity,

@@ -1,0 +1,548 @@
+"""Worlds API, house SSE bus, HTTP asset proxy, and bounded view WS proxy (SPEC §40.4, §40.6).
+
+Registered on the host app ahead of `/api/characters` so explicit world and
+character-residence routes are never swallowed by the character runtime
+dispatcher. Every endpoint sits behind `OwnerAccessMiddleware` (§11.1).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import secrets
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+
+from yurios.characters import CharacterRecord, ResidenceBinding
+from yurios.sim import (
+    CLOCK_MODES,
+    MAX_CLIENT_VIEW_FRAME_BYTES,
+    WORLD_PRESETS,
+    CoalescingViewQueue,
+    WorldCapacityError,
+    WorldSupervisor,
+    is_lease_gated,
+    validate_world_id,
+)
+
+from .hosting import CharacterHost
+
+log = logging.getLogger("world.host.worlds")
+
+#: Only lightweight metadata/thumbnails may be read off disk when a World is STOPPED (SPEC §40.4).
+_STOPPED_ALLOWED_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
+_STOPPED_ALLOWED_EXACT = frozenset({"project.json"})
+
+
+def _safe_stopped_file(project_dir: Path, rel_path: str) -> Path | None:
+    if "\x00" in rel_path:
+        return None
+    cleaned = rel_path.lstrip("/")
+    if not cleaned:
+        return None
+    root = project_dir.resolve()
+    try:
+        candidate = (root / cleaned).resolve()
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    if not candidate.is_file():
+        return None
+    if cleaned in _STOPPED_ALLOWED_EXACT or candidate.suffix.lower() in _STOPPED_ALLOWED_SUFFIXES:
+        return candidate
+    return None
+
+
+def _residents_for_world(host: CharacterHost, world_id: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for rec in host.registry.list():
+        if rec.residence.world == world_id:
+            out.append({
+                "id": rec.id,
+                "name": rec.display.name,
+                "unit": rec.residence.unit,
+                "portrait_url": f"/api/characters/{rec.id}/portrait",
+            })
+    return out
+
+
+def _enrich_world(host: CharacterHost, status_dict: dict[str, Any]) -> dict[str, Any]:
+    wid = str(status_dict["id"])
+    assigned = _residents_for_world(host, wid)
+    status_dict["assigned_residents"] = assigned
+    if not status_dict.get("residents"):
+        status_dict["residents"] = [item["id"] for item in assigned]
+    return status_dict
+
+
+def register(
+    app: FastAPI,
+    host: CharacterHost,
+    worlds: WorldSupervisor,
+    require,
+) -> None:
+    """Declare every `/api/worlds*`, `/worlds/{wid}/world/*`, and `/ws/worlds/{wid}/view` route."""
+
+    def _require_world(wid: str):
+        try:
+            validate_world_id(wid)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        rec = worlds.registry.get(wid)
+        if rec is None:
+            raise HTTPException(404, "no such world")
+        return rec
+
+    def _proxy_session() -> aiohttp.ClientSession:
+        session: aiohttp.ClientSession | None = getattr(app.state, "world_proxy_session", None)
+        if session is None or session.closed:
+            # auto_decompress=False keeps Node's gzipped chunks.bundle.json and .bin
+            # compressed end-to-end without re-compressing on the FastAPI event loop.
+            session = aiohttp.ClientSession(auto_decompress=False)
+            app.state.world_proxy_session = session
+        return session
+
+    @app.get("/api/worlds")
+    async def list_worlds():
+        items = [_enrich_world(host, st.to_dict()) for st in worlds.list_statuses()]
+        presets = [
+            {
+                "id": p.id,
+                "label": p.label,
+                "kind": p.kind,
+                "scene": p.scene,
+                "description": p.description,
+            }
+            for p in WORLD_PRESETS
+        ]
+        return {
+            "worlds": items,
+            "presets": presets,
+            "max_running_worlds": worlds.max_running_worlds,
+            "running_count": worlds.active_count(),
+        }
+
+    @app.post("/api/worlds")
+    async def create_world(request: Request):
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        name = str(body.get("name") or "").strip()
+        if not name:
+            raise HTTPException(400, "world name is required")
+        preset = str(body.get("preset") or "new-york").strip()
+        clock_mode = str(body.get("clock_mode") or "realtime").strip()
+        if clock_mode not in CLOCK_MODES:
+            raise HTTPException(400, f"clock_mode must be one of {', '.join(CLOCK_MODES)}")
+        fixed_hour = float(body.get("fixed_hour", 18.0))
+        autostart = bool(body.get("autostart", False))
+        start_now = bool(body.get("start", False))
+        max_active = int(body.get("max_active_residents", 8))
+        raw_id = body.get("id")
+        world_id = str(raw_id).strip() if isinstance(raw_id, str) and raw_id.strip() else None
+        try:
+            record = await asyncio.to_thread(
+                worlds.create_world_from_preset,
+                name=name,
+                preset=preset,
+                world_id=world_id,
+                clock_mode=clock_mode,
+                fixed_hour=fixed_hour,
+                autostart=autostart,
+                max_active_residents=max_active,
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if start_now:
+            try:
+                worlds.start_world(record.id)
+            except WorldCapacityError as exc:
+                return JSONResponse(
+                    {
+                        "world": _enrich_world(host, worlds.status(record.id).to_dict()),
+                        "warning": str(exc),
+                    },
+                    status_code=201,
+                )
+        return JSONResponse(
+            {"world": _enrich_world(host, worlds.status(record.id).to_dict())},
+            status_code=201,
+        )
+
+    @app.get("/api/worlds/events")
+    async def world_events(request: Request):
+        """House-level world SSE bus (SPEC §40.4). Never blocks shutdown."""
+        q = worlds.hub.subscribe(viewer=False, body=False)
+        server = getattr(request.app.state, "server", None)
+
+        async def stream():
+            try:
+                snapshot = [_enrich_world(host, st.to_dict()) for st in worlds.list_statuses()]
+                yield "data: " + json.dumps(
+                    {
+                        "type": "hello",
+                        "worlds": snapshot,
+                        "max_running_worlds": worlds.max_running_worlds,
+                    },
+                    ensure_ascii=False,
+                ) + "\n\n"
+                while not q.empty():
+                    item = q.get_nowait()
+                    if item.get("type") == "world" and isinstance(item.get("world"), dict):
+                        item = {**item, "world": _enrich_world(host, dict(item["world"]))}
+                    yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+                idle = 0
+                while not (server and server.should_exit):
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        item = await asyncio.wait_for(q.get(), timeout=1.0)
+                    except asyncio.TimeoutError:
+                        idle += 1
+                        if idle >= 10:
+                            idle = 0
+                            yield ": ping\n\n"
+                        continue
+                    idle = 0
+                    if item.get("type") == "world" and isinstance(item.get("world"), dict):
+                        item = {**item, "world": _enrich_world(host, dict(item["world"]))}
+                    yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+            finally:
+                worlds.hub.unsubscribe(q)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.post("/api/worlds/jobs")
+    async def create_world_job(request: Request):
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        kind = str(body.get("kind") or "city").strip()
+        name = str(body.get("name") or "").strip()
+        if not name:
+            raise HTTPException(400, "world name is required")
+        preset = str(body.get("preset") or "new-york").strip()
+        clock_mode = str(body.get("clock_mode") or "realtime").strip()
+        if clock_mode not in CLOCK_MODES:
+            raise HTTPException(400, f"clock_mode must be one of {', '.join(CLOCK_MODES)}")
+        lat = float(body["lat"]) if body.get("lat") is not None else None
+        lon = float(body["lon"]) if body.get("lon") is not None else None
+        radius = int(body["radius"]) if body.get("radius") is not None else None
+        job = worlds.submit_create_job(
+            kind=kind,
+            name=name,
+            preset=preset,
+            lat=lat,
+            lon=lon,
+            radius=radius,
+            clock_mode=clock_mode,
+            fixed_hour=float(body.get("fixed_hour", 18.0)),
+            autostart=bool(body.get("autostart", False)),
+            start_after=bool(body.get("start", False)),
+        )
+        return JSONResponse({"job": job.to_dict()}, status_code=202)
+
+    @app.get("/api/worlds/jobs/{job_id}")
+    async def get_world_job(job_id: str):
+        job = worlds.get_job(job_id)
+        if job is None:
+            raise HTTPException(404, "no such world job")
+        return {"job": job.to_dict()}
+
+    @app.get("/api/worlds/{wid}")
+    async def get_world(wid: str):
+        _require_world(wid)
+        return {"world": _enrich_world(host, worlds.status(wid).to_dict())}
+
+    @app.patch("/api/worlds/{wid}")
+    async def patch_world(wid: str, request: Request):
+        record = _require_world(wid)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        if "name" in body:
+            name = str(body["name"]).strip()
+            if not name:
+                raise HTTPException(400, "name must not be empty")
+            record.name = name
+        if "clock_mode" in body:
+            mode = str(body["clock_mode"]).strip()
+            if mode not in CLOCK_MODES:
+                raise HTTPException(400, f"clock_mode must be one of {', '.join(CLOCK_MODES)}")
+            record.clock_mode = mode
+        if "fixed_hour" in body:
+            record.fixed_hour = float(body["fixed_hour"]) % 24.0
+        if "max_active_residents" in body:
+            val = int(body["max_active_residents"])
+            if val < 1 or val > 64:
+                raise HTTPException(400, "max_active_residents must be between 1 and 64")
+            record.max_active_residents = val
+        if isinstance(body.get("lifecycle"), dict):
+            lc = body["lifecycle"]
+            if "enabled" in lc:
+                record.lifecycle.enabled = bool(lc["enabled"])
+            if "autostart" in lc:
+                record.lifecycle.autostart = bool(lc["autostart"])
+        if "autostart" in body:
+            record.lifecycle.autostart = bool(body["autostart"])
+        if "enabled" in body:
+            record.lifecycle.enabled = bool(body["enabled"])
+        worlds.registry.upsert(record)
+        worlds.hub.publish(
+            "world",
+            {"world": _enrich_world(host, worlds.status(wid).to_dict())},
+            sticky=("world", wid),
+        )
+        return {"world": _enrich_world(host, worlds.status(wid).to_dict())}
+
+    @app.delete("/api/worlds/{wid}")
+    async def delete_world(wid: str):
+        _require_world(wid)
+        # Clear residence bindings for any character who lived in this world.
+        for rec in host.registry.list():
+            if rec.residence.world == wid:
+                rec.residence = ResidenceBinding()
+                host.registry.upsert(rec)
+        await worlds.remove_world(wid)
+        return {"deleted": wid}
+
+    @app.post("/api/worlds/{wid}/start")
+    async def start_world(wid: str):
+        _require_world(wid)
+        try:
+            st = worlds.start_world(wid)
+        except WorldCapacityError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return JSONResponse({"world": _enrich_world(host, st.to_dict())}, status_code=202)
+
+    @app.post("/api/worlds/{wid}/stop")
+    async def stop_world(wid: str):
+        _require_world(wid)
+        st = await worlds.stop_world(wid)
+        return {"world": _enrich_world(host, st.to_dict())}
+
+    @app.post("/api/worlds/{wid}/restart")
+    async def restart_world(wid: str):
+        _require_world(wid)
+        try:
+            st = await worlds.restart_world(wid)
+        except WorldCapacityError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return JSONResponse({"world": _enrich_world(host, st.to_dict())}, status_code=202)
+
+    @app.get("/api/worlds/{wid}/residents")
+    async def get_world_residents(wid: str):
+        _require_world(wid)
+        return {
+            "world_id": wid,
+            "residents": _residents_for_world(host, wid),
+            "units": worlds.status(wid).units,
+        }
+
+    @app.put("/api/worlds/{wid}/residents")
+    async def put_world_residents(wid: str, request: Request):
+        _require_world(wid)
+        body = await request.json()
+        entries = body.get("residents") if isinstance(body, dict) else None
+        if not isinstance(entries, list):
+            raise HTTPException(400, "'residents' must be a list")
+        wanted: dict[str, str] = {}
+        for item in entries:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+                raise HTTPException(400, "each resident entry needs string 'id'")
+            cid = item["id"]
+            require(cid)
+            wanted[cid] = str(item.get("unit") or "").strip()
+        for rec in host.registry.list():
+            if rec.id in wanted:
+                rec.residence = ResidenceBinding(world=wid, unit=wanted[rec.id])
+                host.registry.upsert(rec)
+            elif rec.residence.world == wid:
+                rec.residence = ResidenceBinding()
+                host.registry.upsert(rec)
+        worlds.hub.publish(
+            "world",
+            {"world": _enrich_world(host, worlds.status(wid).to_dict())},
+            sticky=("world", wid),
+        )
+        return {"world_id": wid, "residents": _residents_for_world(host, wid)}
+
+    @app.put("/api/characters/{character_id}/residence")
+    async def set_character_residence(character_id: str, request: Request):
+        record: CharacterRecord = require(character_id)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        world_id = str(body.get("world") or "").strip()
+        unit = str(body.get("unit") or "").strip()
+        prev_world = record.residence.world
+        if world_id:
+            _require_world(world_id)
+        record.residence = ResidenceBinding(world=world_id, unit=unit if world_id else "")
+        host.registry.upsert(record)
+        for affected in {prev_world, world_id}:
+            if affected and worlds.registry.get(affected) is not None:
+                worlds.hub.publish(
+                    "world",
+                    {"world": _enrich_world(host, worlds.status(affected).to_dict())},
+                    sticky=("world", affected),
+                )
+        return {
+            "character_id": character_id,
+            "residence": {"world": record.residence.world, "unit": record.residence.unit},
+        }
+
+    # --- World HTTP asset proxy (/worlds/{wid}/world/*) (SPEC §40.4) ---
+
+    @app.api_route("/worlds/{wid}/world/{asset_path:path}", methods=["GET", "HEAD"])
+    async def proxy_world_asset(wid: str, asset_path: str, request: Request):
+        _require_world(wid)
+        target = worlds.running_target(wid)
+        if target is None or target.port <= 0:
+            # Stopped world: serve only lightweight metadata/thumbnails off disk with escape checks.
+            safe = _safe_stopped_file(worlds.registry.project_dir(wid), asset_path)
+            if safe is None:
+                raise HTTPException(404, "world is not running")
+            return FileResponse(safe, headers={"Cache-Control": "no-cache"})
+
+        upstream_url = f"http://127.0.0.1:{target.port}/world/{asset_path}"
+        if request.url.query:
+            upstream_url += f"?{request.url.query}"
+        headers: dict[str, str] = {}
+        accept_enc = request.headers.get("accept-encoding")
+        if accept_enc:
+            headers["accept-encoding"] = accept_enc
+        session = _proxy_session()
+        try:
+            async with session.request(
+                request.method,
+                upstream_url,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=30.0),
+            ) as resp:
+                body = b"" if request.method == "HEAD" else await resp.read()
+                out_headers: dict[str, str] = {"Cache-Control": resp.headers.get("Cache-Control", "no-cache")}
+                for key in ("Content-Encoding", "Vary"):
+                    val = resp.headers.get(key)
+                    if val:
+                        out_headers[key] = val
+                return Response(
+                    content=body,
+                    status_code=resp.status,
+                    media_type=resp.headers.get("Content-Type"),
+                    headers=out_headers,
+                )
+        except aiohttp.ClientError as exc:
+            log.debug("world %s asset proxy error for %s: %s", wid, asset_path, exc)
+            raise HTTPException(502, "world host unreachable") from exc
+
+    # --- Bounded coalescing view WebSocket proxy (/ws/worlds/{wid}/view) (SPEC §40.4) ---
+
+    @app.websocket("/ws/worlds/{wid}/view")
+    async def proxy_world_view(websocket: WebSocket, wid: str):
+        try:
+            validate_world_id(wid)
+        except ValueError:
+            await websocket.close(code=1008, reason="invalid world id")
+            return
+        target = worlds.running_target(wid)
+        if target is None or target.port <= 0:
+            await websocket.close(code=1013, reason="world is not running")
+            return
+
+        await websocket.accept()
+        tab_id = f"tab-{secrets.token_hex(6)}"
+        queue = CoalescingViewQueue()
+        upstream_url = f"ws://127.0.0.1:{target.port}/view"
+        session = _proxy_session()
+
+        try:
+            upstream = await session.ws_connect(
+                upstream_url,
+                headers={"X-View-Token": target.view_token},
+                max_msg_size=64 * 1024 * 1024,
+                heartbeat=20.0,
+            )
+        except Exception as exc:
+            log.warning("world %s view WS upstream failed: %s", wid, exc)
+            await websocket.close(code=1013, reason="world view unavailable")
+            return
+
+        target.lease.register(tab_id, lambda payload: queue.put_frame(payload, is_snapshot=False))
+
+        async def _pump_upstream_to_queue() -> None:
+            try:
+                async for msg in upstream:
+                    if msg.type == aiohttp.WSMsgType.TEXT:
+                        queue.put_frame(msg.data)
+                    elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                        break
+            finally:
+                queue.close()
+
+        async def _pump_queue_to_browser() -> None:
+            while True:
+                frame = await queue.get()
+                if frame is None:
+                    break
+                await websocket.send_text(frame)
+
+        async def _pump_browser_to_upstream() -> None:
+            while True:
+                text = await websocket.receive_text()
+                if len(text.encode("utf-8")) > MAX_CLIENT_VIEW_FRAME_BYTES:
+                    await websocket.close(code=1009, reason="frame exceeds 256 KB limit")
+                    return
+                try:
+                    parsed = json.loads(text)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(parsed, dict):
+                    continue
+                if parsed.get("type") == "lease.claim":
+                    changed, _prev = target.lease.claim(tab_id)
+                    if changed and not upstream.closed:
+                        await upstream.send_str(json.dumps({"type": "input", "keys": []}))
+                    continue
+                if is_lease_gated(parsed) and not target.lease.is_holder(tab_id):
+                    # Spectators never fight the active holder for WASD/mouse control.
+                    continue
+                if not upstream.closed:
+                    await upstream.send_str(text)
+
+        tasks = [
+            asyncio.create_task(_pump_upstream_to_queue(), name=f"world-up-{tab_id}"),
+            asyncio.create_task(_pump_queue_to_browser(), name=f"world-dn-{tab_id}"),
+            asyncio.create_task(_pump_browser_to_upstream(), name=f"world-in-{tab_id}"),
+        ]
+        try:
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in done:
+                task_exc = task.exception()
+                if task_exc is not None and not isinstance(task_exc, (WebSocketDisconnect, asyncio.CancelledError)):
+                    log.debug("world %s view proxy task ended: %s", wid, task_exc)
+        finally:
+            was_holder = target.lease.unregister(tab_id)
+            if was_holder and not upstream.closed:
+                try:
+                    await upstream.send_str(json.dumps({"type": "input", "keys": []}))
+                except Exception:
+                    pass
+            queue.close()
+            if not upstream.closed:
+                await upstream.close()
+            try:
+                await websocket.close()
+            except Exception:
+                pass

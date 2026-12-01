@@ -7,12 +7,14 @@ YuriOS is **one independent, self-contained project**: an always-on, local-first
 companion who lives on the user's own machine — a 3D body you can see, a real-time voice
 loop you can speak into, five tools she can reach for, one outbound event bus, and an
 **always-on mind** that keeps running whether or not anyone is looking. Everything below
-is this project's own code, run as **one process, one origin** (`python -m yurios.world`,
-port **8768**). The Python packages are `yurios/app` (the brain), `yurios/desktop` (the
-voice loop), `yurios/forge` (the image service), `yurios/world` (the body, the tools, the
-bus, the server), `yurios/mind` (the autonomy engine) and `yurios/characters` (the
-registry, the card reader, the connection profiles — Part III); the SOUL she is seeded from
-lives in `soul-src/`, the browser frontend in `web/`. Where a subsystem has a history
+is this project's own code, run as **one origin to the browser with supervised world
+children** (`python -m yurios.world`, port **8768**, plus optional supervised headless
+Node world processes bound strictly to loopback — §40.4). The Python packages are
+`yurios/app` (the brain), `yurios/desktop` (the voice loop), `yurios/forge` (the image
+service), `yurios/world` (the body, the tools, the bus, the server), `yurios/sim`
+(supervised 3D worlds, §40), `yurios/mind` (the autonomy engine) and `yurios/characters`
+(the registry, the card reader, the connection profiles — Part III); the SOUL she is seeded
+from lives in `soul-src/`, the browser frontend in `web/`, and the 3D world engine in `engine/`. Where a subsystem has a history
 worth recording, that history is documented in `PROVENANCE.md` — provenance, not a
 dependency.
 
@@ -1645,6 +1647,11 @@ keeps a socket of its own is sound.
   `user_absent` never posted and expensive hands stayed gated after the tab
   closed; the debug page then did the same with one engineer tab. `/api/health`'s
   `viewers` is this count. `GET /api/history` backfills the chat (§2.6).
+- **`GET /api/worlds/events`** — the house-level world bus (§40.4): one `EventHub`
+  publishing sticky `world` status snapshots and `world_job` progress over SSE so the
+  switchboard and world pages never poll. Simulated worlds run as supervised loopback
+  Node children; browsers reach their assets (`/worlds/{wid}/world/*`) and view stream
+  (`/ws/worlds/{wid}/view`) exclusively through this origin behind `OwnerAccessMiddleware`.
 - **`/ws/voice`** — the audio-only socket: binary mic PCM up,
   `hello`/`endpoint`/`bargein`/`text`/`speak` control up; `session`, `warming` (her voice is
   loading for this connection — §9.9), `filler`/`audio` (base64 PCM + the sentence text for §5),
@@ -4163,11 +4170,14 @@ changes; a runtime does not know it has neighbours.
 
 - §32.1 **The board is the front door.** `/` serves the character board (`web/dashboard/`): one
   tile per registered character with her portrait, name, state, model and voice, an import
-  control, and a drawer with her journal, log and context history. Entering a character is a
-  navigation to `/characters/<id>/sanctuary/`; **leaving her room returns to the board without
-  stopping her runtime** — a companion's life does not depend on being looked at. Every entry
+  control, and a drawer with her journal, log and context history, followed by the
+  **Worlds** section (§40.6) listing supervised 3D worlds with live SSE state, lifecycle
+  actions, and the Create World wizard. Entering a character is a
+  navigation to `/characters/<id>/sanctuary/`; entering a world navigates to `/worlds/<wid>/`;
+  **leaving her room or a world returns to the board without stopping her runtime or the
+  world** — a companion's life does not depend on being looked at. Every entry
   `index.html` the host serves — `/`, the board's own `/dashboard/`, the studio's `/studio/`
-  (§28.1), and each of a character's four pages (§6.6, §6.7, §24.3) — **MUST** send
+  (§28.1), `/worlds/<wid>/` (§40.6), and each of a character's four pages (§6.6, §6.7, §24.3) — **MUST** send
   `Cache-Control: no-cache`, for the same reason as the portrait route (§32.4): the hashed
   `/assets/*` beside it change URL when they change, but these names survive every rebuild, and
   a browser's heuristic freshness would otherwise serve yesterday's page until a hard refresh.
@@ -4616,7 +4626,7 @@ every commit.
 
 ### §40.1 Vocabulary
 
-*Status: planned (phase P0).*
+*Status: implemented (phase P0).*
 
 - **world project** — the authored files on disk describing a world (`project.json`, scenes,
   art profiles, materials, world map chunks, and local assets).
@@ -4636,7 +4646,7 @@ Three existing names are distinct and **MUST NOT** be conflated:
 
 ### §40.2 Ownership and boundaries
 
-*Status: planned (phase P0).*
+*Status: implemented (phases P0–P1).*
 
 | Concern | Owner |
 |---|---|
@@ -4655,7 +4665,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.3 Repository layout and JS packaging
 
-*Status: planned (phase P0; view/editor library packages land in P1/P5).*
+*Status: implemented (phases P0–P1; `@yuri3d/editor` lands in P5).*
 
 - **`engine/`** holds a first-party snapshot of the TypeScript monorepo (`packages/`,
   `apps/preview`, `tools/`, `tests/`, `templates/`, `examples/m0-fixture/`, `engine/docs/`, and
@@ -4693,7 +4703,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.4 Process topology and transport
 
-*Status: planned (phase P1).*
+*Status: implemented (phase P1).*
 
 - **Supervised world children.** `WorldSupervisor` (`yurios/sim/supervisor.py`) spawns one
   headless Node process per running World:
@@ -4791,7 +4801,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.6 Switchboard "Worlds" section and pages
 
-*Status: planned (phase P1; resident assignment in P2; edit mode in P5).*
+*Status: implemented (phase P1; resident assignment UI in P2; edit mode in P5).*
 
 - **Switchboard UI.** The board (`web/dashboard/`) gains a second `section.board` reusing
   `board-head` and the existing card classes. Each world card shows name, scene/preset, live state
@@ -4980,8 +4990,9 @@ Two boundary rules are invariant across every phase:
   **OpenStreetMap ODbL 1.0** attribution and share-alike for imported worlds (`hong-kong`,
   `new-york`, `hallstatt`), and **Terrain Tiles** attribution (including Copernicus / EU-DEM where
   applicable). Stale `three r173` / `three-vrm 3.5.4` entries **MUST** be corrected to the
-  installed versions (`0.185.1` / `3.5.5`).
-- The world page **MUST** display map attribution whenever an imported real-world map is loaded.
+  installed versions (`0.185.1` / `3.5.5`). Attribution is documented in `THIRD_PARTY_NOTICES.md`
+  and `engine/examples/m0-fixture/assets/CREDITS.md` (no persistent map-credit overlay on the 3D
+  viewport).
 
 ### §40.13 Gate, installer, container, doctor, and tests
 

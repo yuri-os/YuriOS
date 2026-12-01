@@ -5,10 +5,12 @@ import { extname, join, resolve, sep } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { YuriOSHostBridge } from '@yuri3d/adapter-host-yurios';
 import type { WorldHost } from '@yuri3d/runtime';
 import type { AssetJobService } from '@yuri3d/schema';
 
 const MAX_VIEW_MESSAGE_BYTES = 64 * 1024 * 1024; // a 4K capture as base64 PNG fits well under this
+const MAX_HOST_MESSAGE_BYTES = 1 * 1024 * 1024;
 
 const CONTENT_TYPES: Record<string, string> = {
   '.json': 'application/json',
@@ -29,7 +31,13 @@ export type RequestHandler = (req: IncomingMessage, res: ServerResponse) => bool
 export interface WorldServerOptions {
   host: WorldHost;
   projectDir: string;
+  /** Optional read-only shared library root used as fallback for `/world/*` assets and worlds. */
+  libraryDir?: string;
   viewToken: string;
+  /** Optional private token for the `/host` YuriOS control WebSocket (SPEC §40.4). */
+  hostToken?: string;
+  /** Optional YuriOS `host-v1` bridge attached to `/host` connections. */
+  hostBridge?: YuriOSHostBridge;
   port?: number;
   hostname?: string;
   /** Tried in order for requests the server does not handle itself. */
@@ -82,13 +90,29 @@ function acceptsGzip(req: IncomingMessage): boolean {
   return typeof header === 'string' && /\bgzip\b/i.test(header);
 }
 
+async function resolveWorldDir(projectDir: string, libraryDir: string | undefined, rel: string): Promise<string | null> {
+  const roots = libraryDir ? [projectDir, libraryDir] : [projectDir];
+  for (const root of roots) {
+    const candidate = resolveInside(root, rel);
+    if (!candidate) continue;
+    try {
+      const info = await stat(join(candidate, 'world.json'));
+      if (info.isFile()) return candidate;
+    } catch {
+      // try next root
+    }
+  }
+  return null;
+}
+
 /**
  * Bundles every chunk JSON of an imported world into one JSON array in `world.json` chunk order.
  * Avoids thousands of HTTP round-trips when opening a large city such as Hong Kong.
  */
-async function serveChunkBundle(projectDir: string, urlPath: string, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+async function serveChunkBundle(projectDir: string, libraryDir: string | undefined, urlPath: string, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   if (!urlPath.endsWith(CHUNK_BUNDLE_SUFFIX)) return false;
-  const worldDir = resolveInside(projectDir, urlPath.slice(0, -CHUNK_BUNDLE_SUFFIX.length) || '/');
+  const relDir = urlPath.slice(0, -CHUNK_BUNDLE_SUFFIX.length) || '/';
+  const worldDir = await resolveWorldDir(projectDir, libraryDir, relDir);
   if (!worldDir) {
     res.writeHead(404).end();
     return true;
@@ -137,26 +161,40 @@ async function serveChunkBundle(projectDir: string, urlPath: string, req: Incomi
 
 const COMPRESSIBLE = new Set(['.bin', '.json', '.svg', '.md']);
 
-async function serveProjectFile(projectDir: string, urlPath: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if (await serveChunkBundle(projectDir, urlPath, req, res)) return;
-  const path = resolveInside(projectDir, urlPath);
-  const ext = path ? extname(path).toLowerCase() : '';
-  const type = path ? CONTENT_TYPES[ext] : undefined;
-  if (!path || !type) {
+async function resolveProjectFile(projectDir: string, libraryDir: string | undefined, urlPath: string): Promise<{ path: string; size: number } | null> {
+  const roots = libraryDir ? [projectDir, libraryDir] : [projectDir];
+  for (const root of roots) {
+    const candidate = resolveInside(root, urlPath);
+    if (!candidate) continue;
+    try {
+      const info = await stat(candidate);
+      if (info.isFile()) return { path: candidate, size: Number(info.size) };
+    } catch {
+      // try next root
+    }
+  }
+  return null;
+}
+
+async function serveProjectFile(projectDir: string, libraryDir: string | undefined, urlPath: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (await serveChunkBundle(projectDir, libraryDir, urlPath, req, res)) return;
+  const resolved = await resolveProjectFile(projectDir, libraryDir, urlPath);
+  const ext = resolved ? extname(resolved.path).toLowerCase() : '';
+  const type = resolved ? CONTENT_TYPES[ext] : undefined;
+  if (!resolved || !type) {
     res.writeHead(404).end();
     return;
   }
+  const { path, size } = resolved;
   try {
-    const info = await stat(path);
-    if (!info.isFile()) throw new Error('not a file');
-    if (COMPRESSIBLE.has(ext) && info.size > 16384 && acceptsGzip(req)) {
+    if (COMPRESSIBLE.has(ext) && size > 16384 && acceptsGzip(req)) {
       const compressed = gzipSync(await readFile(path), { level: 4 });
       res.writeHead(200, { 'content-type': type, 'content-length': compressed.byteLength, 'content-encoding': 'gzip', 'vary': 'accept-encoding', 'cache-control': 'no-cache' });
       if (req.method === 'HEAD') res.end();
       else res.end(compressed);
       return;
     }
-    res.writeHead(200, { 'content-type': type, 'content-length': info.size, 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': type, 'content-length': size, 'cache-control': 'no-cache' });
     if (req.method === 'HEAD') res.end();
     else createReadStream(path).pipe(res);
   } catch {
@@ -234,18 +272,18 @@ export function createAssetImportHandler(options: { token: string; assets: Asset
 }
 
 export async function startWorldServer(options: WorldServerOptions): Promise<WorldServer> {
-  const { host, projectDir, viewToken, hostname = '127.0.0.1', handlers = [] } = options;
+  const { host, projectDir, libraryDir, viewToken, hostToken, hostBridge, hostname = '127.0.0.1', handlers = [] } = options;
 
   const server = createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://local');
       if (req.method === 'GET' && url.pathname === '/health') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ status: 'ok', session: host.session, tick: host.tick, views: host.viewCount, paused: host.isPaused }));
+        res.end(JSON.stringify({ status: 'ok', session: host.session, tick: host.tick, views: host.viewCount, paused: host.isPaused, personaBound: host.personaBound }));
         return;
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/world/')) {
-        await serveProjectFile(projectDir, url.pathname.slice('/world'.length), req, res);
+        await serveProjectFile(projectDir, libraryDir, url.pathname.slice('/world'.length), req, res);
         return;
       }
       for (const handler of handlers) {
@@ -277,14 +315,45 @@ export async function startWorldServer(options: WorldServerOptions): Promise<Wor
     socket.on('error', () => socket.close());
   });
 
+  const hostSockets = hostToken && hostBridge ? new WebSocketServer({ noServer: true, maxPayload: MAX_HOST_MESSAGE_BYTES }) : null;
+  hostSockets?.on('connection', (socket: WebSocket) => {
+    const connection = hostBridge!.attach((message) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    });
+    socket.on('message', (data) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(data.toString());
+      } catch {
+        parsed = null;
+      }
+      connection.receive(parsed);
+    });
+    socket.on('close', () => connection.detach());
+    socket.on('error', () => socket.close());
+  });
+
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://local');
+    if (url.pathname === '/host' && hostSockets && hostToken) {
+      const headerToken = typeof req.headers['x-host-token'] === 'string' ? req.headers['x-host-token'] : null;
+      const provided = headerToken ?? url.searchParams.get('token');
+      if (provided !== hostToken || !isLoopbackOrigin(req.headers.origin)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      hostSockets.handleUpgrade(req, socket, head, (ws) => hostSockets.emit('connection', ws, req));
+      return;
+    }
     if (url.pathname !== '/view') {
       if (options.onOtherUpgrade) options.onOtherUpgrade(req, socket, head);
       else socket.destroy();
       return;
     }
-    if (url.searchParams.get('token') !== viewToken || !isLoopbackOrigin(req.headers.origin)) {
+    const headerViewToken = typeof req.headers['x-view-token'] === 'string' ? req.headers['x-view-token'] : null;
+    const providedView = headerViewToken ?? url.searchParams.get('token');
+    if (providedView !== viewToken || !isLoopbackOrigin(req.headers.origin)) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -305,6 +374,10 @@ export async function startWorldServer(options: WorldServerOptions): Promise<Wor
     close: () => new Promise((done) => {
       for (const client of sockets.clients) client.terminate();
       sockets.close();
+      if (hostSockets) {
+        for (const client of hostSockets.clients) client.terminate();
+        hostSockets.close();
+      }
       server.close(() => done());
       server.closeAllConnections();
     }),

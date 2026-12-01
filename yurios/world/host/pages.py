@@ -121,3 +121,14 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def character_mind(character_id: str):
         require(character_id)
         return _html(DIST_DIR / "mind" / "index.html")
+
+    # The 3D world page (SPEC §40.6): serves the web/world/ Vite entry with
+    # Cache-Control: no-cache and existing CSP. If the world is STOPPED, the
+    # page renders a clean "Start & Enter" gate rather than failing.
+    @app.get("/worlds/{wid}")
+    @app.get("/worlds/{wid}/")
+    async def world_page(wid: str):
+        worlds = getattr(app.state, "worlds", None)
+        if worlds is not None and worlds.registry.get(wid) is None:
+            return JSONResponse({"detail": "no such world"}, 404)
+        return _entry("world")

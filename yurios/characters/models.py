@@ -142,6 +142,19 @@ class BodyBinding:
 
 
 @dataclass(slots=True)
+class ResidenceBinding:
+    """Where this companion lives in a simulated World (SPEC §40.5).
+
+    House state — stored in `characters.json`, never in the Vault, and never
+    exported onto character cards. At most one world per character: one body,
+    one place.
+    """
+    world: str = ""
+    unit: str = ""
+    options: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
 class CharacterPaths:
     root: Path
     source_card: Path
@@ -210,6 +223,7 @@ class CharacterRecord:
     models: ModelBinding = field(default_factory=ModelBinding)
     voice: VoiceBinding = field(default_factory=VoiceBinding)
     body: BodyBinding = field(default_factory=BodyBinding)
+    residence: ResidenceBinding = field(default_factory=ResidenceBinding)
     created_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -289,6 +303,8 @@ class CharacterRecord:
                     **_binding_data(VoiceBinding, value.get("voice", {}), dropped)),
                 body=BodyBinding(
                     **_binding_data(BodyBinding, value.get("body", {}), dropped)),
+                residence=ResidenceBinding(
+                    **_binding_data(ResidenceBinding, value.get("residence", {}), dropped)),
                 created_at=str(value.get("created_at", "")),
             )
         except (KeyError, TypeError) as exc:

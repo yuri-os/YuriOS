@@ -50,6 +50,6 @@ a section are folded into it.
 | **§37** — Rating her replies | `yurios/app/corpus.py`<br>`yurios/world/main.py`<br>`web/js/chat.js`<br>`scripts/export_corpus.py`<br>*+4 more* | `tests/test_ratings.py` |
 | **§38** — How long her replies run | `web/js/chat.js`<br>`yurios/app/config.py`<br>`scripts/live_check.py`<br>`web/shared/reply-length.js`<br>*+4 more* | `tests/test_mind_soul.py`<br>`tests/test_reply_length.py` |
 | **§39** — Another reply in her last one's place | `yurios/desktop/brain.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/chat.py`<br>`yurios/world/turns.py`<br>*+13 more* | `tests/test_swipes.py` |
-| **§40** — Worlds: the simulated place she lives | `yurios/doctor.py` | — |
+| **§40** — Worlds: the simulated place she lives | `yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/sim/models.py`<br>`yurios/sim/registry.py`<br>*+12 more* | `tests/test_worlds_api.py`<br>`tests/test_sim_protocol.py`<br>`tests/test_sim_registry.py`<br>*+1 more* |
 
-*1357 citation sites over 157 sections.*
+*1393 citation sites over 164 sections.*

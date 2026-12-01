@@ -41,6 +41,7 @@ from .models import (
     LifecycleFlags,
     LoopSwitches,
     ModelBinding,
+    ResidenceBinding,
     VoiceBinding,
     new_character_id,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "PNGCardParser",
     "ParsedCard",
     "REGISTRY_SCHEMA_VERSION",
+    "ResidenceBinding",
     "VoiceBinding",
     "atomic_write_bytes",
     "atomic_write_json",

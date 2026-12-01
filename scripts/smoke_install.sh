@@ -141,6 +141,7 @@ missing = [n for n in [
     "yurios/forge/characters/yuri.yaml",
     "yurios/forge/templates/selfie.yaml",
     "yurios/characters/assets/default-portrait.png",
+    "yurios/sim/supervisor.py",
 ] if n not in names]
 if missing:
     sys.exit("missing from the wheel (check [tool.setuptools.package-data]): "

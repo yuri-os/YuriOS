@@ -442,3 +442,10 @@ class Config(VoiceConfig):
     # frame itself (WINDOW_* knobs) is inherited from the B2 config;
     # the Live2D rig inside it is the inherited AVATAR_MODEL knob.
     desktop_body: str = "vrm"                   # vrm | live2d
+
+    # --- simulated 3D worlds (SPEC §40.4) ---
+    # Bounds simultaneous headless Node + Rapier + city world processes.
+    max_running_worlds: int = 2
+    # Explicit Node >=22.18 binary path for non-interactive daemons where nvm is
+    # not on PATH (recorded by install.sh, SPEC §40.13).
+    yurios_node_bin: str = ""

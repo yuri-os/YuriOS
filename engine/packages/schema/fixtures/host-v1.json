@@ -1,0 +1,175 @@
+{
+  "protocol": "host-v1",
+  "hostToEngine": {
+    "valid": [
+      {
+        "type": "hello",
+        "protocol": "host-v1",
+        "worldId": "new-york",
+        "personaBound": true
+      },
+      {
+        "type": "clock.sync",
+        "mode": "realtime",
+        "epochMs": 1735689600000,
+        "hourOfDay": 18.5
+      },
+      {
+        "type": "resident.add",
+        "actorId": "resident.yuri",
+        "characterId": "yuri",
+        "name": "Yuri",
+        "unitId": "unit_1a",
+        "vrmUrl": "/api/bodies/vrm/default/file",
+        "metrics": { "height": 1.62, "eyeHeight": 1.48, "radius": 0.25 },
+        "driver": "external"
+      },
+      {
+        "type": "resident.remove",
+        "actorId": "resident.yuri"
+      },
+      {
+        "type": "presentation",
+        "actorId": "resident.yuri",
+        "op": "look_at",
+        "params": { "anchor": "window" }
+      },
+      {
+        "type": "intent",
+        "id": "intent-1",
+        "actorId": "resident.yuri",
+        "kind": "moveTo",
+        "target": "unit_1a.window"
+      },
+      {
+        "type": "speech",
+        "actorId": "resident.yuri",
+        "active": true,
+        "text": "Good evening.",
+        "target": "user"
+      },
+      {
+        "type": "user.focus",
+        "actorId": "resident.yuri"
+      },
+      {
+        "type": "user.focus",
+        "actorId": null
+      },
+      {
+        "type": "user.arrive",
+        "unitId": "unit_1a"
+      },
+      {
+        "type": "save.now",
+        "requestId": "save-1"
+      }
+    ],
+    "invalid": [
+      {
+        "type": "hello",
+        "protocol": "host-v99",
+        "worldId": "new-york",
+        "personaBound": true
+      },
+      {
+        "type": "speech",
+        "actorId": "resident.yuri",
+        "active": true,
+        "rms": 0.42
+      },
+      {
+        "type": "unknown.op",
+        "foo": "bar"
+      },
+      {
+        "type": "clock.sync",
+        "mode": "realtime",
+        "epochMs": 1000,
+        "hourOfDay": 29
+      }
+    ]
+  },
+  "engineToHost": {
+    "valid": [
+      {
+        "type": "welcome",
+        "protocol": "host-v1",
+        "session": "world-abc",
+        "tick": 0,
+        "sceneId": "new-york",
+        "units": ["unit_1a", "unit_1b"],
+        "residents": ["resident.yuri"],
+        "timeOfDay": 17.5,
+        "weather": "clear"
+      },
+      {
+        "type": "perception",
+        "actorId": "resident.yuri",
+        "tick": 120,
+        "location": { "building": "tower", "floor": 3, "unit": "unit_1a", "room": "living" },
+        "nearby_actors": [{ "id": "user", "name": "You", "distance": 2.1 }],
+        "nearby_objects": [{ "id": "coffee-table", "label": "Coffee table", "distance": 1.4, "verbs": ["inspect"] }],
+        "actions": ["moveTo", "approach", "interact", "stop"],
+        "heard": [{ "speaker": "user", "text": "Hey Yuri", "distance": 2.1 }]
+      },
+      {
+        "type": "outcome",
+        "intent_id": "intent-1",
+        "actorId": "resident.yuri",
+        "status": "done"
+      },
+      {
+        "type": "user",
+        "position": [0.0, 0.0, 2.5],
+        "unit": "unit_1a",
+        "near": ["resident.yuri"],
+        "freecam": false,
+        "active_views": 1,
+        "tick": 120,
+        "timeOfDay": 17.5,
+        "weather": "clear"
+      },
+      {
+        "type": "lifecycle",
+        "kind": "saved",
+        "requestId": "save-1"
+      },
+      {
+        "type": "lifecycle",
+        "kind": "world_closing",
+        "detail": "shutdown"
+      },
+      {
+        "type": "diagnostic",
+        "code": "UNKNOWN_OP",
+        "message": "Unsupported host-v1 message",
+        "rawType": "unknown.op"
+      }
+    ],
+    "invalid": [
+      {
+        "type": "welcome",
+        "protocol": "host-v2",
+        "session": "s",
+        "tick": 0,
+        "sceneId": "new-york",
+        "units": [],
+        "residents": []
+      },
+      {
+        "type": "outcome",
+        "intent_id": "intent-1",
+        "actorId": "resident.yuri",
+        "status": "exploded"
+      },
+      {
+        "type": "user",
+        "position": [0, 0],
+        "near": [],
+        "freecam": false,
+        "active_views": 1
+      }
+    ]
+  }
+}

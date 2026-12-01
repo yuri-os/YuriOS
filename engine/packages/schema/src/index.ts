@@ -14,6 +14,13 @@ export {
 } from './world.ts';
 import { SceneEnvironment, SceneWorld, type EnvironmentState, type WorldFile } from './world.ts';
 export { DEFAULT_CATEGORIES, categoryOf, cleanCategory, cleanTags, defaultCategory, defaultLabel, labelOf, slugForId } from './library.ts';
+export {
+  ClockMode, EngineDiagnostic, EngineLifecycle, EngineOutcome, EnginePerception, EngineToHost,
+  EngineUserState, EngineWelcome, HOST_PROTOCOL_VERSION, HostClockSync, HostHello, HostIntent,
+  HostPresentation, HostResidentAdd, HostResidentRemove, HostSaveNow, HostSpeech, HostToEngine,
+  HostUserArrive, HostUserFocus, IntentKind, LifecycleKind, OutcomeStatus, PerceptionLocation,
+  ResidentMetrics,
+} from './host.ts';
 
 export { Type };
 export type { Static, TSchema };
@@ -506,6 +513,8 @@ export interface Welcome {
   artProfiles: ArtProfile[];
   /** The ID within `artProfiles` that a view uses unless told otherwise. */
   artProfile: string;
+  /** Persona-bound worlds disable interactive time/weather jumps and save rewinds (SPEC §40.5). */
+  personaBound?: boolean;
 }
 
 /** The walkable grid, for drawing. `open` has one '1' or '0' per cell, row by row. */

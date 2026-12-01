@@ -448,11 +448,14 @@ export interface WorldHostOptions {
   editor?: EditService;
   /** Lets views run generation jobs. For authoring only, never a shipped game. */
   assets?: AssetJobService;
+  /** Persona-bound worlds forbid save rewind and interactive time/weather jumps (SPEC §40.5). */
+  personaBound?: boolean;
 }
 
 /** Owns one running world. Works the same whether or not any view is attached. */
 export class WorldHost {
   readonly session: string;
+  readonly personaBound: boolean;
   private worldData: WorldData;
   private readonly assetBase: string;
   private readonly snapshotEvery: number;
@@ -477,6 +480,7 @@ export class WorldHost {
   private constructor(options: WorldHostOptions, sim: Simulation, seed: number) {
     this.worldData = options.data;
     this.session = options.session ?? `world-${Date.now().toString(36)}`;
+    this.personaBound = options.personaBound ?? false;
     this.assetBase = options.assetBase ?? '';
     this.snapshotEvery = options.snapshotEvery ?? 2;
     this.captureTimeoutMs = options.captureTimeoutMs ?? 10_000;
@@ -571,6 +575,7 @@ export class WorldHost {
       artProfiles: this.data.artProfiles,
       artProfile: this.data.artProfile,
       materials: this.data.project.materials ?? {},
+      ...(this.personaBound ? { personaBound: true } : {}),
     };
   }
 
@@ -870,12 +875,20 @@ export class WorldHost {
     } else if (message.type === 'save.request') {
       this.views.get(id)?.send({ type: 'save.result', id: message.id, save: this.checkpoint() });
     } else if (message.type === 'load.request') {
-      this.restore(message.save).then(
-        () => this.views.get(id)?.send({ type: 'load.result', id: message.id }),
-        (error: unknown) => this.views.get(id)?.send({ type: 'load.result', id: message.id, error: (error as Error).message }),
-      );
+      if (this.personaBound) {
+        this.protocolErrors += 1;
+        this.views.get(id)?.send({ type: 'load.result', id: message.id, error: 'REWIND_DISABLED: cannot reload saves on a persona-bound world' });
+      } else {
+        this.restore(message.save).then(
+          () => this.views.get(id)?.send({ type: 'load.result', id: message.id }),
+          (error: unknown) => this.views.get(id)?.send({ type: 'load.result', id: message.id, error: (error as Error).message }),
+        );
+      }
     } else if (message.type === 'command') {
-      if (VIEW_COMMANDS.has(message.command.type)) this.sim.submit(message.command);
+      if (this.personaBound && (message.command.type === 'RestoreCheckpoint' || message.command.type === 'SetTime' || message.command.type === 'SetWeather')) {
+        this.protocolErrors += 1;
+        this.views.get(id)?.send({ type: 'error', code: 'COMMAND_NOT_ALLOWED', message: `Persona-bound world refuses ${message.command.type}` });
+      } else if (VIEW_COMMANDS.has(message.command.type)) this.sim.submit(message.command);
       else {
         this.protocolErrors += 1;
         this.views.get(id)?.send({ type: 'error', code: 'COMMAND_NOT_ALLOWED', message: `A view cannot send ${message.command.type}` });

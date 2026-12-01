@@ -545,3 +545,118 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .download-row { display: flex; align-items: center; gap: 12px; }
 .download-row[data-state="failed"] { color: var(--amber, #f4bd62); }
 .download-bar { flex: 0 0 12em; height: 6px; accent-color: var(--acid, #d7ff58); }
+
+/* Switchboard "Worlds" section (SPEC §40.6) */
+.boards-column { min-width: 0; }
+.board-worlds { padding-top: 24px; border-top: 1px solid var(--rule); }
+.world-capacity {
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--ground);
+  color: var(--soft);
+  font: 10px var(--font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.world-jobs {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.world-jobs[hidden] { display: none; }
+.world-job-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--amber);
+  background: var(--panel);
+  font: 11px var(--font-mono);
+  color: var(--soft);
+}
+.world-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 20px;
+}
+.world-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: linear-gradient(160deg, var(--panel) 0%, var(--ground) 100%);
+}
+.world-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.world-card-head h3 { margin: 0; font-size: 18px; }
+.world-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.world-facts dt {
+  color: var(--dim);
+  font: 9px var(--font-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.world-facts dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font: 12px var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.world-residents { display: flex; flex-wrap: wrap; gap: 6px; }
+.world-resident-pill {
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--soft);
+  font: 10px var(--font-mono);
+}
+.world-card-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(239 120 111 / .4);
+  background: rgb(239 120 111 / .08);
+  color: var(--red);
+  font: 11px var(--font-mono);
+}
+.world-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+.world-archive-btn { margin-left: auto; }
+.world-geo-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.world-geo-row[hidden] { display: none; }
+.world-checkbox-field {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  padding-top: 18px;
+}
+.world-checkbox-field input { width: auto; }
+.drawer-residence {
+  display: block;
+  margin-top: 4px;
+  color: var(--mint);
+  font: 11px var(--font-mono);
+}

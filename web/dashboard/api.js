@@ -120,3 +120,26 @@ export const backupsApi = Object.freeze({
     method: "DELETE",
   }),
 });
+
+/* Simulated 3D Worlds (SPEC §40.6): list, create, start/stop/restart, archive,
+ * and async generation jobs. Live updates stream over `/api/worlds/events`. */
+export const worldsApi = Object.freeze({
+  list: ({ signal } = {}) => request("/api/worlds", { signal }),
+  create: (payload) => request("/api/worlds", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
+  createJob: (payload) => request("/api/worlds/jobs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
+  start: (id) => request(`/api/worlds/${encodeURIComponent(id)}/start`, { method: "POST" }),
+  stop: (id) => request(`/api/worlds/${encodeURIComponent(id)}/stop`, { method: "POST" }),
+  restart: (id) => request(`/api/worlds/${encodeURIComponent(id)}/restart`, { method: "POST" }),
+  remove: (id) => request(`/api/worlds/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  setResidence: (characterId, world, unit = "") => request(
+    `/api/characters/${encodeURIComponent(characterId)}/residence`, {
+      method: "PUT",
+      body: JSON.stringify({ world, unit }),
+    }),
+});

@@ -1,0 +1,1013 @@
+/// <reference types="vite/client" />
+import { watchKeyboard } from '@yuri3d/adapter-browser-input';
+import { VrmLibrary, outfitOptions, type VrmBody } from '@yuri3d/adapter-character-vrm';
+import { dressBody } from '@yuri3d/adapter-companion';
+import { FIRST_PERSON_ONLY_LAYER, THIRD_PERSON_ONLY_LAYER, ThreeStage, type PickVolume } from '@yuri3d/adapter-three';
+import { AutoQuality, WorldRenderer, type AdaptiveSnapshot, type GrassFootprint, type WorldFiles, type WorldQuality, type WorldQualityMode } from '@yuri3d/adapter-three/world';
+import { DEFAULT_LIFE_SIM_LIMITS, EyeFollower, FixedZoneRig, LifeSimRig, ThirdPersonRig, applyLookDelta, firstPersonPose, segmentHitsBox, type CameraBlocker } from '@yuri3d/camera';
+import { selectBodyTier, type BodyTier } from '@yuri3d/core';
+import { SnapshotBuffer, type SimulationLink } from '@yuri3d/runtime/view';
+import { DEFAULT_ART_PROFILE } from '@yuri3d/schema';
+import type { ActorSnapshot, ArtProfile, AssetEntry, CameraMode, EnvironmentState, HostToView, InputKey, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome, WorldChunk } from '@yuri3d/schema';
+import * as THREE from 'three';
+import WorldWorker from './world-worker.ts?worker&inline';
+
+export type { CameraMode, EnvironmentState, HostToView, SimulationLink, ViewStats, ViewToHost, Welcome, WorldQuality, WorldQualityMode };
+
+const LOOK_SEND_MS = 33;
+const ORBIT_DRAG_RADIANS = 0.005;
+const DRAG_THRESHOLD_PX = 5;
+const WORLD_SHADOW_EXTENT = 40;
+const CHUNK_FETCHES = 16;
+
+export interface LeaseMessage {
+  type: 'lease';
+  active: boolean;
+  holder?: string | null;
+  viewers?: number;
+}
+
+export interface WorldSocketOptions {
+  onLease?: (lease: LeaseMessage) => void;
+  onOpen?: () => void;
+  onError?: (error: string) => void;
+}
+
+export interface WorldSocketLink extends SimulationLink {
+  claimLease(): void;
+}
+
+/**
+ * Opens a WebSocket to YuriOS's `/ws/worlds/{wid}/view` proxy, intercepting single-avatar
+ * input-lease control messages before forwarding engine `HostToView` messages to the view.
+ */
+export function createWorldSocketLink(url: string, options: WorldSocketOptions = {}): WorldSocketLink {
+  const socket = new WebSocket(url);
+  const outgoing: string[] = [];
+  const messageListeners: Array<(message: HostToView) => void> = [];
+  const closeListeners: Array<() => void> = [];
+  const earlyMessages: HostToView[] = [];
+
+  const sendRaw = (payload: unknown) => {
+    const text = JSON.stringify(payload);
+    if (socket.readyState === WebSocket.OPEN) socket.send(text);
+    else if (socket.readyState === WebSocket.CONNECTING) outgoing.push(text);
+  };
+
+  socket.addEventListener('open', () => {
+    for (const text of outgoing.splice(0)) socket.send(text);
+    options.onOpen?.();
+  });
+
+  socket.addEventListener('message', (event) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
+    if (parsed && typeof parsed === 'object' && (parsed as { type?: unknown }).type === 'lease') {
+      options.onLease?.(parsed as LeaseMessage);
+      return;
+    }
+    const message = parsed as HostToView;
+    if (messageListeners.length === 0) earlyMessages.push(message);
+    else for (const listener of messageListeners) listener(message);
+  });
+
+  socket.addEventListener('error', () => {
+    options.onError?.('World socket error');
+  });
+
+  socket.addEventListener('close', () => {
+    for (const listener of closeListeners) listener();
+  });
+
+  return {
+    send(message: ViewToHost) {
+      sendRaw(message);
+    },
+    claimLease() {
+      sendRaw({ type: 'lease.claim' });
+    },
+    onMessage(listener) {
+      messageListeners.push(listener);
+      for (const held of earlyMessages.splice(0)) listener(held);
+    },
+    onClose(listener) {
+      closeListeners.push(listener);
+    },
+    close() {
+      socket.close();
+    },
+  };
+}
+
+export interface WorldViewState {
+  tick: number;
+  fps: number;
+  sceneId: string;
+  cameraMode: CameraMode;
+  cameras: CameraMode[];
+  controlled: string | null;
+  freecam: boolean;
+  inputEnabled: boolean;
+  personaBound: boolean;
+  qualityMode: WorldQualityMode;
+  environment: EnvironmentState | null;
+  prompt: string;
+  hasWorldMap: boolean;
+  worldAttribution: string | null;
+  bodiesReady: number;
+  bodiesExpected: number;
+}
+
+export interface MountWorldViewOptions {
+  quality?: WorldQualityMode;
+  personaBound?: boolean;
+  inputEnabled?: boolean;
+  profile?: string;
+  onWelcome?: (welcome: Welcome) => void;
+  onState?: (state: WorldViewState) => void;
+  onInputAttempt?: () => void;
+  onError?: (message: string) => void;
+  onClose?: () => void;
+}
+
+export interface WorldViewHandle {
+  setCameraMode(mode: CameraMode): void;
+  setFreeCam(enabled: boolean): void;
+  setQuality(mode: WorldQualityMode): void;
+  setInputEnabled(enabled: boolean): void;
+  focusControlled(immediately?: boolean): void;
+  getState(): WorldViewState;
+  dispose(): void;
+}
+
+async function inBatches<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await run(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+async function fetchWorldFiles(assetBase: string, world: NonNullable<Welcome['scene']['world']>): Promise<WorldFiles> {
+  const folder = `${assetBase}${world.base}`;
+  const get = async (name: string) => {
+    const response = await fetch(`${folder}${name}`);
+    if (!response.ok) throw new Error(`Could not load ${world.base}${name}: HTTP ${response.status}`);
+    return response;
+  };
+  const fetchChunks = async (): Promise<WorldChunk[]> => {
+    const bundled = await fetch(`${folder}chunks.bundle.json`).catch(() => null);
+    if (bundled?.ok) return (await bundled.json()) as WorldChunk[];
+    return inBatches(world.data.chunks, CHUNK_FETCHES, async (key) => (await get(`chunks/${key}.json`)).json() as Promise<WorldChunk>);
+  };
+  const [terrain, landcover, chunks] = await Promise.all([
+    get(world.data.terrain.file).then(async (response) => new Uint8Array(await response.arrayBuffer())),
+    get(world.data.landcover.file).then(async (response) => new Uint8Array(await response.arrayBuffer())),
+    fetchChunks(),
+  ]);
+  return { file: world.data, terrain, landcover, chunks, settings: world.settings };
+}
+
+interface ActorView {
+  body: VrmBody | null;
+  placeholder: THREE.Object3D;
+  height: number;
+  key: string;
+}
+
+/**
+ * Mounts an embeddable 3D world view into `container` (SPEC §40.3).
+ *
+ * Contains no development bridge, studio editor, or authoring panels. Respects
+ * persona-bound rules (no T/Y time jumps, no quickload) and single-avatar input leases.
+ */
+export function mountWorldView(container: HTMLElement, link: SimulationLink, options: MountWorldViewOptions = {}): WorldViewHandle {
+  const canvas = document.createElement('canvas');
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  canvas.style.display = 'block';
+  canvas.style.outline = 'none';
+  canvas.tabIndex = 0;
+  container.replaceChildren(canvas);
+
+  const stage = new ThreeStage(canvas);
+  const library = new VrmLibrary();
+
+  const resize = () => {
+    const width = Math.max(1, container.clientWidth || window.innerWidth);
+    const height = Math.max(1, container.clientHeight || window.innerHeight);
+    stage.resize(width, height);
+  };
+  const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null;
+  resizeObserver?.observe(container);
+  window.addEventListener('resize', resize);
+  resize();
+
+  const actors = new Map<string, ActorView>();
+  const bodyLoadMs: Record<string, number> = {};
+  const diagnostics = new Set<string>();
+  const tierCounts: Record<BodyTier, number> = { full: 0, reduced: 0, distant: 0 };
+  const frameTimes: number[] = [];
+  const updateTimes: number[] = [];
+  const renderTimes: number[] = [];
+  const cpuTimes: number[] = [];
+  const gaze = new THREE.Object3D();
+  stage.scene.add(gaze);
+
+  let disposed = false;
+  let rafId = 0;
+  let welcome: Welcome | null = null;
+  let firstPersonBody: VrmBody | null = null;
+  const eyeFollower = new EyeFollower();
+  let firstFrame = true;
+  let artProfile: ArtProfile = DEFAULT_ART_PROFILE;
+  let buffer: SnapshotBuffer | null = null;
+  let assets = new Map<string, AssetEntry>();
+  let idleUrl: string | undefined;
+
+  const rig = new LifeSimRig();
+  const followRig = new ThirdPersonRig();
+  const zoneRig = new FixedZoneRig();
+  let worldView: WorldRenderer | null = null;
+  let autoQuality: AutoQuality | null = null;
+  let adaptiveState: AdaptiveSnapshot | null = null;
+  let worldKey = '';
+  let worldGeneration = 0;
+  let worldQualityMode: WorldQualityMode = options.quality ?? 'auto';
+  let inputEnabled = options.inputEnabled ?? true;
+  let freecam = false;
+  let personaBound = options.personaBound ?? true;
+
+  let heldKeys: InputKey[] = [];
+  let cameraMode: CameraMode = 'follow';
+  let controlled: string | null = null;
+  let lookYaw = 0;
+  let lookPitch = 0;
+  let lookDirty = false;
+  let lastLookSent = 0;
+  let locked = false;
+  let turnKeys = 0;
+  let session: SessionSnapshot | null = null;
+  let renderedVisuals = '';
+  let renderedProps = '';
+  let cameraBlockers: readonly CameraBlocker[] = [];
+  let lastFps = 0;
+  let lastPrompt = '';
+  let lastStateEmit = 0;
+
+  const looksWithPointer = (mode: CameraMode) => !freecam && (mode === 'firstPerson' || mode === 'thirdPerson');
+
+  const command = (body: { type: string; [key: string]: unknown }) => {
+    if (!inputEnabled) {
+      options.onInputAttempt?.();
+      return;
+    }
+    link.send({ type: 'command', command: body });
+  };
+
+  const sendKeys = () => {
+    if (!inputEnabled || freecam) {
+      link.send({ type: 'input', keys: [] });
+      return;
+    }
+    link.send({ type: 'input', keys: looksWithPointer(cameraMode) && !locked ? [] : heldKeys });
+  };
+
+  const currentWorldAttribution = (): string | null => {
+    const sources = welcome?.scene.world?.data.sources;
+    if (!sources || sources.length === 0) return welcome?.scene.world ? 'Map data © OpenStreetMap contributors (ODbL) · Terrain Tiles' : null;
+    const labels = sources.map((s) => (s.attribution ? `${s.attribution}` : s.name));
+    return labels.join(' · ');
+  };
+
+  const currentState = (): WorldViewState => ({
+    tick: buffer?.latest()?.tick ?? 0,
+    fps: lastFps,
+    sceneId: welcome?.scene.id ?? '',
+    cameraMode,
+    cameras: welcome?.scene.cameras ?? [],
+    controlled,
+    freecam,
+    inputEnabled,
+    personaBound,
+    qualityMode: worldQualityMode,
+    environment: buffer?.latest()?.environment ?? null,
+    prompt: lastPrompt,
+    hasWorldMap: Boolean(welcome?.scene.world),
+    worldAttribution: currentWorldAttribution(),
+    bodiesReady: [...actors.values()].filter((actor) => actor.body).length,
+    bodiesExpected: (buffer?.latest()?.actors ?? []).filter((actor) => actor.avatar).length,
+  });
+
+  const emitState = () => {
+    if (!disposed) options.onState?.(currentState());
+  };
+
+  const setWorld = async (message: Welcome, force = false) => {
+    const world = message.scene.world;
+    const key = world ? JSON.stringify([message.assetBase, world.base, world.settings, world.data, worldQualityMode]) : '';
+    if (!force && key === worldKey) return;
+    worldKey = key;
+    const generation = ++worldGeneration;
+    worldView?.dispose();
+    worldView = null;
+    autoQuality = null;
+    adaptiveState = null;
+    stage.setPixelRatioScale(1);
+    stage.setGroundProbe(null);
+    if (!world) {
+      stage.setWorldScale(null);
+      stage.applyArtProfile(artProfile);
+      rig.setLimits(DEFAULT_LIFE_SIM_LIMITS);
+      return;
+    }
+    const { min, max } = world.data.bounds;
+    rig.setLimits({ ...DEFAULT_LIFE_SIM_LIMITS, maxDistance: 250, panRadius: Math.hypot(Math.max(-min[0], max[0]), Math.max(-min[1], max[1])) });
+    stage.setWorldScale({ near: 0.1, far: (world.settings.viewDistance ?? 1500) + 500, shadowExtent: WORLD_SHADOW_EXTENT });
+    try {
+      const files = await fetchWorldFiles(message.assetBase, world);
+      if (disposed || generation !== worldGeneration) return;
+      const grassExclusions: GrassFootprint[] = [];
+      for (const box of message.scene.staticBoxes ?? []) {
+        if (box.invisible) continue;
+        grassExclusions.push({
+          kind: 'box',
+          minX: box.center[0] - box.halfExtents[0],
+          maxX: box.center[0] + box.halfExtents[0],
+          minZ: box.center[2] - box.halfExtents[2],
+          maxZ: box.center[2] + box.halfExtents[2],
+          minY: box.center[1] - box.halfExtents[1],
+          maxY: box.center[1] + box.halfExtents[1],
+        });
+      }
+      for (const floor of message.scene.structures?.floors ?? []) {
+        const points = floor.points.flat();
+        let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+        for (const [px, pz] of floor.points) {
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (pz < minZ) minZ = pz;
+          if (pz > maxZ) maxZ = pz;
+        }
+        grassExclusions.push({ kind: 'poly', points, minX, maxX, minZ, maxZ, y: floor.y ?? 0 });
+      }
+      const quality: WorldQuality = worldQualityMode === 'auto' ? 'high' : worldQualityMode;
+      const view = new WorldRenderer(stage.renderer, stage.scene, {
+        files,
+        quality,
+        grassExclusions,
+        createWorker: () => new WorldWorker(),
+        assetUrl: (id) => {
+          const asset = assets.get(id);
+          return asset ? `${message.assetBase}${asset.uri}?v=${asset.sha256.slice(0, 12)}` : undefined;
+        },
+        onError: (line) => {
+          diagnostics.add(line);
+          options.onError?.(line);
+        },
+      });
+      worldView = view;
+      if (worldQualityMode === 'auto') {
+        autoQuality = new AutoQuality();
+        adaptiveState = autoQuality.snapshot();
+      }
+      stage.setGroundProbe((origin, direction) => view.groundHit(origin, direction));
+      emitState();
+    } catch (error) {
+      const msg = `world: ${String(error)}`;
+      diagnostics.add(msg);
+      options.onError?.(msg);
+    }
+  };
+
+  const clipOptions = () => {
+    const url = (id: string) => {
+      const asset = assets.get(id);
+      return asset ? `${welcome!.assetBase}${asset.uri}` : undefined;
+    };
+    const loop = (id: string) => {
+      const stride = assets.get(id)?.clip?.strideHipHeights;
+      return stride ? { url: url(id)!, strideHipHeights: stride } : undefined;
+    };
+    const walkClip = loop('clip.walk');
+    const runClip = loop('clip.run');
+    const interactClipUrl = url('clip.interact');
+    return { ...(walkClip ? { walkClip } : {}), ...(runClip ? { runClip } : {}), ...(interactClipUrl ? { interactClipUrl } : {}) };
+  };
+
+  const outfitUrl = (id: string) => {
+    const entry = assets.get(id);
+    return entry ? `${welcome!.assetBase}${entry.uri}` : undefined;
+  };
+
+  const outfitOf = (actor: string) => {
+    const outfit = welcome?.scene.outfits?.[actor];
+    const off = welcome?.scene.characters?.[actor]?.outfit?.hide ?? [];
+    if (!off.length) return outfit;
+    return { ...outfit, hide: [...new Set([...(outfit?.hide ?? []), ...off])] };
+  };
+
+  const bodyKey = (actor: ActorSnapshot) => {
+    const asset = actor.avatar ? assets.get(actor.avatar) : undefined;
+    return JSON.stringify([asset?.uri, asset?.sha256, asset?.character, welcome?.scene.outfits?.[actor.id] ?? null, welcome?.scene.characters?.[actor.id] ?? null, idleUrl, clipOptions(), artProfile.id]);
+  };
+
+  const ensureActor = (actor: ActorSnapshot) => {
+    if (actors.has(actor.id) || !welcome) return;
+    const view: ActorView = { body: null, placeholder: stage.createPlaceholder(actor.id), height: 1.5, key: bodyKey(actor) };
+    actors.set(actor.id, view);
+    const asset = actor.avatar ? assets.get(actor.avatar) : undefined;
+    if (!asset) {
+      diagnostics.add(`asset: ${actor.id} has no loadable avatar, showing a placeholder`);
+      return;
+    }
+    view.height = asset.character?.height ?? view.height;
+    const started = performance.now();
+    library.load({
+      url: `${welcome.assetBase}${asset.uri}`,
+      actorId: actor.id,
+      footOffset: asset.character?.footOffset,
+      idleClipUrl: idleUrl,
+      ...clipOptions(),
+      gazeTarget: gaze,
+      art: artProfile.characters,
+      ...outfitOptions(outfitOf(actor.id), outfitUrl, (line) => diagnostics.add(line)),
+    }).then(async (body) => {
+      if (!disposed && actors.get(actor.id) === view) await stage.prepare(body.root);
+      if (disposed || actors.get(actor.id) !== view) {
+        body.dispose();
+        return;
+      }
+      bodyLoadMs[actor.id] = Math.round(performance.now() - started);
+      for (const diagnostic of body.capabilities.diagnostics) diagnostics.add(diagnostic);
+      const character = welcome?.scene.characters?.[actor.id];
+      if (character) dressBody(body.vrm, character);
+      view.body = body;
+      view.placeholder.removeFromParent();
+      stage.scene.add(body.root);
+    }).catch((error: unknown) => {
+      const msg = `asset: ${actor.id} failed to load: ${String(error)}`;
+      diagnostics.add(msg);
+      options.onError?.(msg);
+    });
+  };
+
+  link.onMessage((message) => {
+    if (disposed) return;
+    switch (message.type) {
+      case 'welcome': {
+        const previousActors = new Map(actors);
+        actors.clear();
+        firstPersonBody = null;
+        firstFrame = true;
+        renderedVisuals = '';
+        renderedProps = '';
+        cameraBlockers = message.scene.staticBoxes;
+        welcome = message;
+        if (message.personaBound !== undefined) personaBound = message.personaBound;
+        assets = new Map(message.assets.map((asset) => [asset.id, asset]));
+        idleUrl = message.assets.find((asset) => asset.id === 'clip.idle') ? `${message.assetBase}${assets.get('clip.idle')!.uri}` : undefined;
+        buffer = new SnapshotBuffer(message.stepMs);
+        buffer.push(message.snapshot, performance.now());
+        {
+          const asked = options.profile;
+          const chosen = message.artProfiles.find((profile) => profile.id === (asked ?? message.artProfile));
+          artProfile = chosen ?? message.artProfiles.find((profile) => profile.id === message.artProfile) ?? DEFAULT_ART_PROFILE;
+          stage.applyArtProfile(artProfile);
+        }
+        for (const actor of message.snapshot.actors) {
+          const view = previousActors.get(actor.id);
+          if (view?.body && view.key === bodyKey(actor)) {
+            actors.set(actor.id, view);
+            previousActors.delete(actor.id);
+          }
+        }
+        for (const [id, view] of previousActors) {
+          view.body?.dispose();
+          view.placeholder.removeFromParent();
+          delete bodyLoadMs[id];
+        }
+        {
+          const reportStructure = (error: string) => {
+            diagnostics.add(error);
+            options.onError?.(error);
+          };
+          const urlOfAsset = (id: string) => {
+            const asset = message.assets.find((candidate) => candidate.id === id);
+            return asset ? `${message.assetBase}${asset.uri}?v=${asset.sha256.slice(0, 12)}` : undefined;
+          };
+          for (const error of stage.setStaticBoxes(message.scene.staticBoxes, { materials: message.materials, urlOf: urlOfAsset, onLoadError: reportStructure })) reportStructure(error);
+          for (const error of stage.setStructures(message.scene.structures, message.materials, urlOfAsset, reportStructure)) reportStructure(error);
+          stage.setLights(message.scene.lights ?? []);
+        }
+        void setWorld(message);
+        void stage.setModels(message.scene.models, (id) => {
+          const asset = message.assets.find((candidate) => candidate.id === id);
+          return asset ? `${message.assetBase}${asset.uri}?v=${asset.sha256.slice(0, 12)}` : undefined;
+        }).then((errors) => {
+          for (const error of errors) {
+            diagnostics.add(error);
+            options.onError?.(error);
+          }
+        });
+        options.onWelcome?.(message);
+        emitState();
+        break;
+      }
+      case 'snapshot':
+        buffer?.push(message.snapshot, performance.now());
+        break;
+      case 'error':
+        options.onError?.(`${message.code}: ${message.message}`);
+        break;
+    }
+  });
+
+  link.onClose(() => {
+    if (!disposed) options.onClose?.();
+  });
+
+  const focusControlled = (immediately = false) => {
+    const actor = buffer?.latest()?.actors.find((candidate) => candidate.id === controlled);
+    if (actor) rig.focus(actor.position[0], actor.position[2], immediately);
+  };
+
+  const capturePointer = () => {
+    if (!inputEnabled) {
+      options.onInputAttempt?.();
+      return;
+    }
+    void Promise.resolve(canvas.requestPointerLock?.()).catch(() => undefined);
+  };
+
+  const setCameraMode = (mode: CameraMode) => {
+    freecam = false;
+    command({ type: 'SetCamera', camera: mode });
+    if (looksWithPointer(mode)) capturePointer();
+    else if (document.pointerLockElement === canvas) document.exitPointerLock();
+    emitState();
+  };
+
+  const setFreeCam = (enabled: boolean) => {
+    freecam = enabled;
+    if (freecam) {
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      focusControlled(true);
+    }
+    sendKeys();
+    emitState();
+  };
+
+  const pickVolumes = (): PickVolume[] => {
+    const seen = buffer?.latest()?.actors ?? [];
+    const bodies = seen
+      .filter((actor) => actor.id !== controlled || cameraMode !== 'firstPerson')
+      .map((actor) => ({ id: actor.id, position: actor.position, radius: 0.35, height: actors.get(actor.id)?.height ?? 1.5 }));
+    const drawn = new Set(welcome?.scene.staticBoxes.map((box) => box.id));
+    const flat = (session?.interactables ?? [])
+      .filter((item) => !drawn.has(item.id) && !seen.some((actor) => actor.id === item.id))
+      .map((item) => ({ id: item.id, position: [item.position[0], 0, item.position[2]] as Vec3, radius: 0.65, height: 0.3 }));
+    return [...bodies, ...flat];
+  };
+
+  const useVerb = (target: string, verb: string, queue: boolean) => {
+    if (!controlled) return;
+    if (queue) command({ type: 'QueueAction', actor: controlled, action: { kind: 'interact', target, verb } });
+    else command({ type: 'Interact', actor: controlled, target, verb });
+  };
+
+  const useNearby = (verbIndex = 0) => {
+    const usable = session?.available[0];
+    const verb = usable?.verbs[verbIndex];
+    if (usable && verb) useVerb(usable.target, verb, false);
+  };
+
+  const actOnPick = (x: number, y: number, queue: boolean, verbIndex?: number) => {
+    const hit = stage.pick(x, y, pickVolumes());
+    if (!hit || !controlled) return;
+    const target = session?.interactables.find((item) => item.id === hit.id);
+    if (target && target.id !== controlled && target.verbs.length > 0) {
+      const verb = target.verbs[verbIndex ?? 0];
+      if (verb) useVerb(target.id, verb, queue);
+      return;
+    }
+    if (queue) command({ type: 'QueueAction', actor: controlled, action: { kind: 'moveTo', x: hit.point[0], z: hit.point[2] } });
+  };
+
+  const interact = (verbIndex = 0) => {
+    if (cameraMode === 'thirdPerson') return useNearby(verbIndex);
+    if (!locked) return;
+    actOnPick(0, 0, false, verbIndex);
+  };
+
+  const stopKeyboard = watchKeyboard(window as never, (keys) => {
+    heldKeys = keys;
+    if (keys.length > 0 && !inputEnabled && !freecam) {
+      options.onInputAttempt?.();
+      return;
+    }
+    sendKeys();
+  });
+
+  let pointerStart: { x: number; y: number; button: number; dragged: boolean } | null = null;
+  const onPointerDown = (event: PointerEvent) => {
+    canvas.focus();
+    if (!inputEnabled && !freecam) {
+      options.onInputAttempt?.();
+    }
+    if (looksWithPointer(cameraMode)) {
+      if (!locked) capturePointer();
+      else if (event.button === 0) interact();
+      return;
+    }
+    if (cameraMode === 'fixedZone' && !freecam) {
+      if (event.button === 0) useNearby();
+      return;
+    }
+    pointerStart = { x: event.clientX, y: event.clientY, button: event.button, dragged: false };
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (locked && inputEnabled) {
+      const next = applyLookDelta(lookYaw, lookPitch, event.movementX, event.movementY);
+      lookYaw = next.yaw;
+      lookPitch = next.pitch;
+      lookDirty = true;
+      return;
+    }
+    if (!pointerStart || (cameraMode !== 'lifeSim' && !freecam)) return;
+    if (Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > DRAG_THRESHOLD_PX) pointerStart.dragged = true;
+    if (pointerStart.dragged) rig.drag(-event.movementX * ORBIT_DRAG_RADIANS, event.movementY * ORBIT_DRAG_RADIANS);
+  };
+
+  const onPointerUp = (event: PointerEvent) => {
+    const start = pointerStart;
+    pointerStart = null;
+    if (!start || start.dragged || freecam || cameraMode !== 'lifeSim') return;
+    if (!inputEnabled) return;
+    if (start.button === 2 && controlled) {
+      command({ type: 'CancelAction', actor: controlled });
+      return;
+    }
+    if (start.button !== 0) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    actOnPick(ndcX, ndcY, true);
+  };
+
+  const onContextMenu = (event: MouseEvent) => event.preventDefault();
+  const onWheel = (event: WheelEvent) => {
+    if (cameraMode === 'lifeSim' || freecam) {
+      event.preventDefault();
+      rig.zoom(event.deltaY > 0 ? 1.1 : 1 / 1.1);
+    }
+  };
+  const onPointerLockChange = () => {
+    locked = document.pointerLockElement === canvas;
+    sendKeys();
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.repeat) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    switch (event.code) {
+      case 'KeyV': {
+        const list = welcome?.scene.cameras ?? [];
+        const at = list.indexOf(cameraMode);
+        const next = at < 0 ? list.at(-1) : list[(at + 1) % list.length];
+        if (next && next !== cameraMode) setCameraMode(next);
+        break;
+      }
+      case 'KeyE':
+        if (cameraMode === 'fixedZone') useNearby();
+        else if (looksWithPointer(cameraMode)) interact();
+        else turnKeys = -1;
+        break;
+      case 'KeyR':
+        if (cameraMode === 'fixedZone') useNearby(1);
+        else if (looksWithPointer(cameraMode)) interact(1);
+        break;
+      case 'KeyQ':
+        if (cameraMode === 'lifeSim' || freecam) turnKeys = 1;
+        break;
+      case 'KeyF':
+        if (cameraMode === 'lifeSim' || freecam) focusControlled();
+        break;
+    }
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (event.code === 'KeyE' || event.code === 'KeyQ') turnKeys = 0;
+  };
+  const onBlur = () => {
+    turnKeys = 0;
+    pointerStart = null;
+  };
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('contextmenu', onContextMenu);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  document.addEventListener('pointerlockchange', onPointerLockChange);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+
+  const syncSession = (next: SessionSnapshot) => {
+    const previousMode = cameraMode;
+    const previousControlled = controlled;
+    session = next;
+    cameraMode = next.camera;
+    controlled = next.controlled;
+    if (looksWithPointer(next.camera) && !locked && !lookDirty) {
+      lookYaw = next.lookYaw;
+      lookPitch = next.lookPitch;
+    }
+    if (previousMode !== next.camera || previousControlled !== next.controlled) {
+      if (looksWithPointer(next.camera)) {
+        lookYaw = next.lookYaw;
+        lookPitch = next.lookPitch;
+        lookDirty = false;
+      }
+      if (next.camera === 'lifeSim' && (previousMode !== 'lifeSim' || previousControlled !== next.controlled)) {
+        focusControlled(previousMode === 'follow');
+      }
+      if (!looksWithPointer(next.camera) && document.pointerLockElement === canvas) document.exitPointerLock();
+      sendKeys();
+    }
+    const visualsKey = JSON.stringify(next.visuals ?? null);
+    if (visualsKey !== renderedVisuals) {
+      renderedVisuals = visualsKey;
+      stage.setGroundPatches(next.visuals?.patches ?? []);
+      void stage.setPlayModels(next.visuals?.models ?? [], (id) => {
+        const asset = assets.get(id);
+        return asset ? `${welcome!.assetBase}${asset.uri}?v=${asset.sha256.slice(0, 12)}` : undefined;
+      }).then((errors) => {
+        for (const error of errors) diagnostics.add(error);
+      });
+    }
+    const propsKey = JSON.stringify(next.props ?? null);
+    if (propsKey !== renderedProps) {
+      renderedProps = propsKey;
+      const opened = next.props?.opened ?? [];
+      const placed = next.props?.placed ?? [];
+      stage.setPropChanges(opened, placed);
+      cameraBlockers = [...(welcome?.scene.staticBoxes ?? []).filter((box) => !opened.includes(box.id)), ...placed];
+    }
+    emitState();
+  };
+
+  let previous = performance.now();
+  let lastStats = previous;
+  let lastSessionSynced: SessionSnapshot | null = null;
+  let frameCounter = 0;
+  let cachedFirstPersonPrompt = '';
+  const actorPositions: Vec3[] = [];
+
+  const frame = (now: number) => {
+    if (disposed) return;
+    const started = performance.now();
+    rafId = requestAnimationFrame(frame);
+    frameCounter += 1;
+    const frameMs = now - previous;
+    const dt = Math.min(0.1, frameMs / 1000);
+    frameTimes.push(frameMs);
+    previous = now;
+    if (!welcome || !buffer) return;
+
+    const sampled = buffer.sample(performance.now());
+    const latestSession = buffer.latest()?.session ?? null;
+    if (latestSession && latestSession !== lastSessionSynced) {
+      lastSessionSynced = latestSession;
+      syncSession(latestSession);
+    }
+    const controlledId = controlled;
+    const focus = sampled.find((actor) => actor.id === controlledId) ?? sampled[0];
+    const focusBody = focus ? actors.get(focus.id)?.body ?? null : null;
+
+    const activeCamera: CameraMode = freecam ? 'lifeSim' : cameraMode;
+    const wantedFirstPerson = activeCamera === 'firstPerson' ? focusBody : null;
+    if (wantedFirstPerson !== firstPersonBody) {
+      firstPersonBody?.setFirstPersonActive(false);
+      if (wantedFirstPerson) wantedFirstPerson.enableFirstPerson(FIRST_PERSON_ONLY_LAYER, THIRD_PERSON_ONLY_LAYER);
+      wantedFirstPerson?.setFirstPersonActive(true);
+      firstPersonBody = wantedFirstPerson;
+      eyeFollower.reset();
+    }
+    stage.setFirstPersonView(activeCamera === 'firstPerson');
+
+    if (autoQuality && worldView) {
+      const nextQuality = autoQuality.sample(frameMs);
+      if (nextQuality) {
+        adaptiveState = nextQuality;
+        stage.setPixelRatioScale(nextQuality.pixelRatioScale);
+        worldView.setDetailScale(nextQuality.detailScale);
+      }
+    }
+    const adaptiveCadence = adaptiveState?.shadowCadence ?? 1;
+    stage.setShadowCadence(activeCamera === 'lifeSim' ? 2 : adaptiveCadence);
+    stage.setCeilingsVisible(activeCamera !== 'lifeSim');
+
+    if (focus) {
+      if (looksWithPointer(activeCamera) && inputEnabled && lookDirty && now - lastLookSent >= LOOK_SEND_MS) {
+        command({ type: 'Look', yaw: lookYaw, pitch: lookPitch });
+        lookDirty = false;
+        lastLookSent = now;
+      }
+      if (activeCamera === 'firstPerson') {
+        const measured = focusBody?.eyePosition();
+        const height = actors.get(focus.id)?.height ?? 1.5;
+        const root = focusBody?.root;
+        const eye: Vec3 = measured && root
+          ? eyeFollower.update(measured, [root.position.x, root.position.y, root.position.z], root.rotation.y, focus.position, focus.yaw, dt)
+          : [focus.position[0], focus.position[1] + height * 0.92, focus.position[2]];
+        stage.applyPose(firstPersonPose(eye, lookYaw, lookPitch));
+        stage.setCutaway(null, segmentHitsBox);
+      } else if (activeCamera === 'lifeSim') {
+        const held = new Set(heldKeys);
+        rig.pan((held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0), (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0), dt);
+        rig.rotate(turnKeys, dt);
+        if (worldView) {
+          const ground = worldView.world.standingHeight(rig.pivotX, rig.pivotZ);
+          rig.pivotY = Math.abs(ground - rig.pivotY) > 20 ? ground : rig.pivotY + (ground - rig.pivotY) * Math.min(1, dt * 4);
+        } else rig.pivotY = 0;
+        const pose = rig.update(dt, cameraBlockers);
+        stage.applyPose(pose);
+        const height = actors.get(focus.id)?.height ?? 1.5;
+        stage.setCutaway([focus.position[0], focus.position[1] + height * 0.6, focus.position[2]], segmentHitsBox);
+      } else if (activeCamera === 'thirdPerson') {
+        const pose = followRig.update(focus.position, actors.get(focus.id)?.height ?? 1.5, lookYaw, lookPitch, dt, cameraBlockers);
+        stage.applyPose(worldView ? { ...pose, position: worldView.clampCamera(pose.target, pose.position) } : pose);
+        stage.setCutaway(null, segmentHitsBox);
+      } else if (activeCamera === 'fixedZone') {
+        const zones = welcome.scene.cameraZones;
+        const zone = zones.find((candidate) => candidate.id === session?.cameraZone) ?? zones[0];
+        const height = actors.get(focus.id)?.height ?? 1.5;
+        if (zone) stage.applyPose(zoneRig.update(zone, [focus.position[0], focus.position[1] + height * 0.6, focus.position[2]], dt));
+        stage.setCutaway(null, segmentHitsBox);
+      } else {
+        stage.follow(focus.position, actors.get(focus.id)?.height ?? 1.5, firstFrame ? 0 : dt);
+        stage.setCutaway(null, segmentHitsBox);
+      }
+      firstFrame = false;
+    }
+
+    gaze.position.copy(stage.camera.position);
+    if (worldView) {
+      actorPositions.length = sampled.length;
+      for (let i = 0; i < sampled.length; i++) actorPositions[i] = sampled[i]!.position;
+      const lighting = worldView.update(stage.camera, focus?.position ?? null, actorPositions, buffer.latest()?.environment ?? null, dt);
+      stage.setLighting(lighting);
+    }
+
+    let nextPrompt = '';
+    if (!inputEnabled) {
+      nextPrompt = '';
+    } else if ((activeCamera === 'fixedZone' || activeCamera === 'thirdPerson') && session) {
+      const usable = session.available[0];
+      nextPrompt = activeCamera === 'thirdPerson' && !locked ? 'Click to control' : usable ? `E: ${usable.verbs[0]} ${usable.label}${usable.verbs[1] ? `  R: ${usable.verbs[1]}` : ''}` : '';
+    } else if (activeCamera === 'firstPerson' && session) {
+      if (!locked) {
+        cachedFirstPersonPrompt = 'Click to control';
+      } else if (frameCounter % 4 === 0) {
+        const hit = stage.pick(0, 0, pickVolumes());
+        const usable = hit ? session.available.find((item) => item.target === hit.id) : undefined;
+        cachedFirstPersonPrompt = usable ? `E: ${usable.verbs[0]} ${usable.label}${usable.verbs[1] ? `  R: ${usable.verbs[1]}` : ''}` : '';
+      }
+      nextPrompt = cachedFirstPersonPrompt;
+    }
+    if (nextPrompt !== lastPrompt) {
+      lastPrompt = nextPrompt;
+      emitState();
+    }
+
+    const updateStart = performance.now();
+    tierCounts.full = tierCounts.reduced = tierCounts.distant = 0;
+    for (const actor of sampled) {
+      ensureActor(actor);
+      const view = actors.get(actor.id)!;
+      const visible = stage.isVisible(actor.position, Math.max(1.2, view.height));
+      if (!view.body) {
+        view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
+        continue;
+      }
+      const distance = focus ? Math.hypot(actor.position[0] - focus.position[0], actor.position[2] - focus.position[2]) : 0;
+      const tier = selectBodyTier({ controlled: actor.id === controlledId, visible, distance });
+      tierCounts[tier] += 1;
+      view.body.setTier(tier);
+      view.body.root.visible = visible;
+      view.body.update(actor, dt);
+    }
+    const renderStart = performance.now();
+    stage.render();
+    updateTimes.push(renderStart - updateStart);
+    renderTimes.push(performance.now() - renderStart);
+    cpuTimes.push(performance.now() - started);
+
+    if (now - lastStats >= 1000) {
+      const sorted = frameTimes.splice(0).sort((a, b) => a - b);
+      const at = (fraction: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
+      const medianOf = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+      const updateMsP50 = medianOf(updateTimes.splice(0));
+      const renderMsP50 = medianOf(renderTimes.splice(0));
+      const cpu = cpuTimes.splice(0).sort((a, b) => a - b);
+      const cpuAt = (fraction: number) => cpu[Math.min(cpu.length - 1, Math.floor(cpu.length * fraction))] ?? 0;
+      const worldMsMax = Object.fromEntries(Object.entries(worldView?.takeTimings() ?? {}).map(([step, ms]) => [step, Number(ms.toFixed(2))]));
+      const info = stage.info();
+      const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+      lastFps = Math.round((sorted.length * 1000) / (now - lastStats));
+      const stats: ViewStats = {
+        fps: lastFps,
+        frameMsP50: Number(at(0.5).toFixed(2)),
+        frameMsP95: Number(at(0.95).toFixed(2)),
+        frameMsMax: Number((sorted[sorted.length - 1] ?? 0).toFixed(2)),
+        longFrames: sorted.filter((ms) => ms >= 50).length,
+        cpuMsP50: Number(cpuAt(0.5).toFixed(2)),
+        cpuMsP95: Number(cpuAt(0.95).toFixed(2)),
+        updateMsP50: Number(updateMsP50.toFixed(2)),
+        renderMsP50: Number(renderMsP50.toFixed(2)),
+        worldMsMax,
+        drawCalls: info.drawCalls,
+        triangles: info.triangles,
+        textures: info.textures,
+        geometries: info.geometries,
+        bodiesReady: [...actors.values()].filter((actor) => actor.body).length,
+        bodiesExpected: sampled.filter((actor) => actor.avatar).length,
+        tiers: { ...tierCounts },
+        bodyLoadMs: { ...bodyLoadMs },
+        heapMb: heap ? Math.round(heap / 1048576) : null,
+        gpu: stage.gpuName(),
+        viewport: [canvas.width, canvas.height],
+        diagnostics: [...diagnostics],
+      };
+      lastStats = now;
+      if (inputEnabled) link.send({ type: 'stats', stats });
+      if (now - lastStateEmit >= 1000) {
+        lastStateEmit = now;
+        emitState();
+      }
+    }
+  };
+  rafId = requestAnimationFrame(frame);
+
+  return {
+    setCameraMode,
+    setFreeCam,
+    setQuality(mode: WorldQualityMode) {
+      if (mode === worldQualityMode) return;
+      worldQualityMode = mode;
+      if (welcome) void setWorld(welcome, true);
+      emitState();
+    },
+    setInputEnabled(enabled: boolean) {
+      if (enabled === inputEnabled) return;
+      inputEnabled = enabled;
+      if (!enabled) {
+        heldKeys = [];
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+      }
+      sendKeys();
+      emitState();
+    },
+    focusControlled,
+    getState: currentState,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      stopKeyboard();
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', resize);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('wheel', onWheel);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      worldView?.dispose();
+      for (const view of actors.values()) {
+        view.body?.dispose();
+        view.placeholder.removeFromParent();
+      }
+      actors.clear();
+      stage.dispose();
+      link.close();
+    },
+  };
+}

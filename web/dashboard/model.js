@@ -103,6 +103,10 @@ export function normalizeCharacter(raw, index = 0) {
     model: text(source.model ?? source.model_id ?? source.settings?.model, "node default"),
     voice: text(source.voice ?? source.voice_id ?? source.settings?.voice, "default"),
     connectionProfile: text(source.connection_profile ?? source.settings?.connection_profile, "default"),
+    residence: {
+      world: text(source.residence?.world),
+      unit: text(source.residence?.unit),
+    },
     updatedAt: source.updated_at ?? source.last_active_at ?? source.last_seen ?? null,
     raw: source,
   };

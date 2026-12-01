@@ -683,6 +683,16 @@ live transcript (another room, Telegram, a restart that seeded it from disk),
 and a browser that reuses an earlier empty snapshot opens the column blank
 until a hard refresh.
 
+**The column's width is the reader's.** A fixed sidebar assumes one conversation length and one
+eye; a transcript of long replies is a wall to scroll in 352 pixels. Where the column sits beside a
+body — the room and the Live2D page, not the text room's centred reader — it **MUST** be
+draggable: a grip on its inner edge that changes the one custom property the layout is built from
+(`--chat-w`), clamped so the body keeps a sliver of itself (and the column keeps a bubble's width),
+remembered across reloads, and resettable to the house width with a double-click. The grip
+**MUST** be a `separator` to assistive tech — focusable, with arrow keys and Home/End — because a
+drag handle that only answers a mouse is a control missing for everyone else. The body re-fits
+itself: the stage observes its own container, so no window resize is manufactured for it.
+
 The column **MUST** stand in the order its committed lines were said (their `ts`), not the
 order they reached the page: the opening backfill, the live stream and a reconnect's catch-up
 race, and a line you sent is confirmed before the history above it may have loaded. A backfill

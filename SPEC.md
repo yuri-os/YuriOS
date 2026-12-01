@@ -700,6 +700,19 @@ request. The dots are decoration: the indicator **MUST** still name her to a scr
 honouring `prefers-reduced-motion` **MUST NOT** take it away — three steady dots say the same
 thing without moving.
 
+**The composer stays live while she answers, and a line typed then waits its turn.** Locking the
+input for the length of a reply assumes the reply is the only thing happening, which on a local
+model it never is: a person who thinks of the next sentence while she is still on the last one
+should not have to hold it in their head. So the input **MUST NOT** be disabled by a turn in
+flight — only by the voice warm-up (§9.9), which really does have nothing to send to. A line sent
+then is **queued**: drawn in the column at once wearing a `queued` receipt, and sent when the
+request ahead of it finishes, in order, one request in flight at a time — the queue is the
+composer's, not the server's, so Stop can still mean "the one thing in flight".
+
+Sending **MUST NOT** interrupt her. It never did — the host serialises turns on one lock and one
+inference gate (§10.5, §17.4) — but a queue that says so is worth more than a locked box that
+implies the opposite. **Stop clears the queue with the turn**, because a stop that leaves more
+work behind it is not what the button says.
 **A draft is unfolded, not swapped in.** The runner publishes a `draft` a sentence or a line at a
 time, on purpose (§10.5) — but replacing the bubble's whole text in one frame reads as a new
 message arriving, and on a local model each one lands seconds apart. So the column **SHOULD**

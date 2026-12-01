@@ -44,10 +44,15 @@ export function initVoice({ viseme, els }) {
   let muted = window.WorldControls?.isVoiceMuted?.() ?? true;
   let reconnectTimer = null;
 
-  // One in-flight request per composer. The send affordance remains enabled and
-  // becomes Stop while the input itself is locked.
+  // One request in flight at a time — but the input is NOT locked while she
+  // answers. A line typed then is *queued*: it is drawn at once, sent when the
+  // turn ahead of it finishes, and never interrupts her or the tool call she is
+  // in the middle of (the server serialises turns anyway, §10.5). Stop clears
+  // the queue with the turn, because "stop" that leaves more work behind is not
+  // what the button says.
   let processing = false;
   let requestId = null;
+  const queued = [];                    // typed while she was answering
   let transport = null;
   let aborter = null;
   let llmDone = false;
@@ -381,7 +386,9 @@ export function initVoice({ viseme, els }) {
 
   function renderProcessing() {
     renderBusy();
-    if (els.text) els.text.disabled = processing || warming;
+    // Only the voice warm-up shuts the input. While she is answering you can
+    // keep typing; Enter queues the line instead of taking it (see `sendText`).
+    if (els.text) els.text.disabled = warming;
     if (els.mic) {
       els.mic.disabled = warming ||
         (processing && (transport !== 'voice' || llmDone));
@@ -436,6 +443,28 @@ export function initVoice({ viseme, els }) {
     // the mobile keyboard (or never focused it, e.g. a mic turn) to read her
     // reply, don't yank the keyboard back open under them.
     if (document.activeElement === els.text) els.text?.focus();
+    drainQueue();
+  }
+
+  /** A line typed while she was answering: drawn now, sent when the turn ahead
+   *  of it is done. It waits its whole life on the client — one request open at
+   *  a time keeps Stop meaning "the one thing in flight". */
+  function queueLine(text, sent) {
+    const clientId = newRequestId();
+    queued.push({ text, image: sent, clientId });
+    window.WorldChat?.addPendingUser?.(text, clientId, sent?.url, 'queued');
+    els.text.value = '';
+    clearPicture();
+  }
+
+  function drainQueue() {
+    if (processing || warming || !queued.length) return;
+    const next = queued.shift();
+    beginProcessing(next.clientId, 'http');
+    sendHttp('/api/chat', {
+      text: next.text, session_id: sessionId, channel: 'web',
+      client_id: next.clientId, image_id: next.image?.id,
+    }, next.clientId);
   }
 
   function completeLlm(clientId, selfieIds = []) {
@@ -791,6 +820,10 @@ export function initVoice({ viseme, els }) {
 
   function stopProcessing() {
     if (!processing) return;
+    // Every queued line goes with it: Stop means stop, not "finish the rest".
+    for (const waiting of queued.splice(0)) {
+      window.WorldChat?.stopPending?.(waiting.clientId);
+    }
     const clientId = requestId;
     const selfieIds = [...activeSelfies];
     window.WorldChat?.stopPending?.(clientId);
@@ -808,7 +841,6 @@ export function initVoice({ viseme, els }) {
   }
 
   function sendText() {
-    if (processing) return;
     endReplay();                        // answering her outranks re-reading her
     const text = els.text.value.trim();
     // A picture is a turn on its own — words are optional once one is armed.
@@ -816,6 +848,7 @@ export function initVoice({ viseme, els }) {
     // exist yet, so the line waits for the chip to settle.
     if ((!text && !picture) || warming || pictureBusy) return;
     const sent = picture;
+    if (processing) { queueLine(text, sent); return; }
     const clientId = newRequestId();
     window.WorldChat?.addPendingUser?.(text, clientId, sent?.url);
     els.text.value = '';

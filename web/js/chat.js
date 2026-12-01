@@ -1157,7 +1157,7 @@
     });
   }
 
-  function addPendingUser(text, clientId, imageUrl) {
+  function addPendingUser(text, clientId, imageUrl, receipt = 'sending…') {
     if (!messages || !clientId || pending.has(clientId)) return;
     // If the inner-life drawer is open, sending is an explicit return to the
     // conversation. Reveal the transcript before inserting the line.
@@ -1171,7 +1171,7 @@
     div.dataset.clientId = clientId;
     div.dataset.said = text || '';
     if (imageUrl) div.dataset.image = imageUrl;
-    div.innerHTML = body(message, false, 'sending…');
+    div.innerHTML = body(message, false, receipt);
     pending.set(clientId, div);
     pendingExpiry.set(clientId, setTimeout(() => {
       if (pending.get(clientId) === div) pending.delete(clientId);

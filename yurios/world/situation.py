@@ -206,7 +206,37 @@ NO_TIMERS = ("You have no timers running: every timer you set earlier has "
              "already gone off.")
 
 
-def render_visual_situation(clock: Clock, *, controller: VrmController) -> str:
+def _world_weather_line(weather: str) -> str:
+    """Weather prose derived from the simulated World's weather (SPEC §40.8)."""
+    kind = (weather or "").strip().lower()
+    if kind == "rain":
+        return _rain_line(0.55)
+    if kind == "storm":
+        return _rain_line(0.95)
+    if kind == "snow":
+        return "Snow is falling outside the window."
+    if kind == "fog":
+        return "A low fog hangs outside the window."
+    if kind in ("cloudy", "overcast"):
+        return "The sky outside is overcast and dry."
+    return "The weather outside is clear and dry."
+
+
+def _world_weather_fragment(weather: str) -> str:
+    kind = (weather or "").strip().lower()
+    if kind == "rain":
+        return _rain_fragment(0.55)
+    if kind == "storm":
+        return _rain_fragment(0.95)
+    if kind == "snow":
+        return "snow drifting past the window behind"
+    if kind == "fog":
+        return "soft fog beyond the window glass"
+    return _rain_fragment(0.0)
+
+
+def render_visual_situation(clock: Clock, *, controller: VrmController,
+                            world_weather: str | None = None) -> str:
     """The stage as a *camera* sees it (SPEC §7.6) — the same host surfaces the
     situation block reads, phrased as things that can be drawn.
 
@@ -219,28 +249,38 @@ def render_visual_situation(clock: Clock, *, controller: VrmController) -> str:
     """
     now = datetime.datetime.fromtimestamp(clock.now())
     parts = [_hour_fragment(now)]
-    scene = controller.scene_state()
-    if scene.get("rain") is not None:
-        parts.append(_rain_fragment(scene["rain"]))
+    if world_weather is not None:
+        parts.append(_world_weather_fragment(world_weather))
+    else:
+        scene = controller.scene_state()
+        if scene.get("rain") is not None:
+            parts.append(_rain_fragment(scene["rain"]))
     return "It is " + ", ".join(parts) + "."
 
 
 def render_situation(clock: Clock, *, controller: VrmController,
                      timers: TimerBoard, user_name: str = "you",
-                     place: str = "", body: bool = True) -> str:
+                     place: str = "", body: bool = True,
+                     world_weather: str | None = None) -> str:
     """The stage, as prose: time, body, her place, weather, timers.
 
     *place* is her standing setting when she has one — see `embodiment`.
     *body* is whether a page with her body on it is open right now; without
     one there is no window for the rain, so that line is left
     out rather than describing a stage nobody is looking at.
+    *world_weather* overrides the retired per-character sanctuary rain op for
+    residents living in a simulated World (SPEC §40.8).
     """
     now = datetime.datetime.fromtimestamp(clock.now())
     lines = [_clock_line(now, user_name), embodiment(user_name, place, body=body)]
 
-    scene = controller.scene_state()
-    if body and scene["rain"] is not None:
-        lines.append(_rain_line(scene["rain"]))
+    if world_weather is not None:
+        if body:
+            lines.append(_world_weather_line(world_weather))
+    else:
+        scene = controller.scene_state()
+        if body and scene["rain"] is not None:
+            lines.append(_rain_line(scene["rain"]))
 
     pending = timers.pending()
     if pending:

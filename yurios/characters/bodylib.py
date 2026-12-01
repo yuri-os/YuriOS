@@ -91,6 +91,9 @@ class BodyLibrary:
         self._vendor_dir = live2d_vendor_dir      # web/live2d — the vendor rigs' base
         self._bundled = vrm_bundled               # web/models/avatar.vrm
         self._bundled_entry: BodyEntry | None = None
+        # Cache parsed VRM height/eye_height by (body_id, mtime_ns) so listing or
+        # syncing residents never re-reads multi-megabyte VRM binaries off disk.
+        self._vrm_metrics_cache: dict[tuple[str, int], tuple[float | None, float | None]] = {}
 
     # ---- reading --------------------------------------------------------------
 
@@ -279,7 +282,8 @@ class BodyLibrary:
                 return None
             # The URL changes with the bytes, so a body replaced under the same
             # id is never answered from yesterday's cache.
-            url = f"/api/bodies/vrm/{body_id}.vrm?v={model.stat().st_mtime_ns}"
+            mtime_ns = model.stat().st_mtime_ns
+            url = f"/api/bodies/vrm/{body_id}.vrm?v={mtime_ns}"
             raw_h = meta.get("height")
             raw_e = meta.get("eye_height")
             if isinstance(raw_h, (int, float)):
@@ -287,10 +291,16 @@ class BodyLibrary:
             if isinstance(raw_e, (int, float)):
                 eye_height = float(raw_e)
             if height is None and eye_height is None:
-                info = vrmbody.read_info(model)
-                if info is not None:
-                    height = info.height
-                    eye_height = info.eye_height
+                cache_key = (body_id, mtime_ns)
+                cached = self._vrm_metrics_cache.get(cache_key)
+                if cached is not None:
+                    height, eye_height = cached
+                else:
+                    info = vrmbody.read_info(model)
+                    if info is not None:
+                        height = info.height
+                        eye_height = info.eye_height
+                    self._vrm_metrics_cache[cache_key] = (height, eye_height)
         else:
             entry = str(meta.get("entry", ""))
             if not entry or self.live2d_file(body_id, entry) is None:

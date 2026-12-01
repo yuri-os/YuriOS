@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
   --void: #070a09;
-  --panel: rgb(14 20 18 / .84);
+  --panel: rgb(14 20 18 / .92);
   --panel-solid: #111816;
   --ink: #edf2e8;
   --soft: #a5afa6;
@@ -63,7 +63,6 @@ html, body {
   border: 1px solid var(--rule);
   border-radius: 3px;
   background: var(--panel);
-  backdrop-filter: blur(12px);
   color: var(--ink);
   text-decoration: none;
   font-size: 12px;
@@ -78,7 +77,6 @@ html, body {
   border: 1px solid var(--rule);
   border-radius: 3px;
   background: var(--panel);
-  backdrop-filter: blur(12px);
 }
 .hud-title-group strong { font-size: 13px; letter-spacing: .02em; }
 .hud-mono { font: 11px/1.2 var(--font-mono); color: var(--soft); }
@@ -88,7 +86,6 @@ html, body {
   border: 1px solid var(--rule);
   border-radius: 3px;
   background: var(--panel);
-  backdrop-filter: blur(12px);
   overflow: hidden;
 }
 .hud-seg button {
@@ -127,8 +124,7 @@ html, body {
   padding: 8px 14px;
   border: 1px solid var(--amber);
   border-radius: 4px;
-  background: rgb(26 22 12 / .92);
-  backdrop-filter: blur(12px);
+  background: rgb(26 22 12 / .94);
   font-size: 12px;
 }
 .lease-banner[hidden] { display: none; }
@@ -143,7 +139,6 @@ html, body {
   border: 1px solid var(--rule);
   border-radius: 999px;
   background: var(--panel);
-  backdrop-filter: blur(12px);
   font: 12px var(--font-mono);
   color: var(--ink);
   pointer-events: none;
@@ -181,7 +176,6 @@ html, body {
   border: 1px solid var(--rule);
   border-radius: 999px;
   background: var(--panel);
-  backdrop-filter: blur(12px);
   color: var(--ink);
   font: 11px var(--font-mono);
   cursor: pointer;
@@ -210,7 +204,6 @@ html, body {
   border: 1px solid var(--rule);
   border-radius: 4px;
   background: var(--panel);
-  backdrop-filter: blur(16px);
   overflow: hidden;
 }
 .companion-panel[hidden] { display: none; }
@@ -319,8 +312,7 @@ html, body {
   padding: 24px;
   background:
     radial-gradient(circle at 60% 20%, rgb(215 255 88 / .08), transparent 40rem),
-    rgb(7 10 9 / .92);
-  backdrop-filter: blur(10px);
+    rgb(7 10 9 / .94);
 }
 .world-gate[hidden] { display: none; }
 

@@ -32,4 +32,27 @@ describe('roomLights', () => {
     expect(dim!.intensity).toBeCloseTo(plain!.intensity / 2, 6);
     expect(dim!.color).toBe('#a0c0ff');
   });
+
+  it('measures bulb drop from the storey floor on upper tower floors instead of sea level', () => {
+    const floorY = 69.82;
+    const ceilY = 72.82;
+    const [light] = roomLights({
+      walls: [{ id: 'w1', from: [0, 0], to: [4, 0], y: floorY, height: 3 }],
+      ceilings: [{ id: 'apt-20a', points: [[0, 0], [4, 0], [4, 4], [0, 4]], y: ceilY, light: { color: '#ffd9b8', intensity: 0.9 } }],
+    });
+    expect(light).toBeDefined();
+    expect(light!.position[1]).toBeCloseTo(ceilY - 0.3, 6);
+    const drop = (ceilY - 0.3) - (floorY + 0.02);
+    expect(light!.intensity).toBeCloseTo(1.2 * drop * drop * 0.9, 4);
+    expect(light!.intensity).toBeLessThan(20);
+    expect(light!.distance).toBeLessThan(12);
+
+    // Even without matching walls, a high-altitude ceiling falls back to a 3m storey height.
+    const [floating] = roomLights({
+      walls: [],
+      ceilings: [{ id: 'apt-20b', points: [[0, 0], [4, 0], [4, 4], [0, 4]], y: ceilY }],
+    });
+    expect(floating!.intensity).toBeLessThan(20);
+    expect(floating!.distance).toBeLessThan(12);
+  });
 });

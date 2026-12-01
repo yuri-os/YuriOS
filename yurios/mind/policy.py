@@ -124,11 +124,20 @@ SIGNAL_BASE = {
     "wakeup": 0.5,
     "fs_event": 0.45,
     "user_absent": 0.2,
+    # Embodied 3D world perception signals (SPEC §40.8) — deterministic, zero LLM calls
+    "user_nearby": 0.72,
+    "intent_outcome": 0.65,
+    "world_closing": 0.6,
+    "world_event": 0.5,
+    "world_arrived": 0.45,
+    "world_left": 0.35,
 }
 
 
 def appraise_signal(sig, *, surprise: float = 0.0) -> Appraisal:
     base = SIGNAL_BASE.get(sig.type, 0.3)
+    if sig.type == "intent_outcome" and sig.payload.get("status") not in (None, "done"):
+        base = min(1.0, base + 0.15)
     score = min(1.0, base + 0.3 * surprise)
     return Appraisal(sig, "signal", score, f"{sig.type} (surprise={surprise:.2f})")
 

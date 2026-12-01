@@ -120,6 +120,14 @@ def validate_host_to_engine(raw: object) -> tuple[bool, str | None]:
             return False, err
         return (_is_id(raw["actorId"]), None if _is_id(raw["actorId"]) else "invalid actorId")
 
+    if msg_type == "resident.driver":
+        err = _check_keys(raw, {"type", "actorId", "driver"}, set())
+        if err:
+            return False, err
+        if not _is_id(raw["actorId"]) or raw["driver"] not in _DRIVERS:
+            return False, "invalid resident.driver payload"
+        return True, None
+
     if msg_type == "presentation":
         err = _check_keys(raw, {"type", "actorId", "op"}, {"params"})
         if err:
@@ -369,6 +377,34 @@ def make_resident_add(
 
 def make_resident_remove(actor_id: str) -> dict[str, Any]:
     return {"type": "resident.remove", "actorId": actor_id}
+
+
+def make_resident_driver(actor_id: str, driver: str) -> dict[str, Any]:
+    return {"type": "resident.driver", "actorId": actor_id, "driver": driver}
+
+
+def make_intent(
+    *,
+    intent_id: str,
+    actor_id: str,
+    kind: str,
+    target: str | list[float] | None = None,
+    verb: str | None = None,
+    text: str | None = None,
+) -> dict[str, Any]:
+    msg: dict[str, Any] = {
+        "type": "intent",
+        "id": intent_id,
+        "actorId": actor_id,
+        "kind": kind,
+    }
+    if target is not None:
+        msg["target"] = target
+    if verb:
+        msg["verb"] = verb
+    if text is not None:
+        msg["text"] = text
+    return msg
 
 
 def make_presentation(actor_id: str, op: str, params: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -434,6 +434,8 @@ def config_for_character(base: Config, record: CharacterRecord,
         # only half a running mind can be told about. `start()` seeds the grant
         # from her record before the first tick; this stays the house's word.
         "mind_tools_enabled": base.mind_tools_enabled,
+        # Embodied 3D world hands (SPEC §40.8): advertised only when she is a resident.
+        "world_resident": bool(record.residence.world),
     }
     env = _env_values(base, environ)       # read once; both resolutions want it
     (update["telegram_bot_token"], update["telegram_chat_id"],

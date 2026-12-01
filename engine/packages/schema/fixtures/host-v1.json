@@ -29,6 +29,11 @@
         "actorId": "resident.yuri"
       },
       {
+        "type": "resident.driver",
+        "actorId": "resident.yuri",
+        "driver": "schedule"
+      },
+      {
         "type": "presentation",
         "actorId": "resident.yuri",
         "op": "look_at",

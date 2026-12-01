@@ -58,6 +58,12 @@ export const HostResidentRemove = Type.Object({
   actorId: HostId,
 }, { additionalProperties: false });
 
+export const HostResidentDriver = Type.Object({
+  type: Type.Literal('resident.driver'),
+  actorId: HostId,
+  driver: Type.Union([Type.Literal('external'), Type.Literal('schedule')]),
+}, { additionalProperties: false });
+
 export const HostPresentation = Type.Object({
   type: Type.Literal('presentation'),
   actorId: HostId,
@@ -115,6 +121,7 @@ export const HostToEngine = Type.Union([
   HostClockSync,
   HostResidentAdd,
   HostResidentRemove,
+  HostResidentDriver,
   HostPresentation,
   HostIntent,
   HostSpeech,

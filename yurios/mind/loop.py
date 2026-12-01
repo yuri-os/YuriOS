@@ -58,7 +58,7 @@ from .journal import Journal
 from .knowledge import KnowledgeStore
 from .promptlog import PromptLog
 from . import acts, goalwork, handed, handwork, housekeeping, muse, prompts
-from .policy import (DREAM, ENGAGED, IDLE, ActivityController, Appraisal,
+from .policy import (DORMANT, DREAM, ENGAGED, IDLE, ActivityController, Appraisal,
                      appraise_goal, appraise_signal)
 from .selfedit import SelfEdit
 from .signals import Signal, SignalBus, failure_of
@@ -288,7 +288,36 @@ class MindLoop:
         self._tick_task: asyncio.Task | None = None
         self._model_call: asyncio.Future | None = None
         self._model_yielded = False
+        # Schedule-fallback driver notification (SPEC §40.8): invoked when the
+        # mind drops into DORMANT/DREAM or exhausts its daily token budget.
+        self._driver_cb: Callable[[str], None] | None = None
+        self._last_world_driver: str | None = None
         _gate_loops.setdefault(self.park_gate, weakref.WeakSet()).add(self)
+
+    def set_driver_callback(self, cb: Callable[[str], None] | None) -> None:
+        """Register host callback notified when desired engine ActorDriver changes (SPEC §40.8)."""
+        self._driver_cb = cb
+        self._last_world_driver = None
+        self._sync_world_driver()
+
+    def desired_world_driver(self) -> str:
+        """Return `'schedule'` under DORMANT/DREAM or exhausted budget, else `'external'` (SPEC §40.8)."""
+        if self.activity.state in (DORMANT, DREAM) or self.budget.pressure() >= 1.0:
+            return "schedule"
+        return "external"
+
+    def _sync_world_driver(self) -> None:
+        cb = self._driver_cb
+        if cb is None:
+            return
+        want = self.desired_world_driver()
+        if want == self._last_world_driver:
+            return
+        self._last_world_driver = want
+        try:
+            cb(want)
+        except Exception:  # noqa: BLE001 — driver sync must never break a tick
+            log.exception("world driver sync callback failed")
 
     # ------------------------------------------------------------- host seams
 
@@ -806,6 +835,7 @@ class MindLoop:
                                             and self.cfg.utility_enabled
                                             and bool(self.dreams.due())),
                              budget_pressure=self.budget.pressure())
+        self._sync_world_driver()
         self._body_reflexes(now)
         # persist the cursor BEFORE the commit, not after: `git add -A` stages
         # the whole tree, so a tick that persisted afterwards left its own state
@@ -891,6 +921,31 @@ class MindLoop:
                 what = f"{task} — {detail}" if detail else task
                 return ({"what": "noted", "result": f"task done: {task}"}, {},
                         [f"finished something I'd started: {what}"])
+            if sig.type == "intent_outcome":
+                status = str(sig.payload.get("status") or "done")
+                kind = str(sig.payload.get("kind") or "action")
+                target = str(sig.payload.get("target") or "")
+                reason = str(sig.payload.get("reason") or "")
+                desc = f"{kind} {target}".strip()
+                if status != "done":
+                    why = f" ({reason})" if reason else ""
+                    return ({"what": "noted",
+                             "result": f"world intent {status}: {desc}{why}"}, {},
+                            [f"couldn't finish {desc}: {status}{why}"])
+                return ({"what": "noted",
+                         "result": f"world intent done: {desc}"}, {},
+                        [f"finished moving: {desc}"])
+            if sig.type == "world_closing":
+                detail = str(sig.payload.get("detail") or "closed")
+                return ({"what": "noted",
+                         "result": f"world closing ({detail})"}, {},
+                        [f"my world paused ({detail})"])
+            if sig.type == "world_arrived":
+                place = str(sig.payload.get("place") or "somewhere new")
+                return ({"what": "noted", "result": f"arrived at {place}"}, {}, [])
+            if sig.type == "world_event":
+                detail = trim(str(sig.payload.get("detail") or ""), 160)
+                return ({"what": "noted", "result": f"world event: {detail}"}, {}, [])
             return ({"what": "noted", "result": f"noted {sig.type}"}, {}, [])
         if chosen.kind in ("goal", "tool_step"):
             goal: Goal = chosen.subject
@@ -983,11 +1038,12 @@ class MindLoop:
     # ----------------------------------------------------------- body reflexes
 
     def _body_reflexes(self, now: float) -> None:
-        """REGULATE's cheap aliveness (SPEC §15.5): the idle machine's micro-acts,
-        kept as reflexes — gaze drift, a small expression pulse, rain-gazing.
+        """REGULATE's cheap aliveness (SPEC §15.5, §40.8): the idle machine's micro-acts,
+        kept as reflexes — gaze drift, a small expression pulse, window-gazing.
         Reflexes, not intentions: no model, no journal, seeded RNG, and silent
-        the moment she's engaged or the room is empty."""
-        if self._engaged_now() or self.hub.viewers == 0:
+        the moment she's engaged or nobody is present."""
+        present = self.hub.viewers > 0 or bool(self.world.snapshot().get("user_present"))
+        if self._engaged_now() or not present:
             return
         if self.activity.state not in (IDLE, ENGAGED):
             return                              # DORMANT/DREAM: the body rests
@@ -1013,9 +1069,12 @@ class MindLoop:
         elif act == "recenter":
             self.controller.reset_bone()
             self.controller.look_at_camera()
-        else:                                   # rain_gaze
-            self.controller.look_at(WINDOW_TARGET["x"], WINDOW_TARGET["y"],
-                                    WINDOW_TARGET["z"])
+        else:                                   # window gaze (SPEC §40.8 semantic anchor)
+            if self.world.has_perceived_anchor("window"):
+                self.controller.look_at_anchor("window")
+            else:
+                self.controller.look_at(WINDOW_TARGET["x"], WINDOW_TARGET["y"],
+                                        WINDOW_TARGET["z"])
             self.controller.set_expression("relaxed", 0.5, reset_ms=0)
             self._gaze_until = now + self._uniform(5.0, 15.0)
         self._next_body_act = now + self._uniform(self.cfg.idle_act_min_s,

@@ -110,8 +110,13 @@ function replanAround(ctx: SimContext, actor: string, l: Locomotion, position: V
   // Touching capsules can only separate: Rapier's controller refuses even a sideways move. So step back first.
   const away = closest.distance > 1e-3 ? 1 / closest.distance : 0;
   const back: Waypoint = [position[0] + (position[0] - closest.x) * away * STEP_BACK, position[2] + (position[2] - closest.z) * away * STEP_BACK];
-  const path = ctx.navigation.findPath(back, l.goal, nearby);
-  if (!path || !ctx.navigation.findPath([position[0], position[2]], back)) return false;
+  const find = (a: Waypoint, b: Waypoint, avoid?: readonly { x: number; z: number; radius: number }[]) => (
+    ctx.navigation!.findPath3D
+      ? ctx.navigation!.findPath3D([a[0], position[1], a[1]], [b[0], position[1], b[1]], avoid)
+      : ctx.navigation!.findPath(a, b, avoid)
+  );
+  const path = find(back, l.goal, nearby);
+  if (!path || !find([position[0], position[2]], back)) return false;
   l.path = [back, ...path];
   l.replans = (l.replans ?? 0) + 1;
   l.stuckTicks = 0;
@@ -124,7 +129,11 @@ export function navigateTo(ctx: SimContext, actor: string, x: number, z: number,
   if (isOutcome(l)) return l;
   const position = ctx.world.get<Transform>(actor, 'transform')?.position;
   const goal: Waypoint = [x, z];
-  const path = position && ctx.navigation ? ctx.navigation.findPath([position[0], position[2]], goal) : [goal];
+  const path = position && ctx.navigation
+    ? (ctx.navigation.findPath3D
+      ? ctx.navigation.findPath3D(position, [x, position[1], z])
+      : ctx.navigation.findPath([position[0], position[2]], goal))
+    : [goal];
   if (!path) return { status: 'rejected', code: 'NO_PATH', message: `No path to ${x.toFixed(2)}, ${z.toFixed(2)}` };
   if (l.goal) finishAction(ctx, actor, l, 'action.cancelled');
   l.input = [0, 0];

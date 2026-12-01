@@ -127,3 +127,7 @@ class AutonomousBrain(ConversationalBrain, Protocol):
         """"Is her body on a screen right now?" (SPEC §2.5) — the hub's
         body-viewer count, read per prompt rather than cached."""
         ...
+
+    def set_world_hands(self, dispatch: Any, look_around: Any) -> None:
+        """Host-side embodied world dispatch + cached perception reader (SPEC §40.8)."""
+        ...

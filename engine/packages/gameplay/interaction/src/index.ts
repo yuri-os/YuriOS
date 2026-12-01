@@ -201,7 +201,11 @@ function startApproach(ctx: SimContext, actor: string, item: QueueItem): Command
   let best: Waypoint | null = null;
   let bestLength = Infinity;
   for (const point of approachPoints(ctx, target)) {
-    const path = ctx.navigation ? ctx.navigation.findPath(from, point) : [point];
+    const path = ctx.navigation
+      ? (ctx.navigation.findPath3D
+        ? ctx.navigation.findPath3D(position, [point[0], position[1], point[1]])
+        : ctx.navigation.findPath(from, point))
+      : [point];
     if (!path) continue;
     if (!canSee(ctx, actor, target, point[0], position[1], point[1])) continue;
     const length = pathLength(from, path);

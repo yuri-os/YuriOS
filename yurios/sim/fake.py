@@ -46,6 +46,10 @@ class FakeWorld:
         ]
         self.residents: list[str] = []
         self.resident_meta: dict[str, dict[str, Any]] = {}
+        self.resident_drivers: dict[str, str] = {}
+        self.resident_locations: dict[str, dict[str, Any]] = {}
+        self.intents: list[dict[str, Any]] = []
+        self.blocked_targets: set[str] = set()
         self.presentations: list[dict[str, Any]] = []
         self.arrivals: list[dict[str, Any]] = []
         self.focused_actor: str | None = None
@@ -106,14 +110,33 @@ class FakeWorld:
             if actor_id not in self.residents:
                 self.residents.append(actor_id)
             self.resident_meta[actor_id] = dict(message)
+            self.resident_drivers[actor_id] = str(message.get("driver") or "external")
+            unit_id = str(message.get("unitId") or "")
+            loc: dict[str, Any] = {"building": self.record.scene}
+            if unit_id:
+                loc["unit"] = unit_id
+                loc["room"] = unit_id
+                digits = "".join(ch for ch in unit_id if ch.isdigit())
+                if digits:
+                    loc["floor"] = int(digits)
+            self.resident_locations[actor_id] = loc
             self._emit({"type": "lifecycle", "kind": "body_ready", "actorId": actor_id})
+            self._emit_perception(actor_id)
         elif msg_type == "resident.remove":
             actor_id = str(message["actorId"])
             if actor_id in self.residents:
                 self.residents.remove(actor_id)
             self.resident_meta.pop(actor_id, None)
+            self.resident_drivers.pop(actor_id, None)
+            self.resident_locations.pop(actor_id, None)
             if actor_id in self.near:
                 self.near.remove(actor_id)
+        elif msg_type == "resident.driver":
+            actor_id = str(message["actorId"])
+            self.resident_drivers[actor_id] = str(message["driver"])
+        elif msg_type == "intent":
+            self.intents.append(dict(message))
+            self._handle_intent(message)
         elif msg_type == "presentation":
             self.presentations.append(dict(message))
         elif msg_type == "user.focus":
@@ -139,6 +162,109 @@ class FakeWorld:
                 "kind": "saved",
                 "requestId": str(message["requestId"]),
             })
+
+    def _handle_intent(self, message: dict[str, Any]) -> None:
+        intent_id = str(message["id"])
+        actor_id = str(message["actorId"])
+        kind = str(message["kind"])
+        target = message.get("target")
+        if kind == "stop":
+            self._emit({"type": "outcome", "intent_id": intent_id, "actorId": actor_id, "status": "done"})
+            return
+        target_str = str(target) if isinstance(target, str) else ""
+        if target_str and target_str in self.blocked_targets:
+            self._emit({
+                "type": "outcome",
+                "intent_id": intent_id,
+                "actorId": actor_id,
+                "status": "blocked",
+                "reason": f"way to {target_str} is blocked",
+            })
+            return
+        if kind == "moveTo" and target_str:
+            known_anchors = {"window", "bed", "desk", "seat", "door", "lobby", "roof", "home"}
+            if target_str not in self.units and target_str.lower() not in known_anchors:
+                self._emit({
+                    "type": "outcome",
+                    "intent_id": intent_id,
+                    "actorId": actor_id,
+                    "status": "unreachable",
+                    "reason": f"unknown place: {target_str}",
+                })
+                return
+            if target_str in self.units:
+                digits = "".join(ch for ch in target_str if ch.isdigit())
+                loc: dict[str, Any] = {"building": self.record.scene, "unit": target_str, "room": target_str}
+                if digits:
+                    loc["floor"] = int(digits)
+                self.resident_locations[actor_id] = loc
+            elif target_str.lower() == "lobby":
+                self.resident_locations[actor_id] = {"building": self.record.scene, "floor": "G", "room": "lobby"}
+            self._emit_perception(actor_id)
+        elif kind == "goHome":
+            home_unit = str(self.resident_meta.get(actor_id, {}).get("unitId") or "")
+            if home_unit:
+                digits = "".join(ch for ch in home_unit if ch.isdigit())
+                loc = {"building": self.record.scene, "unit": home_unit, "room": home_unit}
+                if digits:
+                    loc["floor"] = int(digits)
+                self.resident_locations[actor_id] = loc
+            self._emit_perception(actor_id)
+        self._emit({"type": "outcome", "intent_id": intent_id, "actorId": actor_id, "status": "done"})
+
+    def emit_perception(
+        self,
+        actor_id: str,
+        *,
+        location: dict[str, Any] | None = None,
+        nearby_actors: list[dict[str, Any]] | None = None,
+        nearby_objects: list[dict[str, Any]] | None = None,
+        actions: list[str] | None = None,
+    ) -> None:
+        """Emit a structured `perception` message for `actor_id` in offline tests (SPEC §40.8)."""
+        if location is not None:
+            self.resident_locations[actor_id] = dict(location)
+        self._emit_perception(
+            actor_id,
+            nearby_actors=nearby_actors,
+            nearby_objects=nearby_objects,
+            actions=actions,
+        )
+
+    def _emit_perception(
+        self,
+        actor_id: str,
+        *,
+        nearby_actors: list[dict[str, Any]] | None = None,
+        nearby_objects: list[dict[str, Any]] | None = None,
+        actions: list[str] | None = None,
+    ) -> None:
+        loc = dict(self.resident_locations.get(actor_id) or {"building": self.record.scene})
+        unit = str(loc.get("unit") or "")
+        default_objects = (
+            [
+                {"id": f"{unit}.window", "label": "window", "distance": 2.0, "verbs": ["go_to", "look_at"]},
+                {"id": f"{unit}.desk", "label": "desk", "distance": 1.5, "verbs": ["go_to", "look_at"]},
+                {"id": f"{unit}.bed", "label": "bed", "distance": 2.4, "verbs": ["go_to", "look_at"]},
+            ]
+            if unit
+            else []
+        )
+        self._emit({
+            "type": "perception",
+            "actorId": actor_id,
+            "tick": self.tick,
+            "location": loc,
+            "nearby_actors": list(nearby_actors) if nearby_actors is not None else [],
+            "nearby_objects": list(nearby_objects) if nearby_objects is not None else default_objects,
+            "actions": list(actions) if actions is not None else ["moveTo", "approach", "interact", "goHome", "stop"],
+            "heard": [],
+        })
+
+    def set_weather(self, weather: str) -> None:
+        """Update simulated World weather and broadcast on `user` (SPEC §40.8)."""
+        self.weather = weather
+        self._emit_user()
 
     def set_user_state(
         self,

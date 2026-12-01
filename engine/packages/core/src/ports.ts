@@ -36,6 +36,8 @@ export type Waypoint = [x: number, z: number];
 export interface NavigationService {
   /** `avoid` closes circles for this one search, such as other actors standing in the way. */
   findPath(from: Waypoint, to: Waypoint, avoid?: readonly { x: number; z: number; radius: number }[]): Waypoint[] | null;
+  /** Optional storey-aware pathfinder for multi-level scenes (SPEC §40.8). */
+  findPath3D?(from: Vec3, to: Vec3, avoid?: readonly { x: number; z: number; radius: number }[]): Waypoint[] | null;
   /** Replaces what blocks the way, when props open or are placed during play. */
   setBoxes(boxes: readonly StaticBox[]): void;
   /** For authoring tools. A service that is not a grid can leave this out. */

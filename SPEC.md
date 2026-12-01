@@ -631,7 +631,11 @@ still answers about herself plainly. The scene line (rain) belongs to a room som
 looking at and is omitted with it. A companion who lives in a phone must never be told her eyes
 are blinking on a screen nobody has open.
 
-**Her room is hers.** The place named in that truth **MUST** be the character's own, read from
+**Her room is hers.** For a resident of a simulated World (§40.8) whose World is running, her
+standing place in `situation()` **MUST** be derived from her `residence` binding and current
+perceived location (building, floor, unit/room), and her weather line **MUST** come from her World's
+weather rather than the retired per-character `rain` op. In text-only, closed-world, and
+non-resident contexts, the place named in that truth **MUST** be the character's own, read from
 `vault/world/setting.md` — one to three short second-person present-tense sentences derived from her
 card at import (`yurios/characters/setting.py`: the `scenario` field first, a `Setting:`/
 `Location:` section next, the description last). It **MUST** replace the shipped companion's
@@ -795,8 +799,8 @@ chat column; the composer moves to the hover bar.
 
 The Python-side **`VrmController` method surface is canonical** — the strings the tick loop
 holds (§15.5). It **MUST** expose at least: `set_expression, set_expression_raw,
-look_at_camera, look_forward, look_at, set_bone, reset_bone, set_mouth, set_material_color,
-play_animation, load_model`, plus the scene channel `set_rain`. (A `music` channel stood beside
+look_at_camera, look_forward, look_at, look_at_anchor, look_at_entity, set_bone, reset_bone, set_mouth, set_material_color,
+play_animation, load_model`, plus the legacy sanctuary scene channel `set_rain` (retired for residents of a simulated World, where weather belongs to the World per §40.8). (A `music` channel stood beside
 it until its only driver, the `play_music` hand, was retired; it was removed with the hand rather
 than kept as a string nothing pulls.) It runs in-process
 on the app's event loop; every method publishes **one `avatar` event on the `EventHub`** (§10),
@@ -1012,10 +1016,15 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   | `web_search` | `query`, `k?` (≤ `SEARCH_RESULTS`) | `{query, results:[{title, url, snippet}]}` | none (§7.7) |
   | `read_page` | `url` | `{url, title, gist, chars, text, status:"read"}` | host shelves the full text as knowledge (§7.7, §20) |
   | `research` | `topic`, `depth?` (≤ `RESEARCH_MAX_PAGES`) | `{id, topic, depth, kind:"research", status:"started"}` | host searches, reads and shelves off-turn, posts what it found (§7.7) |
+  | `world_go_to` | `place` (unit, semantic anchor, `'home'`, floor/lift stop, or landmark) | `{status:"queued", intent_id, kind, target}` | host dispatches multi-level movement intent over `host-v1`; outcome returns as `intent_outcome` (§40.8) |
+  | `world_approach` | `person` (actor id or name) | `{status:"queued", intent_id, kind:"approach", target}` | host dispatches approach intent over `host-v1` (§40.8) |
+  | `world_use` | `object`, `verb?` (default `'use'`) | `{status:"queued", intent_id, kind:"interact", target, verb}` | host dispatches interaction intent over `host-v1` (§40.8) |
+  | `world_look_around` | *(none)* | `{status:"query"}`, hydrated in-process to cached perception JSON | none; host hydrates synchronously from `WorldModelStore` (§7.5, §40.8) |
 
   The surface **MUST NOT** grow a shell — the heavy, sandboxed hands are a named later rung
   (§26). With `SELFIE_BACKEND=off` neither camera tool **MUST** be advertised: no hand, not a
-  dead one; with `SEARCH_BACKEND=off` the three web tools **MUST NOT** be advertised either.
+  dead one; with `SEARCH_BACKEND=off` the three web tools **MUST NOT** be advertised either; for
+  non-residents (`WORLD_ENABLED=0`) the four `world_*` tools **MUST NOT** be advertised.
 - §7.2 **A genuine MCP client, and more than one server.** The brain side **MUST** connect over MCP
   (`yurios/world/tools/client.py`, stdio, spawning `yurios.world.tools.server`), discover tools
   with `list_tools`, and build the §7.4 directive from the discovered schemas. If the SDK or
@@ -1749,10 +1758,10 @@ on credentials that can only be held once as the backstop: `ChannelManager` give
 first runtime to start and reports the medium as `held by <her>` for the rest — a healthy state,
 not a fault. A character with no credentials of her own is simply not on that medium.
 
-Planned on the same contract, not yet implemented: **WhatsApp** (webhook transport) and a
-**game-engine NPC API** (a WebSocket the engine connects to: player utterances in as text turns
-with scene context, `message` events out as dialogue, the same `avatar`/expression events as
-animation cues — a game is another frontend + effector set, never a second brain).
+Planned on the same contract, not yet implemented: **WhatsApp** (webhook transport). The
+previously planned **game-engine NPC API** is realised by §40 (`host-v1` over loopback WebSocket
+between `yurios/sim` and the supervised 3D world engine, with structured perception signals in,
+world intents and §4 `avatar` presentation ops out).
 
 ### §10.6 — The process that holds her
 
@@ -2185,9 +2194,11 @@ what they mean — no producer may call into the mind.
   early from any cadence sleep, and **MUST** append one line per arrival to `signals.jsonl` (the
   arrival record — "what woke her at 3am" is a file you read).
 - §16.2 The type enum is open: `user_message`, `turn_committed`, `user_present`, `user_absent`,
-  `timer`, `task_completion`, `selfedit_decision`, `wakeup`, `fs_event`, `suspend_gap`, `handed`.
+  `timer`, `task_completion`, `selfedit_decision`, `wakeup`, `fs_event`, `suspend_gap`, `handed`,
+  and the embodied 3D world perception signals `world_arrived`, `world_left`, `intent_outcome`,
+  `user_nearby`, `world_event`, and `world_closing` (§40.8).
   Producers in this build: the world voice route (the tee), the `/api/events` route (presence), the
-  timer board, the self-edit API, the desk inbox route (§34.6). Unknown types are legal and appraise low. `user_present`/`user_absent`
+  timer board, the self-edit API, the desk inbox route (§34.6), and `WorldBridge` (§40.8). Unknown types are legal and appraise low. `user_present`/`user_absent`
   are bookkeeping — observed by the world model, never chosen as intentions (the greeting is the
   voice route's job). They track chat-room and live-CLI viewers only. A
   `user_message` (Telegram included) is reachable, not present, and **MUST NOT**
@@ -2606,8 +2617,10 @@ from it.
 - §19.1 **Beliefs, not facts.** Every entry is a time-stamped, confidence-tagged belief in an
   append-only log (`world/beliefs.jsonl`); `query(q, at=…)` answers "what was believed when" (the
   snapshot stage of point-in-time; the temporal graph is a sanctioned later stage and out of scope,
-  §26). Structured now-state (`world/state.json`): presence, last contact each way, open threads,
-  expectations. Presence in that file is **this process**: a restart with no
+  §26).   Structured now-state (`world/state.json`): presence, last contact each way, open threads,
+  expectations, plus for a resident of a simulated World (§40.8) her residence, location beliefs,
+  and cached perception snapshot (`perception_snapshot()`) used for synchronous in-process
+  hydration of `world_look_around`. Presence in that file is **this process**: a restart with no
   viewer **MUST** start absent, even if the previous process left `true` on
   disk.
 - §19.2 **`situation()` — the stage every prompt carries.** It **MUST** compose the host lines (the
@@ -3523,8 +3536,8 @@ This is a reference implementation of *initiative*, not the fully productised ru
 workshop**: no code execution, no shell, no build step, no wiki authoring — the heavy hands remain
 the named next rung, and §23.2's gate is where their products would cross into the mind. (Autonomous
 *reading* is no longer in this list: §26.1–§26.5 below ship it. What a sandbox is for is
-running code, which is a different threat model from fetching a page.) **No multimodal sensing**: SENSE reads text, time, files, and its own completions — no vision,
-no prosody — which is enough to prove an interrupt threshold can stay silent. **The world model stops
+running code, which is a different threat model from fetching a page.) **No pixel sensing**: SENSE reads text, time, files, its own completions, and structured
+symbolic world perception (§40.8) — no pixel/camera vision and no prosody — which is enough to prove an interrupt threshold can stay silent. **The world model stops
 at the snapshot**: no temporal knowledge graph, no multi-hop queries (§19.1 names the stage). **One
 process**: the mind runs in-process on the host's event loop, not as a supervised per-character OS
 process behind a wire protocol — 0.2's host supervises isolated in-process character runtimes,
@@ -4884,7 +4897,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.8 Embodied minds
 
-*Status: planned (phase P3).*
+*Status: implemented (phase P3).*
 
 - **Perception signals.** `SIGNAL_TYPES` (§16.2) gains `world_arrived`, `world_left`,
   `intent_outcome`, `user_nearby`, `world_event`, and `world_closing`. APPRAISE **MUST** score

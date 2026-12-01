@@ -133,10 +133,17 @@ async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
     with correlate.scope(kind=correlate.MIND_TOOL):
         # The one hand filed on this side of the wire (§7.5, SPEC §22.1c): what she
         # reads back, and what the audit records, is the goal as filed.
-        filing = ((lambda contract: acts.file_from_step(
-            loop, contract, goal_id=goal_id)) if tool == FILE_GOAL else None)
+        # `world_look_around` hydrates in-process from cached perception (§40.8).
+        realiser = None
+        if tool == FILE_GOAL:
+            realiser = lambda contract: acts.file_from_step(  # noqa: E731
+                loop, contract, goal_id=goal_id)
+        elif tool == "world_look_around":
+            hydrate = getattr(loop.brain, "hydrate_world_look_around", None)
+            if callable(hydrate):
+                realiser = hydrate
         verdict, result = await loop.hands.execute(
-            tool, args, timeout_s=loop.cfg.tool_timeout_s, realise=filing)
+            tool, args, timeout_s=loop.cfg.tool_timeout_s, realise=realiser)
         # Host-side realisation (§7.5) — the timer actually scheduled, the
         # render actually started. The stamp is what makes the product land in
         # the Vault instead of in the chat (§18, principle 8).

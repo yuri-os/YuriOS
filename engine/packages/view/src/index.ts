@@ -121,6 +121,7 @@ export interface WorldViewState {
   worldAttribution: string | null;
   bodiesReady: number;
   bodiesExpected: number;
+  stats: ViewStats | null;
 }
 
 export interface MountWorldViewOptions {
@@ -186,6 +187,8 @@ interface ActorView {
   gazeTarget: THREE.Object3D;
   height: number;
   key: string;
+  vrmUrl: string | undefined;
+  avatar: string | null;
 }
 
 const LOW_TIER_THRESHOLDS = { fullDistance: 3, reducedDistance: 9 };
@@ -281,6 +284,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   let renderedProps = '';
   let cameraBlockers: readonly CameraBlocker[] = [];
   let lastFps = 0;
+  let lastViewStats: ViewStats | null = null;
   let lastPrompt = '';
   let lastStateEmit = 0;
 
@@ -325,7 +329,8 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     hasWorldMap: Boolean(welcome?.scene.world),
     worldAttribution: currentWorldAttribution(),
     bodiesReady: [...actors.values()].filter((actor) => actor.body).length,
-    bodiesExpected: (buffer?.latest()?.actors ?? []).filter((actor) => actor.avatar).length,
+    bodiesExpected: (buffer?.latest()?.actors ?? []).filter((actor) => actor.avatar || actor.vrmUrl).length,
+    stats: lastViewStats,
   });
 
   const emitState = () => {
@@ -479,13 +484,20 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
 
   const ensureActor = (actor: ActorSnapshot) => {
     if (!welcome) return;
-    const nextKey = bodyKey(actor);
     const existing = actors.get(actor.id);
     if (existing) {
-      if (existing.key === nextKey) return;
+      // Fast O(1) path for the 60fps render loop: skip JSON key rebuild when body refs did not change.
+      if (existing.vrmUrl === actor.vrmUrl && existing.avatar === actor.avatar) return;
+      const nextKey = bodyKey(actor);
+      if (existing.key === nextKey) {
+        existing.vrmUrl = actor.vrmUrl;
+        existing.avatar = actor.avatar;
+        return;
+      }
       // Hot body swap (e.g. Studio changed her VRM): replace cleanly.
       removeActorView(actor.id);
     }
+    const nextKey = bodyKey(actor);
     const actorGaze = new THREE.Object3D();
     actorGaze.position.copy(gaze.position);
     stage.scene.add(actorGaze);
@@ -495,6 +507,8 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       gazeTarget: actorGaze,
       height: actor.height ?? 1.5,
       key: nextKey,
+      vrmUrl: actor.vrmUrl,
+      avatar: actor.avatar,
     };
     actors.set(actor.id, view);
     const resolved = resolveActorUrl(actor);
@@ -586,6 +600,11 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         buffer = new SnapshotBuffer(message.stepMs);
         buffer.push(message.snapshot, performance.now());
         {
+          if (message.scene.world) {
+            stage.setWorldScale({ near: 0.1, far: (message.scene.world.settings.viewDistance ?? 1500) + 500, shadowExtent: WORLD_SHADOW_EXTENT });
+          } else {
+            stage.setWorldScale(null);
+          }
           const asked = options.profile;
           const chosen = message.artProfiles.find((profile) => profile.id === (asked ?? message.artProfile));
           artProfile = chosen ?? message.artProfiles.find((profile) => profile.id === message.artProfile) ?? DEFAULT_ART_PROFILE;
@@ -1131,6 +1150,8 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         viewport: [canvas.width, canvas.height],
         diagnostics: [...diagnostics],
       };
+      lastViewStats = stats;
+      (window as unknown as { __yuriosViewStats?: ViewStats }).__yuriosViewStats = stats;
       lastStats = now;
       if (inputEnabled) link.send({ type: 'stats', stats });
       if (now - lastStateEmit >= 1000) {

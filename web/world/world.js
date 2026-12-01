@@ -185,12 +185,24 @@ function nearSet() {
   return new Set(Array.isArray(currentWorld?.near_residents) ? currentWorld.near_residents : []);
 }
 
+let lastResidentBarKey = "";
+
 function renderResidentBar() {
   const residents = assignedResidents();
   const near = nearSet();
   el.residentBar.hidden = residents.length === 0;
   el.panelToggle.hidden = residents.length === 0;
-  if (residents.length === 0) return;
+  if (residents.length === 0) {
+    lastResidentBarKey = "";
+    return;
+  }
+
+  const nextKey = JSON.stringify([focusedId, [...near].sort(), residents.map((r) => [r.id, r.name, r.unit])]);
+  if (nextKey === lastResidentBarKey) {
+    if (focusedId) updatePresenceBadge();
+    return;
+  }
+  lastResidentBarKey = nextKey;
 
   el.residentBar.replaceChildren(...residents.map((r) => {
     const btn = document.createElement("button");
@@ -445,6 +457,10 @@ function syncViewHud(state) {
   el.clock.hidden = !clockText;
 
   el.meta.textContent = `${state.sceneId || currentWorld?.scene || ""} · ${state.fps} fps · tick ${state.tick}`;
+  if (state.stats) {
+    const s = state.stats;
+    el.meta.title = `cpu ${s.cpuMsP50}ms (upd ${s.updateMsP50}ms, rnd ${s.renderMsP50}ms) · draws ${s.drawCalls} · tris ${s.triangles} · ${s.gpu}`;
+  }
   el.promptPill.textContent = state.prompt;
   el.promptPill.hidden = !state.prompt;
 
@@ -530,10 +546,11 @@ function applyWorldStatus(world) {
 
   renderResidentBar();
   const residents = assignedResidents();
+  const hadFocus = Boolean(focusedId);
   if (!focusedId && residents.length > 0) {
     focusedId = residents[0].id;
   }
-  if (focusedId && residents.some((r) => r.id === focusedId)) {
+  if (focusedId && residents.some((r) => r.id === focusedId) && (!hadFocus || !residentSSE)) {
     void focusResident(focusedId, { arrive: false });
   }
 

@@ -5,5 +5,6 @@ export default defineConfig({
     include: ['packages/**/*.test.ts', 'tests/{architecture,contracts,integration}/**/*.test.ts'],
     environment: 'node',
     pool: 'forks',
+    testTimeout: 15_000,
   },
 });

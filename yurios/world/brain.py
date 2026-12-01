@@ -212,6 +212,8 @@ class ToolBrain(BrainAdapter):
         self.selfedit = None
         self.runner: Optional[ToolRunner] = None
         self.world = None                      # WorldModelStore, wired by the mind
+        self._world_dispatch: Optional[Callable[[dict], None]] = None
+        self._world_look_around: Optional[Callable[[], dict]] = None
         self._specs: list[ToolSpec] = []
         self._directives: dict[tuple[str, ...], str] = {}
         #: (tool) -> may she use it right now? The one rule (§26.1): the house
@@ -244,6 +246,25 @@ class ToolBrain(BrainAdapter):
         """Wire "is her body on a screen right now?" (SPEC §2.5) — the hub's
         body-viewer count, in practice. Read per prompt, never cached."""
         self.body_visible = probe
+
+    def set_world_hands(self, dispatch: Optional[Callable[[dict], None]],
+                        look_around: Optional[Callable[[], dict]]) -> None:
+        """Wire host-side embodied world intent dispatch and cached perception (SPEC §40.8)."""
+        self._world_dispatch = dispatch
+        self._world_look_around = look_around
+
+    def hydrate_world_look_around(self, result: str) -> str:
+        """Hydrate `world_look_around` synchronously from cached WorldModelStore perception (SPEC §40.8)."""
+        data = json.loads(result)
+        if data.get("status") != "query":
+            return result
+        if self._world_look_around is not None:
+            payload = self._world_look_around()
+        elif self.world is not None and hasattr(self.world, "perception_snapshot"):
+            payload = self.world.perception_snapshot()
+        else:
+            payload = {"status": "unavailable", "note": "no simulated world perception available right now"}
+        return json.dumps(payload, ensure_ascii=False)
 
     def set_tools(self, runner: Optional[ToolRunner], specs: list[ToolSpec]) -> None:
         """Wire the discovered hands (SPEC §7.2). None/empty → she has no hands
@@ -707,12 +728,14 @@ class ToolBrain(BrainAdapter):
                                  "verdict": "error", "result": result})
             return result
         goal_created = False
-        if call.tool in ("create_goal", self.SHOW_HELD, "cancel_timer"):
+        if call.tool in ("create_goal", self.SHOW_HELD, "cancel_timer", "world_look_around"):
             try:
                 if call.tool == "create_goal":
                     text, goal_created = self._create_goal(text, about=goal_about)
                 elif call.tool == "cancel_timer":
                     text = self._cancel_timer(text)
+                elif call.tool == "world_look_around":
+                    text = self.hydrate_world_look_around(text)
                 else:
                     text = self._show_held_picture(text)
             except Exception as e:                     # malformed contract/store failure
@@ -973,6 +996,12 @@ class ToolBrain(BrainAdapter):
                 data["_client_id"] = origin.client_id if origin else None
                 data["_corr_id"] = origin.corr_id if origin else None
                 self.research.start(data)
+        elif (call.tool in ("world_go_to", "world_approach", "world_use")
+                and data.get("status") == "queued"):
+            # Start-don't-await (§7.5, §40.8): dispatch intent over `host-v1`
+            # in-process; the engine reports completion/failure as `intent_outcome`.
+            if self._world_dispatch is not None:
+                self._world_dispatch(data)
         elif (call.tool in ("take_selfie", "show_picture")
                 and data.get("status") == "started"):
             # start-don't-await (§7.6): the render happens off-turn; the photo

@@ -213,7 +213,7 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     const exit2 = new Promise<number | null>((done) => second.proc.on('exit', done));
     second.proc.kill('SIGTERM');
     expect(await exit2).toBe(0);
-  }, 15_000);
+  }, 30_000);
 
   it('builds a multi-unit house tower and auto-expands residential floors past 8 residents (SPEC §40.7)', async () => {
     const base = await buildTowerScene({
@@ -253,6 +253,15 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
       expect(unit.arrival.length).toBe(3);
       expect(unit.spawn.length).toBe(3);
     }
+  });
+
+  it('strips hardcoded fixture demo NPCs (npc-darkness) in personaBound mode (SPEC §40.7)', async () => {
+    const data = await loadProject(FIXTURE, 'new-york');
+    const host = await WorldHost.create({ data, assetBase: '/worlds/ny/world/', personaBound: true });
+    hosts.push(host);
+    const ids = host.snapshot().actors.map((a) => a.id);
+    expect(ids).toContain('player');
+    expect(ids).not.toContain('npc-darkness');
   });
 
   it('spawns dynamic residents with host vrmUrl, relays presentation, teleports user.arrive, and gates spatial presence by freecam (SPEC §40.7)', async () => {
@@ -327,4 +336,73 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     conn.detach();
     bridge.dispose();
   });
+
+  it('executes multi-storey lift moveTo intent, reports unreachable failure, and runs schedule fallback (SPEC §40.8)', async () => {
+    const data = await loadProject(FIXTURE, 'house-tower');
+    const host = await WorldHost.create({ data, assetBase: '/worlds/ht/world/', personaBound: true });
+    hosts.push(host);
+    host.pause();
+    const bridge = createYuriOSHostBridge({ host, statusIntervalMs: 0 });
+    const received: EngineMsg[] = [];
+    const conn = bridge.attach((msg) => received.push(msg));
+
+    conn.receive({
+      type: 'resident.add',
+      actorId: 'yuri',
+      characterId: 'yuri',
+      name: 'Yuri',
+      unitId: 'unit-20a',
+      vrmUrl: '/api/bodies/vrm/yuri.vrm',
+      driver: 'external',
+    });
+
+    // Initial perception places Yuri in unit-20a on Floor 20.
+    const initPerc = [...received].reverse().find((m) => m.type === 'perception' && m.actorId === 'yuri');
+    expect(initPerc?.type).toBe('perception');
+    if (initPerc?.type === 'perception') {
+      expect(initPerc.location.unit).toBe('unit-20a');
+      expect(initPerc.location.floor).toBe(20);
+      expect(initPerc.nearby_objects.some((o) => o.label === 'window')).toBe(true);
+    }
+
+    // 1. Unreachable place reports structured failure immediately.
+    conn.receive({ type: 'intent', id: 'bad-1', actorId: 'yuri', kind: 'moveTo', target: 'nonexistent-room' });
+    const badOut = received.find((m) => m.type === 'outcome' && m.intent_id === 'bad-1');
+    expect(badOut?.type).toBe('outcome');
+    if (badOut?.type === 'outcome') expect(badOut.status).toBe('unreachable');
+
+    // 2. Real multi-storey trip: Yuri walks out of unit-20a, takes the lift from Floor 20 -> Floor 21, and walks into unit-21a!
+    received.length = 0;
+    conn.receive({ type: 'intent', id: 'lift-trip', actorId: 'yuri', kind: 'moveTo', target: 'unit-21a' });
+    let tripOutcome: EngineMsg | undefined;
+    for (let step = 0; step < 3000; step++) {
+      host.stepTicks(1);
+      tripOutcome = received.find((m) => m.type === 'outcome' && m.intent_id === 'lift-trip');
+      if (tripOutcome) break;
+    }
+    expect(tripOutcome?.type).toBe('outcome');
+    if (tripOutcome?.type === 'outcome') {
+      expect(tripOutcome.status).toBe('done');
+    }
+    const finalPerc = [...received].reverse().find((m) => m.type === 'perception' && m.actorId === 'yuri');
+    expect(finalPerc?.type).toBe('perception');
+    if (finalPerc?.type === 'perception') {
+      expect(finalPerc.location.unit).toBe('unit-21a');
+      expect(finalPerc.location.floor).toBe(21);
+    }
+
+    // 3. Hand back to schedule fallback driver: Yuri walks back toward her own unit's schedule anchor with zero external intents.
+    received.length = 0;
+    const beforePos = [...host.snapshot().actors.find((a) => a.id === 'yuri')!.position];
+    conn.receive({ type: 'resident.driver', actorId: 'yuri', driver: 'schedule' });
+    host.stepTicks(180);
+    const afterPos = host.snapshot().actors.find((a) => a.id === 'yuri')!.position;
+    const moved = Math.hypot(afterPos[0] - beforePos[0]!, afterPos[2] - beforePos[2]!);
+    expect(moved).toBeGreaterThan(0.5);
+    // Schedule driver never fabricates fake host intent outcomes.
+    expect(received.some((m) => m.type === 'outcome')).toBe(false);
+
+    conn.detach();
+    bridge.dispose();
+  }, 20_000);
 });

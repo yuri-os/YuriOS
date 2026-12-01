@@ -443,9 +443,13 @@ class Config(VoiceConfig):
     # the Live2D rig inside it is the inherited AVATAR_MODEL knob.
     desktop_body: str = "vrm"                   # vrm | live2d
 
-    # --- simulated 3D worlds (SPEC §40.4) ---
+    # --- simulated 3D worlds (SPEC §40.4, §40.8) ---
     # Bounds simultaneous headless Node + Rapier + city world processes.
     max_running_worlds: int = 2
     # Explicit Node >=22.18 binary path for non-interactive daemons where nvm is
     # not on PATH (recorded by install.sh, SPEC §40.13).
     yurios_node_bin: str = ""
+    # Rate limit (calls/min) for embodied world tools (SPEC §40.8).
+    tool_rate_world: int = 12
+    # Set by CharacterHost when this character has a `residence.world` binding.
+    world_resident: bool = False

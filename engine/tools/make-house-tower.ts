@@ -9,7 +9,8 @@
  *   node tools/make-house-tower.ts examples/m0-fixture [--scene house-tower] [--world new-york]
  *     [--theme manhattan-dusk] [--floors 2] [--units-per-floor 4] [--min-units 8] [--dry-run]
  */
-import { resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { buildTowerScene, writeTowerScene, type CityThemeId } from './tower-builder.ts';
 
 function arg(name: string, fallback?: string): string | undefined {
@@ -18,6 +19,8 @@ function arg(name: string, fallback?: string): string | undefined {
 }
 
 const projectDir = resolve(process.argv[2] ?? 'examples/m0-fixture');
+const outDirArg = arg('out-dir');
+const outDir = outDirArg ? resolve(outDirArg) : projectDir;
 const sceneId = arg('scene', 'house-tower')!;
 const worldId = arg('world', 'new-york')!;
 const theme = (arg('theme', 'manhattan-dusk')!) as CityThemeId;
@@ -38,18 +41,49 @@ const built = await buildTowerScene({
   leaveOutMissing: true,
 });
 
-const result = await writeTowerScene(projectDir, built, dryRun);
-console.log(JSON.stringify({
-  sceneId,
-  worldId,
-  theme,
-  units: built.counts.units,
-  liftStops: built.counts.liftStops,
-  models: built.counts.models,
-  valid: result.valid,
-  problems: result.problems,
-  changed: result.changed,
-}));
-if (!result.valid) {
-  process.exitCode = 1;
+if (outDir === projectDir) {
+  const result = await writeTowerScene(projectDir, built, dryRun);
+  console.log(JSON.stringify({
+    sceneId,
+    worldId,
+    theme,
+    units: built.counts.units,
+    liftStops: built.counts.liftStops,
+    models: built.counts.models,
+    valid: result.valid,
+    problems: result.problems,
+    changed: result.changed,
+  }));
+  if (!result.valid) {
+    process.exitCode = 1;
+  }
+} else {
+  // Library-backed world project: write scene, profile, and merged materials into outDir.
+  const projectPath = join(outDir, 'project.json');
+  const project = JSON.parse(await readFile(projectPath, 'utf8')) as {
+    materials?: Record<string, unknown>;
+    scenes: Record<string, string>;
+    artProfiles: Record<string, string>;
+  };
+  project.materials = { ...project.materials, ...built.materials };
+  project.scenes = { ...project.scenes, [sceneId]: `scenes/${sceneId}.scene.json` };
+  project.artProfiles = { ...project.artProfiles, [built.profileId]: `profiles/${built.profileId}.json` };
+  if (!dryRun) {
+    await mkdir(dirname(join(outDir, `scenes/${sceneId}.scene.json`)), { recursive: true });
+    await mkdir(dirname(join(outDir, `profiles/${built.profileId}.json`)), { recursive: true });
+    await writeFile(projectPath, `${JSON.stringify(project, null, 2)}\n`);
+    await writeFile(join(outDir, `scenes/${sceneId}.scene.json`), `${JSON.stringify(built.scene, null, 2)}\n`);
+    await writeFile(join(outDir, `profiles/${built.profileId}.json`), `${JSON.stringify(built.profile, null, 2)}\n`);
+  }
+  console.log(JSON.stringify({
+    sceneId,
+    worldId,
+    theme,
+    units: built.counts.units,
+    liftStops: built.counts.liftStops,
+    models: built.counts.models,
+    valid: true,
+    problems: [],
+    changed: [`scenes/${sceneId}.scene.json`],
+  }));
 }

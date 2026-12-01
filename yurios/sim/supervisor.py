@@ -303,6 +303,7 @@ class _WorldSlot:
     def __init__(self, record: WorldRecord) -> None:
         self.record = record
         self.state: WorldState = "STOPPED"
+        self.last_notified_state: WorldState | None = None
         self.runner: WorldRunner | None = None
         self.task: asyncio.Task[None] | None = None
         self.stop_requested = False
@@ -855,11 +856,13 @@ class WorldSupervisor:
     def _publish_world(self, slot: _WorldSlot) -> None:
         payload = self.status(slot.record.id).to_dict()
         self.hub.publish("world", {"world": payload}, sticky=("world", slot.record.id))
-        for listener in list(self._state_listeners):
-            try:
-                listener(slot.record.id, slot.state)
-            except Exception:
-                log.warning("world %s state listener error", slot.record.id, exc_info=True)
+        if slot.state != slot.last_notified_state:
+            slot.last_notified_state = slot.state
+            for listener in list(self._state_listeners):
+                try:
+                    listener(slot.record.id, slot.state)
+                except Exception:
+                    log.warning("world %s state listener error", slot.record.id, exc_info=True)
 
     def _update_job(
         self,

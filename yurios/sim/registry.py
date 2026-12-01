@@ -262,16 +262,21 @@ def expand_tower_units(
         return [str(u["id"]) for u in existing]
 
     maker = engine_dir / "tools" / "make-house-tower.ts"
-    if node_bin and maker.is_file() and (project_dir / "worlds").is_dir():
+    fixture_dir = engine_dir / "examples" / "m0-fixture"
+    source_dir = project_dir if (project_dir / "worlds").is_dir() else (fixture_dir if (fixture_dir / "worlds").is_dir() else None)
+    if node_bin and maker.is_file() and source_dir is not None and scene_id in ("house-tower", "new-york", "highrise"):
         try:
+            cmd = [
+                node_bin,
+                str(maker),
+                str(source_dir),
+                "--scene", scene_id,
+                "--min-units", str(min_units),
+            ]
+            if source_dir != project_dir:
+                cmd += ["--out-dir", str(project_dir)]
             proc = subprocess.run(
-                [
-                    node_bin,
-                    str(maker),
-                    str(project_dir),
-                    "--scene", scene_id,
-                    "--min-units", str(min_units),
-                ],
+                cmd,
                 cwd=str(engine_dir),
                 capture_output=True,
                 text=True,
@@ -340,21 +345,31 @@ def expand_tower_units(
                     "anchors": anchors,
                 })
             else:
-                y = round(floor_num * 3.3, 3)
-                x0 = round(idx * 8.0, 3)
+                # Anchor offline fallback around the scene's controlled spawn rather than world origin.
+                ctrl_id = scene.get("controlled")
+                base_pos = [0.0, 0.0, 0.0]
+                for ent in scene.get("entities") or []:
+                    if isinstance(ent, dict) and ent.get("id") == ctrl_id:
+                        pos = (ent.get("components") or {}).get("transform", {}).get("position")
+                        if isinstance(pos, list) and len(pos) == 3:
+                            base_pos = [float(pos[0]), float(pos[1]), float(pos[2])]
+                            break
+                y = round(base_pos[1], 3)
+                x0 = round(base_pos[0] - 3.9 + idx * 0.5, 3)
+                z0 = round(base_pos[2] - 6.0, 3)
                 units.append({
                     "id": uid,
                     "label": f"Apt {floor_num}{letter.upper()}",
                     "floor": floor_num,
-                    "bounds": {"min": [x0, y, 6.0], "max": [x0 + 7.8, y + 3.0, 23.0]},
-                    "arrival": [x0 + 3.9, y + 0.02, 7.6],
-                    "spawn": [x0 + 3.9, y + 0.02, 14.5],
+                    "bounds": {"min": [x0, y, z0], "max": [round(x0 + 7.8, 3), round(y + 3.0, 3), round(z0 + 12.0, 3)]},
+                    "arrival": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2], 3)],
+                    "spawn": [round(base_pos[0] + 1.2, 3), round(y + 0.02, 3), round(base_pos[2], 3)],
                     "anchors": {
-                        "door": [x0 + 3.9, y + 0.02, 6.4],
-                        "bed": [x0 + 1.8, y + 0.02, 9.8],
-                        "desk": [x0 + 6.4, y + 0.02, 12.2],
-                        "seat": [x0 + 3.9, y + 0.02, 18.2],
-                        "window": [x0 + 3.9, y + 0.02, 22.2],
+                        "door": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2], 3)],
+                        "bed": [round(base_pos[0] - 1.5, 3), round(y + 0.02, 3), round(base_pos[2] - 1.5, 3)],
+                        "desk": [round(base_pos[0] + 1.5, 3), round(y + 0.02, 3), round(base_pos[2] - 1.0, 3)],
+                        "seat": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2] + 1.5, 3)],
+                        "window": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2] + 3.0, 3)],
                     },
                 })
     scene["units"] = units

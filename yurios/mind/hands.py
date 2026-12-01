@@ -163,6 +163,20 @@ HANDS: dict[str, Hand] = {
     "show_picture": Hand(
         "expensive", "make a picture of something she is thinking about",
         '{"subject": "..."}', needs="SELFIE_BACKEND"),
+    # Embodied 3D world hands (SPEC §7.1, §40.8): cheap, local simulation intents
+    # advertised only when she is a resident in a simulated World.
+    "world_go_to": Hand(
+        "cheap", "walk or take the lift to a place or room in her World",
+        '{"place": "window"}', needs="WORLD_RESIDENT"),
+    "world_approach": Hand(
+        "cheap", "walk over to a person in her World",
+        '{"person": "user"}', needs="WORLD_RESIDENT"),
+    "world_use": Hand(
+        "cheap", "interact with an object in her World",
+        '{"object": "coffee-table", "verb": "use"}', needs="WORLD_RESIDENT"),
+    "world_look_around": Hand(
+        "cheap", "look around her current surroundings in her World",
+        '{}', needs="WORLD_RESIDENT"),
 }
 
 #: How much of one result goes back to her in a step of her own work. The tool
@@ -215,7 +229,8 @@ FILE_GOAL = "create_goal"
 
 #: `needs` -> the config attribute that says whether that backend is on.
 _BACKEND_ATTR = {"SEARCH_BACKEND": "search_backend",
-                 "SELFIE_BACKEND": "selfie_backend"}
+                 "SELFIE_BACKEND": "selfie_backend",
+                 "WORLD_RESIDENT": "world_resident"}
 
 
 def klass(tool: str) -> str:
@@ -268,7 +283,10 @@ def available(tool: str, cfg: object) -> bool:
     if not hand.needs:
         return True
     attr = _BACKEND_ATTR[hand.needs]
-    return str(getattr(cfg, attr, "off") or "off") != "off"
+    val = getattr(cfg, attr, "off")
+    if isinstance(val, bool):
+        return val
+    return str(val or "off") != "off"
 
 
 #: `MIND_TOOL_ALLOWLIST=*` — every hand this installation can offer, including

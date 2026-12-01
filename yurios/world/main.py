@@ -415,6 +415,11 @@ class Runtime:
         # effective_present = (hub.viewers > 0) OR spatial_present.
         self.spatial_present: bool = False
         self._effective_present: bool = False
+        # Embodied simulated World hooks (SPEC §40.8): populated by WorldBridge
+        # and forwarded into MindLoop/WorldModelStore even if mind boots later.
+        self._world_residence: tuple[str, str, str] | None = None
+        self.world_weather: str | None = None
+        self._world_driver_cb: Callable[[str], None] | None = None
 
     # The voice stack used to be four attributes on the Runtime and everything
     # downstream reads them by name (the route, /api/health, the desktop route's
@@ -463,6 +468,41 @@ class Runtime:
         """Update spatial presence from a running 3D World's `user.near` state (SPEC §40.7)."""
         self.spatial_present = bool(near)
         self._sync_presence(source=source)
+
+    def world_driver_mode(self) -> str:
+        """Return `'schedule'` when mind is off/paused/DORMANT/exhausted, else `'external'` (SPEC §40.8)."""
+        if self.mind is None or self.mind_status != "running":
+            return "schedule"
+        return self.mind.desired_world_driver()
+
+    def set_world_residence(self, world_id: str, world_name: str, unit_id: str) -> None:
+        """Record this character's simulated World residence on her WorldModelStore (SPEC §40.8)."""
+        self._world_residence = (world_id, world_name, unit_id) if world_id else None
+        if self.mind is not None:
+            self.mind.world.set_residence(
+                world_id=world_id, world_name=world_name, unit_id=unit_id,
+            )
+
+    def set_world_weather(self, weather: str | None) -> None:
+        """Propagate simulated World weather into her WorldModelStore (SPEC §40.8)."""
+        self.world_weather = str(weather).strip().lower() if weather else None
+        if self.mind is not None:
+            self.mind.world.update_world_weather(self.world_weather)
+
+    def attach_world_hands(
+        self,
+        dispatch: Callable[[dict], None] | None,
+        look_around: Callable[[], dict] | None,
+        driver_cb: Callable[[str], None] | None = None,
+    ) -> None:
+        """Wire in-process world intent dispatch, perception hydration, and driver sync (SPEC §40.8)."""
+        self._world_driver_cb = driver_cb
+        if self.autonomous:
+            self.brain.set_world_hands(dispatch, look_around)
+        if self.mind is not None:
+            self.mind.set_driver_callback(driver_cb)
+        elif driver_cb is not None:
+            driver_cb(self.world_driver_mode())
 
     def still_in_the_room(self) -> bool:
         """True when a greeting would be a reconnect, not an arrival (§9.8).
@@ -1208,9 +1248,9 @@ class Runtime:
         if runner is None:
             self.tools_settled.set()           # nothing is on its way
 
-        # The room's weather (§6.2). Off by default: 0 sends no scene at all, so
-        # her situation and her selfies say nothing about a window or rain.
-        if self.cfg.rain_intensity > 0:
+        # The room's weather (§6.2). Off by default, and retired for residents
+        # living in a simulated World where weather comes from the World (§40.8).
+        if self.cfg.rain_intensity > 0 and not self.cfg.world_resident:
             self.controller.set_rain(self.cfg.rain_intensity)
 
         # Publish the restored board before its scheduler can land anything.
@@ -1526,6 +1566,8 @@ class Runtime:
                 self._mind_task = asyncio.create_task(self.mind.run(), name="mind")
                 self._tasks.append(self._mind_task)
             self.mind_status = "running"
+            if self._world_driver_cb is not None:
+                self._world_driver_cb(self.world_driver_mode())
             # The room's boot panel is read long after boot; a line still
             # saying "skipped" about a mind that is running is a panel that lies.
             if "mind" in self.boot:
@@ -1536,6 +1578,8 @@ class Runtime:
             await asyncio.gather(self._mind_task, return_exceptions=True)
         self._mind_task = None
         self.mind_status = "paused"
+        if self._world_driver_cb is not None:
+            self._world_driver_cb("schedule")
         if "mind" in self.boot:
             self.boot.done("mind", state="skipped", detail="paused")
 
@@ -1554,6 +1598,13 @@ class Runtime:
                         park_gate=self.park_gate)
         mind.set_hands_enabled(self._hands_granted)
         mind.set_hands_boot(self.tools_settled)
+        if self._world_residence is not None:
+            wid, wname, uid = self._world_residence
+            mind.world.set_residence(world_id=wid, world_name=wname, unit_id=uid)
+        if self.world_weather is not None:
+            mind.world.update_world_weather(self.world_weather)
+        if self._world_driver_cb is not None:
+            mind.set_driver_callback(self._world_driver_cb)
         if mind.hands.guard is not None:
             mind.hands.guard.observe(self.post_tool_notice)
             mind.hands.guard.observe(self.tell_mind_of_call)

@@ -236,6 +236,7 @@ def build_server(*, max_minutes: float | None = None,
                   skills: "SkillStore | None" = None,
                   selfedit: bool | None = None,
                   goals: bool | None = None,
+                  world: bool | None = None,
                   settings: ToolServerEnv | None = None) -> FastMCP:
     """Build the FastMCP server. Args are the test seams; `python -m` reads env.
 
@@ -285,6 +286,8 @@ def build_server(*, max_minutes: float | None = None,
         selfedit = env.selfedit
     if goals is None:
         goals = env.goals
+    if world is None:
+        world = env.world
 
     mcp = FastMCP("world-companion-tools")
 
@@ -913,6 +916,71 @@ def build_server(*, max_minutes: float | None = None,
                 out["patch"] = {"find": find, "replace": replace or ""}
             out["content"] = content
             return out
+
+    # --- embodied 3D world hands (SPEC §7.1, §7.5, §40.8) --------------------
+    # Pure validation + structured contracts, ZERO Node or HTTP calls. The host
+    # (`world/brain.py`) dispatches action intents in-process over `host-v1`
+    # (start-don't-await, outcomes returning as `intent_outcome` signals) and
+    # hydrates `world_look_around` synchronously from `WorldModelStore`.
+
+    if world:
+
+        @mcp.tool(description=(
+            "Walk or take the lift to a place in your simulated World. `place` "
+            "can be a unit id (e.g. 'unit-21a'), a semantic spot in your room "
+            "('window', 'desk', 'bed', 'seat', 'door'), 'home', a floor/lift "
+            "stop ('lobby', 'roof', 'floor 21'), or a named landmark. Starts "
+            "the movement in the world; you will learn whether you arrived or "
+            "were blocked."))
+        def world_go_to(place: str) -> dict:
+            clean = " ".join(str(place or "").split())
+            if not clean:
+                raise ValueError("`place` is required — name a room, unit, or anchor (e.g. 'window', 'home', 'unit-21a')")
+            if len(clean) > 128:
+                raise ValueError("`place` must be at most 128 characters")
+            intent_id = f"w-{uuid.uuid4().hex[:8]}"
+            kind = "goHome" if clean.lower() == "home" else "moveTo"
+            out: dict = {"status": "queued", "intent_id": intent_id, "kind": kind,
+                         "target": clean}
+            return out
+
+        @mcp.tool(description=(
+            "Walk over to someone in your simulated World so you are near them. "
+            "`person` is their name or id (e.g. 'user', 'player', or another "
+            "resident's name). Starts the approach; you will learn when you "
+            "arrive or if they are unreachable."))
+        def world_approach(person: str) -> dict:
+            clean = " ".join(str(person or "").split())
+            if not clean:
+                raise ValueError("`person` is required — name who you want to walk over to")
+            if len(clean) > 128:
+                raise ValueError("`person` must be at most 128 characters")
+            return {"status": "queued", "intent_id": f"w-{uuid.uuid4().hex[:8]}",
+                    "kind": "approach", "target": clean}
+
+        @mcp.tool(description=(
+            "Interact with an object in your simulated World. `object` is the "
+            "object's id or label as seen via `world_look_around`; `verb` is "
+            "the action to take (defaults to 'use'). Starts the interaction; "
+            "you will learn whether it succeeded or was blocked."))
+        def world_use(object: str, verb: str = "use") -> dict:
+            target = " ".join(str(object or "").split())
+            action = " ".join(str(verb or "use").split())
+            if not target:
+                raise ValueError("`object` is required — name the object to interact with")
+            if len(target) > 128:
+                raise ValueError("`object` must be at most 128 characters")
+            if not action or len(action) > 64:
+                raise ValueError("`verb` must be 1–64 characters")
+            return {"status": "queued", "intent_id": f"w-{uuid.uuid4().hex[:8]}",
+                    "kind": "interact", "target": target, "verb": action}
+
+        @mcp.tool(description=(
+            "Look around your current surroundings in your simulated World and "
+            "return where you are (building, floor, unit, weather), who is "
+            "nearby, nearby objects/anchors, and what actions are available."))
+        def world_look_around() -> dict:
+            return {"status": "query", "kind": "look_around"}
 
     return mcp
 

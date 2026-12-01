@@ -276,7 +276,7 @@ CURATED: list[dict] = [
 # connection profile's endpoint — a value in `.env` for any of the four would be
 # ignored at best and confusing at worst.
 HIDDEN = {"character_id", "telegram_bot_token_env", "telegram_chat_id_env",
-          "connection_api_key"}
+          "connection_api_key", "world_resident"}
 
 # Anything whose name ends one of these is rendered write-only: reported as
 # configured-or-not, never sent back to the browser, blank means keep.
@@ -870,6 +870,7 @@ PAGES: list[dict] = [
              ("TOOL_RATE_TIMER", "Timer"),
              ("TOOL_RATE_GOAL", "Goal creation"),
              ("TOOL_RATE_SELFEDIT", "Self-edit proposals"),
+             ("TOOL_RATE_WORLD", "World actions"),
              ("TOOL_RATE_EXTERNAL", "Third-party tools"),
          ]},
          {"title": "Rate limits on her own — calls per minute", "advanced": True,

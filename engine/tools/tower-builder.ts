@@ -772,17 +772,17 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
       const ceilY = y + STOREY - SLAB;
       // Full-floor slab from corridor through all apartments.
       box(`res-floor-${rf}`, [IN, W - IN], [y - SLAB, y], [STAIR.south, D - IN], 'polished-concrete');
-      // Corridor ceiling & north/west walls closing the hall beside the lift/stair core.
+      // Corridor ceiling sits 2 cm below the next storey's slab bottom (`ceilY`) so the two faces never Z-fight.
       ceilings.push({
         id: `res-corr-ceil-${rf}`,
         points: plan([[IN, CORE_OUT], [W - IN, CORE_OUT], [W - IN, 6.0], [IN, 6.0]]),
-        y: round(ceilY),
-        material: 'dark-metal',
+        y: round(ceilY - 0.02),
+        material: 'stair-concrete',
         light: { color: '#cfe0ff', intensity: 0.7 },
       });
       wall(`res-corr-north-w-${rf}`, [IN, CORE_SOUTH], [1.925, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
       wall(`res-corr-north-e-${rf}`, [W - IN, CORE_SOUTH], [9.9, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
-      box(`res-corr-neon-${rf}`, [1.9, W - 0.3], [ceilY - 0.05, ceilY - 0.02], [3.0, 3.04], theme.neonPrimary);
+      box(`res-corr-neon-${rf}`, [1.9, W - 0.3], [ceilY - 0.07, ceilY - 0.04], [3.0, 3.04], theme.neonPrimary);
 
       // North apartment partition wall along v = 6.075 with one 1.2m door into each unit.
       const doorOpenings: Opening[] = [];
@@ -820,11 +820,11 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
         ceilings.push({
           id: `res-ceil-${unitId}`,
           points: plan([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]),
-          y: round(ceilY),
-          material: 'dark-metal',
-          light: { color: theme.keyLightColor, intensity: 0.9 },
+          y: round(ceilY - 0.02),
+          material: 'stair-concrete',
+          light: { color: theme.keyLightColor, intensity: 1.05 },
         });
-        box(`res-cove-${unitId}`, [u0 + 0.1, u1 - 0.1], [ceilY - 0.05, ceilY - 0.02], [v1 - 0.08, v1 - 0.04], theme.neonPrimary);
+        box(`res-cove-${unitId}`, [u0 + 0.1, u1 - 0.1], [ceilY - 0.07, ceilY - 0.04], [v1 - 0.08, v1 - 0.04], theme.neonPrimary);
         box(`res-rug-${unitId}`, [midU - 1.5, midU + 1.5], [y, y + 0.01], [17.2, 20.4], 'rug-violet');
 
         const uBed = await place(
@@ -938,7 +938,7 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     camera: 'thirdPerson',
     cameras: ['thirdPerson', 'firstPerson', 'lifeSim'],
     artProfile: theme.id,
-    world: { id: options.worldId, viewDistance: options.viewDistance ?? 2200, clear },
+    world: { id: options.worldId, viewDistance: options.viewDistance ?? 1400, clear },
     environment: { time: theme.time, weather: theme.weather, timeScale: theme.timeScale, cycle: theme.cycle },
     staticBoxes: boxes,
     models: furnisher.models,

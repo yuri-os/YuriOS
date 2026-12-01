@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StaticBox } from '@yuri3d/schema';
-import { NavGrid } from './index.ts';
+import { MultiLevelNav, NavGrid, type NavPortal } from './index.ts';
 
 const ground: StaticBox = { id: 'ground', center: [0, -0.5, 0], halfExtents: [10, 0.5, 10] };
 const wall: StaticBox = { id: 'wall', center: [0, 1, 0], halfExtents: [5, 1, 0.2] };
@@ -85,5 +85,52 @@ describe('avoiding actors', () => {
   it('finds nothing when the goal is the part that is closed', () => {
     const grid = new NavGrid([ground]);
     expect(grid.findPath([-3, 0], [0, 0], [{ x: 0, z: 0, radius: 0.6 }])).toBeNull();
+  });
+});
+
+describe('MultiLevelNav (SPEC §40.8)', () => {
+  const floor0: StaticBox = { id: 'f0', center: [0, -0.2, 0], halfExtents: [8, 0.2, 8] };
+  const floor1: StaticBox = { id: 'f1', center: [0, 3.1, 0], halfExtents: [8, 0.2, 8] };
+  const floor2: StaticBox = { id: 'f2', center: [0, 6.4, 0], halfExtents: [8, 0.2, 8] };
+  const upperWall: StaticBox = { id: 'w1', center: [0, 4.3, 0], halfExtents: [4, 1.0, 0.2] };
+
+  it('plans across stairs and lifts while respecting per-floor walls', () => {
+    const portals: NavPortal[] = [
+      { kind: 'stair', id: 'stair-0-1', from: [-4, 0, 0], to: [-4, 3.3, 4] },
+      {
+        kind: 'lift',
+        id: 'lift:1->2',
+        liftId: 'main',
+        fromStop: 1,
+        toStop: 2,
+        fromLabel: '1',
+        toLabel: '2',
+        callEntity: 'call-1',
+        panelEntity: 'panel-1',
+        goVerb: 'go to 2',
+        callPos: [4, 3.3, 4],
+        carPos: [4, 3.3, 2],
+        exitPos: [4, 6.6, 4],
+      },
+    ];
+    const nav = new MultiLevelNav([floor0, floor1, floor2, upperWall], { portals });
+
+    // Same-floor upper path routes around upperWall (which sits on floor 1 only).
+    const sameUpper = nav.findPath3D([0, 3.3, -3], [0, 3.3, 3]);
+    expect(sameUpper).not.toBeNull();
+    expect(sameUpper!.length).toBeGreaterThan(1);
+
+    // Ground floor is unaffected by upperWall.
+    expect(nav.findPath3D([0, 0, -3], [0, 0, 3])).toEqual([[0, 3]]);
+
+    // Floor 0 -> Floor 2 chains stair leg (0->1) and lift leg (1->2) plus walks.
+    const legs = nav.planMultiLevel([0, 0, -2], [0, 6.6, -2]);
+    expect(legs).not.toBeNull();
+    expect(legs!.some((l) => l.kind === 'stair')).toBe(true);
+    expect(legs!.some((l) => l.kind === 'lift' && l.toStop === 2)).toBe(true);
+
+    // Without portals, another floor is unreachable.
+    const isolated = new MultiLevelNav([floor0, floor1]);
+    expect(isolated.planMultiLevel([0, 0, 0], [0, 3.3, 0])).toBeNull();
   });
 });

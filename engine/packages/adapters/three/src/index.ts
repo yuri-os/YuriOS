@@ -63,7 +63,19 @@ const ROOM_LIGHT_COLOR = '#fff1dc';
 const ROOM_LIGHT_FLOOR_LUX = 1.2;
 /** Every light costs every lit pixel, so a big house shares out a few. */
 const MAX_ROOM_LIGHTS = 8;
+/**
+ * Fixed-size WebGL light pool caps active shader lights so multi-storey towers never
+ * compile 24-light PBR/MToon shaders (which stalls ANGLE/GLSL for tens of seconds) and
+ * never toggle `light.visible` mid-walk (which causes flicker and shader recompiles).
+ */
+const MAX_POOLED_POINT_LIGHTS = 4;
+const MAX_POOLED_SPOT_LIGHTS = 1;
 const ROOM_LIGHT_SPACING = 3;
+/** Default room height fallback when an upper-storey ceiling has no matching walls or floor. */
+const DEFAULT_UPPER_ROOM_HEIGHT = 3;
+/** Spatial cell size (m) for grouping instanced furniture so neighboring units and storeys frustum-cull cleanly. */
+const MODEL_CELL_XZ_M = 8;
+const MODEL_CELL_Y_M = 3.2;
 /** How far the sun sits from the point it follows. */
 const SUN_DISTANCE = Math.hypot(6, 16, 8);
 const BOX_CORNERS = [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]] as const;
@@ -138,28 +150,98 @@ export interface RoomLight {
   distance: number;
 }
 
+function roomFloorElevation(structures: Structures, minX: number, maxX: number, minZ: number, maxZ: number, ceilingY: number): number {
+  const pad = 0.5;
+  let floorY = -Infinity;
+  for (const wall of structures.walls ?? []) {
+    const base = wall.y ?? 0;
+    const height = ceilingY - base;
+    if (height <= 0.5 || height > 8) continue;
+    const wMinX = Math.min(wall.from[0], wall.to[0]);
+    const wMaxX = Math.max(wall.from[0], wall.to[0]);
+    const wMinZ = Math.min(wall.from[1], wall.to[1]);
+    const wMaxZ = Math.max(wall.from[1], wall.to[1]);
+    if (wMaxX < minX - pad || wMinX > maxX + pad || wMaxZ < minZ - pad || wMinZ > maxZ + pad) continue;
+    if (base > floorY) floorY = base;
+  }
+  for (const floor of structures.floors ?? []) {
+    const base = floor.y ?? 0;
+    const height = ceilingY - base;
+    if (height <= 0.5 || height > 8) continue;
+    let fMinX = Infinity, fMaxX = -Infinity, fMinZ = Infinity, fMaxZ = -Infinity;
+    for (const [fx, fz] of floor.points) {
+      if (fx < fMinX) fMinX = fx;
+      if (fx > fMaxX) fMaxX = fx;
+      if (fz < fMinZ) fMinZ = fz;
+      if (fz > fMaxZ) fMaxZ = fz;
+    }
+    if (fMaxX < minX - pad || fMinX > maxX + pad || fMaxZ < minZ - pad || fMinZ > maxZ + pad) continue;
+    if (base > floorY) floorY = base;
+  }
+  if (Number.isFinite(floorY)) return floorY;
+  return ceilingY <= 6 ? 0 : ceilingY - DEFAULT_UPPER_ROOM_HEIGHT;
+}
+
+interface PooledPointSource {
+  id: string;
+  position: Vec3;
+  color: THREE.Color;
+  baseIntensity: number;
+  range: number;
+  isRoomLight: boolean;
+  flicker?: { phase: number; amount: number };
+}
+
+interface PooledSpotSource {
+  id: string;
+  position: Vec3;
+  target: Vec3;
+  color: THREE.Color;
+  baseIntensity: number;
+  range: number;
+  angleRad: number;
+  penumbra: number;
+  shadows: boolean;
+  flicker?: { phase: number; amount: number };
+}
+
+function smoothFade(value: number, edge0: number, edge1: number): number {
+  if (value <= edge0) return 1;
+  if (value >= edge1) return 0;
+  const t = (value - edge0) / (edge1 - edge0);
+  return 1 - t * t * (3 - 2 * t);
+}
+
 /**
  * The lights under ceilings: one to four per ceiling on a grid about 3 m apart, just below it, and
  * no shadows. They reach a little past the room, so little light leaks through its walls.
  */
-export function roomLights(structures: Structures): RoomLight[] {
+export function roomLights(structures: Structures, maxLights = MAX_ROOM_LIGHTS): RoomLight[] {
+  const litCeilings = (structures.ceilings ?? []).filter((ceiling) => ceiling.light !== false);
+  // Multi-unit towers have many lit rooms; place two gentle bulbs down long rooms (one in short ones)
+  // so apartments are evenly lit from doorway to window without harsh single-point ceiling glare.
+  const multiRoom = litCeilings.length > 4;
   const lights: RoomLight[] = [];
-  for (const ceiling of structures.ceilings ?? []) {
-    if (ceiling.light === false) continue;
+  for (const ceiling of litCeilings) {
     const options = typeof ceiling.light === 'object' ? ceiling.light : {};
     const xs = ceiling.points.map((point) => point[0]);
     const zs = ceiling.points.map((point) => point[1]);
     const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    const columns = Math.min(2, Math.max(1, Math.round((maxX - minX) / ROOM_LIGHT_SPACING)));
-    const rows = Math.min(2, Math.max(1, Math.round((maxZ - minZ) / ROOM_LIGHT_SPACING)));
-    const y = Math.max(0.5, (ceiling.y ?? 2.6) - 0.3);
-    const drop = y - 0.02;
-    const reach = Math.hypot((maxX - minX) / columns, (maxZ - minZ) / rows, drop) + 1;
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const columns = multiRoom ? (spanX > 12 ? 2 : 1) : Math.min(2, Math.max(1, Math.round(spanX / ROOM_LIGHT_SPACING)));
+    const rows = multiRoom ? (spanZ > 10 ? 2 : 1) : Math.min(2, Math.max(1, Math.round(spanZ / ROOM_LIGHT_SPACING)));
+    const ceilingY = ceiling.y ?? 2.6;
+    const dropFromCeiling = multiRoom ? 0.55 : 0.3;
+    const y = Math.max(0.5, ceilingY - dropFromCeiling);
+    const floorY = roomFloorElevation(structures, minX, maxX, minZ, maxZ, ceilingY);
+    const drop = Math.max(0.5, y - (floorY + 0.02));
+    const reach = Math.hypot(spanX / columns, spanZ / rows, drop) + 1;
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
         lights.push({
           id: `${ceiling.id}-light-${row * columns + column + 1}`,
-          position: [minX + ((column + 0.5) * (maxX - minX)) / columns, y, minZ + ((row + 0.5) * (maxZ - minZ)) / rows],
+          position: [minX + ((column + 0.5) * spanX) / columns, y, minZ + ((row + 0.5) * spanZ) / rows],
           color: options.color ?? ROOM_LIGHT_COLOR,
           intensity: ROOM_LIGHT_FLOOR_LUX * drop * drop * (options.intensity ?? 1),
           distance: reach,
@@ -167,7 +249,7 @@ export function roomLights(structures: Structures): RoomLight[] {
       }
     }
   }
-  return lights.slice(0, MAX_ROOM_LIGHTS);
+  return Number.isFinite(maxLights) ? lights.slice(0, maxLights) : lights;
 }
 
 const _snapBack = new THREE.Vector3();
@@ -306,6 +388,10 @@ export class ThreeStage {
   private playGeneration = 0;
   private groundPatches: THREE.InstancedMesh | null = null;
   private readonly modelRoot = new THREE.Group();
+  /** Opaque instanced batches of cutaway-capable models, drawn whenever cutaway is off. */
+  private readonly cutawayModelBatches = new THREE.Group();
+  /** Individual transparent cutaway-capable models, shown only while cutaway is active. */
+  private readonly cutawayModelSolos = new THREE.Group();
   /** Tall models that can stand between the camera and an actor, and so have their own materials. */
   private cutawayModels: { materials: THREE.Material[]; center: Vec3; halfExtents: Vec3 }[] = [];
   private readonly structureRoot = new THREE.Group();
@@ -313,8 +399,13 @@ export class ThreeStage {
   private structureMeshes: THREE.Mesh[] = [];
   private cutawayWalls: { materials: THREE.Material[]; center: Vec3; halfExtents: Vec3 }[] = [];
   private ceilings: THREE.Object3D[] = [];
+  private ceilingBounds: { minX: number; maxX: number; minZ: number; maxZ: number; y: number }[] = [];
   private readonly lightRoot = new THREE.Group();
-  private flickering: { light: THREE.Light; base: number; phase: number; amount: number }[] = [];
+  private scenePointSources: PooledPointSource[] = [];
+  private roomPointSources: PooledPointSource[] = [];
+  private sceneSpotSources: PooledSpotSource[] = [];
+  private pointPool: THREE.PointLight[] = [];
+  private spotPool: THREE.SpotLight[] = [];
   private cutawayActive = true;
   private pixelRatioScale = 1;
   private boxDisposables: { dispose(): void }[] = [];
@@ -332,7 +423,7 @@ export class ThreeStage {
   private profile: ArtProfile = DEFAULT_ART_PROFILE;
   private modelDisposables: { dispose(): void }[] = [];
   private modelGeneration = 0;
-  private instancedModels = 0;
+  private totalModels = 0;
   private readonly debugRoot = new THREE.Group();
   private readonly debugLayers = new Map<string, THREE.Object3D & { geometry: THREE.BufferGeometry; material: THREE.Material }>();
   private readonly raycaster = new THREE.Raycaster();
@@ -462,34 +553,160 @@ export class ThreeStage {
    * map, on the frames the sun's is drawn.
    */
   setLights(lights: readonly SceneLight[]): void {
+    this.scenePointSources = [];
+    this.sceneSpotSources = [];
+    for (const [index, authored] of lights.entries()) {
+      const flicker = authored.flicker ? { phase: unitHash(index + 1) * 6.28, amount: authored.flicker } : undefined;
+      if (authored.kind === 'spot') {
+        const [x, , z] = authored.position;
+        this.sceneSpotSources.push({
+          id: authored.id,
+          position: authored.position,
+          target: authored.target ?? [x, 0, z],
+          color: new THREE.Color(authored.color),
+          baseIntensity: authored.intensity,
+          range: authored.range ?? 0,
+          angleRad: THREE.MathUtils.degToRad(authored.angle ?? 35),
+          penumbra: authored.penumbra ?? 0.4,
+          shadows: Boolean(authored.shadows),
+          ...(flicker ? { flicker } : {}),
+        });
+      } else {
+        this.scenePointSources.push({
+          id: authored.id,
+          position: authored.position,
+          color: new THREE.Color(authored.color),
+          baseIntensity: authored.intensity,
+          range: authored.range ?? 0,
+          isRoomLight: false,
+          ...(flicker ? { flicker } : {}),
+        });
+      }
+    }
+    this.rebuildLightPool();
+  }
+
+  /**
+   * Allocates a small fixed pool of Three.js lights for the current scene so shader light counts
+   * stay small and constant across floors (zero mid-walk shader recompiles).
+   */
+  private rebuildLightPool(): void {
     for (const light of this.lightRoot.children) (light as THREE.Light).dispose?.();
     this.lightRoot.clear();
-    this.flickering = [];
-    for (const [index, authored] of lights.entries()) {
-      const [x, y, z] = authored.position;
-      let light: THREE.PointLight | THREE.SpotLight;
-      if (authored.kind === 'spot') {
-        const spot = new THREE.SpotLight(authored.color, authored.intensity, authored.range ?? 0, THREE.MathUtils.degToRad(authored.angle ?? 35), authored.penumbra ?? 0.4, 2);
-        const target = authored.target ?? [x, 0, z];
-        spot.target.position.set(target[0], target[1], target[2]);
-        this.lightRoot.add(spot.target);
-        if (authored.shadows) {
-          spot.castShadow = true;
-          spot.shadow.mapSize.set(1024, 1024);
-          spot.shadow.camera.near = 0.1;
-          spot.shadow.camera.far = authored.range ?? 30;
-          spot.shadow.bias = -0.0004;
-        }
-        light = spot;
-      } else {
-        light = new THREE.PointLight(authored.color, authored.intensity, authored.range ?? 0, 2);
-      }
-      light.name = authored.id;
-      light.position.set(x, y, z);
-      this.lightRoot.add(light);
-      if (authored.flicker) this.flickering.push({ light, base: authored.intensity, phase: unitHash(index + 1) * 6.28, amount: authored.flicker });
+    this.pointPool = [];
+    this.spotPool = [];
+    const totalPoints = this.scenePointSources.length + this.roomPointSources.length;
+    const pointSlots = Math.min(MAX_POOLED_POINT_LIGHTS, totalPoints);
+    for (let i = 0; i < pointSlots; i++) {
+      const point = new THREE.PointLight('#ffffff', 0, 1, 2);
+      point.name = `pool-point-${i}`;
+      this.lightRoot.add(point);
+      this.pointPool.push(point);
     }
+    const spotSlots = Math.min(MAX_POOLED_SPOT_LIGHTS, this.sceneSpotSources.length);
+    for (let i = 0; i < spotSlots; i++) {
+      const spot = new THREE.SpotLight('#ffffff', 0, 1, Math.PI / 4, 0.4, 2);
+      spot.name = `pool-spot-${i}`;
+      spot.castShadow = false;
+      spot.shadow.mapSize.set(1024, 1024);
+      spot.shadow.camera.near = 0.1;
+      spot.shadow.camera.far = 30;
+      spot.shadow.bias = -0.0004;
+      this.lightRoot.add(spot, spot.target);
+      this.spotPool.push(spot);
+    }
+    this.updateLightPool(performance.now() / 1000);
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Assigns the nearest active lights into the fixed pool with smooth distance fading (no popping). */
+  private updateLightPool(seconds: number): void {
+    const cx = this.camera.position.x;
+    const cy = this.camera.position.y;
+    const cz = this.camera.position.z;
+
+    if (this.pointPool.length > 0) {
+      const scored: { src: PooledPointSource; intensity: number; score: number }[] = [];
+      const evalSource = (src: PooledPointSource) => {
+        const dx = src.position[0] - cx;
+        const dy = Math.abs(src.position[1] - cy);
+        const dz = src.position[2] - cz;
+        const horiz = Math.hypot(dx, dz);
+        let fade = 1;
+        if (src.range > 0) {
+          fade *= src.isRoomLight ? smoothFade(dy, 2.5, 3.3) : smoothFade(dy, 7.0, 10.5);
+          fade *= smoothFade(horiz, src.range + 4, src.range + 12);
+        }
+        if (fade <= 0.001) return;
+        const flick = src.flicker ? flickerLevel(seconds, src.flicker.phase, src.flicker.amount) : 1;
+        const intensity = src.baseIntensity * flick * fade;
+        const distSq = dx * dx + dy * dy * 4 + dz * dz;
+        scored.push({ src, intensity, score: intensity / (1 + distSq * 0.04) });
+      };
+      for (const src of this.scenePointSources) evalSource(src);
+      for (const src of this.roomPointSources) evalSource(src);
+      scored.sort((a, b) => b.score - a.score);
+      for (let i = 0; i < this.pointPool.length; i++) {
+        const light = this.pointPool[i]!;
+        const pick = scored[i];
+        if (!pick) {
+          light.intensity = 0;
+          continue;
+        }
+        light.position.set(pick.src.position[0], pick.src.position[1], pick.src.position[2]);
+        light.color.copy(pick.src.color);
+        light.intensity = pick.intensity;
+        light.distance = pick.src.range;
+      }
+    }
+
+    if (this.spotPool.length > 0) {
+      const scored: { src: PooledSpotSource; intensity: number; score: number }[] = [];
+      for (const src of this.sceneSpotSources) {
+        const dx = src.position[0] - cx;
+        const dy = Math.abs(src.position[1] - cy);
+        const dz = src.position[2] - cz;
+        const horiz = Math.hypot(dx, dz);
+        let fade = 1;
+        if (src.range > 0) {
+          fade *= smoothFade(dy, 7.0, 10.5) * smoothFade(horiz, src.range + 6, src.range + 16);
+        }
+        if (fade <= 0.001) continue;
+        const flick = src.flicker ? flickerLevel(seconds, src.flicker.phase, src.flicker.amount) : 1;
+        const intensity = src.baseIntensity * flick * fade;
+        scored.push({ src, intensity, score: intensity / (1 + (dx * dx + dy * dy * 4 + dz * dz) * 0.02) });
+      }
+      scored.sort((a, b) => b.score - a.score);
+      for (let i = 0; i < this.spotPool.length; i++) {
+        const spot = this.spotPool[i]!;
+        const pick = scored[i];
+        if (!pick) {
+          spot.intensity = 0;
+          if (spot.castShadow) {
+            spot.castShadow = false;
+            this.renderer.shadowMap.needsUpdate = true;
+          }
+          continue;
+        }
+        spot.position.set(pick.src.position[0], pick.src.position[1], pick.src.position[2]);
+        spot.target.position.set(pick.src.target[0], pick.src.target[1], pick.src.target[2]);
+        spot.color.copy(pick.src.color);
+        spot.intensity = pick.intensity;
+        spot.distance = pick.src.range;
+        spot.angle = pick.src.angleRad;
+        spot.penumbra = pick.src.penumbra;
+        const wantShadow = pick.src.shadows && pick.intensity > 0.05;
+        if (spot.castShadow !== wantShadow) {
+          spot.castShadow = wantShadow;
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+        const targetFar = pick.src.range || 30;
+        if (spot.shadow.camera.far !== targetFar) {
+          spot.shadow.camera.far = targetFar;
+          spot.shadow.camera.updateProjectionMatrix();
+        }
+      }
+    }
   }
 
   /**
@@ -513,7 +730,9 @@ export class ThreeStage {
     this.camera.far = scale?.far ?? 200;
     this.camera.updateProjectionMatrix();
     this.worldLit = !!scale;
-    if (!scale) {
+    if (scale) {
+      this.scene.fog = this.worldFog;
+    } else {
       this.scene.environment = null;
       this.scene.environmentIntensity = 1;
       this.applyRoomEnvironment(this.profile.environment ?? 0);
@@ -629,6 +848,11 @@ export class ThreeStage {
     this.structureMeshes = [];
     this.cutawayWalls = [];
     this.ceilings = [];
+    this.ceilingBounds = (structures.ceilings ?? []).map((c) => {
+      const xs = c.points.map((p) => p[0]);
+      const zs = c.points.map((p) => p[1]);
+      return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs), y: c.y ?? 2.6 };
+    });
     const errors: string[] = [];
     const textures = new Map<string, THREE.Texture | null>();
     const textureOf = (id: string, material: SurfaceMaterial): THREE.Texture | null => {
@@ -673,12 +897,15 @@ export class ThreeStage {
       if (part.kind === 'ceiling') this.ceilings.push(root);
       this.structureRoot.add(root);
     }
-    for (const light of roomLights(structures)) {
-      const bulb = new THREE.PointLight(light.color, light.intensity, light.distance, 2);
-      bulb.name = light.id;
-      bulb.position.set(light.position[0], light.position[1], light.position[2]);
-      this.structureRoot.add(bulb);
-    }
+    this.roomPointSources = roomLights(structures, Infinity).map((light) => ({
+      id: light.id,
+      position: light.position,
+      color: new THREE.Color(light.color),
+      baseIntensity: light.intensity,
+      range: light.distance,
+      isRoomLight: true,
+    }));
+    this.rebuildLightPool();
     this.structureBatches.build(this.structureMeshes);
     void this.renderer.compileAsync(this.scene, this.camera).catch(() => undefined);
     this.renderer.shadowMap.needsUpdate = true;
@@ -743,16 +970,43 @@ export class ThreeStage {
 
     this.clearModels();
     this.modelDisposables = disposables;
+    this.totalModels = models.length;
+    this.modelRoot.add(this.cutawayModelBatches, this.cutawayModelSolos);
+    this.cutawayModelBatches.visible = !this.cutawayActive;
+    this.cutawayModelSolos.visible = this.cutawayActive;
     const placed = new THREE.Matrix4();
     const placement = (model: SceneModel) => placed.compose(
       new THREE.Vector3(model.position[0], model.position[1], model.position[2]),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), model.yaw ?? 0),
       new THREE.Vector3().setScalar(model.scale ?? 1),
     );
+    // Measure height relative to the model's own base, not sea level, so upper-storey low props stay instanced.
     const canBlockView = (model: SceneModel) => model.collider !== undefined
-      && model.position[1] + (model.collider.offset?.[1] ?? 0) + model.collider.halfExtents[1] > CUTAWAY_MIN_TOP;
+      && (model.collider.offset?.[1] ?? 0) + model.collider.halfExtents[1] > CUTAWAY_MIN_TOP;
 
-    const instanced = new Map<string, SceneModel[]>();
+    const instancedAlways = new Map<string, { asset: string; items: SceneModel[]; castShadow: boolean }>();
+    const instancedCutaway = new Map<string, { asset: string; items: SceneModel[]; castShadow: boolean }>();
+    const isUnderCeiling = (model: SceneModel): boolean => {
+      const [mx, my, mz] = model.position;
+      for (const box of this.ceilingBounds) {
+        if (mx >= box.minX && mx <= box.maxX && mz >= box.minZ && mz <= box.maxZ && box.y > my + 0.5 && box.y - my <= 5.5) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const addGrouped = (map: Map<string, { asset: string; items: SceneModel[]; castShadow: boolean }>, model: SceneModel) => {
+      const cx = Math.floor(model.position[0] / MODEL_CELL_XZ_M);
+      const cy = Math.floor(model.position[1] / MODEL_CELL_Y_M);
+      const cz = Math.floor(model.position[2] / MODEL_CELL_XZ_M);
+      // Enclosed rooms under solid ceilings are lit by non-shadow indoor bulbs, so their props
+      // do not need to render hundreds of thousands of triangles into the outdoor sun shadow map.
+      const castShadow = !isUnderCeiling(model);
+      const key = `${model.asset}@${cx},${cy},${cz},${castShadow ? 1 : 0}`;
+      const existing = map.get(key);
+      if (existing) existing.items.push(model);
+      else map.set(key, { asset: model.asset, items: [model], castShadow });
+    };
     for (const model of models) {
       const scene = loaded.get(model.asset);
       if (!scene) {
@@ -762,26 +1016,30 @@ export class ThreeStage {
         this.modelRoot.add(marker);
       } else if (canBlockView(model)) {
         this.addSoloModel(model, scene, placement(model).clone(), disposables);
+        addGrouped(instancedCutaway, model);
       } else {
-        instanced.set(model.asset, [...(instanced.get(model.asset) ?? []), model]);
+        addGrouped(instancedAlways, model);
       }
     }
-    this.instancedModels = [...instanced.values()].reduce((total, group) => total + group.length, 0);
-    for (const [asset, group] of instanced) {
-      loaded.get(asset)!.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const batch = new THREE.InstancedMesh(mesh.geometry, mesh.material, group.length);
-        const world = new THREE.Matrix4();
-        group.forEach((model, index) => batch.setMatrixAt(index, world.multiplyMatrices(placement(model), mesh.matrixWorld)));
-        batch.castShadow = true;
-        batch.receiveShadow = true;
-        batch.computeBoundingSphere();
-        batch.name = `models:${asset}`;
-        disposables.push(batch);
-        this.modelRoot.add(batch);
-      });
-    }
+    const buildInstancedGroup = (groups: Map<string, { asset: string; items: SceneModel[]; castShadow: boolean }>, targetRoot: THREE.Group, prefix: string) => {
+      for (const [key, { asset, items, castShadow }] of groups) {
+        loaded.get(asset)!.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const batch = new THREE.InstancedMesh(mesh.geometry, mesh.material, items.length);
+          const world = new THREE.Matrix4();
+          items.forEach((model, index) => batch.setMatrixAt(index, world.multiplyMatrices(placement(model), mesh.matrixWorld)));
+          batch.castShadow = castShadow;
+          batch.receiveShadow = true;
+          batch.computeBoundingSphere();
+          batch.name = `${prefix}:${key}`;
+          disposables.push(batch);
+          targetRoot.add(batch);
+        });
+      }
+    };
+    buildInstancedGroup(instancedAlways, this.modelRoot, 'models');
+    buildInstancedGroup(instancedCutaway, this.cutawayModelBatches, 'models-batch');
     this.renderer.shadowMap.needsUpdate = true;
     for (const texture of texturesOf(this.modelRoot)) this.coldTextures.add(texture);
     void this.renderer.compileAsync(this.modelRoot, this.camera, this.scene).catch(() => undefined);
@@ -807,7 +1065,7 @@ export class ThreeStage {
       mesh.receiveShadow = true;
       root.add(mesh);
     });
-    this.modelRoot.add(root);
+    this.cutawayModelSolos.add(root);
     const [x, y, z] = model.collider!.offset ?? [0, 0, 0];
     this.cutawayModels.push({ materials, center: [model.position[0] + x, model.position[1] + y, model.position[2] + z], halfExtents: model.collider!.halfExtents });
   }
@@ -955,15 +1213,17 @@ export class ThreeStage {
 
   /** How many placed models are showing, counting each instance. */
   modelCount(): number {
-    return this.modelRoot.children.reduce((total, child) => total + ((child as THREE.InstancedMesh).isInstancedMesh ? 0 : 1), 0) + this.instancedModels;
+    return this.totalModels;
   }
 
   private clearModels(): void {
+    this.cutawayModelBatches.clear();
+    this.cutawayModelSolos.clear();
     this.modelRoot.clear();
     for (const item of this.modelDisposables) item.dispose();
     this.modelDisposables = [];
     this.cutawayModels = [];
-    this.instancedModels = 0;
+    this.totalModels = 0;
   }
 
   /** Shown while a character loads, and if it cannot load, so a missing body is never invisible. */
@@ -1037,9 +1297,11 @@ export class ThreeStage {
    * perceive are not affected. Shadows still fall, because the box is still drawn.
    */
   setCutaway(focus: Vec3 | null, hits: (from: Vec3, to: Vec3, center: Vec3, halfExtents: Vec3) => boolean): void {
-    // With nothing to fade, the batches draw the boxes and structures.
+    // With nothing to fade, the batches draw the boxes, structures and tall models.
     this.boxBatches.setActive(focus === null);
     this.structureBatches.setActive(focus === null);
+    this.cutawayModelBatches.visible = focus === null;
+    this.cutawayModelSolos.visible = focus !== null;
     if (focus === null) {
       if (!this.cutawayActive) return;
       this.cutawayActive = false;
@@ -1207,10 +1469,7 @@ export class ThreeStage {
     // The shadow pass doubles character draws, so a far camera skips it on some frames.
     this.renderer.shadowMap.needsUpdate = this.frameIndex % this.shadowCadence === 0;
     this.frameIndex += 1;
-    if (this.flickering.length) {
-      const seconds = performance.now() / 1000;
-      for (const each of this.flickering) each.light.intensity = each.base * flickerLevel(seconds, each.phase, each.amount);
-    }
+    this.updateLightPool(performance.now() / 1000);
     this.renderer.info.reset();
     if (this.composer) this.composer.composer.render();
     else this.renderer.render(this.scene, this.camera);

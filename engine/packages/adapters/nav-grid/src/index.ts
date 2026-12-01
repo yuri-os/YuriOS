@@ -1,15 +1,60 @@
 import type { NavigationService, Waypoint } from '@yuri3d/core';
-import type { NavGridInfo, StaticBox } from '@yuri3d/schema';
+import type { NavGridInfo, StaticBox, Vec3 } from '@yuri3d/schema';
 
 export interface NavGridOptions {
   /** Capsule radius that paths must clear. */
   radius?: number;
   cellSize?: number;
+  /** When set, slices static boxes around this storey elevation (SPEC §40.8). */
+  floorElevation?: number;
   /** Boxes with a top at or below this height are walked on; capsules can step up to it. */
   floorTop?: number;
   /** Boxes starting above this height pass over a capsule's head. */
   headroom?: number;
 }
+
+export interface StairPortal {
+  kind: 'stair';
+  id: string;
+  from: Vec3;
+  to: Vec3;
+}
+
+export interface LiftPortal {
+  kind: 'lift';
+  id: string;
+  liftId: string;
+  fromStop: number;
+  toStop: number;
+  fromLabel: string;
+  toLabel: string;
+  callEntity: string;
+  panelEntity: string;
+  goVerb: string;
+  callPos: Vec3;
+  carPos: Vec3;
+  exitPos: Vec3;
+}
+
+export type NavPortal = StairPortal | LiftPortal;
+
+export type MultiLevelLeg =
+  | { kind: 'walk'; floorY: number; to: Waypoint }
+  | { kind: 'stair'; id: string; from: Vec3; to: Vec3 }
+  | {
+    kind: 'lift';
+    liftId: string;
+    fromStop: number;
+    toStop: number;
+    fromLabel: string;
+    toLabel: string;
+    callEntity: string;
+    panelEntity: string;
+    goVerb: string;
+    callPos: Vec3;
+    carPos: Vec3;
+    exitPos: Vec3;
+  };
 
 const NEIGHBORS: readonly (readonly [number, number, number])[] = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
@@ -31,6 +76,7 @@ export class NavGrid implements NavigationService {
   private depth = 0;
   private open = new Uint8Array(0);
   private readonly radius: number;
+  private readonly floorElevation: number | undefined;
   private readonly floorTop: number;
   private readonly headroom: number;
   /** How far along a line closed cells are forgiven. Tighter around actors, or a route cuts back through them. */
@@ -38,15 +84,21 @@ export class NavGrid implements NavigationService {
 
   constructor(boxes: readonly StaticBox[], options: NavGridOptions = {}) {
     this.radius = options.radius ?? 0.25;
-    this.floorTop = options.floorTop ?? 0.25;
-    this.headroom = options.headroom ?? 2;
+    this.floorElevation = options.floorElevation;
+    const base = options.floorElevation ?? 0;
+    this.floorTop = base + (options.floorTop ?? 0.25);
+    this.headroom = base + (options.headroom ?? 2);
     this.cell = options.cellSize ?? 0.25;
     this.setBoxes(boxes);
   }
 
   setBoxes(boxes: readonly StaticBox[]): void {
-    const { radius, floorTop, headroom } = this;
-    const floors = boxes.filter((box) => box.center[1] + box.halfExtents[1] <= floorTop);
+    const { radius, floorElevation, floorTop, headroom } = this;
+    const floorMinTop = floorElevation !== undefined ? floorElevation - 0.35 : -Infinity;
+    const floors = boxes.filter((box) => {
+      const top = box.center[1] + box.halfExtents[1];
+      return top >= floorMinTop && top <= floorTop;
+    });
     const walls = boxes.filter((box) => box.center[1] + box.halfExtents[1] > floorTop && box.center[1] - box.halfExtents[1] < headroom);
     const minX = Math.min(...floors.map((box) => box.center[0] - box.halfExtents[0]));
     const maxX = Math.max(...floors.map((box) => box.center[0] + box.halfExtents[0]));
@@ -79,6 +131,31 @@ export class NavGrid implements NavigationService {
     const column = Math.floor((x - this.originX) / this.cell);
     const row = Math.floor((z - this.originZ) / this.cell);
     return this.openCell(column, row);
+  }
+
+  /** Nearest walkable point to `point` within `maxRings` grid cells, or null if none. */
+  nearestOpenPoint(point: Waypoint, maxRings = 4): Waypoint | null {
+    if (this.isOpen(point[0], point[1])) return point;
+    const column = Math.floor((point[0] - this.originX) / this.cell);
+    const row = Math.floor((point[1] - this.originZ) / this.cell);
+    for (let ring = 1; ring <= maxRings; ring++) {
+      let best: number | null = null;
+      let bestDistance = Infinity;
+      for (let dz = -ring; dz <= ring; dz++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring || !this.openCell(column + dx, row + dz)) continue;
+          const index = (row + dz) * this.width + column + dx;
+          const [x, z] = this.cellCenter(index);
+          const distance = Math.hypot(x - point[0], z - point[1]);
+          if (distance < bestDistance) {
+            best = index;
+            bestDistance = distance;
+          }
+        }
+      }
+      if (best !== null) return this.cellCenter(best);
+    }
+    return null;
   }
 
   /** Tells whether a point can be walked to from `from`, by the same moves as a path. */
@@ -308,5 +385,317 @@ class OpenSet {
     const x = this.items[a]!;
     const y = this.items[b]!;
     return x.priority < y.priority || (x.priority === y.priority && x.order < y.order);
+  }
+}
+
+export interface MultiLevelNavOptions {
+  radius?: number;
+  cellSize?: number;
+  headroom?: number;
+  /** Optional ground-level NavigationService (e.g. WorldNav for city terrain). */
+  groundNav?: NavigationService;
+  /** Ground elevation handled by `groundNav` when present. */
+  groundElevation?: number;
+  /** Explicit storey floor elevations to register alongside slab-derived floors. */
+  elevations?: readonly number[];
+  /** Stair and lift portals joining storey levels (SPEC §40.8). */
+  portals?: readonly NavPortal[];
+}
+
+const LEVEL_TOLERANCE = 0.55;
+
+function clusterElevations(raw: readonly number[]): number[] {
+  const sorted = [...raw].filter((y) => Number.isFinite(y)).sort((a, b) => a - b);
+  const clusters: number[] = [];
+  for (const y of sorted) {
+    const prev = clusters.at(-1);
+    if (prev === undefined || Math.abs(y - prev) > LEVEL_TOLERANCE) clusters.push(y);
+  }
+  return clusters.length ? clusters : [0];
+}
+
+function waypointLength(from: Waypoint, path: readonly Waypoint[]): number {
+  let total = 0;
+  let prev = from;
+  for (const pt of path) {
+    total += Math.hypot(pt[0] - prev[0], pt[1] - prev[1]);
+    prev = pt;
+  }
+  return total;
+}
+
+/**
+ * Hierarchical multi-storey navigation service (SPEC §40.8).
+ *
+ * Maintains lazy per-floor 2D `NavGrid` slices connected by stair and lift portal edges,
+ * optionally delegating the ground floor to `WorldNav` on open-world terrain.
+ */
+export class MultiLevelNav implements NavigationService {
+  private readonly radius: number;
+  private readonly cellSize: number;
+  private readonly headroom: number;
+  private readonly groundNav: NavigationService | undefined;
+  private readonly groundElevation: number;
+  private readonly explicitElevations: readonly number[];
+  private boxes: readonly StaticBox[];
+  private portals: readonly NavPortal[];
+  private elevations: number[] = [0];
+  private readonly grids = new Map<number, NavGrid>();
+
+  constructor(boxes: readonly StaticBox[], options: MultiLevelNavOptions = {}) {
+    this.radius = options.radius ?? 0.25;
+    this.cellSize = options.cellSize ?? 0.25;
+    this.headroom = options.headroom ?? 2.0;
+    this.groundNav = options.groundNav;
+    this.groundElevation = options.groundElevation ?? 0;
+    this.explicitElevations = options.elevations ?? [];
+    this.portals = options.portals ?? [];
+    this.boxes = boxes;
+    this.rebuildLevels();
+  }
+
+  setBoxes(boxes: readonly StaticBox[]): void {
+    this.boxes = boxes;
+    this.grids.clear();
+    this.groundNav?.setBoxes(boxes);
+    this.rebuildLevels();
+  }
+
+  setPortals(portals: readonly NavPortal[]): void {
+    this.portals = portals;
+    this.rebuildLevels();
+  }
+
+  getLevels(): readonly number[] {
+    return this.elevations;
+  }
+
+  describeGrid(): NavGridInfo {
+    if (this.groundNav?.describeGrid) return this.groundNav.describeGrid();
+    return this.gridFor(this.elevations[0] ?? 0).describeGrid();
+  }
+
+  findPath(from: Waypoint, to: Waypoint, avoid: readonly { x: number; z: number; radius: number }[] = []): Waypoint[] | null {
+    return this.findPath3D([from[0], this.groundElevation, from[1]], [to[0], this.groundElevation, to[1]], avoid);
+  }
+
+  findPath3D(from: Vec3, to: Vec3, avoid: readonly { x: number; z: number; radius: number }[] = []): Waypoint[] | null {
+    if (Math.abs(from[1] - to[1]) > 1.2) return null;
+    if (this.groundNav && Math.abs(from[1] - this.groundElevation) <= LEVEL_TOLERANCE) {
+      return this.groundNav.findPath([from[0], from[2]], [to[0], to[2]], avoid);
+    }
+    const level = this.nearestLevel(from[1]);
+    return this.gridFor(level).findPath([from[0], from[2]], [to[0], to[2]], avoid);
+  }
+
+  /**
+   * Plans a hierarchical route across storeys, stairs, and lifts from `from` to `to`.
+   * Returns an ordered list of walk/stair/lift legs, or null if unreachable.
+   */
+  planMultiLevel(from: Vec3, to: Vec3, options: { snapTarget?: boolean } = {}): MultiLevelLeg[] | null {
+    const startLevel = this.nearestLevel(from[1]);
+    const goalLevel = this.nearestLevel(to[1]);
+    const goalPoint = this.resolvePointOnLevel(goalLevel, [to[0], to[2]], options.snapTarget ?? false);
+    if (!goalPoint) return null;
+
+    // Fast path: same floor direct route.
+    if (Math.abs(startLevel - goalLevel) <= LEVEL_TOLERANCE) {
+      const direct = this.routeOnLevel(startLevel, [from[0], from[2]], goalPoint);
+      if (direct) return [{ kind: 'walk', floorY: startLevel, to: goalPoint }];
+    }
+
+    // Build deduplicated portal graph: node 0 = start, node 1 = goal, followed by unique portal endpoints.
+    interface GraphNode {
+      level: number;
+      pos: Vec3;
+    }
+    interface GraphEdge {
+      to: number;
+      cost: number;
+      leg: MultiLevelLeg;
+    }
+
+    const nodes: GraphNode[] = [
+      { level: startLevel, pos: [from[0], startLevel, from[2]] },
+      { level: goalLevel, pos: [goalPoint[0], goalLevel, goalPoint[1]] },
+    ];
+    const edges: GraphEdge[][] = [[], []];
+    const byKey = new Map<string, number>();
+    const addPortalNode = (level: number, pos: Vec3): number => {
+      const key = `${Math.round(level * 10)}:${Math.round(pos[0] * 10)}:${Math.round(pos[2] * 10)}`;
+      const existing = byKey.get(key);
+      if (existing !== undefined) return existing;
+      const idx = nodes.length;
+      nodes.push({ level, pos });
+      edges.push([]);
+      byKey.set(key, idx);
+      return idx;
+    };
+
+    for (const portal of this.portals) {
+      if (portal.kind === 'stair') {
+        const aLevel = this.nearestLevel(portal.from[1]);
+        const bLevel = this.nearestLevel(portal.to[1]);
+        const aIdx = addPortalNode(aLevel, portal.from);
+        const bIdx = addPortalNode(bLevel, portal.to);
+        const cost = Math.hypot(
+          portal.to[0] - portal.from[0],
+          portal.to[1] - portal.from[1],
+          portal.to[2] - portal.from[2],
+        ) * 1.4 + 0.5;
+        edges[aIdx]!.push({ to: bIdx, cost, leg: { kind: 'stair', id: portal.id, from: portal.from, to: portal.to } });
+        edges[bIdx]!.push({ to: aIdx, cost, leg: { kind: 'stair', id: portal.id, from: portal.to, to: portal.from } });
+      } else {
+        const aLevel = this.nearestLevel(portal.callPos[1]);
+        const bLevel = this.nearestLevel(portal.exitPos[1]);
+        const aIdx = addPortalNode(aLevel, portal.callPos);
+        const bIdx = addPortalNode(bLevel, portal.exitPos);
+        const vertical = Math.abs(portal.exitPos[1] - portal.callPos[1]);
+        const cost = 6.0 + vertical / 3.0;
+        edges[aIdx]!.push({
+          to: bIdx,
+          cost,
+          leg: {
+            kind: 'lift',
+            liftId: portal.liftId,
+            fromStop: portal.fromStop,
+            toStop: portal.toStop,
+            fromLabel: portal.fromLabel,
+            toLabel: portal.toLabel,
+            callEntity: portal.callEntity,
+            panelEntity: portal.panelEntity,
+            goVerb: portal.goVerb,
+            callPos: portal.callPos,
+            carPos: portal.carPos,
+            exitPos: portal.exitPos,
+          },
+        });
+      }
+    }
+
+    // Lazily expand same-floor walk edges only when Dijkstra visits a node (avoids building unused floor grids).
+    const expandedWalk = new Uint8Array(nodes.length);
+    const expandSameFloor = (i: number): void => {
+      if (expandedWalk[i] || i === 1) return;
+      expandedWalk[i] = 1;
+      const a = nodes[i]!;
+      const aPt = this.resolvePointOnLevel(a.level, [a.pos[0], a.pos[2]], true);
+      if (!aPt) return;
+      for (let j = 1; j < nodes.length; j++) {
+        if (i === j) continue;
+        const b = nodes[j]!;
+        if (Math.abs(a.level - b.level) > LEVEL_TOLERANCE) continue;
+        const bPt = this.resolvePointOnLevel(b.level, [b.pos[0], b.pos[2]], true);
+        if (!bPt) continue;
+        const path = this.routeOnLevel(a.level, aPt, bPt);
+        if (!path) continue;
+        edges[i]!.push({
+          to: j,
+          cost: waypointLength(aPt, path),
+          leg: { kind: 'walk', floorY: a.level, to: bPt },
+        });
+      }
+    };
+
+    // Dijkstra from node 0 (start) to node 1 (goal).
+    const dist = new Float64Array(nodes.length).fill(Infinity);
+    const prevNode = new Int32Array(nodes.length).fill(-1);
+    const prevLeg: (MultiLevelLeg | null)[] = new Array(nodes.length).fill(null);
+    const visited = new Uint8Array(nodes.length);
+    dist[0] = 0;
+
+    for (let iter = 0; iter < nodes.length; iter++) {
+      let best = -1;
+      let bestDist = Infinity;
+      for (let n = 0; n < nodes.length; n++) {
+        if (!visited[n] && dist[n]! < bestDist) {
+          best = n;
+          bestDist = dist[n]!;
+        }
+      }
+      if (best < 0 || best === 1) break;
+      visited[best] = 1;
+      expandSameFloor(best);
+      for (const edge of edges[best]!) {
+        const cand = bestDist + edge.cost;
+        if (cand < dist[edge.to]!) {
+          dist[edge.to] = cand;
+          prevNode[edge.to] = best;
+          prevLeg[edge.to] = edge.leg;
+        }
+      }
+    }
+
+    if (!Number.isFinite(dist[1]!)) return null;
+    const legs: MultiLevelLeg[] = [];
+    for (let at = 1; at > 0; at = prevNode[at]!) {
+      const leg = prevLeg[at];
+      if (leg) legs.push(leg);
+    }
+    legs.reverse();
+    return legs;
+  }
+
+  private rebuildLevels(): void {
+    const ys: number[] = [this.groundElevation, ...this.explicitElevations];
+    for (const portal of this.portals) {
+      if (portal.kind === 'stair') {
+        ys.push(portal.from[1], portal.to[1]);
+      } else {
+        ys.push(portal.callPos[1], portal.exitPos[1]);
+      }
+    }
+    for (const box of this.boxes) {
+      // Wide, thin horizontal slabs are floor decks.
+      if (box.halfExtents[0] >= 0.8 && box.halfExtents[2] >= 0.8 && box.halfExtents[1] <= 0.4) {
+        ys.push(box.center[1] + box.halfExtents[1]);
+      }
+    }
+    this.elevations = clusterElevations(ys);
+  }
+
+  private nearestLevel(y: number): number {
+    let best = this.elevations[0] ?? 0;
+    let bestDiff = Math.abs(y - best);
+    for (const level of this.elevations) {
+      const diff = Math.abs(y - level);
+      if (diff < bestDiff) {
+        best = level;
+        bestDiff = diff;
+      }
+    }
+    return best;
+  }
+
+  private gridFor(level: number): NavGrid {
+    const key = Math.round(level * 100);
+    let grid = this.grids.get(key);
+    if (!grid) {
+      grid = new NavGrid(this.boxes, {
+        radius: this.radius,
+        cellSize: this.cellSize,
+        floorElevation: level,
+        headroom: this.headroom,
+      });
+      this.grids.set(key, grid);
+    }
+    return grid;
+  }
+
+  private resolvePointOnLevel(level: number, point: Waypoint, snap: boolean): Waypoint | null {
+    if (this.groundNav && Math.abs(level - this.groundElevation) <= LEVEL_TOLERANCE) {
+      return point;
+    }
+    const grid = this.gridFor(level);
+    if (grid.isOpen(point[0], point[1])) return point;
+    if (!snap) return null;
+    return grid.nearestOpenPoint(point, 3);
+  }
+
+  private routeOnLevel(level: number, from: Waypoint, to: Waypoint): Waypoint[] | null {
+    if (this.groundNav && Math.abs(level - this.groundElevation) <= LEVEL_TOLERANCE) {
+      return this.groundNav.findPath(from, to);
+    }
+    return this.gridFor(level).findPath(from, to);
   }
 }

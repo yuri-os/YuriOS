@@ -99,6 +99,9 @@ class ToolServerEnv:
     #: Standing goals (§22) belong to the mind's GoalStore. The server validates
     #: the request; the host performs the read-modify-write after the call.
     goals: bool = False
+    #: Embodied 3D world tools (§40.8): advertised only when she is a resident.
+    #: No host URL or OWNER_TOKEN ever crosses into this subprocess (§7.5, §40.11).
+    world: bool = False
 
     @property
     def vault_path(self) -> Path | None:
@@ -126,6 +129,7 @@ class ToolServerEnv:
             skills=bool(cfg.skills_enabled),
             selfedit=bool(cfg.mind_enabled),
             goals=bool(cfg.mind_enabled),
+            world=bool(cfg.world_resident),
         )
 
     @classmethod
@@ -150,6 +154,7 @@ class ToolServerEnv:
             skills=_read_flag(env, "SKILLS_ENABLED", True),
             selfedit=_read_flag(env, "SELFEDIT_ENABLED", False),
             goals=_read_flag(env, "GOALS_ENABLED", False),
+            world=_read_flag(env, "WORLD_ENABLED", False),
         )
 
     def to_environ(self) -> dict[str, str]:
@@ -172,6 +177,7 @@ class ToolServerEnv:
             "SKILLS_ENABLED": _flag(self.skills),
             "SELFEDIT_ENABLED": _flag(self.selfedit),
             "GOALS_ENABLED": _flag(self.goals),
+            "WORLD_ENABLED": _flag(self.world),
         }
 
 

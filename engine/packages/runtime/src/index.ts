@@ -1,4 +1,4 @@
-import { NavGrid } from '@yuri3d/adapter-nav-grid';
+import { MultiLevelNav, NavGrid, type MultiLevelLeg, type NavPortal } from '@yuri3d/adapter-nav-grid';
 import { FixedStepClock, Simulation, type Command, type CommandOutcome, type PhysicsWorld, type SimEvent } from '@yuri3d/core';
 import { CONTROL_ENTITY, controlOf, createControlPackage, newControl } from '@yuri3d/gameplay-control';
 import { conversationView, dialoguePackage, startConversation } from '@yuri3d/gameplay-dialogue';
@@ -44,10 +44,11 @@ import { gamePacks, parseContent, type GameContent } from './game-content.ts';
 import type { SimulationLink } from './view.ts';
 import { EMPTY_STRUCTURES, checkStructures, structureBoxes, structureRamps } from '@yuri3d/structures';
 import { createEnvironmentPackage, environmentOf, publicEnvironment } from '@yuri3d/gameplay-environment';
-import { checkLifts, createLiftPackage } from '@yuri3d/gameplay-lift';
+import { checkLifts, createLiftPackage, goVerb, liftEntity, type LiftCar } from '@yuri3d/gameplay-lift';
 import { WorldModel, WorldNav, WorldStreamer, worldPackage } from '@yuri3d/world';
 import { WorldChunk, WorldFile } from '@yuri3d/schema';
 
+export type { MultiLevelLeg, NavPortal } from '@yuri3d/adapter-nav-grid';
 export type { SimulationLink } from './view.ts';
 export { GameContent, contentAssets } from './game-content.ts';
 export { SCENE_CLIPS, sceneAssets, sceneMaterials } from './packaging.ts';
@@ -254,8 +255,89 @@ async function createPhysics(): Promise<PhysicsWorld> {
   return new RapierPhysicsWorld();
 }
 
+/** Builds stair and lift portals for hierarchical multi-level navigation (SPEC §40.8). */
+function extractNavPortals(scene: SceneFile): NavPortal[] {
+  const portals: NavPortal[] = [];
+  for (const stair of scene.structures?.stairs ?? []) {
+    portals.push({ kind: 'stair', id: stair.id, from: stair.from, to: stair.to });
+  }
+  const entityPos = new Map<string, Vec3>();
+  for (const entity of scene.entities) {
+    const tr = entity.components['transform'] as Transform | undefined;
+    if (tr?.position) entityPos.set(entity.id, tr.position);
+  }
+  for (const lift of scene.lifts ?? []) {
+    const stopPoints = lift.stops.map((stop) => {
+      const doorPos = entityPos.get(stop.door);
+      const callButtonPos = entityPos.get(stop.call);
+      const panelPos = entityPos.get(stop.panel);
+      let nx = 0;
+      let nz = 1;
+      if (doorPos) {
+        const dx = doorPos[0] - stop.car[0];
+        const dz = doorPos[2] - stop.car[2];
+        const len = Math.hypot(dx, dz);
+        if (len > 1e-3) {
+          nx = dx / len;
+          nz = dz / len;
+        }
+      }
+      const exitPos: Vec3 = doorPos
+        ? [doorPos[0] + nx * 1.1, stop.car[1], doorPos[2] + nz * 1.1]
+        : [stop.car[0], stop.car[1], stop.car[2] + lift.halfExtents[2] + 1.1];
+      const callPos: Vec3 = callButtonPos
+        ? [callButtonPos[0] + nx * 0.65, stop.car[1], callButtonPos[2] + nz * 0.65]
+        : exitPos;
+      // Stand inside the car within comfortable reach of the lift panel.
+      let carPos: Vec3 = [...stop.car] as Vec3;
+      if (panelPos) {
+        const maxDx = Math.max(0, lift.halfExtents[0] - 0.4);
+        const maxDz = Math.max(0, lift.halfExtents[2] - 0.4);
+        const px = Math.max(-maxDx, Math.min(maxDx, (panelPos[0] - stop.car[0]) * 0.5));
+        const pz = Math.max(-maxDz, Math.min(maxDz, (panelPos[2] - stop.car[2]) * 0.5));
+        carPos = [stop.car[0] + px, stop.car[1], stop.car[2] + pz];
+      }
+      return { stop, callPos, carPos, exitPos };
+    });
+    for (let i = 0; i < stopPoints.length; i++) {
+      const a = stopPoints[i]!;
+      for (let j = 0; j < stopPoints.length; j++) {
+        if (i === j) continue;
+        const b = stopPoints[j]!;
+        portals.push({
+          kind: 'lift',
+          id: `${lift.id}:${a.stop.id}->${b.stop.id}`,
+          liftId: lift.id,
+          fromStop: i,
+          toStop: j,
+          fromLabel: a.stop.label,
+          toLabel: b.stop.label,
+          callEntity: a.stop.call,
+          panelEntity: a.stop.panel,
+          goVerb: goVerb(b.stop.label),
+          callPos: a.callPos,
+          carPos: a.carPos,
+          exitPos: b.exitPos,
+        });
+      }
+    }
+  }
+  return portals;
+}
+
+/** Fixture demo NPC IDs baked into upstream scene JSON that persona-bound YuriOS worlds strip (SPEC §40.7). */
+function fixtureDemoNpcIds(scene: SceneFile): Set<string> {
+  const out = new Set<string>();
+  for (const entity of scene.entities) {
+    if (entity.id === scene.controlled) continue;
+    if (entity.components['avatar']) out.add(entity.id);
+  }
+  return out;
+}
+
 /** Builds a world from scene data, or from a validated save of that scene. */
-export async function createSimulation(data: WorldData, seed: number, save?: SaveFile): Promise<Simulation> {
+export async function createSimulation(data: WorldData, seed: number, save?: SaveFile, personaBound = false): Promise<Simulation> {
+  const skipNpcs = personaBound ? fixtureDemoNpcIds(data.scene) : new Set<string>();
   const story = data.scene.presentation === 'story';
   const physics = story ? null : await createPhysics();
   // Props can have opened or been placed since the scene began, so a save says which there are now.
@@ -267,10 +349,25 @@ export async function createSimulation(data: WorldData, seed: number, save?: Sav
   const streamer = world && physics ? new WorldStreamer(world) : null;
   const environment = data.scene.environment ? [createEnvironmentPackage(data.scene.environment, world?.file.origin.lat ?? 35, seed)] : [];
   const lifts = data.scene.lifts?.length ? createLiftPackage(data.scene.lifts, fixed) : null;
+  const portals = story ? [] : extractNavPortals(data.scene);
+  const unitElevations = (data.scene.units ?? []).map((unit) => unit.bounds.min[1]);
+  const multiLevel = !story && (portals.length > 0 || unitElevations.length > 0);
+  const navigation = story
+    ? null
+    : multiLevel
+      ? new MultiLevelNav(boxes, {
+        radius: DEFAULT_CAPSULE_RADIUS,
+        ...(world ? { groundNav: new WorldNav(world, boxes, { radius: DEFAULT_CAPSULE_RADIUS }) } : {}),
+        elevations: unitElevations,
+        portals,
+      })
+      : world
+        ? new WorldNav(world, boxes, { radius: DEFAULT_CAPSULE_RADIUS })
+        : new NavGrid(boxes, { radius: DEFAULT_CAPSULE_RADIUS });
   const sim = new Simulation({
     seed,
     physics,
-    navigation: story ? null : world ? new WorldNav(world, boxes, { radius: DEFAULT_CAPSULE_RADIUS }) : new NavGrid(boxes, { radius: DEFAULT_CAPSULE_RADIUS }),
+    navigation,
     packages: [
       ...(streamer ? [worldPackage(streamer)] : []),
       locomotionPackage, createInteractionPackage({ talk: startConversation, ...packs.verbs, ...lifts?.verbs }), dialoguePackage, createControlPackage({ ...(data.scene.cameraZones ? { zones: data.scene.cameraZones } : {}), ...(data.scene.controlScheme ? { scheme: data.scene.controlScheme } : {}) }),
@@ -287,6 +384,7 @@ export async function createSimulation(data: WorldData, seed: number, save?: Sav
 
   if (save) {
     for (const [id, components] of Object.entries(save.entities)) {
+      if (skipNpcs.has(id)) continue;
       sim.spawnFromData(id, components);
       const transform = components['transform'] as Transform | undefined;
       const capsule = components['capsule'] as Capsule | undefined;
@@ -301,6 +399,7 @@ export async function createSimulation(data: WorldData, seed: number, save?: Sav
 
   const assets = new Map(data.manifest.assets.map((asset) => [asset.id, asset]));
   for (const entity of data.scene.entities) {
+    if (skipNpcs.has(entity.id)) continue;
     const components = { ...entity.components };
     const avatar = components['avatar'] as Avatar | undefined;
     if (components['prop']) {
@@ -533,6 +632,7 @@ export class WorldHost {
   private readonly views = new Map<string, AttachedView>();
   private readonly viewFreecam = new Map<string, boolean>();
   private readonly viewChangeListeners = new Set<() => void>();
+  private readonly tickListeners = new Set<(tick: number) => void>();
   private readonly residents = new Map<string, ResidentComponent>();
   private readonly presentations = new Map<string, ActorPresentation>();
   private readonly stats = new Map<string, ViewStats>();
@@ -559,7 +659,8 @@ export class WorldHost {
 
   static async create(options: WorldHostOptions): Promise<WorldHost> {
     const seed = options.seed ?? options.data.project.seed;
-    return new WorldHost(options, await createSimulation(options.data, seed), seed);
+    const personaBound = options.personaBound ?? false;
+    return new WorldHost(options, await createSimulation(options.data, seed, undefined, personaBound), seed);
   }
 
   get data(): WorldData {
@@ -572,7 +673,7 @@ export class WorldHost {
    * cannot be built this throws, and the old one keeps running as if nothing happened.
    */
   async reload(data: WorldData): Promise<void> {
-    const next = await createSimulation(data, this.seed);
+    const next = await createSimulation(data, this.seed, undefined, this.personaBound);
     const previous = this.sim;
     this.worldData = data;
     this.sim = next;
@@ -685,8 +786,88 @@ export class WorldHost {
     return () => this.viewChangeListeners.delete(listener);
   }
 
+  /** Subscribe to simulation ticks (fires deterministically after each step). */
+  onTick(listener: (tick: number) => void): () => void {
+    this.tickListeners.add(listener);
+    return () => this.tickListeners.delete(listener);
+  }
+
   private notifyViewChange(): void {
     for (const listener of this.viewChangeListeners) listener();
+  }
+
+  /** Switch a dynamic resident between external mind control and engine schedule fallback (SPEC §40.8). */
+  setResidentDriver(actorId: string, driver: 'external' | 'schedule'): boolean {
+    const res = this.residents.get(actorId);
+    if (!res) return false;
+    res.driver = driver;
+    return true;
+  }
+
+  /** Inspect dynamic resident metadata for `actorId`, if registered. */
+  getResident(actorId: string): ResidentComponent | undefined {
+    return this.residents.get(actorId);
+  }
+
+  /** Plans a hierarchical multi-storey route across floors, stairs, and lifts (SPEC §40.8). */
+  planMultiLevel(from: Vec3, to: Vec3, options: { snapTarget?: boolean } = {}): MultiLevelLeg[] | null {
+    const nav = this.sim.navigation;
+    if (!nav) return [{ kind: 'walk', floorY: to[1], to: [to[0], to[2]] }];
+    if (nav instanceof MultiLevelNav) {
+      return nav.planMultiLevel(from, to, options);
+    }
+    if (Math.abs(from[1] - to[1]) > 1.2) return null;
+    const path = nav.findPath([from[0], from[2]], [to[0], to[2]]);
+    return path ? [{ kind: 'walk', floorY: from[1], to: [to[0], to[2]] }] : null;
+  }
+
+  /** Current state of a scene lift car by lift ID (SPEC §40.8). */
+  liftState(liftId: string): { at: number; target: number | null; phase: string; ticks: number; riders: string[] } | null {
+    const lift = this.data.scene.lifts?.find((item) => item.id === liftId);
+    if (!lift) return null;
+    const car = this.sim.world.get<LiftCar>(liftEntity(lift), 'lift');
+    if (!car) return null;
+    return { at: car.at, target: car.target, phase: car.phase, ticks: car.ticks, riders: [...car.riders] };
+  }
+
+  /** Current locomotion goal/finished snapshot for one actor (used by host-yurios intent executor). */
+  actorLocomotionState(actorId: string): {
+    position: Vec3;
+    goal: [number, number] | null;
+    actionId: string | null;
+    finished: { actionId: string | null; result: 'completed' | 'blocked' | 'cancelled' } | null;
+  } | null {
+    const tr = this.sim.world.get<Transform>(actorId, 'transform');
+    const l = this.sim.world.get<Locomotion>(actorId, 'locomotion');
+    if (!tr || !l) return null;
+    return {
+      position: [...tr.position] as Vec3,
+      goal: l.goal ? [l.goal[0], l.goal[1]] : null,
+      actionId: l.actionId,
+      finished: l.finished ? { ...l.finished } : null,
+    };
+  }
+
+  /** Available interaction verbs for a specific actor right now (used for EnginePerception). */
+  availableInteractionsFor(actorId: string): { target: string; label: string; verbs: string[] }[] {
+    return availableInteractions({ world: this.sim.world, physics: this.sim.physics }, actorId);
+  }
+
+  /** All interactable entities currently in the world with positions and active verbs. */
+  interactables(): { id: string; label: string; verbs: string[]; position: Vec3; range: number }[] {
+    return this.sim.world.query('interactable', 'transform').map((id) => {
+      const interactable = this.sim.world.get<Interactable>(id, 'interactable')!;
+      const verbs = interactable.disabled
+        ? interactable.verbs.filter((verb) => !interactable.disabled!.includes(verb))
+        : [...interactable.verbs];
+      return {
+        id,
+        label: interactable.label,
+        verbs,
+        position: [...this.sim.world.get<Transform>(id, 'transform')!.position] as Vec3,
+        range: interactable.range,
+      };
+    });
   }
 
   /** Addressable residential units authored in the current scene (SPEC §40.7). */
@@ -971,7 +1152,7 @@ export class WorldHost {
 
   async reset(seed = this.seed): Promise<void> {
     const previous = this.sim;
-    this.sim = await createSimulation(this.data, seed);
+    this.sim = await createSimulation(this.data, seed, undefined, this.personaBound);
     this.seed = seed;
     previous.physics?.dispose();
     this.clock = new FixedStepClock(this.sim.stepMs);
@@ -1015,7 +1196,7 @@ export class WorldHost {
 
     let next: Simulation;
     try {
-      next = await createSimulation(this.data, this.seed, save);
+      next = await createSimulation(this.data, this.seed, save, this.personaBound);
     } catch (error) {
       throw new SaveError('INVALID_SAVE', (error as Error).message);
     }
@@ -1116,6 +1297,7 @@ export class WorldHost {
     this.sim.step();
     this.tickWork.push(performance.now() - started);
     if (this.tickWork.length > 1200) this.tickWork.shift();
+    for (const listener of this.tickListeners) listener(this.sim.tick);
     if (this.views.size > 0 && this.sim.tick % this.snapshotEvery === 0) {
       this.broadcast({ type: 'snapshot', snapshot: this.snapshot() });
     }

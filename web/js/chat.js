@@ -640,31 +640,146 @@
       .replace(/^workspace\//i, '');
   }
 
+  /* Markdown for her committed lines (SPEC §2.6) — a bounded subset, and the
+   * bound is the point. The transcript is the one place where what she wrote
+   * becomes DOM, so this is not a library plus a sanitiser: it escapes first,
+   * never emits raw HTML, only links to http(s), and covers what her lines
+   * actually use — paragraphs (single newlines kept: three lines are three
+   * bubbles), emphasis, inline and fenced code, lists, quotes, headings, rules.
+   *
+   * Drafts never see this: a path still being spoken is not a pointer yet, and
+   * half a `**bold**` is not emphasis (§2.6). Nothing nests either — emphasis
+   * inside a link, a list inside a quote — because a subset that half-works is
+   * worse than one whose edges are visible. A desk path is still a control, and
+   * is only recognised outside code. */
+  // Slash plus a known suffix, optionally `workspace/` or `fs://workspace/` —
+  // not a URL, and not a bare filename, which is how `README.md` in passing
+  // stays ordinary words.
   const DESK_FILE = /(?<![\w./])(?:fs:\/\/)?(?:workspace\/)?(?:[A-Za-z][\w-]*\/)+[\w.-]+\.(?:md|txt|json|ya?ml|csv|html?|py|js|css)\b/gi;
 
-  function linkifyDesk(text) {
-    const source = String(text ?? '');
-    const re = new RegExp(DESK_FILE.source, 'gi');
-    const seen = [];
+  const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
+  const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+  const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const MD_HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
+  const MD_QUOTE = /^\s*>\s?/;
+  const MD_FENCE = /^\s*```/;
+
+  function mdInlinePattern(withDesk) {
+    return new RegExp(
+      '(`[^`\\n]+`)' +                        // 1 — `code`, consumed before
+      '|(\\*\\*[^*\\n]+\\*\\*)' +             // 2 — **strong**
+      '|(\\*[^*\\n]+\\*)' +                   // 3 — *em* (her narration too)
+      '|(\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\))' +   // 4 — [label](url)
+      (withDesk ? '|(' + DESK_FILE.source + ')' : ''),        // 5 — a desk path
+      'g');
+  }
+
+  function mdInline(text, pattern, seen) {
+    const re = new RegExp(pattern.source, 'g');
     let html = '';
     let last = 0;
-    let match;
-    while ((match = re.exec(source))) {
-      html += esc(source.slice(last, match.index));
-      const raw = match[0];
-      const path = deskPath(raw);
-      html += `<button type="button" class="msg-file" data-path="${esc(path)}"` +
-              ` title="read ${esc(path)}" aria-expanded="false">${esc(raw)}</button>`;
-      if (path && !seen.includes(path)) seen.push(path);
-      last = match.index + raw.length;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      html += esc(text.slice(last, m.index));
+      last = m.index + m[0].length;
+      if (m[1]) {
+        html += `<code class="md-inline">${esc(m[1].slice(1, -1))}</code>`;
+      } else if (m[2]) {
+        html += `<strong>${esc(m[2].slice(2, -2))}</strong>`;
+      } else if (m[3]) {
+        html += `<em>${esc(m[3].slice(1, -1))}</em>`;
+      } else if (m[4]) {
+        // The pattern already refuses anything but http(s); this is the belt
+        // to that brace, so a javascript: URL can never reach an href.
+        if (!/^https?:\/\//i.test(m[6])) { html += esc(m[4]); continue; }
+        html += `<a href="${esc(m[6])}" target="_blank" rel="noopener noreferrer">` +
+                `${esc(m[5])}</a>`;
+      } else if (m[7]) {
+        const raw = m[7];
+        const path = deskPath(raw);
+        html += `<button type="button" class="msg-file" data-path="${esc(path)}"` +
+                ` title="read ${esc(path)}" aria-expanded="false">${esc(raw)}</button>`;
+        if (path && !seen.includes(path)) seen.push(path);
+      } else {
+        html += esc(m[0]);
+      }
     }
-    html += esc(source.slice(last));
+    return html + esc(text.slice(last));
+  }
+
+  function renderMarkdown(source) {
+    const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const pattern = mdInlinePattern(true);
+    const seen = [];
+    const inline = (line) => mdInline(line, pattern, seen);
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      if (MD_FENCE.test(line)) {
+        const code = [];
+        i += 1;
+        while (i < lines.length && !MD_FENCE.test(lines[i])) { code.push(lines[i]); i += 1; }
+        i += 1;                                  // the closing fence, or the end
+        out.push(`<pre class="md-code"><code>${esc(code.join('\n'))}</code></pre>`);
+        continue;
+      }
+      if (!line.trim()) { i += 1; continue; }
+      if (MD_RULE.test(line)) { out.push('<hr class="md-rule">'); i += 1; continue; }
+
+      const heading = MD_HEADING.exec(line);
+      if (heading) {
+        // A bubble is not a document: `#` starts at h3, so a heading can never
+        // tower over the room it is in.
+        const level = Math.min(heading[1].length + 2, 6);
+        out.push(`<h${level} class="md-h">${inline(heading[2])}</h${level}>`);
+        i += 1;
+        continue;
+      }
+      if (MD_QUOTE.test(line)) {
+        const quoted = [];
+        while (i < lines.length && MD_QUOTE.test(lines[i])) {
+          quoted.push(inline(lines[i].replace(MD_QUOTE, '')));
+          i += 1;
+        }
+        out.push(`<blockquote class="md-quote">${quoted.join('<br>')}</blockquote>`);
+        continue;
+      }
+
+      const ordered = MD_ORDERED.test(line);
+      const item = ordered ? MD_ORDERED : MD_BULLET;
+      if (item.test(line)) {
+        const items = [];
+        while (i < lines.length && item.test(lines[i])) {
+          items.push(`<li>${inline(item.exec(lines[i])[1])}</li>`);
+          i += 1;
+        }
+        out.push(ordered ? `<ol class="md-list">${items.join('')}</ol>`
+                         : `<ul class="md-list">${items.join('')}</ul>`);
+        continue;
+      }
+
+      const para = [];
+      while (i < lines.length && lines[i].trim() &&
+             !MD_FENCE.test(lines[i]) && !MD_RULE.test(lines[i]) &&
+             !MD_HEADING.test(lines[i]) && !MD_QUOTE.test(lines[i]) &&
+             !MD_BULLET.test(lines[i]) && !MD_ORDERED.test(lines[i])) {
+        para.push(inline(lines[i]));
+        i += 1;
+      }
+      if (!para.length) { para.push(inline(lines[i])); i += 1; }   // never stall
+      out.push(`<p class="md-p">${para.join('<br>')}</p>`);
+    }
+
+    // The cards the path controls open, folded away under the line (§2.6).
     for (const path of seen) {
-      html += `<span class="msg-file-card" data-path="${esc(path)}" hidden>` +
-              `<span class="msg-file-name">${esc(path)}</span>` +
-              `<span class="msg-file-body"></span></span>`;
+      out.push(`<span class="msg-file-card" data-path="${esc(path)}" hidden>` +
+               `<span class="msg-file-name">${esc(path)}</span>` +
+               `<span class="msg-file-body"></span></span>`);
     }
-    return html;
+    return out.join('');
   }
 
   function markFileOpen(msg, path, open) {
@@ -700,7 +815,10 @@
     // *her* desk. Your own words are text — a path you typed or pasted is not
     // a pointer she offered, and turning it into one would make what you said
     // into buttons you did not put there.
-    if (m.text) html += her ? linkifyDesk(m.text) : esc(m.text);
+    // Her committed lines get the bounded markdown subset (§2.6); yours stay
+    // text — a path you typed is not a pointer she offered, and neither is your
+    // `**bold**`.
+    if (m.text) html += her ? renderMarkdown(m.text) : esc(m.text);
     // A report a night wrote and was told to deliver (SPEC §18.2a). The line
     // above is what she said about it; this is the thing itself, folded away
     // until asked for — a page of research pasted into the transcript would

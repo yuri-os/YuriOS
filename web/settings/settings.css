@@ -463,3 +463,24 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .ck-note-line.error { color: var(--red); }
 @media (prefers-reduced-motion: reduce) { .ck-bar i { transition: none; } }
 @media (max-width: 560px) { .ck-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* --- YuriCore one-click card (yuricore.js) -------------------------------- */
+.yuricore { display: grid; gap: 12px; padding: 14px 18px 16px; }
+.yuricore-intro, .yuricore-gpu { margin: 0; color: var(--soft); font-size: 12.5px; line-height: 1.55; }
+.yuricore-gpu { font: 11px/1.5 var(--font-mono); }
+.yuricore-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.yuricore-choice {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px 14px;
+  border: 1px solid var(--rule); border-radius: 11px; background: var(--panel);
+}
+.yuricore-choice.is-recommended { border-color: var(--acid-dark); }
+.yuricore-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.yuricore-badge {
+  padding: 2px 8px; border-radius: 999px; background: var(--acid); color: var(--void);
+  font: 600 10px var(--font-mono); letter-spacing: .04em; text-transform: uppercase;
+}
+.yuricore-why { margin: 0; font-size: 12.5px; }
+.yuricore-facts { margin: 0; color: var(--soft); font: 10.5px/1.5 var(--font-mono); }
+.yuricore-choice .button { align-self: flex-start; margin-top: 4px; }
+.button-primary { border-color: var(--acid-dark); color: var(--acid); }
+.sec-yuricore .sec-status { padding: 0; }

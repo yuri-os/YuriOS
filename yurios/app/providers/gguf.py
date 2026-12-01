@@ -33,8 +33,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
-from yurios.app.providers import gguf_audit
-from yurios.app.providers.admission import inference_admission
+from yurios.app.providers import gguf_audit, gguf_fit
+from yurios.app.providers.admission import (
+    CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
+)
 from yurios.app.providers.usage import StreamTally
 from yurios.kernel.heap import trim_heap
 
@@ -157,6 +159,7 @@ def _load_llama(path: Path, options: _Options):
     except ImportError as e:
         raise RuntimeError("GGUF fallback needs `pip install -e '.[llm]'`") from e
     kwargs = {"model_path": str(path), "n_ctx": options.context_length,
+              "n_batch": min(2048, max(1, options.context_length)),
               "n_gpu_layers": options.gpu_layers,
               "flash_attn": options.flash_attn, "verbose": False}
     if options.threads > 0:
@@ -353,6 +356,36 @@ def _no_think_handler(llama):
         bos_token=token_text(bos),
         stop_token_ids=[eos],
     ).to_chat_handler()
+
+
+def _opens_think(llama) -> bool:
+    """Does this model's template open the `<think>` block *in the prompt*?
+
+    Qwen3.5-style templates (YuriCore's among them) end the generation prompt
+    with `<think>\n`, so the completion carries the reasoning, then `</think>`,
+    then the answer — a block with no opening tag. Every reader downstream (the
+    reply parser, the `<think>…</think>` strippers) looks for the opening tag,
+    and on 1 Dec 2026 YuriCore's reasoning went out as her reply. Rendered, not
+    pattern-matched: the template's own output is the only reliable answer.
+    """
+    template = str(getattr(llama, "metadata", {}).get("tokenizer.chat_template", ""))
+    if "<think>" not in template:
+        return False
+    try:
+        from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+        prompt = Jinja2ChatFormatter(template=template, eos_token="", bos_token="")(
+            messages=[{"role": "user", "content": "hi"}]).prompt
+    except Exception:  # noqa: BLE001 — an unrenderable template opens nothing
+        return False
+    return prompt.rstrip().endswith("<think>")
+
+
+def _with_open_think(content: str) -> str:
+    """Put back the `<think>` a prompt-opened block lost — only when the
+    completion closed it (a grammar-forced JSON answer never reasoned)."""
+    if "</think>" in content and "<think>" not in content.split("</think>", 1)[0]:
+        return "<think>\n" + content
+    return content
 
 
 #: One part of a Hugging Face repo id, as `huggingface_hub.validate_repo_id`
@@ -614,6 +647,12 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
     return path
 
 
+def _concrete_key(path: Path, options: _Options) -> tuple:
+    """Preflight cache key for a concrete option tuple (never the literal `auto`)."""
+    return (path, options.context_length, options.gpu_layers,
+            options.threads, options.flash_attn)
+
+
 def preflight_pending(model: str, cfg) -> bool:
     """Would the next load of this model run the sacrificial-process preflight?
 
@@ -626,7 +665,10 @@ def preflight_pending(model: str, cfg) -> bool:
             f"{_repo_for(model, cfg)} :: {_quant_for(model, cfg)}")
         if not recorded:
             return True
-        return _preflight_lookup(store, _key_for(Path(recorded), cfg)) is None
+        path = Path(recorded)
+        key = _key_for(path, cfg)
+        probe_key = _concrete_key(path, _requested(path, key)) if key[2] == "auto" else key
+        return _preflight_lookup(store, probe_key) is None
     except Exception:
         return False
 
@@ -639,6 +681,7 @@ class _LoadedModel:
         self.context_length = context_length
         self.llama = _load_llama(path, self.options)
         self.no_think_handler = _no_think_handler(self.llama)
+        self.opens_think = _opens_think(self.llama)
         self.lock = threading.Lock()
         self.closed = False             # parked out from under a stale holder
 
@@ -647,9 +690,45 @@ def _context_length(cfg) -> int:
     return cfg.gguf_context_length or cfg.context_length or 8192
 
 
+def _gpu_layers(cfg) -> int | str:
+    """GGUF_N_GPU_LAYERS as the preflight key holds it: a number, or `auto`
+    (also what a blank or unreadable value means — a typo must not put her on
+    the CPU without a word, so it is said once in the log)."""
+    text = str(getattr(cfg, "gguf_n_gpu_layers", "auto")).strip().lower()
+    if text in ("", "auto"):
+        return "auto"
+    try:
+        return int(text)
+    except ValueError:
+        log.warning("GGUF_N_GPU_LAYERS=%r is not a number or `auto` — using auto", text)
+        return "auto"
+
+
 def _key_for(path: Path, cfg) -> tuple:
-    return (path, _context_length(cfg), cfg.gguf_n_gpu_layers, cfg.gguf_n_threads,
+    return (path, _context_length(cfg), _gpu_layers(cfg), cfg.gguf_n_threads,
             cfg.gguf_flash_attn)
+
+
+def _requested(path: Path, key: tuple) -> _Options:
+    """The options a key asks for, `auto` worked out for this file now."""
+    layers = key[2]
+    if layers == "auto":
+        try:
+            shape = gguf_audit.read_shape(path)
+        except OSError:
+            shape = None
+        layers = gguf_fit.auto_layers(shape, path.stat().st_size, key[1],
+                                      offload=_gpu_offload())
+    return _Options(context_length=key[1], gpu_layers=int(layers), threads=key[3],
+                    flash_attn=key[4])
+
+
+def _gpu_offload() -> bool:
+    try:
+        import llama_cpp
+        return bool(llama_cpp.llama_supports_gpu_offload())
+    except Exception:  # noqa: BLE001 — no llama.cpp yet: the load says why
+        return False
 
 
 def get_model(model: str, cfg) -> _LoadedModel:
@@ -694,19 +773,25 @@ def _load_model(model: str, cfg) -> _LoadedModel:
         # it to declare itself — so no park can begin underneath this load. One
         # already waiting for the lock gets a live context to close, which is the
         # outcome the loan wants.
-        requested = _Options(context_length=key[1], gpu_layers=key[2],
-                             threads=key[3], flash_attn=key[4])
         # A reload after a park skips the sacrificial-process preflight:
         # this exact tuple already proved it loads, earlier this run — or in
         # any earlier run, per the sidecar record next to the weights. The
         # recorded options are the ones the probe SETTLED on, fallbacks and
         # all, so a restart goes straight to the configuration that worked.
-        options = _probed.get(key)
+        # Resolve `auto` against the card's free memory *now* before consulting
+        # the preflight cache: caching under the literal "auto" would freeze a
+        # temporary low-VRAM partial offload across every later start even when
+        # the full card is free again.
+        requested = _requested(path, key)
+        probe_key = _concrete_key(path, requested)
+        options = _probed.get(probe_key)
+        store = _store_path_for(cfg, path)
+        recorded = options is not None
         if options is None:
-            store = _store_path_for(cfg, path)
-            options = _preflight_lookup(store, key)
+            options = _preflight_lookup(store, probe_key)
+            recorded = options is not None
             if options is not None:
-                _probed[key] = options
+                _probed[probe_key] = options
                 log.info("GGUF %s: preflight already proven (%s) — loading "
                          "directly", path.name, _describe_options(options))
             else:
@@ -716,15 +801,28 @@ def _load_model(model: str, cfg) -> _LoadedModel:
                     "minutes. It runs once per model and options, then never "
                     "again.", path.name)
                 options = _probe_model(path, requested)
-                _probed[key] = options
-                _preflight_mark(store, key, options)
+                _probed[probe_key] = options
+                _preflight_mark(store, probe_key, options)
                 if options != requested:
                     log.warning("GGUF %s: preflight settled on %s — recorded, "
                                 "and future starts use it directly",
                                 path.name, _describe_options(options))
-        loaded = _LoadedModel(path, context_length=options.context_length,
-                              gpu_layers=options.gpu_layers, threads=options.threads,
-                              flash_attn=options.flash_attn)
+        try:
+            loaded = _LoadedModel(path, context_length=options.context_length,
+                                  gpu_layers=options.gpu_layers, threads=options.threads,
+                                  flash_attn=options.flash_attn)
+        except Exception:
+            if recorded:
+                # A proven answer that no longer loads — most often a card with
+                # less free than when `auto` was sized. Kept, it would fail the
+                # same way at every start; forgotten, the next start probes
+                # again against the card as it is then.
+                log.warning("GGUF %s: the recorded preflight (%s) no longer loads — "
+                            "forgotten; the next start probes again",
+                            path.name, _describe_options(options))
+                _probed.pop(probe_key, None)
+                _preflight_forget(store, probe_key)
+            raise
         _models[key] = loaded
         return loaded
 
@@ -1150,8 +1248,11 @@ def unpark(handles: list[tuple[str, object]]) -> None:
             try:
                 path = resolve_model_file(model, cfg)
                 key = _key_for(path, cfg)
-                _probed.pop(key, None)
-                _preflight_forget(_store_path_for(cfg, path), key)
+                probe_key = _concrete_key(path, _requested(path, key))
+                store = _store_path_for(cfg, path)
+                for k in (key, probe_key):
+                    _probed.pop(k, None)
+                    _preflight_forget(store, k)
             except Exception:
                 pass
 
@@ -1172,13 +1273,6 @@ def _llama_response_format(response_format: dict | None) -> dict | None:
     if not isinstance(schema, dict):
         raise ValueError("json_schema response format requires a schema object")
     return {"type": "json_object", "schema": schema}
-
-
-def _next(iterator):
-    try:
-        return True, next(iterator)
-    except StopIteration:
-        return False, None
 
 
 def _stream_content(chunk: dict) -> str:
@@ -1205,6 +1299,15 @@ async def _acquire_current(provider) -> _LoadedModel:
         loaded.lock.release()
 
 
+def _safe_put(loop: asyncio.AbstractEventLoop,
+              queue: asyncio.Queue[tuple[str, object]],
+              item: tuple[str, object]) -> None:
+    try:
+        loop.call_soon_threadsafe(queue.put_nowait, item)
+    except RuntimeError:
+        pass
+
+
 class GGUFChatModel:
     def __init__(self, model: str, cfg, *, temperature: float, meter=None):
         self.model = model
@@ -1226,43 +1329,93 @@ class GGUFChatModel:
         return self._loaded
 
     async def stream(self, messages: list[dict], **params) -> AsyncIterator[str]:
-        async with inference_admission():
-            if not self.thinking:
-                messages = _without_thinking(messages)
-            if self.meter is not None:
-                self.meter.note_prompt(messages)
+        async with inference_admission().slot(CHAT_PRIORITY):
             loaded = await _acquire_current(self)
-            set_limit = getattr(self.meter, "set_limit", None)
-            if callable(set_limit):
-                set_limit(loaded.context_length, "direct gguf")
-            max_tokens = asked = params.get("max_tokens", 1024)
-            room = getattr(self.meter, "reply_room", None)
-            if callable(room):
-                # llama.cpp trims an oversized ask itself; asking for what fits
-                # keeps the tally's "whole N-token budget" honest (usage.py).
-                max_tokens = room(max_tokens)
             try:
-                args = {"messages": messages,
-                        "temperature": params.get("temperature", self.temperature),
-                        "max_tokens": max_tokens, "stream": True}
-                tally = StreamTally(max_tokens, window_bound=max_tokens < asked)
                 handler = getattr(loaded, "no_think_handler", None)
-                if not self.thinking and handler is not None:
-                    response = await asyncio.to_thread(handler,
-                                                       llama=loaded.llama, **args)
-                else:
-                    response = await asyncio.to_thread(
-                        loaded.llama.create_chat_completion, **args)
-                for_more, chunk = await asyncio.to_thread(_next, response)
-                while for_more:
-                    text = _stream_content(chunk)
-                    tally.note(chunk, text)
+                use_no_think = not self.thinking and handler is not None
+                send_messages = (
+                    _without_thinking(messages)
+                    if not self.thinking and not use_no_think else messages
+                )
+                if self.meter is not None:
+                    self.meter.note_prompt(send_messages)
+                set_limit = getattr(self.meter, "set_limit", None)
+                if callable(set_limit):
+                    set_limit(loaded.context_length, "direct gguf")
+                max_tokens = asked = params.get("max_tokens", 1024)
+                room = getattr(self.meter, "reply_room", None)
+                if callable(room):
+                    # llama.cpp trims an oversized ask itself; asking for what fits
+                    # keeps the tally's "whole N-token budget" honest (usage.py).
+                    max_tokens = room(max_tokens)
+                args = {"messages": send_messages,
+                        "temperature": params.get("temperature", self.temperature),
+                        "max_tokens": max_tokens,
+                        "repeat_penalty": params.get("repeat_penalty", 1.0),
+                        "stream": True}
+                tally = StreamTally(max_tokens, window_bound=max_tokens < asked)
+                loop = asyncio.get_running_loop()
+                queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
+                cancel = threading.Event()
+            except BaseException:
+                loaded.lock.release()
+                raise
+
+            # Ownership of `loaded.lock` moves to the worker thread from here:
+            # if the caller closes or cancels mid-decode, the lock stays held
+            # until C++ llama_decode finishes its current token and the iterator
+            # closes, so a second turn can never race on the same llama_context.
+            def _worker() -> None:
+                response = None
+                try:
+                    response = (handler(llama=loaded.llama, **args)
+                                if use_no_think
+                                else loaded.llama.create_chat_completion(**args))
+                    for chunk in response:
+                        if cancel.is_set():
+                            break
+                        _safe_put(loop, queue, ("chunk", chunk))
+                except BaseException as exc:
+                    if not cancel.is_set():
+                        _safe_put(loop, queue, ("error", exc))
+                finally:
+                    close = getattr(response, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except Exception:
+                            pass
+                    loaded.lock.release()
+                    _safe_put(loop, queue, ("done", None))
+
+            try:
+                threading.Thread(target=_worker, daemon=True,
+                                 name="gguf-chat").start()
+            except BaseException:
+                loaded.lock.release()
+                raise
+
+            try:
+                if not use_no_think and getattr(loaded, "opens_think", False):
+                    # the prompt opened her reasoning block; the reader
+                    # downstream sees it whole, as an inline server sends it
+                    yield "<think>\n"
+                while True:
+                    kind, payload = await queue.get()
+                    if kind == "done":
+                        break
+                    if kind == "error":
+                        assert isinstance(payload, BaseException)
+                        raise payload
+                    assert isinstance(payload, dict)
+                    text = _stream_content(payload)
+                    tally.note(payload, text)
                     if text:
                         yield text
-                    for_more, chunk = await asyncio.to_thread(_next, response)
                 tally.settle()                # why, if that was nothing (usage.py)
             finally:
-                loaded.lock.release()
+                cancel.set()
 
 
 class GGUFUtilityModel:
@@ -1284,35 +1437,109 @@ class GGUFUtilityModel:
         return text
 
     async def complete_detailed(self, messages: list[dict], **params) -> tuple[str, dict]:
-        async with inference_admission():
-            # Per-call override, like the LiteLLM route's: DREAM's research
-            # loop wants no reasoning pass for the line naming its next search
-            # and the full one for the report it writes at the end.
-            if not params.get("thinking", self.thinking):
-                messages = _without_thinking(messages)
+        async with inference_admission().slot(UTILITY_PRIORITY):
             loaded = await _acquire_current(self)
-            response_format = _llama_response_format(params.get("response_format"))
+            try:
+                # Per-call override, like the LiteLLM route's: DREAM's research
+                # loop wants no reasoning pass for the line naming its next search
+                # and the full one for the report it writes at the end.
+                thinking = bool(params.get("thinking", self.thinking))
+                handler = getattr(loaded, "no_think_handler", None)
+                use_no_think = not thinking and handler is not None
+                send_messages = (
+                    _without_thinking(messages)
+                    if not thinking and not use_no_think else messages
+                )
+                response_format = _llama_response_format(params.get("response_format"))
+                opens_think = bool(getattr(loaded, "opens_think", False))
+                if response_format is not None and thinking and opens_think:
+                    # A prompt that already opened `<think>\n` fights a JSON
+                    # GBNF grammar starting at `{`: the grammar forbids closing
+                    # `</think>` and forces JSON inside the reasoning block.
+                    # Drop the grammar just like LiteLLMUtilityModel's
+                    # `format_costs_thought` policy; every caller parses JSON
+                    # after stripping `<think>…</think>`.
+                    log.debug("GGUF %s: omitting response_format while "
+                              "prompt-opened thinking is on", self.model)
+                    response_format = None
+                args = {
+                    "messages": send_messages,
+                    "temperature": params.get("temperature", 0.2),
+                    "max_tokens": params.get("max_tokens", self.max_tokens),
+                    "repeat_penalty": params.get("repeat_penalty", 1.0),
+                    "stream": True,
+                    "response_format": response_format,
+                }
+                cancel = threading.Event()
+            except BaseException:
+                loaded.lock.release()
+                raise
 
-            def run():
-                return loaded.llama.create_chat_completion(
-                    messages=messages, temperature=params.get("temperature", 0.2),
-                    max_tokens=params.get("max_tokens", self.max_tokens), stream=False,
-                    response_format=response_format)
+            # Stream token-by-token inside the worker so a YieldedToChat
+            # cancellation aborts on the next token (~10 ms) instead of burning
+            # up to max_tokens, while holding `loaded.lock` until C++ finishes.
+            def run() -> tuple[str, dict]:
+                raw = None
+                try:
+                    raw = (handler(llama=loaded.llama, **args)
+                           if use_no_think
+                           else loaded.llama.create_chat_completion(**args))
+                    if isinstance(raw, dict):
+                        choices = raw.get("choices") or []
+                        message = choices[0].get("message") if choices else {}
+                        usage = raw.get("usage") or {}
+                        content = (message or {}).get("content") or ""
+                        return content, {
+                            "finish_reason": (choices[0].get("finish_reason") if choices else "") or "",
+                            "prompt_tokens": usage.get("prompt_tokens", 0) or 0,
+                            "completion_tokens": usage.get("completion_tokens", 0) or 0,
+                            "total_tokens": usage.get("total_tokens", 0) or 0,
+                            "reasoning_tokens": 0,
+                        }
+                    parts: list[str] = []
+                    finish_reason = ""
+                    prompt_tokens = completion_tokens = total_tokens = 0
+                    for chunk in raw:
+                        if cancel.is_set():
+                            break
+                        choices = chunk.get("choices") or []
+                        if choices:
+                            choice = choices[0]
+                            finish_reason = choice.get("finish_reason") or finish_reason
+                            delta = choice.get("delta") or {}
+                            piece = delta.get("content") or ""
+                            if piece:
+                                parts.append(piece)
+                                completion_tokens += 1
+                        usage = chunk.get("usage")
+                        if isinstance(usage, dict):
+                            prompt_tokens = usage.get("prompt_tokens", 0) or prompt_tokens
+                            completion_tokens = usage.get("completion_tokens", 0) or completion_tokens
+                            total_tokens = usage.get("total_tokens", 0) or total_tokens
+                    return "".join(parts), {
+                        "finish_reason": finish_reason,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": total_tokens or (prompt_tokens + completion_tokens),
+                        "reasoning_tokens": 0,
+                    }
+                finally:
+                    close = getattr(raw, "close", None)
+                    if callable(close):
+                        try:
+                            close()
+                        except Exception:
+                            pass
+                    loaded.lock.release()
 
             try:
-                response = await asyncio.to_thread(run)
-            finally:
-                loaded.lock.release()
-            choices = response.get("choices") or []
-            message = choices[0].get("message") if choices else {}
-            usage = response.get("usage") or {}
-            return ((message or {}).get("content") or "", {
-                "finish_reason": (choices[0].get("finish_reason") if choices else "") or "",
-                "prompt_tokens": usage.get("prompt_tokens", 0) or 0,
-                "completion_tokens": usage.get("completion_tokens", 0) or 0,
-                "total_tokens": usage.get("total_tokens", 0) or 0,
-                "reasoning_tokens": 0,
-            })
+                content, meta = await asyncio.to_thread(run)
+            except BaseException:
+                cancel.set()
+                raise
+            if not use_no_think and opens_think:
+                content = _with_open_think(content)
+            return content, meta
 
 
 if __name__ == "__main__":

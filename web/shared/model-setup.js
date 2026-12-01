@@ -24,8 +24,8 @@ export const RESTART_WAIT_MS = 180_000;
 const POLL_MS = 1500;
 
 const PLACEHOLDERS = {
-  gguf: 'Hugging Face repo, e.g. mradermacher/Qwen3-14B-Uncensored-GGUF',
-  lmstudio: 'the id LM Studio lists, e.g. qwen/qwen3-14b',
+  gguf: 'Hugging Face repo, e.g. Yuri-OS/YuriCore-9B-GGUF:Q4_K_M',
+  lmstudio: 'the id LM Studio lists, e.g. yuricore-9b',
   ollama: 'the model name, e.g. qwen3',
   openrouter: 'vendor/model, e.g. qwen/qwen3-235b-a22b',
   openai_compatible: 'the id the server lists',
@@ -94,14 +94,25 @@ export function mountModelSetup(setup, { root = document.body,
   const form = el('form', { className: 'model-setup-form' },
     field('Connect through', select), urlField, keyField, modelField, datalist, submit);
 
+  // YuriCore, the model made for YuriOS: both quants, the one this machine's
+  // card should run first and marked (the server sizes it: models.yuricore_choices)
   const recommendations = el('div', { className: 'model-recommendations' },
     ...(setup.recommendations || []).map((item) => {
-      const button = el('button', { type: 'button', className: 'model-recommendation' },
-        el('b', { textContent: item.label }),
-        el('small', { textContent: `${item.hardware} · ${item.quant} · downloads once` }));
+      const button = el('button', { type: 'button',
+        className: `model-recommendation${item.recommended ? ' is-recommended' : ''}` },
+        el('b', { textContent: item.label },
+          item.recommended ? el('span', { className: 'model-recommendation-badge',
+            textContent: 'Recommended' }) : ''),
+        el('small', { textContent: item.hardware }),
+        el('small', { textContent: `${item.size} download, once · ${item.note}` }));
       button.addEventListener('click', () => choose({ model: item.id }));
       return button;
     }));
+  const gpu = setup.recommendations?.length
+    ? el('p', { className: 'model-setup-gpu', textContent: setup.gpu
+      ? `This machine: ${setup.gpu.name}, ${setup.gpu.total_gb} GB of GPU memory.`
+      : 'No NVIDIA GPU found — YuriCore runs on the CPU (or Apple silicon).' })
+    : '';
 
   const mark = el('span', { className: 'brand-mark' });
   mark.setAttribute('aria-hidden', 'true');
@@ -111,8 +122,10 @@ export function mountModelSetup(setup, { root = document.body,
       el('p', { className: 'model-setup-eyebrow', textContent: 'First run' }),
       el('h1', { id: 'model-setup-title', textContent: 'Choose her language model' }),
       el('p', { className: 'model-setup-copy', textContent:
-        'YuriOS isn’t connected to a language model yet. Pick one and she starts on it — '
+        'YuriOS isn’t connected to a language model yet. The easiest start is YuriCore, '
+        + 'the model made for YuriOS: one click downloads it and she starts on it — '
         + 'nothing to run in a terminal.' }),
+      gpu,
       recommendations,
       el('p', { className: 'model-setup-or', textContent: 'or connect your own' }),
       form, status));

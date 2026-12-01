@@ -10,19 +10,120 @@ from urllib.parse import urlsplit
 import httpx
 
 NONE = "NONE"
-DEFAULT_HUGGINGFACE_MODEL = "HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive"
 
-# Keep this data separate from the UI so later recommendations can be added without
-# changing the CLI or first-run route. The first entry is intentionally the only
-# shipped recommendation until the compatibility matrix grows.
-RECOMMENDED_MODELS = (
-    {
-        "id": "gguf/mradermacher/Qwen3-14B-Uncensored-GGUF",
-        "label": "Qwen3 14B Uncensored (GGUF)",
-        "hardware": "8+ GB VRAM, or CPU with ample RAM",
-        "quant": "Q4_K_M",
-    },
+# ---- YuriCore: the model made for YuriOS (SPEC §11.3.4) ----------------------
+#
+# YuriCore-9B is fine-tuned on YuriOS's own prompts, tools and background loops
+# (huggingface.co/Yuri-OS/YuriCore-9B), so it is the one model every first-run
+# surface — the browser's first page, `yurios configure`, the Settings card —
+# offers first, as a single click. Two quants are published; which one to
+# recommend is worked out from the card, by the same arithmetic that sizes the
+# offload at load time (providers/gguf_fit.py), never a table of card sizes.
+
+YURICORE_REPO = "Yuri-OS/YuriCore-9B-GGUF"
+DEFAULT_HUGGINGFACE_MODEL = YURICORE_REPO
+#: The window a one-click YuriCore runs in: her prompts are typically 7–14k
+#: tokens and pass 16k in a long conversation (traces/context.jsonl, Nov 2026),
+#: and at 32k its whole context cache is 1 GiB (only 8 of its 32 layers attend).
+YURICORE_CONTEXT = 32768
+#: Both published files, as the hub lists them and their headers read
+#: (1 Dec 2026, by range request: `gguf_audit.shape_of` over HfFileSystem).
+#: Exact byte counts, kept here so the recommendation needs no network:
+#: `size` is the file, `host` its token embeddings, which stay in host memory.
+@dataclass(frozen=True)
+class YuriCoreQuant:
+    quant: str
+    file: str
+    size: int
+    host: int
+    note: str
+
+
+YURICORE_QUANTS = (
+    YuriCoreQuant("Q8_0", "YuriCore-9B-Q8_0.gguf", 9_786_058_272, 1_080_688_640,
+                  "near-lossless — her best tool use and honesty"),
+    YuriCoreQuant("Q4_K_M", "YuriCore-9B-Q4_K_M.gguf", 5_831_992_864, 572_129_280,
+                  "4-bit — under two thirds the memory, a little less precise"),
 )
+#: What the rest of the house keeps on the card beside her: the desktop, her
+#: embedder and voice. A recommendation that fits with nothing to spare isn't one.
+_HOUSE_ON_CARD = 1 << 30
+
+
+def yuricore_shape(quant: str) -> Any:
+    """YuriCore's header as the fit reads it. One architecture, so only the
+    embeddings differ by quant; llama.cpp reports the same on load — KV
+    1024 MiB at 32k, recurrent state 50.25 MiB, 545.6 MiB "CPU_Mapped"."""
+    from yurios.app.providers.gguf_audit import Shape
+    host = next(q.host for q in YURICORE_QUANTS if q.quant == quant)
+    return Shape(layers=32, kv_bytes_per_token=32_768, state_bytes=52_690_944,
+                 vocab=248_320, host_bytes=host)
+
+
+def yuricore_model(quant: str) -> str:
+    return f"gguf/{YURICORE_REPO}:{quant}"
+
+
+def yuricore_choices(card: Any = ...) -> list[dict[str, Any]]:
+    """Both YuriCore quants for this machine, the recommended one first.
+
+    Q8_0 is recommended when it fits wholly on the card with the house beside
+    it; otherwise Q4_K_M, which still runs (partly offloaded, or on the CPU)
+    where Q8_0 would not fit. *card* is a `gguf_fit.GPU`, None for no GPU;
+    left out, the machine is asked."""
+    from yurios.app.providers import gguf_fit
+    if card is ...:
+        card = gguf_fit.gpu()
+    need = {q.quant: gguf_fit.need(yuricore_shape(q.quant), q.size, YURICORE_CONTEXT)
+            for q in YURICORE_QUANTS}
+    room = (card.total - _HOUSE_ON_CARD) if card else 0
+    pick = "Q8_0" if card and need["Q8_0"] <= room else "Q4_K_M"
+    where = f"{card.name} ({card.total / (1 << 30):.0f} GB)" if card else ""
+
+    def why(quant: str) -> str:
+        if not card:
+            return ("no NVIDIA GPU found — the smaller file is the faster one on the CPU "
+                    "or Apple silicon" if quant == "Q4_K_M" else
+                    "no NVIDIA GPU found — it runs, more slowly than Q4_K_M")
+        if need[quant] <= room:
+            return f"fits wholly on your {where}"
+        if quant == pick:
+            return (f"the closest fit for your {where} — as many layers as fit on the GPU, "
+                    "the rest on the CPU")
+        return f"too big for your {where} to hold wholly — part of it would run on the CPU"
+
+    choices = [{
+        "id": yuricore_model(q.quant),
+        "label": f"YuriCore 9B · {q.quant}",
+        "quant": q.quant,
+        "size": f"{q.size / 1e9:.1f} GB",
+        "needs": f"{need[q.quant] / (1 << 30):.1f} GiB of GPU memory at "
+                 f"{YURICORE_CONTEXT // 1024}k context",
+        "note": q.note,
+        "recommended": q.quant == pick,
+        "hardware": why(q.quant),
+    } for q in YURICORE_QUANTS]
+    return sorted(choices, key=lambda c: not c["recommended"])
+
+
+def describe_yuricore(card: Any = ...) -> str:
+    """The installer's closing paragraph: YuriCore, sized to this machine."""
+    choices = yuricore_choices(card)
+    lines = ["The easiest start is YuriCore, the model made for YuriOS",
+             "(huggingface.co/Yuri-OS/YuriCore-9B) — one click on that first page:", ""]
+    for c in choices:
+        mark = "recommended — " if c["recommended"] else ""
+        lines.append(f"  {c['label']}  ({c['size']})  {mark}{c['hardware']}")
+    return "\n".join(lines)
+
+
+def gpu_summary(card: Any = ...) -> dict[str, Any] | None:
+    from yurios.app.providers import gguf_fit
+    if card is ...:
+        card = gguf_fit.gpu()
+    if not card:
+        return None
+    return {"name": card.name, "total_gb": round(card.total / (1 << 30), 1)}
 
 
 @dataclass(frozen=True)
@@ -132,35 +233,18 @@ def provider_connection(cfg, provider: str, *, base_url: str = "",
     return connection, cfg.model_copy(update=update)
 
 
-def gguf_connection_defaults(*, gpu_memory_bytes: int | None = None) -> dict[str, str]:
-    """Choose a direct-GGUF profile that leaves VRAM for its KV cache.
+def gguf_connection_defaults() -> dict[str, str]:
+    """The direct-GGUF profile a model choice writes.
 
-    A model repository says nothing about the memory left for its context cache.
-    Pick a conservative profile from the detected CUDA card so selecting a model
-    never requires learning llama.cpp's offload controls. The saved values remain
-    ordinary `.env` settings for people who need to tune an unusual setup.
+    The offload is `auto`: sized when the file loads, from its header and the
+    card's free memory (providers/gguf_fit.py), and proven by the preflight.
+    It used to be a table of card sizes — 16 GB → 20 layers, written for a 14B
+    — which put 13 of YuriCore's 32 layers on the CPU of a 16 GB card. The
+    values stay ordinary `.env` settings for anyone tuning an unusual setup.
     """
-    if gpu_memory_bytes is None:
-        try:
-            import torch
-
-            gpu_memory_bytes = (torch.cuda.get_device_properties(0).total_memory
-                                if torch.cuda.is_available() else 0)
-        except Exception:
-            gpu_memory_bytes = 0
-
-    gib = 1024 ** 3
-    if gpu_memory_bytes >= 15 * gib:
-        context_length, gpu_layers = 32768, 20
-    elif gpu_memory_bytes >= 11 * gib:
-        context_length, gpu_layers = 16384, 12
-    elif gpu_memory_bytes >= 7 * gib:
-        context_length, gpu_layers = 8192, 8
-    else:
-        context_length, gpu_layers = 8192, 0
     return {
-        "GGUF_CONTEXT_LENGTH": str(context_length),
-        "GGUF_N_GPU_LAYERS": str(gpu_layers),
+        "GGUF_CONTEXT_LENGTH": str(YURICORE_CONTEXT),
+        "GGUF_N_GPU_LAYERS": "auto",
         "GGUF_FLASH_ATTN": "true",
     }
 

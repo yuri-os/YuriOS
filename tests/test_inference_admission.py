@@ -7,7 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 from yurios.app.providers import gguf
-from yurios.app.providers.admission import InferenceAdmission, InferenceBusy
+from yurios.app.providers.admission import (
+    CHAT_PRIORITY, UTILITY_PRIORITY, InferenceAdmission, InferenceBusy,
+)
 from yurios.app.providers.openrouter import LiteLLMChatModel, LiteLLMUtilityModel
 
 
@@ -154,3 +156,53 @@ async def test_litellm_stream_holds_shared_capacity_until_closed_for_gguf(
     await stream.aclose()
     assert await utility_task == "utility"
     assert gguf_entered.is_set()
+
+
+async def test_chat_priority_jumps_ahead_of_queued_utility_calls():
+    gate = InferenceAdmission(active=1, queue=4)
+    release = asyncio.Event()
+    order: list[str] = []
+
+    async def hold_first():
+        async with gate.slot(UTILITY_PRIORITY):
+            order.append("first")
+            await release.wait()
+
+    async def wait_as(label: str, prio: int):
+        async with gate.slot(prio):
+            order.append(label)
+
+    t0 = asyncio.create_task(hold_first())
+    await asyncio.sleep(0)
+    t_u1 = asyncio.create_task(wait_as("util1", UTILITY_PRIORITY))
+    t_u2 = asyncio.create_task(wait_as("util2", UTILITY_PRIORITY))
+    await asyncio.sleep(0)
+    t_chat = asyncio.create_task(wait_as("chat", CHAT_PRIORITY))
+    await asyncio.sleep(0)
+
+    release.set()
+    await asyncio.gather(t0, t_u1, t_u2, t_chat)
+    assert order == ["first", "chat", "util1", "util2"]
+
+
+async def test_cancelled_waiters_do_not_deadlock_next_acquire():
+    gate = InferenceAdmission(active=1, queue=2)
+    release = asyncio.Event()
+
+    async def hold():
+        async with gate:
+            await release.wait()
+
+    active = asyncio.create_task(hold())
+    await asyncio.sleep(0)
+    waiter = asyncio.create_task(hold())
+    await asyncio.sleep(0)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    release.set()
+    await active
+
+    async with asyncio.timeout(1):
+        async with gate:
+            pass

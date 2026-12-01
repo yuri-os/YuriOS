@@ -15,7 +15,8 @@ import httpx
 
 from yurios import daemon
 from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
-                            RECOMMENDED_MODELS, download_gguf,
+                            yuricore_choices,
+                            download_gguf,
                             gguf_connection_defaults, huggingface_gguf_model,
                             is_configured, normalize_model, provider_connection,
                             provider_model, save_model_choice, update_env,
@@ -226,11 +227,16 @@ def _prompt(label: str, default: str = "") -> str:
 
 
 
-def _interactive_choice() -> str:
+def _interactive_choice(choices: list[dict]) -> str:
+    """The menu. YuriCore first — the model made for YuriOS — numbered from 1,
+    the recommended quant first and the default; then every other way in."""
     print("Choose a language model connection:")
-    print("  1. Download a Hugging Face GGUF model")
-    for index, item in enumerate(RECOMMENDED_MODELS, start=2):
-        print(f"  {index}. {item['label']} [{item['hardware']}]")
+    for index, item in enumerate(choices, start=1):
+        mark = "  ← recommended" if item["recommended"] else ""
+        print(f"  {index}. {item['label']} — {item['size']} download, "
+              f"{item['note']}{mark}")
+        print(f"     {item['hardware']}")
+    print("  h. Another Hugging Face GGUF model")
     print("  l. LM Studio")
     print("  o. Ollama")
     print("  g. Another OpenAI-compatible server or gateway")
@@ -353,12 +359,13 @@ def command_configure(args) -> int:
         if not interactive:
             print("No model selected. Use `yurios configure --model <model-id>`.", file=sys.stderr)
             return 2
-        choice = _interactive_choice()
-        if choice == "1":
+        choices = yuricore_choices()
+        choice = _interactive_choice(choices)
+        if choice.isdigit() and 1 <= int(choice) <= len(choices):
+            model = choices[int(choice) - 1]["id"]
+        elif choice == "h":
             model = huggingface_gguf_model(_prompt(
                 "Hugging Face GGUF model id", DEFAULT_HUGGINGFACE_MODEL))
-        elif choice.isdigit() and 2 <= int(choice) <= len(RECOMMENDED_MODELS) + 1:
-            model = RECOMMENDED_MODELS[int(choice) - 2]["id"]
         elif choice == "n":
             model = NONE
         elif choice == "l":
@@ -431,9 +438,12 @@ def command_configure(args) -> int:
     save_model_choice(_env_path(root), model, connection=connection)
     print(f"Saved CHAT_MODEL and UTILITY_MODEL as {model}.")
     if model.startswith("gguf/"):
+        layers = connection.get("GGUF_N_GPU_LAYERS", "auto")
         print("Configured direct GGUF runtime: "
-              f"{connection['GGUF_CONTEXT_LENGTH']} tokens, "
-              f"{connection['GGUF_N_GPU_LAYERS']} GPU layers, Flash Attention enabled.")
+              f"{connection.get('GGUF_CONTEXT_LENGTH', '')} tokens, "
+              + ("GPU offload sized to the card when it loads"
+                 if layers == "auto" else f"{layers} GPU layers")
+              + ", Flash Attention enabled.")
         print("Downloading the selected GGUF if it is not already cached…")
         try:
             path = download_gguf(_configured_cfg(root), model)

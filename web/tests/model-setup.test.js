@@ -10,7 +10,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const SETUP = {
   configured: false,
   model: 'NONE',
-  recommendations: [{ id: 'gguf/a/B-GGUF', label: 'B', hardware: '8 GB', quant: 'Q4_K_M' }],
+  // what /api/onboarding sends: yurios/models.yuricore_choices, recommended first
+  gpu: { name: 'RTX 4060', total_gb: 8.0 },
+  recommendations: [
+    { id: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M', label: 'YuriCore 9B · Q4_K_M', quant: 'Q4_K_M',
+      size: '5.8 GB', recommended: true, hardware: 'fits wholly on your RTX 4060 (8 GB)',
+      needs: '6.9 GiB of GPU memory at 32k context',
+      note: '4-bit — under two thirds the memory, a little less precise' },
+    { id: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0', label: 'YuriCore 9B · Q8_0', quant: 'Q8_0',
+      size: '9.8 GB', recommended: false,
+      hardware: 'too big for your RTX 4060 (8 GB) to hold wholly — part of it would run on the CPU',
+      needs: '10.1 GiB of GPU memory at 32k context',
+      note: 'near-lossless — her best tool use and honesty' },
+  ],
   providers: [
     { id: 'gguf', label: 'Download a GGUF' },
     { id: 'lmstudio', label: 'LM Studio', prefix: 'lm_studio/',
@@ -156,4 +168,33 @@ it('hides the address and key for a GGUF and leaves the server untouched', async
   expect($('#model-setup-url').closest('label').hidden).toBe(true);
   expect($('#model-setup-key').closest('label').hidden).toBe(true);
   expect(calls).toEqual([]);
+});
+
+it('offers both YuriCore quants, the one this card holds first and marked', async () => {
+  serve({ 'POST /api/onboarding': { ok: true, model: SETUP.recommendations[0].id,
+                                    state: 'downloading', detail: 'Downloading…' },
+          'GET /api/onboarding': SETUP });
+  await mount();
+  const tiles = [...document.querySelectorAll('.model-recommendation')];
+
+  expect(tiles.map((t) => t.querySelector('b').firstChild.textContent))
+    .toEqual(['YuriCore 9B · Q4_K_M', 'YuriCore 9B · Q8_0']);
+  expect(tiles.map((t) => t.classList.contains('is-recommended'))).toEqual([true, false]);
+  expect(tiles.map((t) => Boolean(t.querySelector('.model-recommendation-badge'))))
+    .toEqual([true, false]);
+  expect(tiles[0].textContent).toContain('fits wholly on your RTX 4060 (8 GB)');
+  expect(tiles[0].textContent).toContain('5.8 GB download, once · 4-bit');
+  expect(tiles[1].textContent).toContain('part of it would run on the CPU');
+  expect(document.body.textContent).not.toContain('undefined');
+  expect($('.model-setup-gpu').textContent).toBe('This machine: RTX 4060, 8 GB of GPU memory.');
+
+  tiles[1].click();                            // the other quant is one click too
+  await vi.advanceTimersByTimeAsync(0);
+  expect(calls.find((c) => c.key === 'POST /api/onboarding').body)
+    .toEqual({ model: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0' });
+});
+
+it('says so when there is no GPU to size YuriCore for', async () => {
+  await mount({ ...SETUP, gpu: null });
+  expect($('.model-setup-gpu').textContent).toMatch(/^No NVIDIA GPU found/);
 });

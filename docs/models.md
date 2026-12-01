@@ -5,6 +5,11 @@ provider. **The model id's prefix picks the provider** and swapping provider is 
 Fresh installs set both chat roles to `NONE`, which deliberately makes no connection until the first
 dashboard load or `yurios configure` chooses a model.
 
+The easiest start is **YuriCore**, the model made for YuriOS: the first page, House settings →
+Models and `yurios configure` all offer its two quants in one click, with the one your GPU should
+run marked — see the README's [YuriCore](../README.md#yuricore) section, which also covers running
+it on LM Studio.
+
 The terminal configurator has guided choices for direct GGUF, LM Studio, Ollama, and OpenRouter.
 For local servers it records the endpoint and checks that the named model is available; for
 OpenRouter it asks for the API key without echoing it and verifies the key before saving.
@@ -125,15 +130,28 @@ fetched from `GGUF_REPO`, or else from the id after `lm_studio/`. An id that can
 repository — one with no `owner/`, or LM Studio's own `name@q8_0` form — takes no fallback at all.
 Her calls then fail the way a down server does, and she is back as soon as it answers, instead of
 being parked on a runner that can never find her model.
-`GGUF_N_GPU_LAYERS=-1` uses all layers only when `llama-cpp-python` was installed with CUDA or
-Metal support; its standard wheel is CPU-first.
+**How much goes on the GPU.** `GGUF_N_GPU_LAYERS=auto`, the default, is worked out when the model
+loads, from three real numbers: the file's size, what its header says the context cache and any
+recurrent state cost at your context length, and how much of the card is free right now — so her
+embedder, a voice, or another program already on the card is counted. If it all fits, every layer
+goes on the GPU; if not, as many whole layers as the free memory holds. The one-time preflight then
+proves that choice in a sacrificial process, and steps down (full GPU, then CPU, then without
+Flash Attention, then a shorter context) if it is wrong. The log says what it found:
 
-When selected through `yurios configure`, YuriOS detects CUDA VRAM and writes a direct-GGUF
-profile automatically: 32K context and partial GPU offload on a 16 GB card, smaller contexts and
-offload counts on smaller cards, plus Flash Attention. Those values are a performance starting
-point, not a promise that every model architecture can split a graph that way. The runtime
-preflight keeps the requested profile when it works and substitutes the fastest passing fallback
-when it does not; the `GGUF_*` variables remain available when you need to pin an unusual setup.
+```text
+GGUF fit: 10.1 GiB free of 15.9 GiB on NVIDIA GeForce RTX 5070 Ti; this file needs 7.4 GiB at 32768 tokens → every layer on the GPU
+```
+
+The answer is recorded with the preflight, so later starts load directly. If a recorded answer
+stops loading — the card has less free than when it was measured — it is forgotten, and the next
+start measures and probes again. `-1` forces every layer,
+`0` the CPU, and a number that many layers. Offload needs `llama-cpp-python` built with CUDA or
+Metal; its standard wheel is CPU-only, and `auto` then means the CPU. A model choice made through
+the first page, Settings or `yurios configure` writes `auto`, a 32k context and Flash Attention.
+
+For a YuriCore quant the same arithmetic runs before the download, which is how the first page,
+Settings → Models and `yurios configure` know which quant to recommend for your card (see the
+README's [YuriCore](../README.md#yuricore) section).
 
 ### Context length
 

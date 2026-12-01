@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import weakref
 from typing import Awaitable, Callable
 
 from yurios.app.conversation import drawn
@@ -68,6 +69,13 @@ from .workspace import SkillStore, Workspace
 from .world import WorldModelStore
 
 log = logging.getLogger("mind.loop")
+
+#: Live MindLoops grouped by their shared GPU/model gate (`ParkGate`), so a
+#: conversation on one character yields background local-model calls running
+#: for her neighbours on the same card without leaking across isolated gates.
+_gate_loops: weakref.WeakKeyDictionary[ParkGate, weakref.WeakSet[MindLoop]] = (
+    weakref.WeakKeyDictionary()
+)
 
 #: Why her own thinking stands down, as the trace and the panel read it (§17.4).
 WAITS_FOR_CHAT = "she is mid-conversation — her own thinking waits until it is over"
@@ -267,6 +275,8 @@ class MindLoop:
         self._session: str | None = None       # lazy brain session for her own words
         self._pending_announce: list = []      # timer promises awaiting delivery
         self._turns_in_flight = 0
+        self._user_turns_in_flight = 0
+        self._turn_was_proactive: list[bool] = []
         self._last_turn_end = clock.now()
         self._next_self_talk = clock.now() + self._uniform(
             cfg.idle_talk_min_s, cfg.idle_talk_max_s)
@@ -278,6 +288,7 @@ class MindLoop:
         self._tick_task: asyncio.Task | None = None
         self._model_call: asyncio.Future | None = None
         self._model_yielded = False
+        _gate_loops.setdefault(self.park_gate, weakref.WeakSet()).add(self)
 
     # ------------------------------------------------------------- host seams
 
@@ -364,11 +375,24 @@ class MindLoop:
 
     # ---- notifications from the voice route (same surface the idle machine had)
 
+    def _neighbours(self) -> list[MindLoop]:
+        group = _gate_loops.get(self.park_gate)
+        if not group:
+            return []
+        return [other for other in list(group) if other is not self]
+
     def turn_started(self, proactive: bool = False) -> None:
         self._turns_in_flight += 1              # bookkeeping: always, both kinds
+        self._turn_was_proactive.append(bool(proactive))
         if not proactive:
+            self._user_turns_in_flight += 1
             self.activity.preempt_engaged()     # only a real user turn forces ENGAGED
             self._yield_model()
+            # Every character on this host shares the same local GPU/inference
+            # slot, so a user turn on one yields every neighbour's background
+            # thinking on a local model too (SPEC §17.4).
+            for other in self._neighbours():
+                other._yield_model()
         self.bus.wake.set()
 
     def yields_to_chat(self) -> bool:
@@ -385,8 +409,16 @@ class MindLoop:
                 and stands_down_while_talking(self.cfg))
 
     def chat_has_model(self) -> bool:
-        """You are talking to her: ENGAGED, or a turn on its way."""
-        return self.activity.state == ENGAGED or self._turns_in_flight > 0
+        """You are talking to her: ENGAGED, or a turn on its way (including on
+        a neighbouring character sharing the same local model)."""
+        if self.activity.state == ENGAGED or self._turns_in_flight > 0:
+            return True
+        if stands_down_while_talking(self.cfg):
+            return any(
+                other._user_turns_in_flight > 0
+                for other in self._neighbours()
+            )
+        return False
 
     def _yield_model(self) -> None:
         """A user turn takes back her own call in flight (§17.4)."""
@@ -398,6 +430,11 @@ class MindLoop:
 
     def turn_ended(self) -> None:
         self._turns_in_flight = max(0, self._turns_in_flight - 1)
+        was_proactive = (
+            self._turn_was_proactive.pop() if self._turn_was_proactive else False
+        )
+        if not was_proactive:
+            self._user_turns_in_flight = max(0, self._user_turns_in_flight - 1)
         self._last_turn_end = self.clock.now()
         self.bus.wake.set()
 

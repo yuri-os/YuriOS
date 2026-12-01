@@ -68,7 +68,10 @@ class Config(BaseSettings):
     gguf_quant: str = "Q4_K_M"
     gguf_cache_dir: str = "./models"
     gguf_context_length: int = 0
-    gguf_n_gpu_layers: int = 0
+    # How many layers go on the GPU: `auto` (the default) sizes it at load time
+    # from the file's header and the card's free memory (providers/gguf_fit.py),
+    # `-1` is all of them, `0` is CPU only, any other number is that many.
+    gguf_n_gpu_layers: int | str = "auto"
     gguf_n_threads: int = 0
     # Gemma 4's mixed V-cache dimensions are impractical at a long context
     # without Flash Attention, especially when the model is fully offloaded.

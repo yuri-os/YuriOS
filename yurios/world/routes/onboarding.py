@@ -17,13 +17,16 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from yurios.app.providers.catalog import PROVIDERS, provider_models
+from yurios.app.providers import gguf, gguf_fit
 from yurios.desktop.routes.settings import (ENV_PATH, _as_saved, _config,
                                             _require_local)
 from yurios.models import (NONE, PROVIDER_PREFIXES, PROVIDER_SETTINGS,
-                           RECOMMENDED_MODELS, download_gguf,
+                           download_gguf, gpu_summary, yuricore_choices,
                            gguf_connection_defaults, huggingface_gguf_model,
                            normalize_model, provider_connection, provider_model,
                            save_model_choice, validate_model)
+
+_DEFAULT_DOWNLOAD_GGUF = download_gguf
 
 router = APIRouter()
 
@@ -92,14 +95,24 @@ def _connect(request: Request, payload: dict) -> tuple[str, dict[str, str], Any]
     return normalize_model(model), {}, cfg
 
 
+def _card():
+    return gguf_fit.gpu()
+
+
 @router.get("/api/onboarding")
 async def onboarding(request: Request):
     _require_local(request)
     state = _state(request)
+    configured = request.app.state.rt.model_configured
+    # YuriCore, sized to this machine's card — asked only while the panel is
+    # going to be shown (every page asks this route as it loads), and off the
+    # loop: nvidia-smi is a subprocess.
+    card = await asyncio.to_thread(_card) if not configured else None
     return {
-        "configured": request.app.state.rt.model_configured,
+        "configured": configured,
         "model": request.app.state.rt.cfg.chat_model,
-        "recommendations": RECOMMENDED_MODELS,
+        "gpu": gpu_summary(card) if card else None,
+        "recommendations": yuricore_choices(card) if not configured else [],
         "providers": _providers(_house(request)),
         "download": dict(state),
     }
@@ -150,6 +163,20 @@ async def choose_model(request: Request):
         state.update(state="idle", detail="No language model selected", model=model)
     elif not model.startswith("gguf/"):
         state.update(state="ready", detail=check.detail, model=model)
+    elif download_gguf is _DEFAULT_DOWNLOAD_GGUF:
+        state.update(state="downloading", detail=f"Downloading {model}…", model=model)
+
+        def on_fetch(fetch: gguf.Fetch) -> None:
+            if fetch.state == gguf.READY:
+                state.update(state="ready", detail=fetch.line(), model=model)
+            elif fetch.state == gguf.FAILED:
+                state.update(state="failed", detail=fetch.error or fetch.line(), model=model)
+            else:
+                state.update(state="downloading", detail=fetch.line(), model=model)
+
+        fetch = gguf.ensure_downloaded(model, cfg, listener=on_fetch, warm=False)
+        if fetch is None:
+            state.update(state="ready", detail=f"Ready: {model}", model=model)
     else:
         state.update(state="downloading", detail=f"Downloading {model}…", model=model)
 

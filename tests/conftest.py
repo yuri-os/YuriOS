@@ -64,6 +64,19 @@ def no_lmstudio_neighbours(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_gpu_here(monkeypatch):
+    """`GGUF_N_GPU_LAYERS=auto` (the default) and the YuriCore recommendation
+    ask the machine's card (providers/gguf_fit.gpu: nvidia-smi, then torch) and
+    llama.cpp's build. Offline, there is no card and no offload: a developer's
+    GPU must not decide a test. Tests about the fit pass their own `GPU`, and
+    tests/test_gguf_fit.py exercises `gpu()` itself through a fake nvidia-smi."""
+    from yurios.app.providers import gguf, gguf_fit
+
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: None)
+    monkeypatch.setattr(gguf, "_gpu_offload", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def no_model_servers(monkeypatch):
     """Her connection check (providers/reach.py, SPEC §31.5) asks real servers
     and can start real ones. Offline (SPEC §27), nothing answers and nothing
@@ -461,7 +474,8 @@ class ScriptedUtility:
 
 
 def make_mind(cfg, vault, clock=None, *, chat=None, seed=7,
-              utility=None, tools=None, specs=None, bus=None) -> MindRig:
+              utility=None, tools=None, specs=None, bus=None,
+              park_gate=None) -> MindRig:
     """The real ToolBrain (fake models) + the real MindLoop, on a VirtualClock.
 
     `tools` wires a ToolRunner onto the brain the way `Runtime.start_async`
@@ -501,7 +515,7 @@ def make_mind(cfg, vault, clock=None, *, chat=None, seed=7,
     post = PostRecorder(clock)
     mind = MindLoop(cfg, clock, bus=bus or SignalBus(clock), brain=brain,
                     controller=controller, timers=timers, hub=EventHub(),
-                    speak=speak, post_message=post)
+                    speak=speak, post_message=post, park_gate=park_gate)
     return MindRig(mind, clock, speak, post, timers, controller, chat)
 
 

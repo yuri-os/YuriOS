@@ -114,15 +114,126 @@ cd YuriOS
 ```
 
 Then open `http://localhost:8768`. A fresh install selects no model, so the first page asks which
-one she should use — a GGUF to download, or a model on LM Studio, Ollama, OpenRouter or any
-OpenAI-compatible server, with its address and key — and starts her on it. There is nothing else
-to run. (`yurios configure` asks the same questions in the terminal if you prefer; `yurios restart`
-then loads the choice.)
+one she should use, and starts her on it. The easiest answer is **[YuriCore](#yuricore)**, one
+click there — or connect any GGUF, or a model on LM Studio, Ollama, OpenRouter or any
+OpenAI-compatible server, with its address and key. There is nothing else to run. (`yurios
+configure` asks the same questions in the terminal if you prefer; `yurios restart` then loads the
+choice.)
 
 Or, with nothing but Docker, `docker compose up -d --build` and open the link
 `docker compose logs yurios` prints — see [Installation → Docker](docs/installation.md#docker).
 
 Use `yurios doctor` if something is not working.
+
+## YuriCore
+
+**[YuriCore-9B](https://huggingface.co/Yuri-OS/YuriCore-9B)** is the model made for YuriOS: a
+9B companion roleplay and tool-use model, fine-tuned on YuriOS's own prompts, hands and background
+loops. It runs on your machine — no account, no API key — and it is the simplest way to start.
+
+### Two quants: which one
+
+| File | Download | GPU memory to run wholly on the GPU at 32k context (estimate) | For |
+|---|---|---|---|
+| [`YuriCore-9B-Q8_0.gguf`](https://huggingface.co/Yuri-OS/YuriCore-9B-GGUF) | 9.8 GB | ~10.1 GiB | 12 GB cards and up — near-lossless, her best tool use and honesty |
+| [`YuriCore-9B-Q4_K_M.gguf`](https://huggingface.co/Yuri-OS/YuriCore-9B-GGUF) | 5.8 GB | ~6.9 GiB | 8 GB cards, partial offload, or the CPU |
+
+You don't have to work this out. The first page, `yurios configure` and **House settings →
+Models** all look at your GPU and mark the one it should run, with the reason ("fits wholly on
+your RTX 5070 Ti (16 GB)"). The memory figures come from the files themselves — their size and
+what their headers say the context cache, recurrent state and compute buffer cost — and err a
+little high: measured on an RTX 5070 Ti, Q4_K_M at 32k used 6.6 GiB. The same arithmetic sizes the
+GPU offload when she loads (`GGUF_N_GPU_LAYERS=auto`), against the memory free at that moment.
+
+### One click
+
+- **First run:** the first page offers both quants, the recommended one first. Click it; the
+  download runs with its progress on the page, then she restarts onto it.
+- **Later:** **House settings → Models → YuriCore — one-click setup** puts both her reply model and
+  her utility model on the quant you click, and starts the download at once (progress shows under
+  the model rows). Restart when it finishes.
+- **Terminal:** `yurios configure` lists YuriCore first, the recommended quant as the default; or
+  name it outright:
+
+  ```bash
+  yurios configure --model gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0     # or :Q4_K_M
+  yurios restart
+  ```
+
+All three run it directly through llama.cpp inside YuriOS: nothing else to install.
+
+### On LM Studio instead
+
+If you already run [LM Studio](https://lmstudio.ai), YuriCore works there too, and YuriOS uses it
+like any LM Studio model.
+
+1. **Download it.** In LM Studio's *Discover* tab search `Yuri-OS/YuriCore-9B-GGUF` and download
+   `Q8_0` or `Q4_K_M` (the table above says which). Or from a terminal:
+
+   ```bash
+   lms get https://huggingface.co/Yuri-OS/YuriCore-9B-GGUF --select   # choose the quant
+   lms ls                                                             # the key it was given
+   ```
+
+2. **Start LM Studio's server** — the *Developer* tab, or `lms server start`. There is no need to
+   load the model yourself: YuriOS asks LM Studio to load it, pinned so it isn't unloaded when
+   idle, in her `CONTEXT_LENGTH` window (32768 in the `.env` the installer writes — keep it
+   there: her prompts are typically 7–14k tokens and a long conversation passes 16k). If you have
+   already loaded it yourself, YuriOS uses it in the window you loaded it in rather than reloading
+   it.
+
+3. **Point YuriOS at it.** On the first page choose *LM Studio* and pick YuriCore from the list
+   of models LM Studio has — or **House settings → Models**, provider *LM Studio*, *browse* — or
+   name the key `lms ls` showed:
+
+   ```bash
+   yurios configure --provider lmstudio --model <key from lms ls>
+   yurios restart
+   ```
+
+   Use LM Studio's key, not a custom name given with `lms load --identifier`: the key is what
+   YuriOS looks the model up by to load and pin it.
+
+   Setting `GGUF_REPO=Yuri-OS/YuriCore-9B-GGUF` as well lets her keep running through llama.cpp
+   while LM Studio is closed. That downloads a second copy, into YuriOS's own `models/` folder,
+   the first time LM Studio is found down (the `GGUF_QUANT` file — `Q4_K_M` unless you change it).
+
+### How it was made
+
+YuriCore started from [`petruhonk/Qwen3.8-9B-Distill-uncensored-heretic`](https://huggingface.co/petruhonk/Qwen3.8-9B-Distill-uncensored-heretic),
+a Qwen3.5-9B hybrid (Gated-DeltaNet layers with full attention every fourth layer, so its context
+cache is small) with a `<think>` chat template. It went through six rounds of training, each one
+aimed at what the last did wrong when it ran inside YuriOS.
+
+- **Roleplay first.** Round one was pure role-play, from [CoSER](https://huggingface.co/datasets/Neph0s/CoSER)'s
+  771 novels cleaned into chat turns so it can play any SillyTavern card. Live in YuriOS it then
+  called a tool once in twelve tries and narrated actions instead ("*She renders the selfie…*").
+- **Then her hands and her inner life.** Later rounds added teacher-distilled episodes built from
+  YuriOS itself: real prompt shapes for chat, goal work, DREAM, research and the utility loop;
+  scenario specs (timers, reminders, long notes, picture requests, date and time questions) run
+  through a simulator that answers tool calls the way YuriOS's tools do; and open
+  function-calling and abstention data (ToolACE, When2Call, Hermes-style tasks), plus filtered PIPPA
+  and character archetypes for range. The teacher writes the reasoning that leads to each reply.
+- **Honesty filters.** Every row passes through YuriOS's own parsers, and automated checks
+  reject a reply that claims an action it didn't take — "cancelled", "there you go" with no
+  picture, a search result nobody searched for — as well as wrong clock times and day counts,
+  leaked instructions, and reasoning that is boilerplate or clipped. Evaluation prompts are kept out of training.
+- **Training.** BF16 rsLoRA (`r=32`, `alpha=32`) on every attention, Gated-DeltaNet and MLP
+  projection, one epoch at a 16,384-token context, loss on the final turn only (its `<think>` and
+  the reply), on a rented GPU. Merged into BF16, then converted and quantized with llama.cpp.
+
+On YuriOS's own benchmark suites ([details](https://huggingface.co/Yuri-OS/YuriCore-9B#internal-evaluation-summary)):
+
+| Suite | Q8_0 | Q4_K_M |
+|---|---|---|
+| Held-out blind tool suite (21 cases) | 95% | 90% |
+| Result-bearing outcomes — does she report what really happened (68) | 84% | 74% |
+| Background loops (45) | 93% | 87% |
+
+YuriCore thinks before it answers: with `CHAT_THINKING=true` (the default) its reasoning stays
+private and only the reply reaches the room. Its fused tensors need a recent llama.cpp —
+llama-cpp-python 0.3.37 or newer; YuriOS pins 0.3.38. An older build refuses the file, and the log
+says the installed llama-cpp-python is likely too old.
 
 ## Settings
 

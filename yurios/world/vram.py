@@ -108,10 +108,10 @@ _DEFAULT_FLOOR_GIB = DiffusersBackend.RESIDENT_FREE_GIB
 _WAIT_STEP_S = 0.5
 _WAIT_BUDGET_S = 25.0     # LM Studio unloads are fast; don't stall a selfie
 # Room a parked brain needs to come back to, beside a warm render pipeline.
-# A 7–8B Q4 with a long context is ~5.5 GiB on the card; this is that plus a
-# little, because being wrong low here strands the card and being wrong high
-# only costs one pipeline reload.
-_BRAIN_HEADROOM_GIB = 6.0
+# YuriCore-9B Q4_K_M at 32k context needs ~7.0 GiB on the card; this is that
+# plus a small margin, because being wrong low here strands the card and being
+# wrong high only costs one pipeline reload.
+_BRAIN_HEADROOM_GIB = 7.5
 # How many quiet polls mean an unload has really finished. One is not enough:
 # llama.cpp hands VRAM back in stages, and a single flat reading mid-release
 # used to end the wait with the card still full.

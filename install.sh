@@ -81,7 +81,8 @@ With no options this installs YuriOS's body, local memory, MCP tools, and real
 voice — faster-whisper ears, the kokoro voice, silero turn-taking — plus the
 local Diffusers camera runtime. It starts as a background daemon with no LLM or
 camera selected; open http://localhost:8768 and the first page asks for her
-model (or run `yurios configure`). A
+model — YuriCore, the model made for YuriOS, is one click there, with the quant
+this machine's GPU should run marked (or run `yurios configure`). A
 detected working NVIDIA driver preselects CUDA; otherwise the CPU-only torch
 wheel is used. Nothing needs a cloud key.
 
@@ -995,9 +996,19 @@ YuriOS is running as a background daemon. Open it in your browser:
   http://localhost:8768
 
 A fresh install selects no language model, so the first page asks which one
-she should use — a GGUF to download, or LM Studio, Ollama, OpenRouter or any
-OpenAI-compatible server — and starts her on it. Nothing more to run here.
-(`yurios configure` asks the same in the terminal, if you would rather.)
+she should use, and starts her on it. Nothing more to run here. (`yurios
+configure` asks the same in the terminal, if you would rather.)
+
+EOF
+# The easiest start, sized to this machine: both YuriCore quants, the one its
+# GPU should run first (models.describe_yuricore — the same answer the first
+# page and Settings give). Advisory, so a failure here never fails the install.
+"$PYTHON" -c "from yurios.models import describe_yuricore; print(describe_yuricore())" \
+    2>/dev/null || true
+cat <<'EOF'
+
+Or connect any other model there: a Hugging Face GGUF, LM Studio, Ollama,
+OpenRouter or an OpenAI-compatible server.
 
 Managing the daemon:
   yurios status
@@ -1006,9 +1017,9 @@ Managing the daemon:
   yurios restart               # reload settings saved in .env
   yurios start --foreground    # keep logs in this terminal
 
-A gguf/ model downloads its matching Q4_K_M GGUF once, before it is used. The
-default sentence-transformer embedder also downloads its small local model on
-first startup.
+A gguf/ model downloads its GGUF once, before it is used, and sizes its GPU
+offload to the card when it loads. The default sentence-transformer embedder
+also downloads its small local model on first startup.
 EOF
 
 if [ "$INSTALL_VOICE" = true ]; then

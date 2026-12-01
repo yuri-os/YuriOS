@@ -34,6 +34,7 @@ import {
   pendingRestart, shown,
 } from "./model.js";
 import { api, el, icon } from "./ui.js";
+import { yuricoreSection } from "./yuricore.js";
 
 const S = window.YuriOSSettings;
 const $ = (selector) => document.querySelector(selector);
@@ -118,6 +119,8 @@ function pagePanel(page, form) {
       icon(sub.icon), el("span", {}, el("strong", { textContent: sub.title }),
         el("small", { textContent: sub.note })), icon("next")));
   }
+  // YuriCore first on the Models page: the one-click way to the model made for her
+  if (page.id === "models") panel.append(yuricoreSection(ctx));
   for (const section of page.sections) panel.append(sectionPanel(section, form));
   return panel;
 }
@@ -355,6 +358,20 @@ const ctx = {
   needsRestart(what) {
     state.restartSaid = `${what} — restart YuriOS to apply`;
     refreshDirty();
+  },
+  /** House edits not yet saved — a save made outside the form redraws the
+   *  page from the server, which would throw them away. */
+  unsaved() {
+    return houseDirty().length;
+  },
+  /** A save made outside the form (the YuriCore card): redraw every row from
+   *  the server, then keep the restart promise if the server made one. */
+  async saved(what, { restart = true } = {}) {
+    const scroll = window.scrollY;
+    draw(await load());
+    window.scrollTo({ top: scroll });
+    if (restart) ctx.needsRestart(what);
+    else say(what, "ok");
   },
 };
 

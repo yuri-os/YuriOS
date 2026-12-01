@@ -62,9 +62,9 @@ class HeldUtility(ScriptedUtility):
         return await super().complete(messages, **params)
 
 
-def rig_for(cfg, vault, *, model=LOCAL, utility, **extra):
+def rig_for(cfg, vault, *, model=LOCAL, utility, park_gate=None, **extra):
     cfg = cfg.model_copy(update={"utility_model": model, **extra})
-    return make_mind(cfg, vault, utility=utility)
+    return make_mind(cfg, vault, utility=utility, park_gate=park_gate)
 
 
 def quiet(rig, *, state=IDLE):
@@ -117,6 +117,33 @@ async def test_her_reply_gets_the_inference_slot_at_once(cfg, seeded_vault):
     rig.mind.turn_started()
     assert await asyncio.wait_for(answering, 5) == "her reply"
     await tick
+
+
+async def test_neighbour_character_turn_yields_local_background_thinking(
+        cfg, seeded_vault, tmp_path):
+    """On a multi-character host sharing one local card, talking to character B
+    yields character A's background thinking too (SPEC §17.4)."""
+    import shutil
+    from yurios.world.vram import shared_gate
+
+    vault_b = tmp_path / "vault_b"
+    shutil.copytree(seeded_vault, vault_b)
+    gate = shared_gate()
+    utility_a = HeldUtility(muse=(THOUGHT,))
+    rig_a = rig_for(cfg, seeded_vault, utility=utility_a, park_gate=gate)
+    rig_b = rig_for(cfg, vault_b, utility=ScriptedUtility(), park_gate=gate)
+    quiet(rig_a)
+    tick = await start_tick(rig_a, utility_a)
+
+    rig_b.mind.turn_started()
+    try:
+        trace = await asyncio.wait_for(tick, 5)
+        assert utility_a.cancelled == 1
+        assert trace["acted"] == {"what": "muse", "result": f"yielded: {WAITS_FOR_CHAT}"}
+        assert rig_a.mind.chat_has_model() is True
+    finally:
+        rig_b.mind.turn_ended()
+    assert rig_a.mind.chat_has_model() is False
 
 
 async def test_a_step_stops_at_its_next_call_once_you_are_talking(

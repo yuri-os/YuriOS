@@ -115,7 +115,7 @@ The mirror of her camera: whether **you** can show **her** something. See
 | `GGUF_QUANT` | `Q4_K_M` | the quant a `gguf/` id without `:quant` fetches — the matching filename suffix |
 | `GGUF_CACHE_DIR` | `./models` | Hugging Face cache directory for direct GGUF files |
 | `GGUF_CONTEXT_LENGTH` | `0` | inherit `CONTEXT_LENGTH`; llama.cpp otherwise uses 8192 |
-| `GGUF_N_GPU_LAYERS` | `0` | CPU-first; `-1` uses all layers with a CUDA or Metal build |
+| `GGUF_N_GPU_LAYERS` | `auto` | sized when the model loads, from the file's header and the card's free memory, then proven by the preflight; `-1` all layers, `0` CPU only, or a number |
 | `GGUF_N_THREADS` | `0` | let llama.cpp choose automatically |
 | `GGUF_FLASH_ATTN` | `true` | efficient KV cache; required for Gemma 4 at a long context |
 
@@ -323,7 +323,7 @@ reliably goes wrong when you point her at an instance you already run.
 | `SELFIE_LOCAL_CPU_OFFLOAD` | `false` | ~2× slower, much less VRAM |
 | `SELFIE_KREA2_STEPS` / `_CFG` | `0` / `-1` | `0`/`-1` = read it off the checkpoint |
 | `SELFIE_LLM_PARK` | `true` | lend the LLM's VRAM to a local render |
-| `SELFIE_WARM_HEADROOM_GIB` | `6.0` | VRAM her brain needs beside a warm render pipeline; below it the pipeline is dropped after each render |
+| `SELFIE_WARM_HEADROOM_GIB` | `7.5` | VRAM her brain needs beside a warm render pipeline; below it the pipeline is dropped after each render |
 | `SELFIE_UNLOAD_AFTER_S` | `3600` | idle timeout for a warm local pipeline; 0 = drop after every render, negative = keep it loaded |
 
 See [Selfies](selfies.md).

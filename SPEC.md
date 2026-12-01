@@ -482,6 +482,11 @@ the model to read. An `openai_compatible/` route sends the `reasoning_effort: "n
 likewise **MUST NOT** append the token, since what model a gateway serves is unknown. The utility path **MUST** strip a leading `<think>…</think>` before
 parsing its JSON, and **MUST** budget enough tokens (`UTILITY_MAX_TOKENS`) that a reasoning
 pass does not truncate the answer to an empty string and silently lose the fact.
+A template that opens the `<think>` block in the generation prompt (Qwen3.5's, so YuriCore's) leaves
+the completion with only the closing tag; the direct GGUF route **MUST** give the block its opening
+tag back — before the first chunk of a thinking reply, and on a utility answer that closed one — so
+every reader downstream sees the whole block, as an inline server sends it. On 1 Dec 2026, with
+`CHAT_THINKING=true`, YuriCore's reasoning went out as her reply.
 When reply reasoning is enabled, `CHAT_REASONING_EFFORT` **MAY** request a provider effort
 (`low`, `medium`, or `high`); an empty value leaves the provider default intact. The effort
 **MUST** ride in the raw request body, and `CHAT_THINKING=false` **MUST** override it.
@@ -545,6 +550,20 @@ hub's file listing of whatever repository is typed (`GET /api/models/gguf`) — 
 each offered quant naming exactly one file. On 30 Nov 2026 the picker had no GGUF entry: a GGUF
 chosen as Custom was saved without its `gguf/` prefix, LiteLLM routed it to OpenRouter, and every
 turn and tick failed on "not a valid model ID", with the quant a text box in a folded section.
+
+**A GGUF's GPU offload is sized from the file.** `GGUF_N_GPU_LAYERS=auto` — the default, and
+what every model choice writes — **MUST** be worked out at the preflight from the file's size, its
+header (attending layers × KV heads × head size for the context cache, recurrent state, vocabulary
+for the compute buffer, and the token embeddings llama.cpp keeps in host memory) and the card's
+free memory then (`providers/gguf_fit.py`): every layer when the whole need fits, otherwise as many
+whole layers as the free memory holds, 0 with no offload-capable build. The preflight proves it and
+steps down as for any request; the log **MUST** say what was free, what the file needs and the
+answer. A table of card sizes **MUST NOT** stand in for it: the one this replaced (16 GB → 20
+layers, written for a 14B) put 13 of YuriCore's 32 layers on the CPU of a 16 GB card it fits on
+whole. A number or `-1`/`0` still pins the offload. The preflight's answer is recorded as for any
+request, so a later start loads it directly; a recorded answer that then fails to load (a card
+with less free than when it was measured) **MUST** be forgotten, so the next start probes again
+rather than failing the same way at every start.
 
 **A GGUF is fetched where someone can watch.** A `gguf/` model that is not on disk **MUST** be
 downloaded in the background — started when a character boots on it, and when it is saved in the
@@ -1945,6 +1964,18 @@ what is saved but waiting for a restart.
   activate" with nothing to press is the step this replaces. The choice is not hot-applied:
   a model chosen from `NONE` also has a mind to start, and the boot is the one path that builds a
   configured character end to end.
+
+  **YuriCore is the first offer.** YuriCore-9B (`Yuri-OS/YuriCore-9B-GGUF`), fine-tuned on
+  YuriOS's own prompts and loops, **MUST** be the recommended choice on the first-run panel, first
+  in `yurios configure`'s menu (and its default), and a one-click card at the top of House settings
+  → Models (`GET`/`POST /api/models/yuricore`) that sets both `CHAT_MODEL` and `UTILITY_MODEL`
+  and starts the download at once (§2.4); `install.sh` **SHOULD** name it, sized to the machine.
+  Both published quants (`Q8_0`, `Q4_K_M`) **MUST** be offered, the recommended one first and
+  marked, with the reason in words. All of these take the one answer `models.yuricore_choices`
+  gives: `Q8_0` when its whole-GPU need at a 32k context — the file less its host-resident
+  embeddings, plus context cache, recurrent state, compute buffer and CUDA context, from each
+  file's real size and header (`gguf_fit.need`) — fits the card with 1 GiB left for the rest of
+  the house; otherwise `Q4_K_M`. A choice made this way writes `GGUF_N_GPU_LAYERS=auto` (§2.4).
 - §11.5.7 **Variants.** A version often carries its weights more than once — fp16 and fp32, full and
   pruned, a Krea 2 INT4 beside its INT8. A card lists every weights file of its version, each judged
   as §11.5.2 judges the card, and **recommends** one: the best status, then the precision its

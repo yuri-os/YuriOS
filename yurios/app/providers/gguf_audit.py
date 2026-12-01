@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import re
 import struct
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
@@ -271,3 +272,162 @@ def template_red_flags(template: str) -> list[str]:
     """What, of the things a chat format never needs, this template contains."""
     text = _JINJA_COMMENT.sub("", template)
     return [label for label, pattern in _TEMPLATE_RED_FLAGS if pattern.search(text)]
+
+
+# ---- shape: what loading it costs (SPEC §2.4) ----------------------------------
+#
+# The same header says how much memory the model wants beyond its weights, and
+# that is what sizing a GPU offload needs. The old answer was a table of card
+# sizes — 16 GB → 20 layers — written for a 14B and applied to everything, so a
+# 5.8 GB YuriCore ran 13 of its 32 layers on the CPU of a 16 GB card. Measured
+# on that card (llama.cpp's own buffer lines, Q4_K_M at 32k): KV 1024 MiB, the
+# recurrent state 50 MiB, compute 549 MiB — each of which this reproduces from
+# the header alone.
+
+@dataclass(frozen=True)
+class Shape:
+    """What a GGUF costs to run, read from its header."""
+    layers: int                  # blocks that run (a next-token-prediction head excluded)
+    kv_bytes_per_token: int      # f16 K and V across the layers that attend
+    state_bytes: int             # recurrent layers' fixed state, all of them
+    vocab: int
+    host_bytes: int = 0          # weights llama.cpp keeps in host memory (token embeddings)
+
+    def kv_bytes(self, context_length: int) -> int:
+        return self.kv_bytes_per_token * context_length
+
+
+_SHAPE_KEYS = ("block_count", "nextn_predict_layers", "embedding_length",
+               "attention.head_count", "attention.head_count_kv",
+               "attention.key_length", "attention.value_length",
+               "attention.recurrent_layers", "full_attention_interval",
+               "ssm.inner_size", "ssm.state_size", "ssm.conv_kernel", "ssm.group_count")
+
+
+def read_shape(path: Path) -> Shape | None:
+    """`shape_of` a file on disk."""
+    size = path.stat().st_size
+    with path.open("rb", buffering=1 << 20) as file:
+        return shape_of(file, size)
+
+
+def shape_of(file: BinaryIO, size: int) -> Shape | None:
+    """The model's shape from a GGUF header — None when the header does not
+    say enough (a missing block count, a file that is not GGUF). Works on any
+    seekable file, so a remote one opened by range requests reads only its
+    metadata: a few megabytes, never the weights."""
+    reader = _Reader(file, size)
+    try:
+        if size < 4 or reader.take(4) != b"GGUF":
+            return None
+        if int(reader.scalar("I")) not in _LOADABLE_VERSIONS:
+            return None
+        n_tensors = reader.count()
+        n_kv = reader.count()
+        arch = ""
+        found: dict[str, object] = {}
+        vocab = 0
+        for _ in range(n_kv):
+            key = reader.string()
+            kind = int(reader.scalar("I"))
+            if key == "general.architecture" and kind == _STRING:
+                arch = reader.string()
+            elif key == "tokenizer.ggml.tokens" and kind == _ARRAY:
+                inner = int(reader.scalar("I"))
+                vocab = reader.count()
+                if inner == _STRING:
+                    reader.skip_strings(vocab)
+                else:
+                    for _ in range(vocab):
+                        reader.skip_value(inner)
+            elif arch and key.startswith(arch + ".") and key[len(arch) + 1:] in _SHAPE_KEYS:
+                found[key[len(arch) + 1:]] = _read_value(reader, kind)
+            else:
+                reader.skip_value(kind)
+        # The token embeddings stay in host memory whatever the offload (a
+        # lookup, not a matmul) — unless they double as the output projection,
+        # which goes on the card with the last layer.
+        tensors: dict[str, int] = {}
+        for _ in range(n_tensors):
+            name = reader.string()
+            dims = int(reader.scalar("I"))
+            if dims > 8:
+                raise _Malformed(f"a tensor claims {dims} dimensions")
+            elements = 1
+            for _ in range(dims):
+                elements *= int(reader.scalar("Q"))
+            kind = int(reader.scalar("I"))
+            reader.skip(8)                                # offset
+            if name in ("token_embd.weight", "output.weight") and kind in _TYPE_SIZES:
+                per_block, block_bytes = _TYPE_SIZES[kind]
+                tensors[name] = elements // per_block * block_bytes
+    except (_Malformed, struct.error):
+        return None
+    shape = _shape(found, vocab)
+    if shape is None or "output.weight" not in tensors:
+        return shape
+    return Shape(shape.layers, shape.kv_bytes_per_token, shape.state_bytes, shape.vocab,
+                 host_bytes=tensors.get("token_embd.weight", 0))
+
+
+def _read_value(reader: _Reader, kind: int) -> object:
+    if kind in _SCALARS:
+        return reader.scalar(_SCALARS[kind])
+    if kind == _ARRAY:
+        inner = int(reader.scalar("I"))
+        n = reader.count()
+        if inner in _SCALARS:
+            return [reader.scalar(_SCALARS[inner]) for _ in range(n)]
+        for _ in range(n):
+            reader.skip_value(inner)
+        return None
+    reader.skip_value(kind)
+    return None
+
+
+def _per_layer(value: object, layers: int) -> list[int]:
+    if isinstance(value, list):
+        return [int(v) for v in value[:layers]] + [0] * (layers - len(value))
+    return [int(value) if isinstance(value, (int, float)) else 0] * layers
+
+
+def _int(found: dict[str, object], key: str, default: int = 0) -> int:
+    value = found.get(key)
+    return int(value) if isinstance(value, (int, float)) and value else default
+
+
+def _shape(found: dict[str, object], vocab: int) -> Shape | None:
+    blocks = _int(found, "block_count", 0)
+    if blocks <= 0:
+        return None
+    layers = max(1, blocks - _int(found, "nextn_predict_layers"))
+    heads = _per_layer(found.get("attention.head_count"), layers)
+    kv_heads = _per_layer(found.get("attention.head_count_kv") or found.get("attention.head_count"),
+                          layers)
+    width = _int(found, "embedding_length", 0)
+    recurrent = found.get("attention.recurrent_layers")
+    interval = _int(found, "full_attention_interval", 0)
+    if isinstance(recurrent, list):
+        attends = [not bool(r) for r in recurrent[:layers]]
+    elif interval > 0:
+        attends = [(i + 1) % interval == 0 for i in range(layers)]
+    elif "ssm.state_size" in found and not found.get("attention.head_count"):
+        attends = [False] * layers                        # a pure state-space model
+    else:
+        attends = [True] * layers
+    kv = 0
+    for i in range(layers):
+        if not attends[i] or not kv_heads[i]:
+            continue
+        head = width // heads[i] if heads[i] else 0
+        k = _int(found, "attention.key_length", head)
+        v = _int(found, "attention.value_length", head)
+        kv += kv_heads[i] * (k + v) * 2                   # f16
+    recurrent_layers = layers - sum(attends)
+    inner = _int(found, "ssm.inner_size", 0)
+    state = _int(found, "ssm.state_size", 0)
+    conv = _int(found, "ssm.conv_kernel", 0)
+    groups = _int(found, "ssm.group_count", 0)
+    per_state = 4 * (inner * state + max(conv - 1, 0) * (inner + 2 * groups * state))
+    return Shape(layers=layers, kv_bytes_per_token=kv,
+                 state_bytes=recurrent_layers * per_state, vocab=vocab)

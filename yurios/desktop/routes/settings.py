@@ -344,6 +344,59 @@ async def gguf_download_start(request: Request):
         "model": model, "state": "downloaded", "detail": "downloaded"}
 
 
+@router.get("/api/models/yuricore")
+async def yuricore_offer(request: Request):
+    """YuriCore's two quants for this machine (SPEC §11.3.4): which one its card
+    should run, whether each is on disk yet, and which one she is on now —
+    the Models page's one-click card."""
+    _require_local(request)
+    from yurios.app.providers import gguf, gguf_fit
+    from yurios.models import gpu_summary, yuricore_choices
+
+    cfg = _config(request)
+    card = await asyncio.to_thread(gguf_fit.gpu)
+    choices = yuricore_choices(card)
+    for choice in choices:
+        choice["downloaded"] = await asyncio.to_thread(gguf.downloaded, choice["id"], cfg)
+    saved = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    return {"gpu": gpu_summary(card), "choices": choices,
+            "chat_model": saved.get("CHAT_MODEL") or cfg.chat_model,
+            "utility_model": saved.get("UTILITY_MODEL") or cfg.utility_model}
+
+
+@router.post("/api/models/yuricore")
+async def yuricore_choose(request: Request):
+    """Put her on YuriCore in one step (`{"quant": "Q8_0"}`): both models, the
+    GGUF profile any model choice writes (offload `auto`), saved through the
+    same path as the settings form — and the download started now, so the
+    restart that switches her over doesn't begin with gigabytes of silence."""
+    _require_local(request)
+    from yurios.models import YURICORE_QUANTS, gguf_connection_defaults, yuricore_model
+
+    quant = str((await request.json() or {}).get("quant") or "")
+    if quant not in {q.quant for q in YURICORE_QUANTS}:
+        raise HTTPException(400, f"YuriCore comes as {', '.join(q.quant for q in YURICORE_QUANTS)}")
+    model = yuricore_model(quant)
+    payload = {"CHAT_MODEL": model, "UTILITY_MODEL": model, **gguf_connection_defaults()}
+    cfg = _config(request)
+    # Only what differs from the saved file is written: `apply` reports every
+    # key it is handed, and a second click must not ask for a restart.
+    saved = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    changes = {k: v for k, v in payload.items() if saved.get(k) != v}
+    written: list[str] = []
+    if changes:
+        try:
+            written, _ignored = envfile.apply(cfg, changes, path=ENV_PATH,
+                                              key_cfg=_key_config(request, cfg))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # The download is wanted whether or not the .env changed: a click on the
+    # quant already chosen is how a failed or interrupted download starts again.
+    downloads = _start_gguf_downloads(cfg, payload, ["CHAT_MODEL", "UTILITY_MODEL"])
+    return {"ok": True, "model": model, "written": written,
+            "restart_required": bool(written), "downloads": downloads}
+
+
 @router.get("/api/models/gguf/downloads")
 async def gguf_downloads(request: Request):
     """Every GGUF fetch this process is running — the switchboard's banner."""

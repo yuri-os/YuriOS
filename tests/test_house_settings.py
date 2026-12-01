@@ -485,3 +485,92 @@ def test_a_gguf_nobody_is_fetching_says_whether_it_is_on_disk(board, monkeypatch
     assert ask("gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M") == "downloaded"
     assert ask("gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0") == "missing"
     assert board.client.get("/api/models/gguf/downloads").json() == {"downloads": []}
+
+
+# --- YuriCore in one click (SPEC §11.3.4) ------------------------------------------
+
+def _yuricore_fetches(monkeypatch):
+    """`ensure_downloaded` recorded, never run: one fake fetch per model."""
+    from yurios.app.providers import gguf
+
+    started: list[str] = []
+
+    class Fetch:
+        def __init__(self, model):
+            self.model = model
+
+        def snapshot(self):
+            return {"model": self.model, "state": "downloading", "detail": "downloading"}
+
+    monkeypatch.setattr(gguf, "ensure_downloaded",
+                        lambda model, cfg, *, warm=True, listener=None:
+                        started.append(model) or Fetch(model))
+    return started
+
+
+def test_the_yuricore_card_offers_the_quant_this_gpu_holds(board, monkeypatch):
+    from yurios.app.providers import gguf, gguf_fit
+
+    card = gguf_fit.GPU("RTX 4060", 8188 << 20, 7000 << 20)
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: card)
+    monkeypatch.setattr(gguf, "downloaded", lambda model, cfg: model.endswith(":Q8_0"))
+
+    offer = board.client.get("/api/models/yuricore").json()
+
+    assert offer["gpu"] == {"name": "RTX 4060", "total_gb": 8.0}
+    assert [(c["quant"], c["recommended"], c["downloaded"]) for c in offer["choices"]] == [
+        ("Q4_K_M", True, False), ("Q8_0", False, True)]
+    assert offer["choices"][0]["hardware"] == "fits wholly on your RTX 4060 (8 GB)"
+    assert offer["chat_model"] == "old"            # what the .env holds, not the boot
+
+
+def test_one_click_puts_both_models_on_yuricore_and_starts_the_download(board, monkeypatch):
+    started = _yuricore_fetches(monkeypatch)
+    model = "gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0"
+
+    saved = board.client.post("/api/models/yuricore", json={"quant": "Q8_0"}).json()
+
+    env = board.env.read_text(encoding="utf-8")
+    for line in (f"CHAT_MODEL={model}", f"UTILITY_MODEL={model}", "GGUF_CONTEXT_LENGTH=32768",
+                 "GGUF_N_GPU_LAYERS=auto", "GGUF_FLASH_ATTN=true"):
+        assert line in env.splitlines()
+    assert saved["ok"] and saved["restart_required"] and saved["model"] == model
+    assert started == [model, model]               # asked for both roles, fetched once
+    assert [d["model"] for d in saved["downloads"]] == [model]
+    # and the card now reads it as the model in use
+    assert board.client.get("/api/models/yuricore").json()["chat_model"] == model
+
+
+def test_a_second_click_writes_nothing_and_still_reports_the_download(board, monkeypatch):
+    """A download that failed, or a page reopened mid-way: the same click must
+    start it again even though the .env already says YuriCore."""
+    started = _yuricore_fetches(monkeypatch)
+    board.client.post("/api/models/yuricore", json={"quant": "Q4_K_M"})
+    before = board.env.read_text(encoding="utf-8")
+
+    again = board.client.post("/api/models/yuricore", json={"quant": "Q4_K_M"}).json()
+
+    assert again["written"] == [] and not again["restart_required"]
+    assert board.env.read_text(encoding="utf-8") == before
+    assert len(started) == 4 and [d["model"] for d in again["downloads"]] == [
+        "gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M"]
+
+
+@pytest.mark.parametrize("body", [{"quant": "Q2_K"}, {"quant": ""}, {}])
+def test_a_quant_yuricore_was_not_published_in_is_refused_untouched(board, monkeypatch, body):
+    started = _yuricore_fetches(monkeypatch)
+
+    answer = board.client.post("/api/models/yuricore", json=body)
+
+    assert answer.status_code == 400 and "Q8_0, Q4_K_M" in answer.json()["detail"]
+    assert board.env.read_text(encoding="utf-8") == "CHAT_MODEL=old\n" and not started
+
+
+def test_the_settings_form_shows_auto_offload_as_text_not_a_number(board):
+    """`auto` must survive the form: a number input would show it blank and
+    save a blank back over it."""
+    board.client.post("/api/settings", json={"GGUF_N_GPU_LAYERS": "auto"})
+    fields = {f["key"]: f for g in board.client.get("/api/settings").json()["groups"]
+              for f in g["fields"]}
+    assert fields["GGUF_N_GPU_LAYERS"]["type"] == "text"
+    assert "GGUF_N_GPU_LAYERS=auto" in board.env.read_text(encoding="utf-8")

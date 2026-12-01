@@ -5,8 +5,9 @@ import httpx
 import pytest
 
 from yurios.app.main import UnconfiguredChatModel, build_chat_model
+from yurios.app.providers.gguf_fit import GPU
 from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, ModelCheck,
-                            RECOMMENDED_MODELS, gguf_connection_defaults,
+                            gguf_connection_defaults, yuricore_choices,
                             provider_connection, provider_model,
                             save_model_choice, validate_model)
 from yurios.world.config import Config
@@ -16,7 +17,7 @@ def test_defaults_have_no_language_model_connection():
     cfg = Config(_env_file=None)
 
     assert cfg.chat_model == cfg.utility_model == NONE
-    assert DEFAULT_HUGGINGFACE_MODEL == "HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive"
+    assert DEFAULT_HUGGINGFACE_MODEL == "Yuri-OS/YuriCore-9B-GGUF"
     assert cfg.embed_backend == "sentence_tf"
     assert cfg.selfie_backend == "off"
     assert isinstance(build_chat_model(cfg), UnconfiguredChatModel)
@@ -55,7 +56,7 @@ def test_saving_replaces_the_live_line_not_a_commented_example_above_it(tmp_path
 
 def test_gguf_recommendation_is_valid_without_contacting_a_remote_server():
     cfg = Config(_env_file=None)
-    model = RECOMMENDED_MODELS[0]["id"]
+    model = yuricore_choices(None)[0]["id"]
 
     check = validate_model(cfg, model)
 
@@ -63,12 +64,13 @@ def test_gguf_recommendation_is_valid_without_contacting_a_remote_server():
     assert check.ok and "download" in check.detail.lower()
 
 
-def test_gguf_connection_defaults_choose_a_16_gb_profile():
-    profile = gguf_connection_defaults(gpu_memory_bytes=16 * 1024 ** 3)
-
-    assert profile == {
+def test_a_model_choice_leaves_the_offload_to_the_file():
+    """The table this replaced (16 GB → 20 layers, written for a 14B) put 13
+    of YuriCore's 32 layers on the CPU of a 16 GB card it fits on whole. A
+    choice now writes `auto`, sized at load from the file (gguf_fit.py)."""
+    assert gguf_connection_defaults() == {
         "GGUF_CONTEXT_LENGTH": "32768",
-        "GGUF_N_GPU_LAYERS": "20",
+        "GGUF_N_GPU_LAYERS": "auto",
         "GGUF_FLASH_ATTN": "true",
     }
 
@@ -240,9 +242,13 @@ def test_first_run_endpoint_exposes_recommendation_and_saves_none(cfg, tmp_path,
     from yurios.desktop.voice.backends.fakes import FakeBrain
     from yurios.world.main import create_app
 
+    from yurios.world.routes import onboarding
+
     env = tmp_path / ".env"
     env.write_text("EMBED_BACKEND=sentence_tf\n", encoding="utf-8")
     _scratch_env(monkeypatch, env)
+    card = GPU("RTX 5070 Ti", 16303 << 20, 15000 << 20)
+    monkeypatch.setattr(onboarding, "_card", lambda: card)
     app = create_app(cfg, brain=FakeBrain())
     # The injected test brain is operational, but this endpoint test represents
     # the normal fresh server, which has no configured model.
@@ -254,7 +260,10 @@ def test_first_run_endpoint_exposes_recommendation_and_saves_none(cfg, tmp_path,
         saved = client.post("/api/onboarding", json={"model": "NONE"}).json()
 
     assert not shown["configured"]
-    assert shown["recommendations"] == list(RECOMMENDED_MODELS)
+    # YuriCore, sized to the card: both quants, Q8_0 first on a 16 GB card
+    assert shown["recommendations"] == yuricore_choices(card)
+    assert [r["quant"] for r in shown["recommendations"]] == ["Q8_0", "Q4_K_M"]
+    assert shown["gpu"] == {"name": "RTX 5070 Ti", "total_gb": 15.9}
     assert saved["ok"] and saved["restart_required"]
     assert "CHAT_MODEL=NONE" in env.read_text(encoding="utf-8")
 
@@ -510,14 +519,17 @@ def test_interactive_configure_selects_the_chat_model_then_selfie_route(tmp_path
     assert "SELFIE_MODEL=bytedance-seed/seedream-4.5" in saved
 
 
-def test_configure_huggingface_default_downloads_the_suggested_gguf(tmp_path, monkeypatch):
+def test_configure_default_is_the_recommended_yuricore(tmp_path, monkeypatch, capsys):
+    """Enter at the menu takes YuriCore, in the quant the card should run."""
     from argparse import Namespace
 
-    from yurios import cli
+    from yurios import cli, models
 
     monkeypatch.setattr(cli, "_root", lambda: tmp_path)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt: "" if "Selection" in prompt else "")
+    monkeypatch.setattr(cli, "yuricore_choices",
+                        lambda: models.yuricore_choices(GPU("RTX 4060", 8188 << 20, 0)))
     monkeypatch.setattr(cli, "gguf_connection_defaults", lambda: {
         "GGUF_CONTEXT_LENGTH": "32768", "GGUF_N_GPU_LAYERS": "20",
         "GGUF_FLASH_ATTN": "true"})
@@ -527,14 +539,17 @@ def test_configure_huggingface_default_downloads_the_suggested_gguf(tmp_path, mo
 
     assert cli.command_configure(args) == 0
 
-    model = f"gguf/{DEFAULT_HUGGINGFACE_MODEL}"
+    model = "gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M"      # an 8 GB card: Q4_K_M fits, Q8_0 not
     saved = (tmp_path / ".env").read_text(encoding="utf-8")
-    assert f"CHAT_MODEL={model}" in saved
+    assert f"CHAT_MODEL={model}" in saved and f"UTILITY_MODEL={model}" in saved
     assert "GGUF_CONTEXT_LENGTH=32768" in saved
     assert "GGUF_N_GPU_LAYERS=20" in saved
     assert "GGUF_FLASH_ATTN=true" in saved
     assert "SELFIE_BACKEND=off" in saved
     assert downloaded == [model]
+    menu = capsys.readouterr().out
+    assert "1. YuriCore 9B · Q4_K_M" in menu and "← recommended" in menu
+    assert "2. YuriCore 9B · Q8_0" in menu and "h. Another Hugging Face GGUF model" in menu
 
 
 def test_configure_huggingface_custom_id_uses_direct_gguf_route(tmp_path, monkeypatch):
@@ -544,7 +559,7 @@ def test_configure_huggingface_custom_id_uses_direct_gguf_route(tmp_path, monkey
 
     monkeypatch.setattr(cli, "_root", lambda: tmp_path)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
-    answers = iter(("1", "owner/custom-model", ""))
+    answers = iter(("h", "owner/custom-model", ""))
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     monkeypatch.setattr(cli, "gguf_connection_defaults", lambda: {
         "GGUF_CONTEXT_LENGTH": "32768", "GGUF_N_GPU_LAYERS": "20",
@@ -1150,3 +1165,31 @@ def test_a_gguf_choice_is_the_repository_id_whatever_was_pasted(typed, model):
     from yurios.models import huggingface_gguf_model
 
     assert huggingface_gguf_model(typed) == model
+
+
+def test_first_run_gguf_uses_shared_ensure_downloaded_with_progress(
+        cfg, tmp_path, monkeypatch):
+    from yurios.app.providers import gguf
+
+    seen = {}
+
+    def fake_ensure(model, _cfg, *, listener=None, warm=True):
+        seen.update(model=model, warm=warm)
+        fetch = gguf.Fetch(model, "Yuri-OS/YuriCore-9B-GGUF", "Q4_K_M")
+        fetch.filename = "YuriCore-9B-Q4_K_M.gguf"
+        fetch.total_bytes = 1000
+        fetch.move(gguf.DOWNLOADING)
+        fetch.progress(500)
+        if listener is not None:
+            fetch.listen(listener)
+        return fetch
+
+    monkeypatch.setattr(gguf, "ensure_downloaded", fake_ensure)
+    client, _ = _first_run_client(cfg, tmp_path, monkeypatch)
+    with client:
+        saved = client.post("/api/onboarding", json={
+            "provider": "gguf", "model": "Yuri-OS/YuriCore-9B-GGUF:Q4_K_M"}).json()
+
+    assert saved["ok"] and saved["state"] == "downloading"
+    assert "50%" in saved["detail"]
+    assert seen == {"model": "gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M", "warm": False}

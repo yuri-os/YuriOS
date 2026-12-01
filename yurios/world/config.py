@@ -181,8 +181,8 @@ class Config(VoiceConfig):
     # its pipeline warm between renders (worth ~25 s a selfie) only while this
     # much VRAM is still free with the pipeline loaded — otherwise the brain
     # reloads beside it, the card fills, and the *next* render OOMs. Raise it
-    # if your chat model is bigger than ~6 GiB on the card.
-    selfie_warm_headroom_gib: float = 6.0
+    # if your chat model is bigger than ~7.5 GiB on the card.
+    selfie_warm_headroom_gib: float = 7.5
     # How long a warm local pipeline sits unused before it is dropped (SPEC
     # §7.6a). The headroom test above asks whether her *brain* still fits
     # beside it — a hosted brain (openrouter/… chat and utility) is not on

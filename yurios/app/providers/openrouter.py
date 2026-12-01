@@ -26,7 +26,9 @@ from typing import AsyncIterator
 
 import litellm
 
-from yurios.app.providers.admission import inference_admission
+from yurios.app.providers.admission import (
+    CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
+)
 from yurios.app.providers.usage import (StreamTally, chunk_prompt_tokens,
                                         chunk_text)
 
@@ -240,7 +242,7 @@ class LiteLLMChatModel:
         self.meter = meter
 
     async def stream(self, messages: list[dict], **params) -> AsyncIterator[str]:
-        async with inference_admission():
+        async with inference_admission().slot(CHAT_PRIORITY):
             extra = {}
             if not self.thinking:
                 messages, extra["extra_body"] = _thinking_off(self.model, messages)
@@ -391,7 +393,7 @@ class LiteLLMUtilityModel:
             **_headers(self.model),
             **extra,
         )
-        async with inference_admission():
+        async with inference_admission().slot(UTILITY_PRIORITY):
             try:
                 answer, meta = await self._complete(call)
             except Exception as exc:

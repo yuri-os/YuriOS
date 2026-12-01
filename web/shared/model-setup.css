@@ -18,6 +18,11 @@
   border:1px solid var(--rule,#27312c); background:var(--ground,#0c1110); color:var(--ink,#edf2e8); }
 .model-recommendation:hover,.model-recommendation:focus-visible{ border-color:var(--acid,#d7ff58); }
 .model-recommendation b{ font:12px var(--font-mono,monospace); }
+.model-recommendation.is-recommended{ border-color:var(--acid-dark,#a7ca32); }
+.model-recommendation b{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.model-recommendation-badge{ padding:2px 7px; background:var(--acid,#d7ff58); color:var(--void,#070a09);
+  font:600 9px var(--font-mono,monospace); letter-spacing:.08em; text-transform:uppercase; }
+.model-setup-gpu{ margin:0; color:var(--soft,#a5afa6); font:10.5px/1.5 var(--font-mono,monospace); }
 .model-recommendation small,.model-setup-field > span:first-child,.model-setup-or{
   color:var(--soft,#a5afa6); font:10px var(--font-mono,monospace); }
 .model-setup-or{ margin:4px 0 0; text-transform:uppercase; letter-spacing:.14em; }

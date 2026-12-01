@@ -17,6 +17,18 @@ from yurios.app.providers import gguf
 
 class _Llama:
     def create_chat_completion(self, *, stream, **kwargs):
+        messages = kwargs.get("messages") or []
+        last = messages[-1].get("content", "") if messages else ""
+        if last == "extract":
+            if stream:
+                return iter([
+                    {"choices": [{"delta": {"content": "utility"}, "finish_reason": None}]},
+                    {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+                ])
+            return {"choices": [{"message": {"content": "utility"},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 2, "completion_tokens": 1,
+                              "total_tokens": 3}}
         if stream:
             return iter([
                 {"choices": [{"delta": {"content": "hello "}}]},
@@ -93,6 +105,66 @@ def test_qwen_template_can_be_rendered_with_thinking_disabled():
     assert gguf._template_without_thinking(template) == (
         "{% if true %}<think>\n\n</think>\n\n{% endif %}")
     assert gguf._template_without_thinking("{{ messages }}") is None
+
+
+class _Reasoner(_Llama):
+    """A YuriCore: its template opened `<think>` in the prompt, so what it
+    writes is the reasoning, the close, then the answer."""
+
+    def create_chat_completion(self, *, stream, **kwargs):
+        messages = kwargs.get("messages") or []
+        last = messages[-1].get("content", "") if messages else ""
+        if last == "x":
+            if stream:
+                return iter([
+                    {"choices": [{"delta": {"content": "Need JSON.\n</think>\n{\"goal\": null}"},
+                                  "finish_reason": None}]},
+                    {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+                ])
+            return {"choices": [{"message": {"content": "Need JSON.\n</think>\n{\"goal\": null}"},
+                                 "finish_reason": "stop"}], "usage": {}}
+        if stream:
+            return iter([{"choices": [{"delta": {"content": c}}]} for c in
+                         ["The user wants two ", "sentences.\n</th", "ink>\n\nA lighthouse warns ships."]])
+        return {"choices": [{"message": {"content": "Need JSON.\n</think>\n{\"goal\": null}"},
+                             "finish_reason": "stop"}], "usage": {}}
+
+
+async def test_a_reasoning_block_opened_in_the_prompt_never_reaches_her_reply(monkeypatch):
+    """1 Dec 2026, CHAT_THINKING=true on YuriCore: the reasoning went out as
+    her reply, because the only tag in the stream was `</think>`."""
+    from yurios.desktop.voice.emotion import EmotionParser
+
+    loaded = _Loaded()
+    loaded.llama, loaded.opens_think = _Reasoner(), True
+    monkeypatch.setattr(gguf, "get_model", lambda *args: loaded)
+    cfg = Config(_env_file=None, chat_model="gguf/o/m-GGUF", chat_thinking=True)
+
+    parser = EmotionParser(strip_narration=False)
+    chat = gguf.GGUFChatModel(cfg.chat_model, cfg, temperature=0.8)
+    shown = [parser.push(t) async for t in chat.stream([{"role": "user", "content": "hi"}])]
+    assert ("".join(shown) + parser.finish()).strip() == "A lighthouse warns ships."
+
+    utility = gguf.GGUFUtilityModel(cfg.chat_model, cfg, max_tokens=32, thinking=True)
+    assert await utility.complete([{"role": "user", "content": "x"}]) == (
+        "<think>\nNeed JSON.\n</think>\n{\"goal\": null}")
+
+
+def test_only_a_closed_prompt_opened_block_gets_its_tag_back():
+    assert gguf._with_open_think("why\n</think>\nanswer") == "<think>\nwhy\n</think>\nanswer"
+    assert gguf._with_open_think('{"goal": null}') == '{"goal": null}'    # grammar-forced
+    assert gguf._with_open_think("<think>why</think>a") == "<think>why</think>a"
+
+
+def test_a_template_that_opens_think_in_the_prompt_is_recognised():
+    pytest.importorskip("llama_cpp.llama_chat_format")
+    opens = ("{% for m in messages %}{{ m.content }}{% endfor %}"
+             "{% if add_generation_prompt %}<|im_start|>assistant\n<think>\n{% endif %}")
+    closed = opens.replace("<think>\n", "<think>\n\n</think>\n\n")
+    meta = lambda t: SimpleNamespace(metadata={"tokenizer.chat_template": t})  # noqa: E731
+    assert gguf._opens_think(meta(opens))
+    assert not gguf._opens_think(meta(closed))
+    assert not gguf._opens_think(meta("{{ messages }}"))
 
 
 def test_default_gguf_cache_dir_stays_out_of_the_home_volume():
@@ -563,6 +635,59 @@ def test_preflight_runs_once_and_its_fallback_options_survive_a_restart(tmp_path
     assert loaded_with[1].gpu_layers == -1  # the fallback the probe settled on
 
 
+def test_a_recorded_answer_that_no_longer_loads_is_forgotten_and_reprobed(tmp_path, monkeypatch):
+    """`auto` is sized against the card's free memory at the preflight, and the
+    answer is recorded. If the card has less free at a later start, that answer
+    fails to load; kept, it would fail identically at every start after."""
+    path = _gguf_file(tmp_path / "model.gguf")
+    monkeypatch.setattr(gguf, "resolve_model_file", lambda *_args: path)
+    probes = []
+    monkeypatch.setattr(gguf, "_probe_model",
+                        lambda _p, requested: probes.append(requested) or requested)
+    cfg = Config(_env_file=None, chat_model="gguf/example/model-GGUF",
+                 gguf_cache_dir=str(tmp_path), gguf_n_gpu_layers=-1)
+
+    def start(load):
+        monkeypatch.setattr(gguf, "_models", {})
+        monkeypatch.setattr(gguf, "_probed", {})
+        monkeypatch.setattr(gguf, "_load_llama", load)
+        return gguf.get_model(cfg.chat_model, cfg)
+
+    start(lambda _p, _o: _Llama())                       # proven and recorded
+    assert len(probes) == 1
+
+    def out_of_memory(_p, _o):
+        raise ValueError("Failed to load model from file")
+
+    with pytest.raises(ValueError):
+        start(out_of_memory)                             # the record, loaded directly
+    assert len(probes) == 1                              # ...without a probe
+
+    start(lambda _p, _o: _Llama())                       # the next start probes again
+    assert len(probes) == 2
+
+
+def test_a_freshly_probed_answer_that_fails_to_load_is_not_a_record_to_forget(
+        tmp_path, monkeypatch):
+    path = _gguf_file(tmp_path / "model.gguf")
+    monkeypatch.setattr(gguf, "resolve_model_file", lambda *_args: path)
+    monkeypatch.setattr(gguf, "_models", {})
+    monkeypatch.setattr(gguf, "_probed", {})
+    monkeypatch.setattr(gguf, "_probe_model", lambda _p, requested: requested)
+    forgotten = []
+    monkeypatch.setattr(gguf, "_preflight_forget", lambda store, key: forgotten.append(key))
+
+    def broken(_p, _o):
+        raise ValueError("Failed to load model from file")
+
+    monkeypatch.setattr(gguf, "_load_llama", broken)
+    cfg = Config(_env_file=None, chat_model="gguf/example/model-GGUF",
+                 gguf_cache_dir=str(tmp_path), gguf_n_gpu_layers=-1)
+    with pytest.raises(ValueError):
+        gguf.get_model(cfg.chat_model, cfg)
+    assert forgotten == []
+
+
 def test_a_failed_unpark_reload_forgets_the_record_and_reprobes(tmp_path, monkeypatch):
     monkeypatch.setattr(gguf, "_models", {})
     monkeypatch.setattr(gguf, "_registry", {})
@@ -709,3 +834,193 @@ def test_yuricore_gguf_offers_both_its_quants_and_downloads_the_one_picked(tmp_p
     gguf.resolve_model_file("gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0", cfg)
     assert (downloaded["repo_id"], downloaded["filename"]) == (
         "Yuri-OS/YuriCore-9B-GGUF", "YuriCore-9B-Q8_0.gguf")
+
+
+def test_auto_preflight_cache_does_not_freeze_low_vram_partial_offload(tmp_path, monkeypatch):
+    """A low-VRAM boot under GGUF_N_GPU_LAYERS=auto must not pin a degraded
+    partial offload across later boots when the full GPU is free again."""
+    from yurios.app.providers import gguf_fit
+    from yurios.app.providers.gguf_fit import GPU
+
+    path = _gguf_file(tmp_path / "model.gguf")
+    probes: list[int] = []
+
+    def probe(_p, requested):
+        probes.append(requested.gpu_layers)
+        return requested
+
+    monkeypatch.setattr(gguf, "resolve_model_file", lambda *a, **k: path)
+    monkeypatch.setattr(gguf, "_probe_model", probe)
+    monkeypatch.setattr(gguf, "_load_llama", lambda _p, _o: _Llama())
+    monkeypatch.setattr(gguf, "_gpu_offload", lambda: True)
+    monkeypatch.setattr(gguf, "_models", {})
+    monkeypatch.setattr(gguf, "_probed", {})
+    monkeypatch.setattr(gguf.gguf_audit, "read_shape",
+                        lambda _p: gguf.gguf_audit.Shape(32, 32_768, 52_690_944, 248_320, 0))
+    cfg = Config(_env_file=None, chat_model="gguf/o/m", gguf_cache_dir=str(tmp_path),
+                 gguf_context_length=32768, gguf_n_gpu_layers="auto")
+
+    # First boot: low VRAM -> partial offload (0 layers)
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: GPU("card", 16 << 30, 512 << 20))
+    first = gguf.get_model(cfg.chat_model, cfg)
+    assert first.options.gpu_layers == 0
+    assert probes == [0]
+
+    # Second boot (after restart/clear): full VRAM -> must probe -1, not reuse 0
+    gguf._models.clear()
+    gguf._probed.clear()
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: GPU("card", 16 << 30, 14 << 30))
+    second = gguf.get_model(cfg.chat_model, cfg)
+    assert second.options.gpu_layers == -1
+    assert probes == [0, -1]
+
+    # Third boot at full VRAM: hits the recorded -1 preflight directly
+    gguf._models.clear()
+    gguf._probed.clear()
+    third = gguf.get_model(cfg.chat_model, cfg)
+    assert third.options.gpu_layers == -1
+    assert probes == [0, -1]
+
+
+async def test_gguf_utility_honors_thinking_false_via_no_think_handler(monkeypatch):
+    seen: dict = {}
+
+    def handler(*, llama, **kwargs):
+        seen.update(kwargs)
+        return iter([
+            {"choices": [{"delta": {"content": "ok"}, "finish_reason": None}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+        ])
+
+    loaded = _Loaded()
+    loaded.no_think_handler = handler
+    loaded.opens_think = True
+    monkeypatch.setattr(gguf, "get_model", lambda *a: loaded)
+    cfg = Config(_env_file=None, utility_model="gguf/o/m")
+    utility = gguf.GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=64, thinking=True)
+
+    answer = await utility.complete(
+        [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
+        thinking=False)
+    assert answer == "ok"
+    assert seen["messages"][0]["content"] == "sys"   # no /no_think pollution
+    assert seen["repeat_penalty"] == 1.0
+
+
+async def test_gguf_utility_omits_json_grammar_when_prompt_opens_think(monkeypatch):
+    seen: dict = {}
+
+    class Llama(_Llama):
+        def create_chat_completion(self, *, stream, **kwargs):
+            seen.update(kwargs)
+            return iter([
+                {"choices": [{"delta": {"content": "thinking\n</think>\n{\"goal\": null}"},
+                              "finish_reason": None}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ])
+
+    loaded = _Loaded()
+    loaded.llama = Llama()
+    loaded.opens_think = True
+    monkeypatch.setattr(gguf, "get_model", lambda *a: loaded)
+    cfg = Config(_env_file=None, utility_model="gguf/o/m")
+    utility = gguf.GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=64, thinking=True)
+    schema = {"type": "object", "properties": {"goal": {"type": "null"}}}
+
+    answer = await utility.complete(
+        [{"role": "user", "content": "review"}],
+        response_format={"type": "json_schema",
+                         "json_schema": {"name": "review", "schema": schema}})
+    assert seen["response_format"] is None
+    assert answer == "<think>\nthinking\n</think>\n{\"goal\": null}"
+
+
+async def test_gguf_utility_cancellation_aborts_stream_and_keeps_lock_until_worker_exits(
+        monkeypatch):
+    """Cancelling an in-flight GGUF utility call must NOT release loaded.lock
+    while the worker thread is still inside llama_decode, and must abort on the
+    next token instead of generating to max_tokens."""
+    import asyncio
+    import threading
+
+    in_decode = threading.Event()
+    allow_token = threading.Event()
+    worker_exited = threading.Event()
+    tokens_emitted = 0
+
+    class SlowLlama:
+        def create_chat_completion(self, *, stream, **kwargs):
+            def gen():
+                nonlocal tokens_emitted
+                try:
+                    in_decode.set()
+                    allow_token.wait(5)
+                    for i in range(100):
+                        tokens_emitted += 1
+                        yield {"choices": [{"delta": {"content": f"t{i}"},
+                                            "finish_reason": None}]}
+                finally:
+                    worker_exited.set()
+            return gen()
+
+    loaded = _Loaded()
+    loaded.llama = SlowLlama()
+    monkeypatch.setattr(gguf, "get_model", lambda *a: loaded)
+    cfg = Config(_env_file=None, utility_model="gguf/o/m")
+    utility = gguf.GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=200, thinking=True)
+
+    task = asyncio.create_task(utility.complete([{"role": "user", "content": "work"}]))
+    assert await asyncio.to_thread(in_decode.wait, 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    # Worker is still inside C++ decode -> lock MUST still be held!
+    assert loaded.lock.locked()
+    allow_token.set()
+    assert await asyncio.to_thread(worker_exited.wait, 5)
+    # Lock releases once the worker actually exits, and generation stopped early.
+    assert loaded.lock.acquire(timeout=2)
+    loaded.lock.release()
+    assert tokens_emitted <= 2
+
+
+async def test_gguf_chat_early_close_keeps_lock_until_worker_exits_and_passes_repeat_penalty(
+        monkeypatch):
+    import asyncio
+    import threading
+
+    seen: dict = {}
+    block_second = threading.Event()
+    worker_exited = threading.Event()
+
+    class StreamLlama:
+        def create_chat_completion(self, *, stream, **kwargs):
+            seen.update(kwargs)
+
+            def gen():
+                try:
+                    yield {"choices": [{"delta": {"content": "first"}}]}
+                    block_second.wait(5)
+                    for i in range(50):
+                        yield {"choices": [{"delta": {"content": f"more{i}"}}]}
+                finally:
+                    worker_exited.set()
+            return gen()
+
+    loaded = _Loaded()
+    loaded.llama = StreamLlama()
+    monkeypatch.setattr(gguf, "get_model", lambda *a: loaded)
+    cfg = Config(_env_file=None, chat_model="gguf/o/m", chat_thinking=True)
+    chat = gguf.GGUFChatModel(cfg.chat_model, cfg, temperature=0.8)
+
+    stream = chat.stream([{"role": "user", "content": "hi"}])
+    assert await anext(stream) == "first"
+    await stream.aclose()
+
+    assert loaded.lock.locked()
+    block_second.set()
+    assert await asyncio.to_thread(worker_exited.wait, 5)
+    assert loaded.lock.acquire(timeout=2)
+    loaded.lock.release()
+    assert seen["repeat_penalty"] == 1.0

@@ -1,4 +1,5 @@
-import { LAND, type BuildingKind } from '@yuri3d/schema';
+import type { BuildingKind } from '@yuri3d/schema';
+import { LAND } from '@yuri3d/schema/land';
 
 /**
  * The surfaces a world is drawn with, as layers of one texture array, and what each land class and

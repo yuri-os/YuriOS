@@ -1,4 +1,4 @@
-import { LAND } from '@yuri3d/schema';
+import { LAND } from '@yuri3d/schema/land';
 import type { WorldModel } from './model.ts';
 
 /**

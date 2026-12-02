@@ -1,4 +1,5 @@
-import { LAND, type WorldBuilding, type WorldChunk, type WorldRoad } from '@yuri3d/schema';
+import type { WorldBuilding, WorldChunk, WorldRoad } from '@yuri3d/schema';
+import { LAND } from '@yuri3d/schema/land';
 import {
   CORNER_MARGIN, PARTITION, SLAB, facadeStyle, fillPolygon, joinRings, ringsOf, triangulatePolygon, wallPieces,
   type BuildingLayout, type BuildingWall, type Raster, type RoofSpec, type WorldModel,

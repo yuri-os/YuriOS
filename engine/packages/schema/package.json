@@ -4,6 +4,6 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts", "./land": "./src/land.ts" },
   "dependencies": { "@sinclair/typebox": "0.34.52" }
 }

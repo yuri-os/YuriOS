@@ -1,5 +1,6 @@
 import type { NavigationService, Waypoint } from '@yuri3d/core';
-import { LAND, type NavGridInfo, type StaticBox } from '@yuri3d/schema';
+import type { NavGridInfo, StaticBox } from '@yuri3d/schema';
+import { LAND } from '@yuri3d/schema/land';
 import { wallPieces } from './buildings.ts';
 import { fillPolygon, strokeLine, type Raster } from './geometry.ts';
 import type { WorldModel } from './model.ts';

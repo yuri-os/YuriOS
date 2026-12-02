@@ -1606,7 +1606,24 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   fire at most once per session — a reconnect or a second socket **MUST NOT**
   speak a second greeting over the first. A new session id minted inside a
   short rejoin of the last viewer leaving (an SSE flap, a switch of rooms)
-  **MUST NOT** count as an arrival either. On the **first-ever** arrival there is no memory to
+  **MUST NOT** count as an arrival either, and **MUST NOT** interrupt a live conversation: if either
+  of them spoke inside a short window (five minutes) the room is a thread, not an arrival, and a page
+  reload mid-thread gets no opener at all — the guard reads the transcript ring, so a restart does not
+  resurrect it either. Nor may she talk over a line already in the composer: text in the box is
+  someone present and composing, and a greeting is for a room that is waiting. When she does speak
+  first, the cue **SHOULD** frame it as an initiative — a thought she was having, a question,
+  something she wants said — and **MUST NOT** re-introduce her or greet an arrival that did not
+  happen. She also **MUST NOT** stack: two of her own lines in a row unanswered are a question
+  already asked, and the room does not call her for a third — the reply to "what do I do with that
+  silence" is her own work (her journal, a goal, a note she keeps), which the mind already owns.
+  With one line unanswered she may still speak, but the cue **MUST** tell her so and how long it
+  has been: a soft note of missing them if it has been a while, one short line if it has not, and
+  silence as a real answer either way.
+
+A greeting that will say nothing — one already spoken
+  this session, or a flap — **MUST NOT** wait on the inference gate: it has no model call to
+  make, and a page reload that queues it behind her own work shows the room as busy with nothing
+  coming. On the **first-ever** arrival there is no memory to
   open from: while `soul/BOOTSTRAP.md` is present and the journal is empty, the greeting **MUST**
   be that file's authored cold open, spoken verbatim, with no model call and no corpus line (the
   text is SOUL, not a completion); once the journal shows she has met someone, the bootstrap
@@ -1721,8 +1738,11 @@ a frontend:
   + `turn_committed` signal. The runner **MUST** announce the wait as hers (§2.6): `typing {on:
   true}` on the bus when the stream starts, and `{on: false}` either at her first `draft` — the
   wait is over the moment there is something to read — or when the turn ends without one, since a
-  sticky `on` left standing shows her typing at a turn nobody is running, in every open room. A
-  `draft` carries the whole reply so far rather than a delta, so the
+  sticky `on` left standing shows her typing at a turn nobody is running, in every open room. Her
+  committed `message` **MUST** end that wait for the reader: the room releases its composer on that
+  event and not on the request's return, because the request outlives the reply — the memory write
+  behind it is another model call, and on a local model it takes minutes, during which the reply is
+  already on screen. A `draft` carries the whole reply so far rather than a delta, so the
   runner **MUST NOT** publish one per token: it accumulates per token and publishes on a sentence,
   a line break, or a bounded run of neither. Per-token drafts are quadratic in bytes on a bus whose
   per-subscriber queues are bounded and drop when full (§4), and the drop lands on whatever is

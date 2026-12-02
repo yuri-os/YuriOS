@@ -1735,6 +1735,11 @@
             `${charName} / ${document.documentElement.dataset.room || 'Sanctuary'}`;
         }
       } else if (m.type === 'message') {
+        // Her committed line is the end of the turn for the reader, even though
+        // the request behind it is still writing her memory (§10.5): release
+        // the composer here so her reply does not arrive under a button that
+        // still says "working". A proactive line was not answering a request.
+        if (m.role === 'assistant' && !m.proactive) window.WorldVoice?.replyArrived?.();
         // She filed this one as unheard because she could not know anyone was
         // here — but this page *is* here, and rendering it is being seen. Clear
         // it now, or a line you watched arrive keeps a badge on the switchboard.

@@ -35,6 +35,7 @@ before a new one starts; text turns simply queue behind each other.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import re
 import sys
@@ -105,6 +106,16 @@ def _break_after_action(m: re.Match[str]) -> str:
 #: gets a repaint, never what it shows — so `Dr.` flushing early costs one event
 #: and nothing else. That is why it is this and not the sentence cutter.
 _BOUNDARY = re.compile(r"[.!?…\n]")
+
+#: Her own lines in a row, unanswered, past which the room does not need
+#: another one. Two bubbles into silence is already a question; a third is
+#: talking to a wall (SPEC §9.8).
+GREET_MAX_UNANSWERED = 2
+
+#: A conversation that spoke inside this window is live, and a greeting for it
+#: would be a re-introduction ("there you are") in the middle of a thread. Five
+#: minutes of silence is a room you left; twenty seconds is a page reload.
+GREET_QUIET_S = 300.0
 
 #: How much unpublished text may pile up before a draft goes out regardless.
 #: Prose that offers no boundary — a URL, a code block, a model that forgot its
@@ -235,6 +246,76 @@ class TextTurns:
             return
         self._typing_on = on
         self.rt.hub.publish("typing", {"on": on}, sticky="typing")
+
+    def greet_is_moot(self, session_id: str) -> bool:
+        """Would a greeting for this session say nothing? (SPEC §9.8)
+
+        Asked *before* the inference gate, not after. A quiet greeting makes no
+        model call, so it has no business queueing behind whatever she is
+        already generating: on a local model that queue is minutes, and the room
+        holds the composer for the whole of it — a page reload asked for a hello
+        and the room went busy instead. A session greeted this run and a viewer
+        who never left (an SSE flap mints a new id inside a short rejoin) are
+        both quiet.
+
+        The flap case marks her greeted here, as the same branch does under the
+        lock: knowing there is nothing to say is all that branch needs, and the
+        gate is not what makes it true."""
+        if session_id in self.rt.greeted:
+            return True
+        if self.rt.still_in_the_room():
+            self.rt.greeted.add(session_id)
+            return True
+        # A conversation that spoke a moment ago is not an arrival. Every restart
+        # empties `greeted`, so without this a page reload in the middle of a
+        # thread gets an opener — and an opener that says "there you are" while
+        # you are still in the sentence you were typing (SPEC §9.8).
+        if self._spoke_recently():
+            self.rt.greeted.add(session_id)
+            return True
+        # …and nobody wants a third bubble into a silence. Her own unanswered
+        # run is a question already asked; the mind is where the answer to
+        # "what do I do with that" belongs (journal, a goal, a note she keeps),
+        # not another line into the room (SPEC §9.8).
+        if self._unanswered_run()[0] >= GREET_MAX_UNANSWERED:
+            self.rt.greeted.add(session_id)
+            return True
+        return False
+
+    def _unanswered_run(self) -> tuple[int, float | None]:
+        """(how many of her lines trail the last thing you said, when the oldest
+        of them was). Read from the ring, newest first: anything of hers above
+        the last user line is a bubble nobody picked up."""
+        count = 0
+        oldest: float | None = None
+        for entry in reversed(self.rt.transcript):
+            role = entry.get("role")
+            if role == "user":
+                break
+            if role != "assistant" or not (entry.get("text") or "").strip():
+                continue
+            count += 1
+            try:
+                oldest = datetime.datetime.fromisoformat(str(entry.get("ts") or "")).timestamp()
+            except (TypeError, ValueError):
+                oldest = None
+        return count, oldest
+
+    def _spoke_recently(self) -> bool:
+        """Did either of them say something inside `GREET_QUIET_S`? Read from the
+        transcript ring, which is seeded from disk at boot, so a restart does not
+        make a live conversation look like a new arrival either."""
+        for entry in reversed(self.rt.transcript):
+            if entry.get("role") not in ("user", "assistant"):
+                continue
+            if not (entry.get("text") or "").strip():
+                continue
+            try:
+                said = datetime.datetime.fromisoformat(str(entry.get("ts") or ""))
+            except (TypeError, ValueError):
+                return False
+            return (self.rt.clock.now() - said.timestamp()) < GREET_QUIET_S
+        return False
 
     async def greet(self, *, channel: str,
                     session_id: str | None = None) -> dict:

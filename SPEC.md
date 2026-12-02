@@ -704,13 +704,18 @@ until a hard refresh.
 
 **The column's width is the reader's.** A fixed sidebar assumes one conversation length and one
 eye; a transcript of long replies is a wall to scroll in 352 pixels. Where the column sits beside a
-body — the room and the Live2D page, not the text room's centred reader — it **MUST** be
-draggable: a grip on its inner edge that changes the one custom property the layout is built from
+body and the page is laid out off `--chat-w` — the room; not the text room's centred reader, nor
+the Live2D page, whose column sits at a fixed width in a centred frame — it **MUST** be
+draggable (the column opts in with `data-resizable`, and a column that does not gets no grip): a grip on its inner edge that changes the one custom property the layout is built from
 (`--chat-w`), clamped so the body keeps a sliver of itself (and the column keeps a bubble's width),
 remembered across reloads, and resettable to the house width with a double-click. The grip
 **MUST** be a `separator` to assistive tech — focusable, with arrow keys and Home/End — because a
 drag handle that only answers a mouse is a control missing for everyone else. The body re-fits
-itself: the stage observes its own container, so no window resize is manufactured for it.
+itself: the stage observes its own container, so no window resize is manufactured for it. A width
+set from the keyboard is remembered exactly as a dragged one is. The narrow-window layout is a
+drawer with no edge: there the chosen width **MUST NOT** be applied (it would outrank the layout's
+own), and it returns when the window is wide again; a window that shrinks under a wide column
+re-clamps it.
 
 The column **MUST** stand in the order its committed lines were said (their `ts`), not the
 order they reached the page: the opening backfill, the live stream and a reconnect's catch-up

@@ -10,8 +10,12 @@
  * `separator` to assistive tech, not a decoration: focusable, arrow keys move
  * it, and a double-click puts it back where the house set it.
  *
- * Loaded by chat.js only where there is a column beside a body — the text room
- * centres its transcript and has no edge to drag.
+ * Loaded by chat.js on every room, installed only on a column that opts in with
+ * `data-resizable` — the sanctuary's. The text room centres its transcript and
+ * the Live2D page frames its column at a fixed width; neither has an edge.
+ *
+ * The narrow-window layout (≤ 720px) is a drawer, not a sidebar: the sheet hides
+ * the grip there, and the chosen width is withheld until the window is wide again.
  */
 
 const KEY = 'yurios.chat-w';
@@ -31,14 +35,26 @@ function apply(px) {
 
 export function installChatResize() {
   const column = document.getElementById('chat-col');
-  if (!column) return null;
+  // Only a column whose page lays itself out off `--chat-w` has an edge to drag,
+  // and that page says so: `<aside id="chat-col" data-resizable>`. The Live2D
+  // page's column sits in a centred frame at a fixed width, so writing the
+  // property there would move nothing, and a grip that moves nothing is a dead
+  // tab stop a screen reader announces as a control.
+  if (!column || !('resizable' in column.dataset)) return null;
   // `--chat-w: 0px` under the narrow-window media query: the column is a drawer
-  // under the room there, not a sidebar with an edge.
-  if (window.matchMedia?.('(max-width: 720px)')?.matches) return null;
+  // under the room there, not a sidebar with an edge. The sheet hides the grip
+  // there, and the width the reader chose must not be written either — an inline
+  // `--chat-w` on :root outranks the media query's, and would push the scene
+  // aside on a phone. So the narrow layout is followed live, both ways: a window
+  // dragged narrow drops the property, and one widened again gets it back.
+  const narrowQuery = window.matchMedia?.('(max-width: 720px)');
+  const narrow = () => Boolean(narrowQuery?.matches);
 
-  let width = Number.parseFloat(getComputedStyle(column).width) || 352;
+  const houseWidth = () => Number.parseFloat(getComputedStyle(column).width) || 352;
   const saved = Number.parseFloat(window.localStorage?.getItem(KEY) || '');
-  if (Number.isFinite(saved)) { width = clamp(saved, maxWidth()); apply(width); }
+  let custom = Number.isFinite(saved);               // a width the reader chose
+  let width = custom ? clamp(saved, maxWidth()) : (narrow() ? 352 : houseWidth());
+  if (custom && !narrow()) apply(width);
 
   const grip = document.createElement('div');
   grip.className = 'chat-resize';
@@ -55,11 +71,16 @@ export function installChatResize() {
   };
   const resize = (px) => {
     width = clamp(px, maxWidth());
+    custom = true;
     apply(width);
     announce();
     // The stage re-fits off its own ResizeObserver; this is only for anything
     // that listens for a window resize instead.
     window.dispatchEvent(new Event('resize'));
+  };
+  // Every way of moving the edge is remembered, the keyboard's as well as a drag's.
+  const remember = () => {
+    try { window.localStorage?.setItem(KEY, String(Math.round(width))); } catch { /* private mode */ }
   };
 
   let dragging = null;                 // {startX, startWidth} while the pointer is down
@@ -80,28 +101,46 @@ export function installChatResize() {
     dragging = null;
     grip.classList.remove('dragging');
     grip.releasePointerCapture?.(ev?.pointerId);
-    try { window.localStorage?.setItem(KEY, String(Math.round(width))); } catch { /* private mode */ }
+    remember();
   };
   grip.addEventListener('pointerup', end);
   grip.addEventListener('pointercancel', end);
 
   grip.addEventListener('keydown', (ev) => {
     const step = ev.shiftKey ? 64 : 16;
-    if (ev.key === 'ArrowLeft') { resize(width + step); ev.preventDefault(); }
-    else if (ev.key === 'ArrowRight') { resize(width - step); ev.preventDefault(); }
-    else if (ev.key === 'Home') { resize(MIN); ev.preventDefault(); }
-    else if (ev.key === 'End') { resize(maxWidth()); ev.preventDefault(); }
+    const to = ev.key === 'ArrowLeft' ? width + step
+      : ev.key === 'ArrowRight' ? width - step
+        : ev.key === 'Home' ? MIN
+          : ev.key === 'End' ? maxWidth() : null;
+    if (to === null) return;
+    ev.preventDefault();
+    resize(to);
+    remember();
   });
 
   // Back to the house width: the property, not a number, so a later theme that
   // changes the default is respected.
   grip.addEventListener('dblclick', () => {
     root.style.removeProperty('--chat-w');
-    width = Number.parseFloat(getComputedStyle(column).width) || 352;
+    custom = false;
+    width = houseWidth();
     announce();
     try { window.localStorage?.removeItem(KEY); } catch { /* private mode */ }
     window.dispatchEvent(new Event('resize'));
   });
+
+  // The window moved under the column: into the drawer layout, out of it, or to
+  // a width the chosen one no longer leaves the room its sliver in. Nothing is
+  // dispatched from here — this answers a resize, it does not cause one.
+  const follow = () => {
+    if (!custom || !grip.isConnected) return;       // a grip no longer on the page owns nothing
+    if (narrow()) { root.style.removeProperty('--chat-w'); return; }
+    width = clamp(width, maxWidth());
+    apply(width);
+    announce();
+  };
+  narrowQuery?.addEventListener?.('change', follow);
+  window.addEventListener('resize', follow);
 
   announce();
   return grip;

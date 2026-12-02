@@ -35,6 +35,7 @@ before a new one starts; text turns simply queue behind each other.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import re
 import sys
@@ -62,16 +63,59 @@ def _text_of(chunks: list[str]) -> str:
     Three or four of those in a row is the dead space she never wrote: the model
     put a beat there, not a hole. So a run of blank lines collapses to one,
     which is the paragraph break it meant and the only one markdown renders
-    anyway. Single breaks are untouched — three lines are still three bubbles."""
+    anyway. Single breaks are untouched — three lines are still three bubbles.
+
+    One break is *added*, deliberately. A stage direction that opens a line and
+    is followed by speech on the same line — `*She nods.* Less frequent.` — is
+    hard to read as two things: the action vanishes into the sentence it was
+    meant to frame, and the room renders one italic clause running straight into
+    her words. So it goes on its own line (`_ACTION_THEN_SPEECH`), which is what
+    the shape means. Her verbatim text is untouched: this is the *shown* text,
+    and the corpus keeps what the model actually wrote (§10.5)."""
     text = re.sub(r"[ \t]{2,}", " ", "".join(chunks))
     text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
+    text = _ACTION_THEN_SPEECH.sub(_break_after_action, text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
+
+#: A line that opens with one or more `*stage directions*` and carries on with
+#: speech on the same line. Group 1 is the run of actions (and the spaces after
+#: them), group 2 the speech; the shown text puts one newline between them. A
+#: line that is *only* an action does not match — there is no speech to move —
+#: and nothing mid-sentence does: this is anchored at the start of a line,
+#: because a leading action is the one that frames a reply. The asterisks hug
+#: their words, as markdown's emphasis does, so a list bullet (`* item with
+#: *emphasis*`) is never mistaken for one.
+_ACTION_THEN_SPEECH = re.compile(
+    r"^((?:\*(?=\S)[^*\n]+(?<=\S)\*[ \t]*)+)(\S.*)$", re.M)
+
+#: What makes a leading `*…*` narration rather than an emphasised word: more
+#: than one word (`*leans in*`), or a clause that ends (`*Sighs.*`). A lone word
+#: — `*Really* nice` — is emphasis on the sentence it opens, and splitting it off
+#: would strand it on a line of its own.
+_NARRATION = re.compile(r"\s|[.!?…,;:—]$")
+
+
+def _break_after_action(m: re.Match[str]) -> str:
+    actions = m.group(1).rstrip()
+    if not any(_NARRATION.search(a) for a in re.findall(r"\*([^*\n]+)\*", actions)):
+        return m.group(0)
+    return actions + "\n" + m.group(2)
 
 #: Sentence enders and the line break. Cadence only — this decides when the room
 #: gets a repaint, never what it shows — so `Dr.` flushing early costs one event
 #: and nothing else. That is why it is this and not the sentence cutter.
 _BOUNDARY = re.compile(r"[.!?…\n]")
+
+#: Her own lines in a row, unanswered, past which the room does not need
+#: another one. Two bubbles into silence is already a question; a third is
+#: talking to a wall (SPEC §9.8).
+GREET_MAX_UNANSWERED = 2
+
+#: A conversation that spoke inside this window is live, and a greeting for it
+#: would be a re-introduction ("there you are") in the middle of a thread. Five
+#: minutes of silence is a room you left; twenty seconds is a page reload.
+GREET_QUIET_S = 300.0
 
 #: How much unpublished text may pile up before a draft goes out regardless.
 #: Prose that offers no boundary — a URL, a code block, a model that forgot its
@@ -203,6 +247,70 @@ class TextTurns:
         self._typing_on = on
         self.rt.hub.publish("typing", {"on": on}, sticky="typing")
 
+    def greet_is_moot(self, session_id: str) -> bool:
+        """Would a greeting for this session say nothing? (SPEC §9.8)
+
+        Asked *before* the inference gate, not after. A quiet greeting makes no
+        model call, so it has no business queueing behind whatever she is
+        already generating: on a local model that queue is minutes, and the room
+        holds the composer for the whole of it — a page reload asked for a hello
+        and the room went busy instead. A session greeted this run and a viewer
+        who never left (an SSE flap mints a new id inside a short rejoin) are
+        both quiet.
+
+        The flap case marks her greeted here, as the same branch does under the
+        lock: knowing there is nothing to say is all that branch needs, and the
+        gate is not what makes it true."""
+        if session_id in self.rt.greeted:
+            return True
+        if self.rt.still_in_the_room():
+            self.rt.greeted.add(session_id)
+            return True
+        # A conversation that spoke a moment ago is not an arrival. Every restart
+        # empties `greeted`, so without this a page reload in the middle of a
+        # thread gets an opener — and an opener that says "there you are" while
+        # you are still in the sentence you were typing (SPEC §9.8).
+        if self._spoke_recently():
+            self.rt.greeted.add(session_id)
+            return True
+        # …and nobody wants a third bubble into a silence. Her own unanswered
+        # run is a question already asked; the mind is where the answer to
+        # "what do I do with that" belongs (journal, a goal, a note she keeps),
+        # not another line into the room (SPEC §9.8).
+        if self._unanswered_run() >= GREET_MAX_UNANSWERED:
+            self.rt.greeted.add(session_id)
+            return True
+        return False
+
+    def _unanswered_run(self) -> int:
+        """How many of her lines trail the last thing you said. Read from the
+        ring, newest first: anything of hers above the last user line is a
+        bubble nobody picked up."""
+        count = 0
+        for entry in reversed(self.rt.transcript):
+            role = entry.get("role")
+            if role == "user":
+                break
+            if role == "assistant" and (entry.get("text") or "").strip():
+                count += 1
+        return count
+
+    def _spoke_recently(self) -> bool:
+        """Did either of them say something inside `GREET_QUIET_S`? Read from the
+        transcript ring, which is seeded from disk at boot, so a restart does not
+        make a live conversation look like a new arrival either."""
+        for entry in reversed(self.rt.transcript):
+            if entry.get("role") not in ("user", "assistant"):
+                continue
+            if not (entry.get("text") or "").strip():
+                continue
+            try:
+                said = datetime.datetime.fromisoformat(str(entry.get("ts") or ""))
+            except (TypeError, ValueError):
+                return False
+            return (self.rt.clock.now() - said.timestamp()) < GREET_QUIET_S
+        return False
+
     async def greet(self, *, channel: str,
                     session_id: str | None = None) -> dict:
         """She speaks first, in text (SPEC §7, §9.3) — the voice route's greeting
@@ -226,12 +334,12 @@ class TextTurns:
             if rt.stopping.is_set():
                 raise RuntimeStopping("character is stopping")
             session_id = rt.brain.resolve_session(session_id)
-            if session_id in rt.greeted:
-                return {"session_id": session_id, "message": None}
-            # A new session_id is not proof of arrival: an SSE flap or a
-            # switch of rooms mints one while they never left (§9.8).
-            if rt.still_in_the_room():
-                rt.greeted.add(session_id)
+            # Asked again under the lock: the route asks first so a quiet
+            # greeting never waits on the gate, but a turn may have landed
+            # while this one queued — and every caller of `greet`, not only
+            # the web route, owes the same rules (§9.8): greeted already, a
+            # flap, a live thread, or two of her lines already unanswered.
+            if self.greet_is_moot(session_id):
                 return {"session_id": session_id, "message": None}
             # NOT marked greeted yet: a greeting that dies mid-stream is a
             # greeting that did not happen, and rolls back like every other turn
@@ -395,8 +503,13 @@ class TextTurns:
         # is drawn, because the tool row already is. Failing it would ask
         # for a retry that does the act a second time.
         if reply:
+            # `reply_to` names the request this answers, so the room that sent
+            # it — and only that room — can release its composer on this line
+            # rather than on the request's return (§10.5). Not `client_id`:
+            # that key is the *user* line's, and the column confirms a pending
+            # line by it.
             entry = rt.post_message("assistant", reply, channel=channel,
-                                    session_id=session_id)
+                                    session_id=session_id, reply_to=client_id)
         rt.committing()                    # Stop waits for the rest (§29.5)
         committed.append(True)
         # Persisting is another model call — the memory extractor's — and it
@@ -406,7 +519,11 @@ class TextTurns:
         # (§7.6). No `wait` first: the turn came through the gate at the
         # top, and this is the same turn.
         persist_kw = {"speaker": speaker} if speaker is not None else {}
-        async with rt.park_gate.hold():
+        # Her reply is on screen and the request is still open: what is left is
+        # the memory write, and it holds the one inference gate while it runs.
+        # Name it, so a room waiting on the next thing she says can read
+        # "writing in her journal" instead of dots that mean "composing".
+        async with rt.busy("writing in her journal"), rt.park_gate.hold():
             tool_outcomes = await rt.brain.persist(
                 session_id, text, "".join(raw), **persist_kw)
         if entry:

@@ -122,6 +122,120 @@ async def test_a_turn_that_says_nothing_does_not_leave_her_typing(cfg):
     assert rt.hub.sticky["typing"] == {"type": "typing", "on": False}
 
 
+async def test_a_conversation_that_just_spoke_is_not_an_arrival(cfg):
+    """SPEC §9.8: a page reload inside a live thread must not be greeted — the
+    opener would say "there you are" over the sentence you were typing. The ring
+    is what is read, so a restart (which empties `greeted`) cannot resurrect the
+    arrival either."""
+    import datetime
+
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+
+    fresh = rt.brain.resolve_session(None)
+    assert rt.turns.greet_is_moot(fresh) is False      # nothing said yet
+
+    now = datetime.datetime.fromtimestamp(rt.clock.now()).isoformat(timespec="seconds")
+    rt.transcript.append({"role": "user", "text": "still here", "ts": now})
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is True
+
+    old = datetime.datetime.fromtimestamp(rt.clock.now() - 3600).isoformat(timespec="seconds")
+    rt.transcript[-1]["ts"] = old                      # an hour of silence
+    rt.greeted.clear()                                 # a fresh arrival, as after a restart
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is False
+
+
+async def test_greet_itself_keeps_the_rules_not_only_the_route(cfg):
+    """SPEC §9.8: the web route asks `greet_is_moot` before the gate, but a
+    turn can land while the greeting waits — and `greet` has other callers. So
+    `greet` asks again under its own lock: a live thread gets no opener, and
+    no model call is made for one."""
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    rt.post_message("user", "one sec")
+    before = len(rt.transcript)
+    out = await rt.turns.greet(channel="web")
+    assert out["message"] is None
+    assert len(rt.transcript) == before
+
+
+async def test_two_of_her_lines_into_silence_are_not_an_invitation(cfg):
+    """SPEC §9.8: two unanswered bubbles are already a question. The room does
+    not call her for a third — her own work (journal, a goal) is the place for
+    it, and the mind already owns that."""
+    import datetime
+
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    old = datetime.datetime.fromtimestamp(rt.clock.now() - 3600).isoformat(timespec="seconds")
+
+    rt.transcript.extend([
+        {"role": "user", "text": "hey", "ts": old},
+        {"role": "assistant", "text": "one", "ts": old},
+        {"role": "assistant", "text": "two", "ts": old},
+    ])
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is True
+
+    rt.transcript[-1]["role"] = "user"                 # the second one answered
+    rt.greeted.clear()
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is False
+
+
+async def test_the_memory_write_names_itself_in_the_room(cfg):
+    """SPEC §2.6: the post-turn memory write holds the one inference gate, so
+    the room is told what is holding it — a sticky `busy {on, label}` — and told
+    when it lets go. Without it the wait reads as her composing, which is not
+    what she is doing."""
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    q = rt.hub.subscribe()
+    await rt.turns.run("hello", channel="web")
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+
+    busy = [(e["on"], e["label"]) for e in events if e["type"] == "busy"]
+    assert busy == [(True, "writing in her journal"), (False, "")]
+
+    kinds = [e["type"] for e in events]
+    last_message = len(kinds) - 1 - kinds[::-1].index("message")
+    assert kinds.index("busy") > last_message, "the label must follow her reply"
+    assert rt.hub.sticky["busy"] == {"type": "busy", "on": False, "label": ""}
+
+
+async def test_overlapping_holders_keep_the_room_told(cfg):
+    """SPEC §2.6: holders of the model may overlap. The newest label is the
+    one shown, and the first to return must not announce the model free while
+    the other still holds it."""
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    async with rt.busy("writing in her journal"):
+        async with rt.busy("dreaming"):
+            assert rt.hub.sticky["busy"]["label"] == "dreaming"
+        assert rt.hub.sticky["busy"] == {"type": "busy", "on": True,
+                                         "label": "writing in her journal"}
+    assert rt.hub.sticky["busy"] == {"type": "busy", "on": False, "label": ""}
+
+
+async def test_her_reply_names_the_request_it_answers(cfg):
+    """SPEC §10.5: the room releases its composer on her committed line, so the
+    line has to say *whose* request it answers — a reply to Telegram or to
+    another tab must not unlock this one. The key is `reply_to`, never
+    `client_id`: that one is the user line's, and the column confirms a
+    pending line by it."""
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    await rt.turns.run("hello", channel="web", client_id="tab-1")
+    user, her = rt.transcript[-2], rt.transcript[-1]
+    assert user["role"] == "user" and user["client_id"] == "tab-1"
+    assert "reply_to" not in user
+    assert her["role"] == "assistant" and her["reply_to"] == "tab-1"
+    assert "client_id" not in her
+
+    await rt.turns.run("and from the bot", channel="telegram")
+    assert "reply_to" not in rt.transcript[-1]
+
+
 async def test_a_turn_is_counted_on_the_process_wide_door(cfg):
     """A neighbour's camera may lend out the model THIS character's turn is
     streaming from (§7.6a — the park lends every LLM LM Studio has loaded),

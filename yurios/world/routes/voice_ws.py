@@ -313,16 +313,17 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
 
     # she speaks first (B2 §7): greet from memory the moment the headset goes on —
     # but only once per session. Check-and-mark is atomic on the event loop.
-    # still_in_the_room: a new session after an SSE flap is not an arrival.
-    if session_id not in rt.greeted:
+    # The text route's rules hold here too (SPEC §9.8): greeted already, an SSE
+    # flap, a thread that spoke inside five minutes, or two of her lines already
+    # unanswered are all quiet, and `greet_is_moot` marks each of them greeted.
+    if not rt.turns.greet_is_moot(session_id):
         rt.greeted.add(session_id)
-        if not rt.still_in_the_room():
-            turn_task = rt.start_live_task(run(
-                controller.run_turn(session_id, "", persist=False,
-                                    tokens=brain.stream_greeting(session_id)),
-                proactive=True,                    # she speaks first
-                commit_text=brain.cold_open()),     # from the card on first arrival
-                name="voice-greeting")
+        turn_task = rt.start_live_task(run(
+            controller.run_turn(session_id, "", persist=False,
+                                tokens=brain.stream_greeting(session_id)),
+            proactive=True,                    # she speaks first
+            commit_text=brain.cold_open()),     # from the card on first arrival
+            name="voice-greeting")
 
     try:
         while True:

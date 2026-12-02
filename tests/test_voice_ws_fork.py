@@ -306,3 +306,61 @@ def test_ambient_lines_commit_as_proactive(rig):
     assert wait_for(lambda: any(
         m.get("proactive") and "rain hasn't let up" in m["text"]
         for m in rt.transcript))
+
+
+def _aged(entry: dict, rt, seconds: float) -> None:
+    """Move a ring entry back in time — the voice route reads `ts` the same way
+    the text route does (SPEC §9.8)."""
+    import datetime
+    entry["ts"] = datetime.datetime.fromtimestamp(
+        rt.clock.now() - seconds).isoformat(timespec="seconds")
+
+
+def _greetings(rt) -> list[dict]:
+    return [m for m in rt.transcript
+            if m["role"] == "assistant" and m.get("proactive")]
+
+
+def test_the_headset_does_not_greet_a_thread_that_just_spoke(rig):
+    """SPEC §9.8 holds on the voice route too, not only `POST /api/greeting`: a
+    conversation that spoke inside five minutes is a thread, and putting the
+    headset on mid-thread is not an arrival."""
+    client, rt, _ = rig
+    rt.post_message("user", "back in a sec")
+    with client.websocket_connect("/ws/voice") as ws:
+        ws.send_json({"type": "hello", "session_id": None})
+        handshake(ws)
+        ws.send_json({"type": "text", "text": "ok, I'm back"})
+        kinds, _ = drain(ws)
+        assert kinds[-1] == "done"
+    assert _greetings(rt) == []
+
+
+def test_the_headset_does_not_stack_a_third_bubble(rig):
+    """Two of her lines unanswered, an hour old: the room is quiet, but the
+    voice route must not call her for a third any more than the text route
+    does (SPEC §9.8)."""
+    client, rt, _ = rig
+    for text in ("are you there?", "I'll be here."):
+        _aged(rt.post_message("assistant", text, proactive=True), rt, 3600)
+    before = len(_greetings(rt))
+    with client.websocket_connect("/ws/voice") as ws:
+        ws.send_json({"type": "hello", "session_id": None})
+        handshake(ws)
+        ws.send_json({"type": "text", "text": "sorry, I was out"})
+        kinds, _ = drain(ws)
+        assert kinds[-1] == "done"
+    assert len(_greetings(rt)) == before
+
+
+def test_the_headset_still_greets_a_room_that_went_quiet(rig):
+    """…and the guard is not a gag: an hour of quiet after something *you* said
+    is an arrival, and she speaks first."""
+    client, rt, _ = rig
+    _aged(rt.post_message("user", "good night"), rt, 3600)
+    with client.websocket_connect("/ws/voice") as ws:
+        ws.send_json({"type": "hello", "session_id": None})
+        handshake(ws)
+        kinds, _ = drain(ws)                            # the greeting
+        assert kinds[-1] == "done"
+    assert wait_for(lambda: len(_greetings(rt)) == 1)

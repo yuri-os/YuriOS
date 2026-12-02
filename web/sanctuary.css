@@ -194,6 +194,25 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
   height:var(--bar-h); flex:none; display:flex; align-items:center; gap:11px;
   padding:0 16px; border-bottom:1px solid var(--rule); background:var(--void);
 }
+/* The conversation's edge, draggable (SPEC §2.6, shared/chat-resize.js). The
+   grip sits just inside the column's left border; the scene re-fits off the
+   width it changes, because the stage observes its own container. It is a
+   `separator` to a screen reader, so it takes focus and arrow keys. */
+#chat-col > .chat-resize{
+  position:absolute; top:0; bottom:0; left:-4px; width:9px; z-index:11;
+  cursor:col-resize; touch-action:none;
+}
+#chat-col > .chat-resize::after{
+  content:""; position:absolute; top:50%; left:4px; width:1px; height:46px;
+  transform:translateY(-50%); background:var(--rule); transition:background .12s;
+}
+#chat-col > .chat-resize:hover::after,
+#chat-col > .chat-resize:focus-visible::after,
+#chat-col > .chat-resize.dragging::after{
+  background:var(--acid); box-shadow:0 0 8px var(--acid);
+}
+#chat-col > .chat-resize:focus-visible{ outline:none; }
+@media (max-width:720px){ #chat-col > .chat-resize{ display:none; } }
 .chat-copy{ display:grid; gap:2px; min-width:0; }
 .chat-copy b{
   font-size:14px; font-weight:520; overflow:hidden;
@@ -245,6 +264,7 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
    unprompted line is legible as one at a glance */
 .msg.her.proactive{ border-left:2px solid var(--amber); }
 .msg.her.draft{ opacity:.6; }
+
 /* She is typing (SPEC §2.6): prefill plus a reasoning pass can be a minute of
    nothing on a local model, and the composer's busy button says "your line went
    out", not "she is writing". Her draft's bubble and name, three dots where the
@@ -258,6 +278,12 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 }
 .typing-dots span:nth-child(2){ animation-delay:.16s; }
 .typing-dots span:nth-child(3){ animation-delay:.32s; }
+
+/* The wait, named (SPEC §2.6): while her own work holds the one model the same
+   bubble says what it is instead of showing dots. Sits inside `.msg.her.typing`,
+   so the bubble, its border and its place at the bottom are unchanged. */
+.msg.her.typing .typing-note{ color:var(--soft); font-size:12px; }
+
 @keyframes typing-dot{ 0%, 60%, 100%{ opacity:.25; } 30%{ opacity:1; } }
 /* No motion, still a signal: three steady dots read as "waiting" without it */
 @media (prefers-reduced-motion:reduce){ .typing-dots span{ animation:none; opacity:.55; } }
@@ -288,10 +314,14 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 .load-earlier:hover:not(:disabled),
 .load-earlier:focus-visible{ border-color:var(--soft); color:var(--ink); }
 .load-earlier:disabled{ cursor:progress; }
+/* The header row may wrap, but no word in it may break: in the sanctuary's
+   narrow column a line's resend · delete took the room and squeezed
+   "you · no reply" into a letter per line. Now the controls drop to a row
+   of their own instead (SPEC §2.6). */
 .msg .who{
-  display:flex; align-items:baseline; gap:8px; margin-bottom:6px;
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; margin-bottom:6px;
   color:var(--dim); font:9px var(--font-mono);
-  letter-spacing:.1em; text-transform:uppercase;
+  letter-spacing:.1em; text-transform:uppercase; white-space:nowrap;
 }
 .msg.her .who{ color:var(--soft); }
 .msg .who em{ font-style:normal; color:var(--amber); }
@@ -451,7 +481,7 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 .composer{ flex:none; display:flex; gap:8px; padding:12px; border-top:1px solid var(--rule); }
 .composer .icon-button{ width:40px; height:40px; }
 #send.processing{ border-color:var(--amber); color:var(--amber); }
-#send.processing svg{ fill:currentColor; animation:pulse 1.2s ease-in-out infinite; }
+#send.processing:hover{ background:color-mix(in srgb, var(--amber) 12%, transparent); }
 #text{
   flex:1; min-width:0; width:100%; height:40px; padding:0 13px;
   border:1px solid var(--rule); border-radius:2px; outline:none;

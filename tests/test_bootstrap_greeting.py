@@ -54,6 +54,25 @@ async def test_the_first_greeting_is_the_authored_cold_open(
     assert (seeded_vault / "soul" / "BOOTSTRAP.md").is_file()
 
 
+async def test_a_greeting_is_an_initiative_not_an_arrival(
+        cfg, seeded_vault, clock, controller):
+    """SPEC §9.8: the cue frames her own initiative — a thought, a question —
+    and explicitly not an arrival, so a model holding the last six lines cannot
+    open a live thread with "There you are"."""
+    # she has met them: no bootstrap open to speak, so the model writes it
+    (seeded_vault / "memory" / "episodic" / "2026-07-01.md").write_text(
+        "# Journal — 2026-07-01\n\n### 09:00  you: hello  ⇄  her: hello\n")
+    chat = CannedChat()
+    brain = make_brain(cfg, seeded_vault, chat, clock, controller)
+
+    await collect(brain.stream_greeting("s1"))
+
+    cue = chat.calls[-1][-1]["content"]
+    assert "not an arrival" in cue
+    assert "do not greet them" in cue
+    assert "just opened the sanctuary" not in cue
+
+
 async def test_the_first_persisted_turn_retires_the_bootstrap(
         cfg, seeded_vault, clock, controller):
     """The first completed exchange creates the journal and consumes the bootstrap

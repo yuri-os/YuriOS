@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="/shared/chat-options.css">
   <!-- a note she touched, opened from its tool chip (SPEC §7.3) -->
   <link rel="stylesheet" href="/shared/note-peek.css">
+  <link rel="stylesheet" href="/shared/chat-markdown.css">
   <!-- desktop mode's ✕ (SPEC §6.5): the frameless window has no title bar -->
   <link rel="stylesheet" href="/shared/desktop-close.css">
   <!-- Desktop-pet mode (opened by world/window.py with ?desktop=1 — SPEC §6.5):
@@ -133,7 +134,7 @@
        journal, activity state, goals, and queued self-edits awaiting you; the
        fourth is her gallery (SPEC §7.6, js/gallery.js), which loads nothing
        until you open it. -->
-  <aside id="chat-col">
+  <aside id="chat-col" data-resizable>
     <header class="chat-head">
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="chat-copy">

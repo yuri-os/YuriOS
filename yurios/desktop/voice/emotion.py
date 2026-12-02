@@ -138,6 +138,7 @@ class EmotionParser:
     _in_tag: bool = False
     _in_narr: bool = False                           # inside a *…* narration span
     _drop_bracket: bool = False                      # inside an over-long […] span
+    _link_label: str = ""                            # `[label]` held for one char: a link?
     _angle_buf: str = ""                             # a possible reasoning tag
     _reasoning_tag: str = ""                         # tag whose contents are private
     _channel_name: str = ""                          # after `<|channel>`: its name
@@ -149,6 +150,13 @@ class EmotionParser:
         that closes partway through this token sees the correct `at_char` offset."""
         start = len(self.clean)
         for ch in token:
+            if self._link_label:
+                # An unknown `[name]` on the page, held to see what follows. A
+                # `(` makes it a markdown link's label — writing, not a tag — so
+                # it goes back out whole; anything else and it was a tag, dropped.
+                if ch == "(":
+                    self.clean += self._link_label
+                self._link_label = ""
             if self._reasoning_tag:
                 self._push_reasoning(ch)
             elif self._angle_buf == "<|channel>":
@@ -289,6 +297,7 @@ class EmotionParser:
         A dangling `*`, by contrast, is almost always narration the model was still
         writing when it hit the token limit — so we *drop* it rather than speak a
         stray asterisk and half a stage direction."""
+        self._link_label = ""                       # nothing followed: it was a tag
         if self._reasoning_tag:
             self._reasoning_tag, self._angle_buf = "", ""
             return ""
@@ -314,13 +323,19 @@ class EmotionParser:
         return self.events[-1].expression if self.events else self.default
 
     def _close_tag(self) -> None:
-        name = self._buf.strip().lower()
+        raw = self._buf
+        name = raw.strip().lower()
         self._in_tag, self._buf = False, ""
         if name in PALETTE:
             # de-dupe: two identical tags in a row is not a change
             if not self.events or self.events[-1].expression != name:
                 self.events.append(ExpressionEvent(name, len(self.clean)))
-        # unknown tag → dropped silently (SPEC §6.2)
+        elif not self.strip_narration and raw.strip():
+            # On the page an unknown `[name]` may be a markdown link's label —
+            # `[the docs](https://…)` — which the room renders (§2.6). Which one
+            # it is, the next character says, so it is held for one (`push`).
+            self._link_label = "[" + raw + "]"
+        # unknown tag → dropped silently (SPEC §9.7)
 
 
 # ---------------------------------------------------------------------------

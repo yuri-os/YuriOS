@@ -54,6 +54,8 @@
   let charName = '';
   const pending = new Map();
   const pendingExpiry = new Map();
+  //: how long an unconfirmed line of yours is still matched to its echo
+  const PENDING_TTL_MS = 300000;
 
   function esc(s) {
     const d = document.createElement('div');
@@ -177,20 +179,38 @@
    *
    * `role="status"` rather than a bare div: a screen reader hears "Yuri is
    * typing" once, and the dots themselves are decoration. */
-  function addTyping() {
-    if (!messages || typingEl) return;
-    typingEl = document.createElement('div');
-    typingEl.className = 'msg her typing';
-    typingEl.setAttribute('role', 'status');
-    typingEl.setAttribute('aria-label', `${charName || 'She'} is typing`);
-    // `herName()` is markup, not text — a `data-char-name` span the `hello`
-    // renames afterwards. Escaped into `innerHTML` it printed the tag itself.
-    typingEl.innerHTML =
-      `<span class="who">${herName()}</span>` +
-      '<span class="typing-dots" aria-hidden="true">' +
-      '<span></span><span></span><span></span></span>';
-    messages.insertBefore(typingEl, draftAnchor());
+  /* What the wait looks like (SPEC §2.6). Three dots by default — "she is
+   * writing" — but when the host says the one model is busy with her own work
+   * (`busy {on, label}`), the same bubble says what that work is instead:
+   * "Yuri is writing in her journal — just a sec." The dots would be a lie
+   * while the gate is held by the memory extractor, and on a local model that
+   * is exactly the minute you are sitting through. */
+  let busyLabel = '';
+
+  function paintTyping() {
+    if (!typingEl) return;
+    typingEl.innerHTML = busyLabel
+      ? `<span class="typing-note">${herName()} is ${esc(busyLabel)} — just a sec.</span>`
+      : `<span class="who">${herName()}</span>` +
+        '<span class="typing-dots" aria-hidden="true">' +
+        '<span></span><span></span><span></span></span>';
+    typingEl.setAttribute('aria-label',
+      busyLabel ? `${charName || 'She'} is ${busyLabel}`
+                : `${charName || 'She'} is typing`);
     scroll();
+  }
+
+  function addTyping() {
+    if (!messages) return;
+    if (!typingEl) {
+      typingEl = document.createElement('div');
+      typingEl.className = 'msg her typing';
+      typingEl.setAttribute('role', 'status');
+      // `herName()` is markup, not text — a `data-char-name` span the `hello`
+      // renames afterwards. Escaped into `innerHTML` it printed the tag itself.
+      messages.insertBefore(typingEl, draftAnchor() || firstQueued());
+    }
+    paintTyping();
   }
 
   function dropTyping() {
@@ -413,6 +433,11 @@
    *  waits for it, as a second line typed would. */
   function setBusy(on) {
     busy = Boolean(on);
+    // No turn in flight means no draft is being written: whatever is still in
+    // the bubble is the tail of one that has already committed (its commit can
+    // land by a path that never calls addMsg — a recovery, a deduped line), and
+    // leaving it there reads as her answer arriving twice.
+    if (!busy) dropDraft();
     settleControls();
   }
 
@@ -640,31 +665,146 @@
       .replace(/^workspace\//i, '');
   }
 
+  /* Markdown for her committed lines (SPEC §2.6) — a bounded subset, and the
+   * bound is the point. The transcript is the one place where what she wrote
+   * becomes DOM, so this is not a library plus a sanitiser: it escapes first,
+   * never emits raw HTML, only links to http(s), and covers what her lines
+   * actually use — paragraphs (single newlines kept: three lines are three
+   * bubbles), emphasis, inline and fenced code, lists, quotes, headings, rules.
+   *
+   * Drafts never see this: a path still being spoken is not a pointer yet, and
+   * half a `**bold**` is not emphasis (§2.6). Nothing nests either — emphasis
+   * inside a link, a list inside a quote — because a subset that half-works is
+   * worse than one whose edges are visible. A desk path is still a control, and
+   * is only recognised outside code. */
+  // Slash plus a known suffix, optionally `workspace/` or `fs://workspace/` —
+  // not a URL, and not a bare filename, which is how `README.md` in passing
+  // stays ordinary words.
   const DESK_FILE = /(?<![\w./])(?:fs:\/\/)?(?:workspace\/)?(?:[A-Za-z][\w-]*\/)+[\w.-]+\.(?:md|txt|json|ya?ml|csv|html?|py|js|css)\b/gi;
 
-  function linkifyDesk(text) {
-    const source = String(text ?? '');
-    const re = new RegExp(DESK_FILE.source, 'gi');
-    const seen = [];
+  const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
+  const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+  const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const MD_HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
+  const MD_QUOTE = /^\s*>\s?/;
+  const MD_FENCE = /^\s*```/;
+
+  function mdInlinePattern(withDesk) {
+    return new RegExp(
+      '(`[^`\\n]+`)' +                        // 1 — `code`, consumed before
+      '|(\\*\\*[^*\\n]+\\*\\*)' +             // 2 — **strong**
+      '|(\\*[^*\\n]+\\*)' +                   // 3 — *em* (her narration too)
+      '|(\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\))' +   // 4 — [label](url)
+      (withDesk ? '|(' + DESK_FILE.source + ')' : ''),        // 5 — a desk path
+      'g');
+  }
+
+  function mdInline(text, pattern, seen) {
+    const re = new RegExp(pattern.source, 'g');
     let html = '';
     let last = 0;
-    let match;
-    while ((match = re.exec(source))) {
-      html += esc(source.slice(last, match.index));
-      const raw = match[0];
-      const path = deskPath(raw);
-      html += `<button type="button" class="msg-file" data-path="${esc(path)}"` +
-              ` title="read ${esc(path)}" aria-expanded="false">${esc(raw)}</button>`;
-      if (path && !seen.includes(path)) seen.push(path);
-      last = match.index + raw.length;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      html += esc(text.slice(last, m.index));
+      last = m.index + m[0].length;
+      if (m[1]) {
+        html += `<code class="md-inline">${esc(m[1].slice(1, -1))}</code>`;
+      } else if (m[2]) {
+        html += `<strong>${esc(m[2].slice(2, -2))}</strong>`;
+      } else if (m[3]) {
+        html += `<em>${esc(m[3].slice(1, -1))}</em>`;
+      } else if (m[4]) {
+        // The pattern already refuses anything but http(s); this is the belt
+        // to that brace, so a javascript: URL can never reach an href.
+        if (!/^https?:\/\//i.test(m[6])) { html += esc(m[4]); continue; }
+        html += `<a href="${esc(m[6])}" target="_blank" rel="noopener noreferrer">` +
+                `${esc(m[5])}</a>`;
+      } else if (m[7]) {
+        const raw = m[7];
+        const path = deskPath(raw);
+        html += `<button type="button" class="msg-file" data-path="${esc(path)}"` +
+                ` title="read ${esc(path)}" aria-expanded="false">${esc(raw)}</button>`;
+        if (path && !seen.includes(path)) seen.push(path);
+      } else {
+        html += esc(m[0]);
+      }
     }
-    html += esc(source.slice(last));
+    return html + esc(text.slice(last));
+  }
+
+  function renderMarkdown(source) {
+    const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const pattern = mdInlinePattern(true);
+    const seen = [];
+    const inline = (line) => mdInline(line, pattern, seen);
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      if (MD_FENCE.test(line)) {
+        const code = [];
+        i += 1;
+        while (i < lines.length && !MD_FENCE.test(lines[i])) { code.push(lines[i]); i += 1; }
+        i += 1;                                  // the closing fence, or the end
+        out.push(`<pre class="md-code"><code>${esc(code.join('\n'))}</code></pre>`);
+        continue;
+      }
+      if (!line.trim()) { i += 1; continue; }
+      if (MD_RULE.test(line)) { out.push('<hr class="md-rule">'); i += 1; continue; }
+
+      const heading = MD_HEADING.exec(line);
+      if (heading) {
+        // A bubble is not a document: `#` starts at h3, so a heading can never
+        // tower over the room it is in.
+        const level = Math.min(heading[1].length + 2, 6);
+        out.push(`<h${level} class="md-h">${inline(heading[2])}</h${level}>`);
+        i += 1;
+        continue;
+      }
+      if (MD_QUOTE.test(line)) {
+        const quoted = [];
+        while (i < lines.length && MD_QUOTE.test(lines[i])) {
+          quoted.push(inline(lines[i].replace(MD_QUOTE, '')));
+          i += 1;
+        }
+        out.push(`<blockquote class="md-quote">${quoted.join('<br>')}</blockquote>`);
+        continue;
+      }
+
+      const ordered = MD_ORDERED.test(line);
+      const item = ordered ? MD_ORDERED : MD_BULLET;
+      if (item.test(line)) {
+        const items = [];
+        while (i < lines.length && item.test(lines[i])) {
+          items.push(`<li>${inline(item.exec(lines[i])[1])}</li>`);
+          i += 1;
+        }
+        out.push(ordered ? `<ol class="md-list">${items.join('')}</ol>`
+                         : `<ul class="md-list">${items.join('')}</ul>`);
+        continue;
+      }
+
+      const para = [];
+      while (i < lines.length && lines[i].trim() &&
+             !MD_FENCE.test(lines[i]) && !MD_RULE.test(lines[i]) &&
+             !MD_HEADING.test(lines[i]) && !MD_QUOTE.test(lines[i]) &&
+             !MD_BULLET.test(lines[i]) && !MD_ORDERED.test(lines[i])) {
+        para.push(inline(lines[i]));
+        i += 1;
+      }
+      if (!para.length) { para.push(inline(lines[i])); i += 1; }   // never stall
+      out.push(`<p class="md-p">${para.join('<br>')}</p>`);
+    }
+
+    // The cards the path controls open, folded away under the line (§2.6).
     for (const path of seen) {
-      html += `<span class="msg-file-card" data-path="${esc(path)}" hidden>` +
-              `<span class="msg-file-name">${esc(path)}</span>` +
-              `<span class="msg-file-body"></span></span>`;
+      out.push(`<span class="msg-file-card" data-path="${esc(path)}" hidden>` +
+               `<span class="msg-file-name">${esc(path)}</span>` +
+               `<span class="msg-file-body"></span></span>`);
     }
-    return html;
+    return out.join('');
   }
 
   function markFileOpen(msg, path, open) {
@@ -705,7 +845,10 @@
     // *her* desk. Your own words are text — a path you typed or pasted is not
     // a pointer she offered, and turning it into one would make what you said
     // into buttons you did not put there.
-    if (m.text) html += her ? linkifyDesk(m.text) : esc(m.text);
+    // Her committed lines get the bounded markdown subset (§2.6); yours stay
+    // text — a path you typed is not a pointer she offered, and neither is your
+    // `**bold**`.
+    if (m.text) html += her ? renderMarkdown(m.text) : esc(m.text);
     // A report a night wrote and was told to deliver (SPEC §18.2a). The line
     // above is what she said about it; this is the thing itself, folded away
     // until asked for — a page of research pasted into the transcript would
@@ -1101,19 +1244,27 @@
         const at = el.dataset?.ts;
         if (!at) continue;
         if (at <= ts) {
-          // after it, and after any still-sending line of yours that follows
-          // it: that one was said later still, it just has no stamp yet
-          let next = el.nextElementSibling;
-          while (next && next.classList.contains('pending') && !next.dataset.ts)
-            next = next.nextElementSibling;
-          messages.insertBefore(div, next);   // null appends; a draft stays below
+          // Right after it — and so *above* any line of yours still sending or
+          // queued below it. That line has no stamp yet because the host has
+          // not taken it: the host stamps a line when its turn takes the lock,
+          // so whatever is committed while yours waits was said before it, in
+          // this room or another (§2.6). Stepping past it drew her reply to
+          // another tab under the line you had not yet been able to say.
+          messages.insertBefore(div, el.nextElementSibling);   // null appends
           return;
         }
         first = el;
       }
       if (first) { messages.insertBefore(div, first); return; }
     }
-    messages.insertBefore(div, typingEl || draftAnchor());
+    messages.insertBefore(div, typingEl || draftAnchor() || firstQueued());
+  }
+
+  /** The first line of yours still waiting in the composer's queue (§2.6), or
+   *  null. It has not been said yet, so her lines, her draft and her typing
+   *  dots all go above it until it leaves the queue. */
+  function firstQueued() {
+    return messages?.querySelector(':scope > .msg.queued') || null;
   }
 
   // the bottom of the column: above her draft while one is arriving, since the
@@ -1162,7 +1313,7 @@
     });
   }
 
-  function addPendingUser(text, clientId, imageUrl) {
+  function addPendingUser(text, clientId, imageUrl, receipt = 'sending…') {
     if (!messages || !clientId || pending.has(clientId)) return;
     // If the inner-life drawer is open, sending is an explicit return to the
     // conversation. Reveal the transcript before inserting the line.
@@ -1172,16 +1323,16 @@
       ts: new Date().toISOString(),
     };
     const div = document.createElement('div');
-    div.className = 'msg you pending';
+    div.className = receipt === 'queued' ? 'msg you pending queued' : 'msg you pending';
     div.dataset.clientId = clientId;
     div.dataset.said = text || '';
     if (imageUrl) div.dataset.image = imageUrl;
-    div.innerHTML = body(message, false, 'sending…');
+    div.innerHTML = body(message, false, receipt);
     pending.set(clientId, div);
     pendingExpiry.set(clientId, setTimeout(() => {
       if (pending.get(clientId) === div) pending.delete(clientId);
       pendingExpiry.delete(clientId);
-    }, 300000));
+    }, PENDING_TTL_MS));
     messages.appendChild(div);
     window.dispatchEvent(new CustomEvent('chat-sending', {
       detail: { text, client_id: clientId },
@@ -1223,6 +1374,22 @@
     markUnanswered(div, reason);
   }
 
+  /** A queued line leaves the queue (SPEC §2.6): its receipt goes from
+   *  `queued` to `sending…`, and its expiry restarts — the clock that decides
+   *  when an unconfirmed line stops being matched is about the request, and a
+   *  line that waited out a slow turn in the queue had not made one yet. */
+  function markSending(clientId) {
+    const div = pending.get(clientId);
+    if (!div) return;
+    div.classList.remove('queued');
+    const receipt = div.querySelector('.receipt');
+    if (receipt) receipt.textContent = 'sending…';
+    clearTimeout(pendingExpiry.get(clientId));
+    pendingExpiry.set(clientId, setTimeout(() => {
+      if (pending.get(clientId) === div) pending.delete(clientId);
+      pendingExpiry.delete(clientId);
+    }, PENDING_TTL_MS));
+  }
   function stopPending(clientId) {
     resendOf.delete(clientId);
     if (againAsked.has(clientId)) {
@@ -1233,7 +1400,7 @@
     }
     const div = pending.get(clientId);
     if (!div) return;
-    div.classList.remove('pending');
+    div.classList.remove('pending', 'queued');
     const receipt = div.querySelector('.receipt');
     if (receipt) receipt.textContent = 'stopped';
   }
@@ -1244,7 +1411,7 @@
     if (!draftEl) {
       draftEl = document.createElement('div');
       draftEl.className = 'msg her draft';
-      messages.appendChild(draftEl);
+      messages.insertBefore(draftEl, firstQueued());   // null appends
       settleControls();
       paintDraft();                   // her name at once, so the bubble is never blank
     }
@@ -1265,6 +1432,14 @@
     if (draftFrame === null) draftFrame = raf(unfold);
   }
 
+  // The column's width is draggable on the room pages (shared/chat-resize.js):
+  // one custom property, `--chat-w`, which the scene, the top bar and the
+  // caption already hang off. The text room centres its transcript and has no
+  // edge to drag, so the installer finds no column and does nothing.
+  import('/shared/chat-resize.js')
+    .then((mod) => mod.installChatResize?.())
+    .catch(() => { /* a room without the module just keeps the house width */ });
+
   let es = null;
 
   // The backfill lands asynchronously, and the stream is already live by then:
@@ -1278,8 +1453,12 @@
   let recoveryPending = false;
 
   function receiveMessage(message) {
-    // her line landing is the end of the waiting, whichever room sent it
-    if (message.role === 'assistant') dropTyping();
+    // her line landing is the end of the waiting, whichever room sent it.
+    // The draft goes with it here rather than only in `addMsg`, because a line
+    // that arrives twice (SSE and the response body) is deduped there — and a
+    // dim copy of her reply staying under the real one is exactly what a
+    // left-standing draft looks like.
+    if (message.role === 'assistant') { dropTyping(); dropDraft(); }
     // A locally submitted line is already visible. Confirm it immediately,
     // even while old history is still loading, instead of hiding its receipt
     // behind the backfill queue for up to five seconds.
@@ -1617,6 +1796,14 @@
         // it now, or a line you watched arrive keeps a badge on the switchboard.
         if (m.unheard) markInboxRead();
         receiveMessage(m);
+        // Her committed line is the end of the turn for the reader, even though
+        // the request behind it is still writing her memory (§10.5): release
+        // the composer here so her reply does not arrive under a button that
+        // still says "working". `reply_to` names the request it answers, so a
+        // reply to Telegram or to another tab does not unlock this one. After
+        // the line is drawn, not before: the release sends the next queued line,
+        // and the reply has to be in the column above it first.
+        if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to);
       } else if (m.type === 'rating') receiveRating(m);
       else if (m.type === 'swipe') receiveSwipe(m);
       else if (m.type === 'unanswered') receiveUnanswered(m);
@@ -1625,6 +1812,10 @@
         if (m.again) againDraft(m.again, m.text); else addDraft(m.text);
       } else if (m.type === 'draft_cancel') {
         if (m.again) releaseLine(m.again); else dropDraft();
+      } else if (m.type === 'busy') {
+        // Her own work is holding the model — say which work (SPEC §2.6).
+        busyLabel = m.on ? String(m.label || '') : '';
+        paintTyping();
       } else if (m.type === 'typing') {
         // She is composing — or stopped (SPEC §2.6). Sticky, so this also
         // arrives for a turn another room, a phone or Telegram started.
@@ -1691,6 +1882,7 @@
     receiveMessage,
     failPending,
     stopPending,
+    markSending,
     markSpeaking,
     receiveRating,
     receiveSwipe,

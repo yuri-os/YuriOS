@@ -680,7 +680,26 @@ goal preview (§24.3) and a delivered report (§18.2a) already make). A missing
 file **MUST** say so rather than fail silently. Drafts **MUST NOT** be
 linkified: a path still being spoken is not a pointer yet. Neither **MUST** the
 user's own lines: a path you typed or pasted is not a pointer she offered, and
-rendering it as one turns what you said into buttons you did not put there. The host owns the
+rendering it as one turns what you said into buttons you did not put there.
+
+**Her committed lines are rendered, not printed — as a bounded markdown subset, and the bound is
+the point.** A line of hers **MUST** be read as markdown rather than shown as one escaped block:
+paragraphs, emphasis (`**strong**`, `*em*` — which is also how she writes narration), inline and
+fenced code, lists, blockquotes, headings and rules. Three things keep that from becoming a
+document renderer with a sanitiser bolted on. **It escapes first and never emits raw HTML** — a
+`<script>` in her words is text, and no attribute reaches the DOM unescaped. **Links are http(s)
+only**, with `rel="noopener noreferrer"`, so a `javascript:` or `data:` target can never become a
+live href. And **nothing nests** — emphasis inside a link, a list inside a quote — because a
+subset that quietly half-works is worse than one whose edges are visible.
+
+Two deliberate exclusions, both of them already rules elsewhere in this section. A **draft** is
+never rendered: a path still being spoken is not a pointer yet, and half a `**bold**` is not
+emphasis. And **your own lines stay text** — a path you typed is not a pointer she offered, and
+neither is your `**bold**`. A single newline **MUST** survive as a line break inside a paragraph,
+because three lines are still three bubbles; a desk path is recognised only outside code, so one
+she pastes into a fence stays the code she meant to show.
+
+The host owns the
 transcript: an in-memory ring (~200 entries) appended by `post_message` and published as
 `message` events on the bus (§10); `GET /api/history` backfills a fresh page.
 The route **MUST** send `Cache-Control: no-store`, and the page's backfill
@@ -689,10 +708,29 @@ live transcript (another room, Telegram, a restart that seeded it from disk),
 and a browser that reuses an earlier empty snapshot opens the column blank
 until a hard refresh.
 
+**The column's width is the reader's.** A fixed sidebar assumes one conversation length and one
+eye; a transcript of long replies is a wall to scroll in 352 pixels. Where the column sits beside a
+body and the page is laid out off `--chat-w` — the room; not the text room's centred reader, nor
+the Live2D page, whose column sits at a fixed width in a centred frame — it **MUST** be
+draggable (the column opts in with `data-resizable`, and a column that does not gets no grip): a grip on its inner edge that changes the one custom property the layout is built from
+(`--chat-w`), clamped so the body keeps a sliver of itself (and the column keeps a bubble's width),
+remembered across reloads, and resettable to the house width with a double-click. The grip
+**MUST** be a `separator` to assistive tech — focusable, with arrow keys and Home/End — because a
+drag handle that only answers a mouse is a control missing for everyone else. The body re-fits
+itself: the stage observes its own container, so no window resize is manufactured for it. A width
+set from the keyboard is remembered exactly as a dragged one is. The narrow-window layout is a
+drawer with no edge: there the chosen width **MUST NOT** be applied (it would outrank the layout's
+own), and it returns when the window is wide again; a window that shrinks under a wide column
+re-clamps it.
+
 The column **MUST** stand in the order its committed lines were said (their `ts`), not the
 order they reached the page: the opening backfill, the live stream and a reconnect's catch-up
 race, and a line you sent is confirmed before the history above it may have loaded. A backfill
-that arrives after the page stopped waiting for it is laid down in its place, not dropped.
+that arrives after the page stopped waiting for it is laid down in its place, not dropped. A line
+of yours the host has not yet taken — still sending behind another room's turn, or waiting in the
+composer's queue — has no `ts` yet, and the host stamps it only when its turn takes the lock, so
+anything committed meanwhile was said before it: her lines, her draft and her typing indicator go
+**above** it, never under it.
 
 **Waiting is hers to show.** Between your line and her first word sits a turn — the prompt's
 prefill, her reasoning pass, her hands — and on a local model that is where a minute goes. The
@@ -706,6 +744,55 @@ request. The dots are decoration: the indicator **MUST** still name her to a scr
 honouring `prefers-reduced-motion` **MUST NOT** take it away — three steady dots say the same
 thing without moving.
 
+**The composer stays live while she answers, and a line typed then waits its turn.** Locking the
+input for the length of a reply assumes the reply is the only thing happening, which on a local
+model it never is: a person who thinks of the next sentence while she is still on the last one
+should not have to hold it in their head. So the input **MUST NOT** be disabled by a turn in
+flight — only by the voice warm-up (§9.9), which really does have nothing to send to. A line sent
+then is **queued**: drawn in the column at once wearing a `queued` receipt, and sent when the
+request ahead of it finishes, in order, one request in flight at a time — the queue is the
+composer's, not the server's, so Stop can still mean "the one thing in flight". When it leaves the
+queue its receipt reads `sending…` and its pending line is matched to its echo from then, not from
+when it was typed. It goes by the wire a typed line would — the voice socket when her voice is on,
+so a queued line is answered aloud like any other.
+
+Sending **MUST NOT** interrupt her. It never did — the host serialises turns on one lock and one
+inference gate (§10.5, §17.4) — but a queue that says so is worth more than a locked box that
+implies the opposite.
+
+**The caret belongs in the box.** Sending is not the end of the exchange — the next line is typed
+in the same place — so the composer **MUST** return focus to the input the moment a line is sent
+or queued, and a finished turn **MUST** return it too, unless focus is somewhere the person
+deliberately put it (a panel, a control, the transcript). On a phone that distinction is the whole
+of it: a keyboard appearing over her reply is the thing not to do, and a keyboard that stays away
+while you are mid-sentence is the thing not to have done. Focus on nothing at all is one of those
+deliberate places — it is what putting a phone's keyboard away leaves — so a finished turn
+reclaims the caret only from the box itself or the Send button.
+
+**The send control carries one word, and it is not Stop.** While a turn is in flight it reads
+`QUEUE` (and a press or Enter queues, exactly as above); idle it reads `SEND`. A button that
+turns into a square and cancels what you were waiting for is two actions wearing one affordance,
+and at a glance it reads as neither. Cancelling is its own control: a Stop button **MUST** stand
+beside Send while a turn is in flight (and only then), because a phone has no `Escape`; `Escape`
+in the box is the same action from a keyboard. Either cancels the running turn — and **clears the
+queue with it**, because a stop that leaves more work behind is not what the word means. It is the
+way out of a turn that will not end, not a routine action.
+
+**…and when the wait is her own work, name it.** One process-wide inference gate means a
+background call — the memory write that follows a turn, a night's consolidation, her own goal
+work — stands in front of the next thing you ask her, and the dots would be saying "she is
+writing" while she is in fact writing something else. So a holder can say so: `busy {on, label}`
+on the bus, sticky like `typing`, published when the call starts and cleared when it returns, with
+a short human label ("writing in her journal"), through `Runtime.busy`. The post-turn memory write
+**MUST** — it is the one that lands between her reply and your next line on every turn. Other
+holders (a goal step, a night's consolidation, a greeting) **MAY** adopt it; until they do the room
+shows dots for them, which is the honest fallback below. Holders may overlap: the label shown is
+the newest still running, and the event clears only when the last one returns. A room drawing the waiting
+indicator **SHOULD** show that label in place of the dots — `<her name> is <label> — just a
+sec.` — and **MUST** fall back to the dots when there is no label, or go back to them when the
+model is free again. It is the same indicator, not a second one: two lines of status for one
+wait is noise, and the room only ever needs to answer "what is she doing".
+
 **A draft is unfolded, not swapped in.** The runner publishes a `draft` a sentence or a line at a
 time, on purpose (§10.5) — but replacing the bubble's whole text in one frame reads as a new
 message arriving, and on a local model each one lands seconds apart. So the column **SHOULD**
@@ -714,6 +801,14 @@ published and never ahead of them: it is a cadence, not a typewriter. A reply lo
 unfolding it would be a scroll, and a reader who asked for `prefers-reduced-motion`, both get the
 text whole. Nothing about the draft's *content* changes — the last frame is the sentence the
 runner sent, and a commit still replaces the bubble in one move.
+
+**A draft never outlives the turn it belongs to.** The accumulating bubble is the reply being
+written; once that reply commits — or the turn ends without one — the bubble **MUST** go, whatever
+path the committed line arrives by. That includes a line the room has already drawn (an SSE event
+and a response body carrying the same id): the dedup that keeps one line from being drawn twice
+**MUST NOT** leave its draft standing underneath it, because a dim copy of her answer below the
+real one is precisely what a stale draft looks like. A turn with nothing in flight is the last
+word: no draft remains in the column.
 
 **The column survives a restart.** Every committed entry is *also* written to
 `<vault>/state/conversation.jsonl` (`app/conversation.py`) and the ring is seeded from its tail
@@ -1556,7 +1651,9 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   greetings and replies before the brain assembles their prompts.
   The parser (`yurios/desktop/voice/emotion.py`)
   **MUST** strip tags from the shown text on every channel, emit an expression event when a tag
-  closes (the face leads the voice), tolerate split tags, and drop unknown tags silently.
+  closes (the face leads the voice), tolerate split tags, and drop unknown tags silently. On a
+  text turn an unknown `[name]` followed at once by `(` is not a tag but a markdown link's label
+  (`[the docs](https://…)`, which the room renders, §2.6), and **MUST** be kept.
   Narration — `*asterisk actions*` and bracketed stage directions — is the **spoken path's rule
   alone** (streaming-safe, dropping an unclosed span rather than speaking it), for the same reason
   the spoken-style block is: a text turn **MUST NOT** strip it. On the page it is not markup but
@@ -1575,7 +1672,25 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   fire at most once per session — a reconnect or a second socket **MUST NOT**
   speak a second greeting over the first. A new session id minted inside a
   short rejoin of the last viewer leaving (an SSE flap, a switch of rooms)
-  **MUST NOT** count as an arrival either. On the **first-ever** arrival there is no memory to
+  **MUST NOT** count as an arrival either, and **MUST NOT** interrupt a live conversation: if either
+  of them spoke inside a short window (five minutes) the room is a thread, not an arrival, and a page
+  reload mid-thread gets no opener at all — the guard reads the transcript ring, so a restart does not
+  resurrect it either. Nor may she talk over a line already in the composer: text in the box is
+  someone present and composing, and a greeting is for a room that is waiting. When she does speak
+  first, the cue **SHOULD** frame it as an initiative — a thought she was having, a question,
+  something she wants said — and **MUST NOT** re-introduce her or greet an arrival that did not
+  happen. These rules bind every route that greets — the text route asks before the inference gate
+  and again under the turn lock, and the voice socket asks before it speaks. She also **MUST NOT** stack: two of her own lines in a row unanswered are a question
+  already asked, and the room does not call her for a third — the reply to "what do I do with that
+  silence" is her own work (her journal, a goal, a note she keeps), which the mind already owns.
+  With one line unanswered she may still speak, but the cue **MUST** tell her so and how long it
+  has been: a soft note of missing them if it has been a while, one short line if it has not, and
+  silence as a real answer either way.
+
+A greeting that will say nothing — one already spoken
+  this session, or a flap — **MUST NOT** wait on the inference gate: it has no model call to
+  make, and a page reload that queues it behind her own work shows the room as busy with nothing
+  coming. On the **first-ever** arrival there is no memory to
   open from: while `soul/BOOTSTRAP.md` is present and the journal is empty, the greeting **MUST**
   be that file's authored cold open, spoken verbatim, with no model call and no corpus line (the
   text is SOUL, not a completion); once the journal shows she has met someone, the bootstrap
@@ -1686,13 +1801,28 @@ a frontend:
   breaks kept — a text is shown as it was written, so three lines are three bubbles, not one
   sentence; but a line that was *entirely* stripped markup — an asterisk or bracketed stage
   direction, a consumed `[[tool …]]` marker — leaves only its newlines behind, so the runner
-  **MUST** collapse a run of blank lines to one: the break she wrote survives, the hole does not)
+  **MUST** collapse a run of blank lines to one: the break she wrote survives, the hole does not; and one
+  break is *added* — a line that opens with one or more `*stage directions*` and then carries on
+  with speech **MUST** be shown with the speech on its own line, because the action frames the
+  words and rendered inline it reads as one italic clause running into them. A stage direction here
+  is narration: its asterisks hug its words, as markdown emphasis does (so a `* ` list bullet is
+  never one), and it is more than one word or ends a clause — a lone `*Really*` opening a sentence
+  is emphasis on that sentence and **MUST NOT** be split from it (the verbatim text is untouched:
+  this is the shown text))
   → verbatim persist → `message` commit
   + `turn_committed` signal. The runner **MUST** announce the wait as hers (§2.6): `typing {on:
   true}` on the bus when the stream starts, and `{on: false}` either at her first `draft` — the
   wait is over the moment there is something to read — or when the turn ends without one, since a
-  sticky `on` left standing shows her typing at a turn nobody is running, in every open room. A
-  `draft` carries the whole reply so far rather than a delta, so the
+  sticky `on` left standing shows her typing at a turn nobody is running, in every open room. Her
+  committed `message` **MUST** end that wait for the reader: the room releases its composer on that
+  event and not on the request's return, because the request outlives the reply — the memory write
+  behind it is another model call, and on a local model it takes minutes, during which the reply is
+  already on screen. The line **MUST** carry `reply_to`, the `client_id` of the request it answers
+  (never `client_id` itself, which is the user line's and confirms a pending one), and a room
+  releases only the request it names: her reply to Telegram or to another tab says nothing about
+  this one. A picture she is still developing holds the composer as it would at the request's
+  return, and a late failure of the request behind an answered line marks nothing. A `draft`
+  carries the whole reply so far rather than a delta, so the
   runner **MUST NOT** publish one per token: it accumulates per token and publishes on a sentence,
   a line break, or a bounded run of neither. Per-token drafts are quadratic in bytes on a bus whose
   per-subscriber queues are bounded and drop when full (§4), and the drop lands on whatever is
@@ -4609,9 +4739,9 @@ kept, and the corpus learns which one that was.
   newest is published with `regenerable: false` the moment the next line is drawn, so the control
   leaves every open room without a reload.
 
-  Asking again is a turn, and the room draws it as one. The composer runs it: the input locks and
-  Send becomes Stop, exactly as for a line you typed, and Stop cancels it through
-  `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
+  Asking again is a turn, and the room draws it as one. The composer runs it: the input stays live
+  and the send control reads Queue, exactly as for a line you typed (§2.6), and Stop (or `Escape`) cancels it
+  through `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
   flight, or a new line is arriving as a draft from any room, the control's buttons are
   disabled — a redo pressed then would only be refused once that line lands. The new reply streams *into* her line, not under
   it: the run publishes `draft {text: "", again: <id>}` before the first token, every draft after

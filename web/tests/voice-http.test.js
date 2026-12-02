@@ -80,7 +80,9 @@ it('renders the authoritative HTTP reply when SSE misses it', async () => {
   expect(document.querySelector('.pic-chip').parentElement.className).toBe('composer-input');
   await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
     '/api/greeting', expect.any(Object)));
-  await vi.waitFor(() => expect(els.text.disabled).toBe(false));
+  // the input is never locked while she writes now, so 'ready' is the
+  // composer with nothing in flight — the send button is not Stop
+  await vi.waitFor(() => expect(els.send.classList.contains('processing')).toBe(false));
 
   els.text.value = 'Are you there?';
   els.send.click();
@@ -184,7 +186,9 @@ it('tells the room when the turn itself failed, not just the console', async () 
   };
 
   initVoice({ viseme: { context: vi.fn() }, els });
-  await vi.waitFor(() => expect(els.text.disabled).toBe(false));
+  // the input is never locked while she writes now, so 'ready' is the
+  // composer with nothing in flight — the send button is not Stop
+  await vi.waitFor(() => expect(els.send.classList.contains('processing')).toBe(false));
 
   els.text.value = 'did the install take?';
   els.send.click();
@@ -232,7 +236,9 @@ it('says not received when the request never landed', async () => {
   };
 
   initVoice({ viseme: { context: vi.fn() }, els });
-  await vi.waitFor(() => expect(els.text.disabled).toBe(false));
+  // the input is never locked while she writes now, so 'ready' is the
+  // composer with nothing in flight — the send button is not Stop
+  await vi.waitFor(() => expect(els.send.classList.contains('processing')).toBe(false));
 
   els.text.value = 'anyone home?';
   els.send.click();

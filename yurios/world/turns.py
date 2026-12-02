@@ -505,7 +505,11 @@ class TextTurns:
         # gap waits for it instead of unloading the model it is talking to
         # (§7.6). No `wait` first: the turn came through the gate at the
         # top, and this is the same turn.
-        async with rt.park_gate.hold():
+        # Her reply is on screen and the request is still open: what is left is
+        # the memory write, and it holds the one inference gate while it runs.
+        # Name it, so a room waiting on the next thing she says can read
+        # "writing in her journal" instead of dots that mean "composing".
+        async with rt.busy("writing in her journal"), rt.park_gate.hold():
             tool_outcomes = await rt.brain.persist(
                 session_id, text, "".join(raw))
         if entry:

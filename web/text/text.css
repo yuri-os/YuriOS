@@ -186,6 +186,12 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 }
 .typing-dots span:nth-child(2){ animation-delay:.16s; }
 .typing-dots span:nth-child(3){ animation-delay:.32s; }
+
+/* The wait, named (SPEC §2.6): while her own work holds the one model the same
+   bubble says what it is instead of showing dots. Sits inside `.msg.her.typing`,
+   so the bubble, its border and its place at the bottom are unchanged. */
+.msg.her.typing .typing-note{ color:var(--soft); font-size:13px; }
+
 @keyframes typing-dot{ 0%, 60%, 100%{ opacity:.25; } 30%{ opacity:1; } }
 /* No motion, still a signal: three steady dots read as "waiting" without it */
 @media (prefers-reduced-motion:reduce){ .typing-dots span{ animation:none; opacity:.55; } }

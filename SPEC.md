@@ -760,6 +760,18 @@ turns into a square and cancels what you were waiting for is two actions wearing
 and at a glance it reads as neither. Cancelling still exists, off that control: `Escape` cancels
 the running turn — and **clears the queue with it**, because a stop that leaves more work behind
 is not what the word means. It is the way out of a turn that will not end, not a routine action.
+
+**…and when the wait is her own work, name it.** One process-wide inference gate means a
+background call — the memory write that follows a turn, a night's consolidation, her own goal
+work — stands in front of the next thing you ask her, and the dots would be saying "she is
+writing" while she is in fact writing something else. Whoever holds the model **MUST** say so:
+`busy {on, label}` on the bus, sticky like `typing`, published when the call starts and cleared
+when it returns, with a short human label ("writing in her journal"). A room drawing the waiting
+indicator **SHOULD** show that label in place of the dots — `<her name> is <label> — just a
+sec.` — and **MUST** fall back to the dots when there is no label, or go back to them when the
+model is free again. It is the same indicator, not a second one: two lines of status for one
+wait is noise, and the room only ever needs to answer "what is she doing".
+
 **A draft is unfolded, not swapped in.** The runner publishes a `draft` a sentence or a line at a
 time, on purpose (§10.5) — but replacing the bubble's whole text in one frame reads as a new
 message arriving, and on a local model each one lands seconds apart. So the column **SHOULD**

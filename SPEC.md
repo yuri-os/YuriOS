@@ -709,6 +709,14 @@ unfolding it would be a scroll, and a reader who asked for `prefers-reduced-moti
 text whole. Nothing about the draft's *content* changes — the last frame is the sentence the
 runner sent, and a commit still replaces the bubble in one move.
 
+**A draft never outlives the turn it belongs to.** The accumulating bubble is the reply being
+written; once that reply commits — or the turn ends without one — the bubble **MUST** go, whatever
+path the committed line arrives by. That includes a line the room has already drawn (an SSE event
+and a response body carrying the same id): the dedup that keeps one line from being drawn twice
+**MUST NOT** leave its draft standing underneath it, because a dim copy of her answer below the
+real one is precisely what a stale draft looks like. A turn with nothing in flight is the last
+word: no draft remains in the column.
+
 **The column survives a restart.** Every committed entry is *also* written to
 `<vault>/state/conversation.jsonl` (`app/conversation.py`) and the ring is seeded from its tail
 at boot, so a daemon that restarted overnight opens onto the end of the last conversation rather

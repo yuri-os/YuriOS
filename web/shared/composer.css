@@ -70,3 +70,17 @@
 }
 .reply-length.busy .reply-length-level{ color:var(--dim); }
 .reply-length.failed{ border-color:var(--acid-dark); }
+
+/* Stop (SPEC §2.6): its own control beside Send, shown only while she answers,
+   so Send keeps one meaning and a phone — which has no Escape key — can still
+   cancel a turn. Amber, the colour the in-flight Send already wears. */
+.stop-turn{ border-color:var(--amber); color:var(--amber); }
+.stop-turn svg{ fill:currentColor; }
+.stop-turn:hover{ background:color-mix(in srgb, var(--amber) 12%, transparent); }
+
+/* Send wears one word at a time (SPEC §2.6): the arrow when it sends, QUEUE
+   while she answers and pressing it would only put your line behind hers. One
+   rule for the three rooms, like the paperclip's. */
+.send-queue{
+  font:9px var(--font-mono); letter-spacing:.12em; text-transform:uppercase;
+}

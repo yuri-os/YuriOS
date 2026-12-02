@@ -675,7 +675,10 @@ class BrainAdapter:
                 trailing.append(row)
         if not trailing:
             return ""
-        if len(trailing) >= 2:          # the host would not have called her
+        # Two or more: the world host would not have called her (`greet_is_moot`),
+        # but the native window's route has no transcript ring to ask, so this
+        # is its only guard — say nothing pressing, at most a soft note.
+        if len(trailing) >= 2:
             return GREET_UNANSWERED_LONGING + " "
         try:
             waited = self.guard.clock.now() - ts_of_iso(str(trailing[0].get("ts") or ""))

@@ -62,6 +62,15 @@ def handshake(ws) -> str:
         assert m["type"] == "warming", f"unexpected {m['type']} before the session"
 
 
+def next_frame(ws) -> dict:
+    """The next frame past the cold-start `ready` — the warm-up's matching close,
+    which lands after the session and which a greeting's `drain` used to eat."""
+    while True:
+        m = ws.receive_json()
+        if m["type"] != "ready":
+            return m
+
+
 def drain(ws, cap=60):
     """Pump until a turn ends. Returns (kinds, spoken sentence texts)."""
     kinds, texts = [], []
@@ -284,10 +293,12 @@ def test_a_report_line_reads_the_document_not_the_lede(rig):
     with client.websocket_connect("/ws/voice") as ws:
         ws.send_json({"type": "hello", "session_id": None})
         handshake(ws)
-        drain(ws)                                        # the greeting
+        # no greeting to drain: she spoke a moment ago, and a live thread is
+        # not an arrival (§9.8) — the `speaking` frame below would be a
+        # greeting's frame if one ran
 
         ws.send_json({"type": "speak", "message_id": entry["id"]})
-        assert ws.receive_json()["type"] == "speaking"
+        assert next_frame(ws)["type"] == "speaking"
         texts, spoken = read_out(ws, cap=120)
         said = " ".join(texts)
         # the whole document, not the lede the bubble shows…
@@ -308,11 +319,10 @@ def test_a_report_whose_file_left_the_desk_falls_back_to_the_lede(rig):
         report_title="Overnight market brief", report_job="market-brief")
     with client.websocket_connect("/ws/voice") as ws:
         ws.send_json({"type": "hello", "session_id": None})
-        handshake(ws)
-        drain(ws)
+        handshake(ws)                                    # no greeting (§9.8)
 
         ws.send_json({"type": "speak", "message_id": entry["id"]})
-        assert ws.receive_json()["type"] == "speaking"
+        assert next_frame(ws)["type"] == "speaking"
         texts, spoken = read_out(ws)
         assert " ".join(texts) == "Friday closed quiet and slightly red."
         assert "message" not in spoken

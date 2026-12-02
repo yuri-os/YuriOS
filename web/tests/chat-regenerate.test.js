@@ -115,8 +115,9 @@ it('locks the composer like any turn and streams the new reply into her line', a
   again().click();
   // the composer, exactly as for a line you typed
   // the input stays live while she answers (a line typed now is queued),
-  // so what marks the turn in flight is Send wearing Stop
-  expect(locked()).toEqual({ input: false, stop: true, title: 'queue (enter) — escape stops her' });
+  // so what marks the turn in flight is Send wearing Queue — and Stop beside it
+  expect(locked()).toEqual({ input: false, stop: true, title: 'queue (enter)' });
+  expect(document.querySelector('.stop-turn').hidden).toBe(false);
   const [asked] = posts('/api/regenerate');
   expect(asked).toMatchObject({ id: 'h1', channel: 'web' });
   expect(asked.client_id).toBeTruthy();
@@ -138,6 +139,7 @@ it('locks the composer like any turn and streams the new reply into her line', a
     ...TEA, text: 'Coffee, then.', swipe: 1, swipes: 2 } });
   await vi.waitFor(() => expect(locked().stop).toBe(false));
   expect(locked().stop).toBe(false);
+  expect(document.querySelector('.stop-turn').hidden).toBe(true);
   expect(line('h1').className).toBe('msg her');
   expect(line('h1').textContent).toContain('Coffee, then.');
   expect(line('h1').querySelector('.count').textContent).toBe('2/2');
@@ -157,13 +159,30 @@ it('Escape cancels the redo and puts her line back as it was', async () => {
 
   again().click();
   const { client_id: clientId } = posts('/api/regenerate')[0];
-  // there is no Stop button any more — Escape is the way out of a redo
+  // Escape in the box is Stop from the keyboard
   els.text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(posts('/api/chat/cancel')).toEqual([{ client_id: clientId, selfie_ids: [] }]);
   expect(locked().input).toBe(false);
   expect(line('h1').innerHTML).toBe(before);
   expect(line('h1').className).toBe('msg her');
   expect(again().disabled).toBe(false);
+});
+
+it('the Stop button cancels the redo where there is no Escape key', async () => {
+  await openRoom();
+  const before = line('h1').innerHTML;
+  routes['/api/regenerate'] = (init) => new Promise((_, reject) => {
+    init.signal.addEventListener('abort', () =>
+      reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  });
+  routes['/api/chat/cancel'] = () => ({});
+
+  again().click();
+  const { client_id: clientId } = posts('/api/regenerate')[0];
+  document.querySelector('.stop-turn').click();     // a phone's only way out
+  expect(posts('/api/chat/cancel')).toEqual([{ client_id: clientId, selfie_ids: [] }]);
+  expect(locked().stop).toBe(false);
+  expect(line('h1').innerHTML).toBe(before);
 });
 
 it('a redo that fails says so and leaves the reply it had', async () => {

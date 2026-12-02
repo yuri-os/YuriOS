@@ -741,7 +741,10 @@ should not have to hold it in their head. So the input **MUST NOT** be disabled 
 flight — only by the voice warm-up (§9.9), which really does have nothing to send to. A line sent
 then is **queued**: drawn in the column at once wearing a `queued` receipt, and sent when the
 request ahead of it finishes, in order, one request in flight at a time — the queue is the
-composer's, not the server's, so Stop can still mean "the one thing in flight".
+composer's, not the server's, so Stop can still mean "the one thing in flight". When it leaves the
+queue its receipt reads `sending…` and its pending line is matched to its echo from then, not from
+when it was typed. It goes by the wire a typed line would — the voice socket when her voice is on,
+so a queued line is answered aloud like any other.
 
 Sending **MUST NOT** interrupt her. It never did — the host serialises turns on one lock and one
 inference gate (§10.5, §17.4) — but a queue that says so is worth more than a locked box that
@@ -752,21 +755,29 @@ in the same place — so the composer **MUST** return focus to the input the mom
 or queued, and a finished turn **MUST** return it too, unless focus is somewhere the person
 deliberately put it (a panel, a control, the transcript). On a phone that distinction is the whole
 of it: a keyboard appearing over her reply is the thing not to do, and a keyboard that stays away
-while you are mid-sentence is the thing not to have done.
+while you are mid-sentence is the thing not to have done. Focus on nothing at all is one of those
+deliberate places — it is what putting a phone's keyboard away leaves — so a finished turn
+reclaims the caret only from the box itself or the Send button.
 
 **The send control carries one word, and it is not Stop.** While a turn is in flight it reads
 `QUEUE` (and a press or Enter queues, exactly as above); idle it reads `SEND`. A button that
 turns into a square and cancels what you were waiting for is two actions wearing one affordance,
-and at a glance it reads as neither. Cancelling still exists, off that control: `Escape` cancels
-the running turn — and **clears the queue with it**, because a stop that leaves more work behind
-is not what the word means. It is the way out of a turn that will not end, not a routine action.
+and at a glance it reads as neither. Cancelling is its own control: a Stop button **MUST** stand
+beside Send while a turn is in flight (and only then), because a phone has no `Escape`; `Escape`
+in the box is the same action from a keyboard. Either cancels the running turn — and **clears the
+queue with it**, because a stop that leaves more work behind is not what the word means. It is the
+way out of a turn that will not end, not a routine action.
 
 **…and when the wait is her own work, name it.** One process-wide inference gate means a
 background call — the memory write that follows a turn, a night's consolidation, her own goal
 work — stands in front of the next thing you ask her, and the dots would be saying "she is
-writing" while she is in fact writing something else. Whoever holds the model **MUST** say so:
-`busy {on, label}` on the bus, sticky like `typing`, published when the call starts and cleared
-when it returns, with a short human label ("writing in her journal"). A room drawing the waiting
+writing" while she is in fact writing something else. So a holder can say so: `busy {on, label}`
+on the bus, sticky like `typing`, published when the call starts and cleared when it returns, with
+a short human label ("writing in her journal"), through `Runtime.busy`. The post-turn memory write
+**MUST** — it is the one that lands between her reply and your next line on every turn. Other
+holders (a goal step, a night's consolidation, a greeting) **MAY** adopt it; until they do the room
+shows dots for them, which is the honest fallback below. Holders may overlap: the label shown is
+the newest still running, and the event clears only when the last one returns. A room drawing the waiting
 indicator **SHOULD** show that label in place of the dots — `<her name> is <label> — just a
 sec.` — and **MUST** fall back to the dots when there is no label, or go back to them when the
 model is free again. It is the same indicator, not a second one: two lines of status for one
@@ -1651,7 +1662,8 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   someone present and composing, and a greeting is for a room that is waiting. When she does speak
   first, the cue **SHOULD** frame it as an initiative — a thought she was having, a question,
   something she wants said — and **MUST NOT** re-introduce her or greet an arrival that did not
-  happen. She also **MUST NOT** stack: two of her own lines in a row unanswered are a question
+  happen. These rules bind every route that greets — the text route asks before the inference gate
+  and again under the turn lock, and the voice socket asks before it speaks. She also **MUST NOT** stack: two of her own lines in a row unanswered are a question
   already asked, and the room does not call her for a third — the reply to "what do I do with that
   silence" is her own work (her journal, a goal, a note she keeps), which the mind already owns.
   With one line unanswered she may still speak, but the cue **MUST** tell her so and how long it
@@ -1780,7 +1792,12 @@ a frontend:
   committed `message` **MUST** end that wait for the reader: the room releases its composer on that
   event and not on the request's return, because the request outlives the reply — the memory write
   behind it is another model call, and on a local model it takes minutes, during which the reply is
-  already on screen. A `draft` carries the whole reply so far rather than a delta, so the
+  already on screen. The line **MUST** carry `reply_to`, the `client_id` of the request it answers
+  (never `client_id` itself, which is the user line's and confirms a pending one), and a room
+  releases only the request it names: her reply to Telegram or to another tab says nothing about
+  this one. A picture she is still developing holds the composer as it would at the request's
+  return, and a late failure of the request behind an answered line marks nothing. A `draft`
+  carries the whole reply so far rather than a delta, so the
   runner **MUST NOT** publish one per token: it accumulates per token and publishes on a sentence,
   a line break, or a bounded run of neither. Per-token drafts are quadratic in bytes on a bus whose
   per-subscriber queues are bounded and drop when full (§4), and the drop lands on whatever is
@@ -4687,7 +4704,7 @@ kept, and the corpus learns which one that was.
   leaves every open room without a reload.
 
   Asking again is a turn, and the room draws it as one. The composer runs it: the input stays live
-  and the send control reads Queue, exactly as for a line you typed (§2.6), and `Escape` cancels it
+  and the send control reads Queue, exactly as for a line you typed (§2.6), and Stop (or `Escape`) cancels it
   through `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
   flight, or a new line is arriving as a draft from any room, the control's buttons are
   disabled — a redo pressed then would only be refused once that line lands. The new reply streams *into* her line, not under

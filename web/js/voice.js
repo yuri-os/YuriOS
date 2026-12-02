@@ -52,10 +52,13 @@ export function initVoice({ viseme, els }) {
   // what the button says.
   let processing = false;
   let requestId = null;
-  //: her line landed while the request that asked for it is still open (the
-  //: server writes her memory after drawing the reply, §10.5)
-  let replySeen = false;
+  //: requests whose reply has already landed while the request itself is still
+  //: open — the server writes her memory after drawing the reply (§10.5). Per
+  //: request, not one flag: by the time a late failure comes back, the composer
+  //: may already be running the next line, and that one is not answered.
+  const answered = new Set();
   const queued = [];                    // typed while she was answering
+  let stopBtn = null;                   // built below; shown only while she answers
   let transport = null;
   let aborter = null;
   let llmDone = false;
@@ -406,9 +409,32 @@ export function initVoice({ viseme, els }) {
     // The button never carries two meanings. Idle it sends; while she answers
     // it queues — the word is the affordance, because "the arrow turned into a
     // square" is a puzzle and "QUEUE" is not (SPEC §2.6).
-    els.send.title = processing ? 'queue (enter) — escape stops her' : 'send';
+    els.send.title = processing ? 'queue (enter)' : 'send';
     els.send.setAttribute('aria-label', processing ? 'queue' : 'send');
     els.send.innerHTML = processing ? '<span class="send-queue">QUEUE</span>' : sendMarkup;
+    if (stopBtn) stopBtn.hidden = !processing;
+  }
+
+  /* Stop is its own control, beside Send and only while she answers (SPEC
+   * §2.6): Send keeps one meaning, and cancelling does not depend on a key a
+   * phone does not have. Escape is the same action from the keyboard. Built
+   * here rather than in each room's markup, like the paperclip, so the three
+   * rooms cannot drift. */
+  function buildStop() {
+    if (!els.send || stopBtn) return;
+    stopBtn = document.createElement('button');
+    stopBtn.type = 'button';
+    stopBtn.className = 'icon-button stop-turn';
+    stopBtn.hidden = true;
+    stopBtn.title = 'stop her (escape) — queued lines go too';
+    stopBtn.setAttribute('aria-label', 'stop');
+    stopBtn.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24">' +
+      '<rect x="7" y="7" width="10" height="10" rx="1"/></svg>';
+    els.send.after(stopBtn);
+    stopBtn.addEventListener('click', () => {
+      stopProcessing();
+      els.text?.focus();
+    });
   }
 
   // The chat column's ‹ ↻ › wait on the composer too (SPEC §39.5): one request
@@ -423,7 +449,6 @@ export function initVoice({ viseme, els }) {
     requestId = clientId;
     transport = via;
     llmDone = false;
-    replySeen = false;
     activeSelfies = new Set();
     completedSelfies = new Set();
     // She is typing until her first word lands (SPEC §2.6). The composer knows
@@ -438,12 +463,18 @@ export function initVoice({ viseme, els }) {
    * server writes the exchange to her memory after the reply is drawn, and on a
    * local model that is minutes of invisible work. Holding the composer for it
    * showed her reply with the send button still saying "working", so the release
-   * comes from the line itself; `replySeen` is what stops the late response (or
-   * a failure of the write) from re-marking a line that was answered. */
-  function replyArrived() {
-    if (!processing) return;
-    replySeen = true;
-    finishProcessing();
+   * comes from the line itself; `answered` is what stops the late response (or
+   * a failure of the write) from re-marking a line that was answered.
+   *
+   * Only for the request this line names (`reply_to`): her reply to Telegram,
+   * or to another tab, says nothing about the turn this composer is waiting on.
+   * And only over HTTP — a spoken turn ends on its own `done`, after the audio.
+   * It goes through `completeLlm`, so a picture she is still developing keeps
+   * the composer busy exactly as it would have at the request's return. */
+  function replyArrived(clientId) {
+    if (!processing || !clientId || clientId !== requestId || transport !== 'http') return;
+    answered.add(clientId);
+    completeLlm(clientId);
   }
 
   function finishProcessing() {
@@ -462,8 +493,12 @@ export function initVoice({ viseme, els }) {
     // Anything else — the inner-life tab, a file control, the transcript — is a
     // deliberate move, and on a phone a keyboard appearing over her reply is
     // exactly the thing not to do.
+    // Not `document.body`: on a phone, putting the keyboard away to read her
+    // reply blurs the box and leaves focus on the body, and reclaiming it then
+    // is exactly the keyboard rising over her reply. A send already returned
+    // the caret to the box, so a person still typing still has it.
     const active = document.activeElement;
-    if (active === els.text || active === els.send || active === document.body) {
+    if (active === els.text || active === els.send) {
       els.text?.focus();
     }
     drainQueue();
@@ -484,11 +519,31 @@ export function initVoice({ viseme, els }) {
   function drainQueue() {
     if (processing || warming || !queued.length) return;
     const next = queued.shift();
-    beginProcessing(next.clientId, 'http');
-    sendHttp('/api/chat', {
-      text: next.text, session_id: sessionId, channel: 'web',
-      client_id: next.clientId, image_id: next.image?.id,
-    }, next.clientId);
+    // It leaves the queue now: its receipt says so, and its pending line's
+    // expiry starts from here — not from when it was typed, which behind a
+    // slow turn is long enough for the line to be drawn twice when it lands.
+    window.WorldChat?.markSending?.(next.clientId);
+    dispatch(next.text, next.image, next.clientId);
+  }
+
+  /** One line out, by whichever wire this room is speaking on: the socket when
+   *  her voice is on (so a queued line is answered aloud like a typed one), HTTP
+   *  otherwise. The line is already drawn. */
+  function dispatch(text, sent, clientId) {
+    if (wantsVoice() && ws?.readyState === 1) {
+      beginProcessing(clientId, 'voice');
+      if (playing) { stopPlayback(); ws.send(JSON.stringify({ type: 'bargein' })); }
+      // Through the socket even with a picture on it: only the id rides here,
+      // and going around to HTTP would cost her the voice for that one turn.
+      ws.send(JSON.stringify({ type: 'text', text, client_id: clientId,
+                               image_id: sent?.id }));
+    } else {
+      beginProcessing(clientId, 'http');
+      sendHttp('/api/chat', {
+        text, session_id: sessionId, channel: 'web', client_id: clientId,
+        image_id: sent?.id,
+      }, clientId);
+    }
   }
 
   function completeLlm(clientId, selfieIds = []) {
@@ -824,12 +879,15 @@ export function initVoice({ viseme, els }) {
       // the live event already arrived, and this saves a reply if a suspended
       // tab's stale EventSource missed the final event.
       if (data.message) window.WorldChat?.receiveMessage?.(data.message);
+      answered.delete(clientId);
       completeLlm(clientId, data.active_selfies || []);
     } catch (e) {
-      if (e.name === 'AbortError') return;
       // Her line already landed: the turn is answered, whatever the tail of
-      // the request did, so a failure here is not a line of yours left waiting.
-      if (replySeen) { replySeen = false; return; }
+      // the request did, so a failure here is not a line of yours left waiting
+      // — and the composer may be on the next line by now, which this failure
+      // must not end.
+      if (answered.delete(clientId)) return;
+      if (e.name === 'AbortError') return;
       // Two different failures wearing one word. `reached` means the server
       // answered and the turn itself broke (a 502 off turns.py) — the line got
       // to her, the reply is what is missing. Only a fetch that never came back
@@ -884,20 +942,7 @@ export function initVoice({ viseme, els }) {
     // click on Send used to leave focus on the button and make you reach for
     // the box again before you could keep talking (SPEC §2.6).
     els.text?.focus();
-    if (wantsVoice() && ws?.readyState === 1) {
-      beginProcessing(clientId, 'voice');
-      if (playing) { stopPlayback(); ws.send(JSON.stringify({ type: 'bargein' })); }
-      // Through the socket even with a picture on it: only the id rides here,
-      // and going around to HTTP would cost her the voice for that one turn.
-      ws.send(JSON.stringify({ type: 'text', text, client_id: clientId,
-                               image_id: sent?.id }));
-    } else {
-      beginProcessing(clientId, 'http');
-      sendHttp('/api/chat', {
-        text, session_id: sessionId, channel: 'web', client_id: clientId,
-        image_id: sent?.id,
-      }, clientId);
-    }
+    dispatch(text, sent, clientId);
   }
 
   /** Another reply in the place of her last one (SPEC §39.2) — a turn like
@@ -942,11 +987,13 @@ export function initVoice({ viseme, els }) {
     return true;
   }
 
+  buildStop();
+
   els.text.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); sendText(); return; }
-    // There is no Stop button any more: the one word on it is the one action it
-    // has. Cancelling still exists for the turn that will not end — Escape, and
-    // it takes the queue with it.
+    // Send is not Stop any more: the one word on it is the one action it has.
+    // Cancelling is its own button beside it while she answers, and Escape —
+    // both take the queue with it.
     if (e.key === 'Escape' && processing) { e.preventDefault(); stopProcessing(); }
   });
   els.send?.addEventListener('click', () => sendText());

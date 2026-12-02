@@ -54,6 +54,8 @@
   let charName = '';
   const pending = new Map();
   const pendingExpiry = new Map();
+  //: how long an unconfirmed line of yours is still matched to its echo
+  const PENDING_TTL_MS = 300000;
 
   function esc(s) {
     const d = document.createElement('div');
@@ -1317,7 +1319,7 @@
     pendingExpiry.set(clientId, setTimeout(() => {
       if (pending.get(clientId) === div) pending.delete(clientId);
       pendingExpiry.delete(clientId);
-    }, 300000));
+    }, PENDING_TTL_MS));
     messages.appendChild(div);
     window.dispatchEvent(new CustomEvent('chat-sending', {
       detail: { text, client_id: clientId },
@@ -1359,6 +1361,21 @@
     markUnanswered(div, reason);
   }
 
+  /** A queued line leaves the queue (SPEC §2.6): its receipt goes from
+   *  `queued` to `sending…`, and its expiry restarts — the clock that decides
+   *  when an unconfirmed line stops being matched is about the request, and a
+   *  line that waited out a slow turn in the queue had not made one yet. */
+  function markSending(clientId) {
+    const div = pending.get(clientId);
+    if (!div) return;
+    const receipt = div.querySelector('.receipt');
+    if (receipt) receipt.textContent = 'sending…';
+    clearTimeout(pendingExpiry.get(clientId));
+    pendingExpiry.set(clientId, setTimeout(() => {
+      if (pending.get(clientId) === div) pending.delete(clientId);
+      pendingExpiry.delete(clientId);
+    }, PENDING_TTL_MS));
+  }
   function stopPending(clientId) {
     resendOf.delete(clientId);
     if (againAsked.has(clientId)) {
@@ -1756,8 +1773,9 @@
         // Her committed line is the end of the turn for the reader, even though
         // the request behind it is still writing her memory (§10.5): release
         // the composer here so her reply does not arrive under a button that
-        // still says "working". A proactive line was not answering a request.
-        if (m.role === 'assistant' && !m.proactive) window.WorldVoice?.replyArrived?.();
+        // still says "working". `reply_to` names the request it answers, so a
+        // reply to Telegram or to another tab does not unlock this one.
+        if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to);
         // She filed this one as unheard because she could not know anyone was
         // here — but this page *is* here, and rendering it is being seen. Clear
         // it now, or a line you watched arrive keeps a badge on the switchboard.
@@ -1841,6 +1859,7 @@
     receiveMessage,
     failPending,
     stopPending,
+    markSending,
     markSpeaking,
     receiveRating,
     receiveSwipe,

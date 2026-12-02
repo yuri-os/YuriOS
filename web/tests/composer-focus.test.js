@@ -75,12 +75,27 @@ it('a finished turn returns the caret when you never left the conversation', asy
   const { els, answer } = await room();
   els.text.value = 'hello';
   els.send.click();
-  els.text.blur();                                  // as a phone does on send
+  els.send.focus();                                 // still on the button you pressed
   answer();
   await vi.waitFor(() => expect(
     els.send.classList.contains('processing')).toBe(false));
 
   expect(document.activeElement).toBe(els.text);
+});
+
+it('…and not after you put the keyboard away to read her', async () => {
+  const { els, answer } = await room();
+  els.text.value = 'hello';
+  els.send.click();
+  expect(document.activeElement).toBe(els.text);    // the send gave it back…
+  els.text.blur();                                  // …and you put the keyboard away
+  answer();
+  await vi.waitFor(() => expect(
+    els.send.classList.contains('processing')).toBe(false));
+
+  // focus on nothing is where a phone's dismissed keyboard leaves it: reclaiming
+  // it would raise the keyboard over her reply (SPEC §2.6)
+  expect(document.activeElement).toBe(document.body);
 });
 
 it('…but never steals it from somewhere you deliberately went', async () => {

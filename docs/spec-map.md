@@ -12,15 +12,15 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/app/providers/sentence_tf.py`<br>*+62 more* | `tests/test_events.py`<br>`tests/test_situation.py`<br>`tests/test_utility_schema_fallback.py`<br>*+24 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/app/providers/sentence_tf.py`<br>*+63 more* | `tests/test_events.py`<br>`tests/test_situation.py`<br>`tests/test_utility_schema_fallback.py`<br>*+24 more* |
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+23 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+12 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+6 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
 | **§6** — The sanctuary scene | `web/js/main.js`<br>`web/js/stage/VrmStage.js`<br>`web/dashboard/dashboard.js`<br>`yurios/desktop/voice/emotion.py`<br>*+54 more* | `tests/test_bodies.py`<br>`tests/test_boot.py`<br>`tests/test_host.py`<br>*+7 more* |
 | **§7** — Tools via MCP: the hands | `yurios/world/main.py`<br>`yurios/world/selfies.py`<br>`yurios/world/brain.py`<br>`yurios/world/tools/guard.py`<br>*+49 more* | `tests/test_mcp_contract.py`<br>`tests/test_tool_tags.py`<br>`tests/test_fetch.py`<br>*+23 more* |
 | **§8** — Ambient life is the mind's, not a scripted machine | `yurios/app/core/assemble.py`<br>`web/js/stage/GazeController.js`<br>`yurios/world/avatar/controller.py`<br>`yurios/world/brain.py`<br>*+2 more* | `tests/test_mind_loop.py`<br>`tests/test_voice_ws_fork.py` |
-| **§9** — The voice loop | `web/js/voice.js`<br>`yurios/desktop/voice/emotion.py`<br>`yurios/world/routes/voice_ws.py`<br>`yurios/world/turns.py`<br>*+13 more* | `tests/test_channels.py`<br>`tests/test_events.py`<br>`tests/test_bootstrap_greeting.py`<br>*+4 more* |
-| **§10** — Topology: one event bus + one audio socket | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`web/js/voice.js`<br>`yurios/envfile.py`<br>*+25 more* | `tests/test_channels.py`<br>`tests/test_draft_cadence.py`<br>`tests/test_host.py`<br>*+2 more* |
+| **§9** — The voice loop | `web/js/voice.js`<br>`yurios/world/routes/voice_ws.py`<br>`yurios/desktop/voice/emotion.py`<br>`yurios/world/turns.py`<br>*+13 more* | `tests/test_channels.py`<br>`tests/test_events.py`<br>`tests/test_voice_ws_fork.py`<br>*+5 more* |
+| **§10** — Topology: one event bus + one audio socket | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`web/js/voice.js`<br>`web/tests/chat-reply-unbusy.test.js`<br>*+26 more* | `tests/test_channels.py`<br>`tests/test_draft_cadence.py`<br>`tests/test_events.py`<br>*+3 more* |
 | **§11** — Config | `web/shared/settings.js`<br>`yurios/security.py`<br>`web/settings/settings.js`<br>`yurios/desktop/routes/settings.py`<br>*+45 more* | `tests/test_envfile.py`<br>`tests/test_house_settings.py`<br>`tests/test_checkpoints.py`<br>*+8 more* |
 | **§12** — Omissions → superseded by §26 | — | — |
 | **§13** — Tests → superseded by §27 | — | — |
@@ -51,4 +51,4 @@ a section are folded into it.
 | **§38** — How long her replies run | `web/js/chat.js`<br>`yurios/app/config.py`<br>`scripts/live_check.py`<br>`web/shared/reply-length.js`<br>*+4 more* | `tests/test_mind_soul.py`<br>`tests/test_reply_length.py` |
 | **§39** — Another reply in her last one's place | `yurios/desktop/brain.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/chat.py`<br>`yurios/world/turns.py`<br>*+13 more* | `tests/test_swipes.py` |
 
-*1384 citation sites over 156 sections.*
+*1396 citation sites over 156 sections.*

@@ -277,29 +277,23 @@ class TextTurns:
         # run is a question already asked; the mind is where the answer to
         # "what do I do with that" belongs (journal, a goal, a note she keeps),
         # not another line into the room (SPEC §9.8).
-        if self._unanswered_run()[0] >= GREET_MAX_UNANSWERED:
+        if self._unanswered_run() >= GREET_MAX_UNANSWERED:
             self.rt.greeted.add(session_id)
             return True
         return False
 
-    def _unanswered_run(self) -> tuple[int, float | None]:
-        """(how many of her lines trail the last thing you said, when the oldest
-        of them was). Read from the ring, newest first: anything of hers above
-        the last user line is a bubble nobody picked up."""
+    def _unanswered_run(self) -> int:
+        """How many of her lines trail the last thing you said. Read from the
+        ring, newest first: anything of hers above the last user line is a
+        bubble nobody picked up."""
         count = 0
-        oldest: float | None = None
         for entry in reversed(self.rt.transcript):
             role = entry.get("role")
             if role == "user":
                 break
-            if role != "assistant" or not (entry.get("text") or "").strip():
-                continue
-            count += 1
-            try:
-                oldest = datetime.datetime.fromisoformat(str(entry.get("ts") or "")).timestamp()
-            except (TypeError, ValueError):
-                oldest = None
-        return count, oldest
+            if role == "assistant" and (entry.get("text") or "").strip():
+                count += 1
+        return count
 
     def _spoke_recently(self) -> bool:
         """Did either of them say something inside `GREET_QUIET_S`? Read from the
@@ -340,12 +334,12 @@ class TextTurns:
             if rt.stopping.is_set():
                 raise RuntimeStopping("character is stopping")
             session_id = rt.brain.resolve_session(session_id)
-            if session_id in rt.greeted:
-                return {"session_id": session_id, "message": None}
-            # A new session_id is not proof of arrival: an SSE flap or a
-            # switch of rooms mints one while they never left (§9.8).
-            if rt.still_in_the_room():
-                rt.greeted.add(session_id)
+            # Asked again under the lock: the route asks first so a quiet
+            # greeting never waits on the gate, but a turn may have landed
+            # while this one queued — and every caller of `greet`, not only
+            # the web route, owes the same rules (§9.8): greeted already, a
+            # flap, a live thread, or two of her lines already unanswered.
+            if self.greet_is_moot(session_id):
                 return {"session_id": session_id, "message": None}
             # NOT marked greeted yet: a greeting that dies mid-stream is a
             # greeting that did not happen, and rolls back like every other turn
@@ -495,8 +489,13 @@ class TextTurns:
         # is drawn, because the tool row already is. Failing it would ask
         # for a retry that does the act a second time.
         if reply:
+            # `reply_to` names the request this answers, so the room that sent
+            # it — and only that room — can release its composer on this line
+            # rather than on the request's return (§10.5). Not `client_id`:
+            # that key is the *user* line's, and the column confirms a pending
+            # line by it.
             entry = rt.post_message("assistant", reply, channel=channel,
-                                    session_id=session_id)
+                                    session_id=session_id, reply_to=client_id)
         rt.committing()                    # Stop waits for the rest (§29.5)
         committed.append(True)
         # Persisting is another model call — the memory extractor's — and it

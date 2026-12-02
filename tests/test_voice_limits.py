@@ -218,7 +218,11 @@ def test_two_world_sockets_get_independent_stt_sessions(cfg, controller, monkeyp
         with client.websocket_connect("/ws/voice") as first:
             handshake_and_greet(first, "1" * 32)
             with client.websocket_connect("/ws/voice") as second:
-                handshake_and_greet(second, "2" * 32)
+                # No greeting on the second: the first one just spoke, and a
+                # thread that spoke inside five minutes is not an arrival (§9.8).
+                second.send_json({"type": "hello", "session_id": "2" * 32})
+                while second.receive_json()["type"] != "session":
+                    pass
                 first.send_bytes(frame)
                 second.send_bytes(frame)
                 second.send_bytes(frame)

@@ -398,6 +398,8 @@ class Runtime:
         # in-flight turn count + its idle gate (§7.6): the selfie lab's parker
         # must never unload her LLM while a turn streams from it.
         self._turns_in_flight = 0
+        #: who holds the model right now, newest last (`busy`, §2.6)
+        self._busy: list[tuple[object, str]] = []
         self.turns_idle = asyncio.Event()
         self.turns_idle.set()
         self._tasks: list[asyncio.Task] = []
@@ -514,6 +516,7 @@ class Runtime:
     def post_message(self, role: str, text: str, *, image_url: str | None = None,
                      proactive: bool = False, channel: str | None = None,
                      client_id: str | None = None,
+                     reply_to: str | None = None,
                      selfie_id: str | None = None,
                      report_path: str | None = None,
                      report_title: str | None = None,
@@ -567,6 +570,10 @@ class Runtime:
             entry["channel"] = channel
         if client_id:
             entry["client_id"] = client_id
+        if reply_to:
+            # the request this line answers (§10.5) — the sending room's cue
+            # that its turn is over, though the request is still writing memory
+            entry["reply_to"] = reply_to
         if selfie_id:
             entry["selfie_id"] = selfie_id
         if report_path:
@@ -1054,11 +1061,21 @@ class Runtime:
         The event is sticky so a room opened mid-call learns it too, and it is
         published through the hub like everything else — no polling, and the
         CLI and the switchboard see the same sentence the room does."""
+        # Holders may overlap (§2.6): the label shown is the newest still
+        # running, and `on: false` waits for the last of them — one returning
+        # must not tell the room the model is free while another holds it.
+        token = object()
+        self._busy.append((token, label))
         self.hub.publish("busy", {"on": True, "label": label}, sticky="busy")
         try:
             yield
         finally:
-            self.hub.publish("busy", {"on": False, "label": ""}, sticky="busy")
+            self._busy[:] = [held for held in self._busy if held[0] is not token]
+            if self._busy:
+                self.hub.publish("busy", {"on": True, "label": self._busy[-1][1]},
+                                 sticky="busy")
+            else:
+                self.hub.publish("busy", {"on": False, "label": ""}, sticky="busy")
 
     def turn_ended(self) -> None:
         if self._turns_in_flight > 0:      # a stray end must not spend a

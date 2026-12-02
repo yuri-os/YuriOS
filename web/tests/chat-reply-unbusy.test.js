@@ -55,9 +55,23 @@ it('her committed line releases the composer', async () => {
   window.WorldVoice = { replyArrived: arrived };
 
   line(es, { type: 'message', id: 'm1', role: 'assistant', text: 'Hello.',
-             ts: '2026-11-25T20:00:00' });
+             ts: '2026-11-25T20:00:00', reply_to: 'req-1' });
 
   expect(arrived).toHaveBeenCalledTimes(1);
+  expect(arrived).toHaveBeenCalledWith('req-1');
+});
+
+it('her reply to someone else is not the end of this wait', async () => {
+  const es = await room();
+  const arrived = vi.fn();
+  window.WorldVoice = { replyArrived: arrived };
+
+  // a reply to Telegram, or to a turn the host ran for another room: it names
+  // no request of this page's, so it must not unlock the composer (SPEC §10.5)
+  line(es, { type: 'message', id: 'm1', role: 'assistant', text: 'Got it.',
+             ts: '2026-11-25T20:00:00', channel: 'telegram' });
+
+  expect(arrived).not.toHaveBeenCalled();
 });
 
 it('a line she spoke unprompted is not the end of a wait', async () => {
@@ -74,4 +88,20 @@ it('a line she spoke unprompted is not the end of a wait', async () => {
              ts: '2026-11-25T20:00:01' });
 
   expect(arrived).not.toHaveBeenCalled();
+});
+
+/* A queued line leaving the queue (SPEC §2.6): its receipt stops saying
+ * `queued`, and the line is still matched to its echo when that lands. */
+it('a queued line reads sending once it leaves the queue', async () => {
+  const es = await room();
+  window.WorldChat.addPendingUser('later', 'q1', undefined, 'queued');
+  const drawn = document.querySelector('[data-client-id="q1"]');
+  expect(drawn.querySelector('.receipt').textContent).toBe('queued');
+
+  window.WorldChat.markSending('q1');
+  expect(drawn.querySelector('.receipt').textContent).toBe('sending…');
+
+  line(es, { type: 'message', id: 'u9', role: 'user', text: 'later',
+             client_id: 'q1', ts: '2026-11-25T20:00:00' });
+  expect(document.querySelectorAll('#messages .msg')).toHaveLength(1);   // adopted, not doubled
 });

@@ -674,7 +674,26 @@ goal preview (§24.3) and a delivered report (§18.2a) already make). A missing
 file **MUST** say so rather than fail silently. Drafts **MUST NOT** be
 linkified: a path still being spoken is not a pointer yet. Neither **MUST** the
 user's own lines: a path you typed or pasted is not a pointer she offered, and
-rendering it as one turns what you said into buttons you did not put there. The host owns the
+rendering it as one turns what you said into buttons you did not put there.
+
+**Her committed lines are rendered, not printed — as a bounded markdown subset, and the bound is
+the point.** A line of hers **MUST** be read as markdown rather than shown as one escaped block:
+paragraphs, emphasis (`**strong**`, `*em*` — which is also how she writes narration), inline and
+fenced code, lists, blockquotes, headings and rules. Three things keep that from becoming a
+document renderer with a sanitiser bolted on. **It escapes first and never emits raw HTML** — a
+`<script>` in her words is text, and no attribute reaches the DOM unescaped. **Links are http(s)
+only**, with `rel="noopener noreferrer"`, so a `javascript:` or `data:` target can never become a
+live href. And **nothing nests** — emphasis inside a link, a list inside a quote — because a
+subset that quietly half-works is worse than one whose edges are visible.
+
+Two deliberate exclusions, both of them already rules elsewhere in this section. A **draft** is
+never rendered: a path still being spoken is not a pointer yet, and half a `**bold**` is not
+emphasis. And **your own lines stay text** — a path you typed is not a pointer she offered, and
+neither is your `**bold**`. A single newline **MUST** survive as a line break inside a paragraph,
+because three lines are still three bubbles; a desk path is recognised only outside code, so one
+she pastes into a fence stays the code she meant to show.
+
+The host owns the
 transcript: an in-memory ring (~200 entries) appended by `post_message` and published as
 `message` events on the bus (§10); `GET /api/history` backfills a fresh page.
 The route **MUST** send `Cache-Control: no-store`, and the page's backfill

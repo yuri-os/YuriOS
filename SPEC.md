@@ -4750,6 +4750,13 @@ Two boundary rules are invariant across every phase:
     city), `.bin`/`.json` gzip caching, and `--library` fallback remain in one place. When a World
     is stopped, FastAPI serves only lightweight metadata (`project.json`/thumbnails) off disk with
     path-escape validation.
+  - A hosted imported map **MUST** make its skyline and regional index available before
+    detailed geometry. The view **MUST** request nearby cooked regions through the same
+    world asset proxy, retain the map across quality changes, and support older or static
+    projects using the original chunk files. Rendering a room **MUST** preserve sight
+    through openings and leave simulation, navigation and picking independent of the
+    render set. Static shadow depth **MAY** be reused while the light and casters are
+    unchanged; moving casters **MUST** still update on the active shadow cadence.
   - **View WebSocket (`/ws/worlds/{wid}/view`)** proxies to Node's `/view` (30 Hz snapshots,
     `snapshotEvery: 2`). It **MUST** enforce:
     - a bounded per-client send queue with snapshot coalescing (stale snapshots are dropped for

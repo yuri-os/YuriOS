@@ -4,6 +4,6 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./world": "./src/world/index.ts", "./world/worker": "./src/world/worker.ts" },
+  "exports": { ".": "./src/index.ts", "./world": "./src/world/index.ts", "./world/cook": "./src/world/cook.ts", "./world/worker": "./src/world/worker.ts" },
   "dependencies": { "@yuri3d/core": "*", "@yuri3d/schema": "*", "@yuri3d/structures": "*", "@yuri3d/world": "*", "three": "0.185.1" }
 }

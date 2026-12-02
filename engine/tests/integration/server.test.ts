@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createBridgeHandler } from '@yuri3d/agent-bridge';
 import { WorldHost } from '@yuri3d/runtime';
+import { flatWorld, house } from '@yuri3d/world/testing';
 import { loadProject } from '@yuri3d/runtime/node';
 import type { HostToView, Welcome } from '@yuri3d/schema';
 import { isLoopbackOrigin, resolveInside, startWorldServer, type WorldServer } from '@yuri3d/world-host';
+
+import { decodeRegion, regionKey, type RegionIndex } from '../../packages/adapters/three/src/world/region.ts';
 
 const FIXTURE = resolve(import.meta.dirname, '../../examples/m0-fixture');
 const VIEW = 'view-token';
@@ -65,6 +68,42 @@ describe('world server', () => {
       await new Promise((r) => setTimeout(r, 10));
     }
   };
+
+  it('streams generation-scoped cooked geometry that agrees with the simulation map', async () => {
+    const makeMap = (height: number) => flatWorld({ buildings: [{ ...house('tower', 10, 10), height }] });
+    const world = makeMap(32);
+    // Keep this test's persistent render cache in its temporary project.
+    await server.close();
+    server = await startWorldServer({ host, projectDir: artifacts, viewToken: VIEW });
+    await host.reload({ ...host.data, scene: { ...host.data.scene, world: world.settings }, world, worldPath: 'worlds/flat/' });
+    const prefix = `http://127.0.0.1:${server.port}/world/worlds/flat/render-v1/`;
+    const index: RegionIndex = await (await fetch(prefix + 'index.json')).json();
+    expect(index.version).toBe(1);
+    expect(index.counts.length).toBe(world.file.chunks.length);
+    expect(index.skyline.length).toBeGreaterThan(0);
+    const ordinal = index.counts.findIndex(n => n > 0);
+    const [cx, cz] = world.file.chunks[ordinal]!.split('_').map(Number) as [number, number];
+    const url = prefix + index.generation + '/' + regionKey(cx, cz) + '.bin';
+    const [a, b] = await Promise.all([fetch(url), fetch(url)]);
+    expect(a.headers.get('cache-control')).toContain('immutable');
+    expect(a.headers.get('content-encoding')).toBe('gzip');
+    const packed = await a.arrayBuffer();
+    expect(Buffer.compare(Buffer.from(packed), Buffer.from(await b.arrayBuffer()))).toBe(0);
+    const region = decodeRegion(packed);
+    const chunk = region.chunks.find(c => c.data.chunk[0] === cx && c.data.chunk[1] === cz)!;
+    expect(chunk.data.buildings).toEqual(world.chunk(cx, cz)!.buildings);
+    expect(chunk.grass.length).toBe(64 * 64);
+    const shells = region.meshes.shells!;
+    expect(shells.positions.buffer).toBe(packed);
+    expect(shells.indices.length).toBeGreaterThan(0);
+    expect(shells.indices.every(i => i < shells.positions.length / 3)).toBe(true);
+    expect(shells.bounds!.max[1]).toBeGreaterThan(shells.bounds!.min[1]);
+    await host.reload({ ...host.data, world: makeMap(42) });
+    expect((await fetch(url)).status).toBe(404);
+    const changed: RegionIndex = await (await fetch(prefix + 'index.json')).json();
+    const fresh = await fetch(prefix + changed.generation + '/' + regionKey(cx, cz) + '.bin');
+    expect(decodeRegion(await fresh.arrayBuffer()).chunks[0]!.data.buildings[0]!.height).toBe(42);
+  });
 
   describe('headless operation', () => {
     it('ticks with no view ever attached', async () => {

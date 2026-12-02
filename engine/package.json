@@ -33,6 +33,7 @@
     "preview": "node apps/preview/serve.ts",
     "yuri3d": "node tools/yuri3d.ts",
     "scenario": "node tools/run-scenario.ts",
+    "cook:map": "node tools/cook-map.ts",
     "build:game": "node tools/build-game.ts",
     "world": "node packages/world-host/src/cli.ts",
     "assets:import": "node tools/import-assets.ts",

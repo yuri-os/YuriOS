@@ -464,13 +464,13 @@ export class TreeLayer {
   /** Takes a chunk's trees: 6 numbers each, as the builder makes them. */
   setChunk(key: string, trees: Float32Array | null): void {
     if (trees && trees.length) this.chunks.set(key, trees);
-    else this.chunks.delete(key);
+    else if (!this.chunks.delete(key)) return;
     this.dirty = true;
   }
 
   /** Sorts the trees by distance into their detail levels, when the camera has moved a few metres. */
-  update(cameraX: number, cameraZ: number): void {
-    if (!this.dirty && Math.hypot(cameraX - this.lastX, cameraZ - this.lastZ) < 6) return;
+  update(cameraX: number, cameraZ: number): boolean {
+    if (!this.dirty && Math.hypot(cameraX - this.lastX, cameraZ - this.lastZ) < 6) return false;
     this.dirty = false;
     this.lastX = cameraX;
     this.lastZ = cameraZ;
@@ -518,6 +518,7 @@ export class TreeLayer {
       lod.yaw.clearUpdateRanges();
       lod.yaw.addUpdateRange(0, counts[species]![level]!);
     }));
+    return true;
   }
 
   get count(): number {

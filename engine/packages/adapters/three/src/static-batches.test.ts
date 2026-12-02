@@ -31,6 +31,10 @@ describe('static batches', () => {
     expect(drawn.every((batch) => !batch.castShadow && batch.receiveShadow)).toBe(true);
     // Every piece casts from the one shadow batch, which draws nothing into the view.
     expect(shadows.castShadow).toBe(true);
+    expect(shadows.visible).toBe(false);
+    batches.showCasters(true);
+    expect(shadows.visible).toBe(true);
+    batches.showCasters(false);
     expect(shadows.instanceCount).toBe(4);
     expect((shadows.material as THREE.Material).colorWrite).toBe(false);
     const redBatch = drawn.find((batch) => batch.instanceCount === 3)!;

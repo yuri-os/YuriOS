@@ -1,4 +1,6 @@
-import { DEFAULT_ART_PROFILE, type ArtProfile, type NavGridInfo, type SceneLight, type SceneModel, type StaticBox, type Structures, type SurfaceMaterial, type Vec3 } from '@yuri3d/schema';
+import { DEFAULT_ART_PROFILE, type ArtProfile, type NavGridInfo, type SceneLight, type SceneModel, type SceneUnit, type StaticBox, type Structures, type SurfaceMaterial, type Vec3 } from '@yuri3d/schema';
+import { RoomVisibility } from './room-visibility.ts';
+import { ShadowCache } from './shadow-cache.ts';
 import { structureParts } from '@yuri3d/structures';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -364,8 +366,18 @@ export class ThreeStage {
   private readonly target = new THREE.Vector3(0, 1, 0);
   private readonly followGoal = new THREE.Vector3();
   private frameIndex = 0;
+  private readonly coldPrograms = new Set<THREE.Object3D>();
+  private readonly warmGroup = new THREE.Group();
+  private programsDirty = true;
+  private programEnvironment?: THREE.Texture['mapping'];
   private shadowCadence = SHADOW_CADENCE;
   private readonly shadowCenter = new THREE.Vector3();
+  readonly rooms = new RoomVisibility();
+  readonly shadows: ShadowCache;
+  private roomSource: { units: readonly SceneUnit[]; boxes: StaticBox[]; structures: Structures } | null = null;
+  private roomModels = new Map<THREE.Object3D, THREE.Box3>();
+  private hiddenByRoom = new Set<THREE.Object3D>();
+  private readonly actorBounds = new THREE.Box3();
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
   private readonly sphere = new THREE.Sphere();
@@ -442,8 +454,8 @@ export class ThreeStage {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera.layers.enable(THIRD_PERSON_ONLY_LAYER);
     this.raycaster.layers.enable(BATCHED_LAYER);
-    this.boxBatches = new StaticBatches(this.scene, 'boxes');
-    this.structureBatches = new StaticBatches(this.scene, 'structures');
+    this.boxBatches = new StaticBatches(this.scene, 'boxes', this.rooms, this.camera);
+    this.structureBatches = new StaticBatches(this.scene, 'structures', this.rooms, this.camera);
 
     this.ambientLight = new THREE.HemisphereLight();
     this.scene.add(this.ambientLight);
@@ -463,11 +475,17 @@ export class ThreeStage {
     // Several passes draw a bloomed frame, so the counts are reset once a frame rather than per pass.
     this.renderer.info.autoReset = false;
     this.scene.add(this.shadowLight, this.shadowLight.target, this.modelRoot, this.structureRoot, this.lightRoot, this.playRoot, this.debugRoot);
+    this.shadows = new ShadowCache(this.renderer, this.scene, show => {
+      this.boxBatches.showCasters(show);
+      this.structureBatches.showCasters(show);
+      for (const object of this.hiddenByRoom) object.visible = show;
+    });
     this.applyArtProfile(DEFAULT_ART_PROFILE);
   }
 
   /** Call before adding materials where possible, because tone mapping and fog recompile shaders. */
   applyArtProfile(profile: ArtProfile): void {
+    this.programsDirty = true;
     this.profile = profile;
     this.renderer.toneMapping = TONE_MAPPING[profile.toneMapping];
     this.renderer.toneMappingExposure = profile.exposure;
@@ -591,6 +609,7 @@ export class ThreeStage {
    * stay small and constant across floors (zero mid-walk shader recompiles).
    */
   private rebuildLightPool(): void {
+    this.programsDirty = true;
     for (const light of this.lightRoot.children) (light as THREE.Light).dispose?.();
     this.lightRoot.clear();
     this.pointPool = [];
@@ -604,10 +623,11 @@ export class ThreeStage {
       this.pointPool.push(point);
     }
     const spotSlots = Math.min(MAX_POOLED_SPOT_LIGHTS, this.sceneSpotSources.length);
+    const shadowSlots = this.sceneSpotSources.filter(source => source.shadows).length;
     for (let i = 0; i < spotSlots; i++) {
       const spot = new THREE.SpotLight('#ffffff', 0, 1, Math.PI / 4, 0.4, 2);
       spot.name = `pool-spot-${i}`;
-      spot.castShadow = false;
+      spot.castShadow = i < shadowSlots;
       spot.shadow.mapSize.set(1024, 1024);
       spot.shadow.camera.near = 0.1;
       spot.shadow.camera.far = 30;
@@ -677,15 +697,19 @@ export class ThreeStage {
         scored.push({ src, intensity, score: intensity / (1 + (dx * dx + dy * dy * 4 + dz * dz) * 0.02) });
       }
       scored.sort((a, b) => b.score - a.score);
-      for (let i = 0; i < this.spotPool.length; i++) {
-        const spot = this.spotPool[i]!;
-        const pick = scored[i];
+      // Three compiles a different shader for each shadow count. Keep the sampler layout
+      // fixed as the camera leaves a room, and disable the unused maps through their uniforms.
+      const selected = scored.slice(0, this.spotPool.length);
+      const shadowed = selected.filter(pick => pick.src.shadows && pick.intensity > 0.05);
+      const others = selected.filter(pick => !pick.src.shadows || pick.intensity <= 0.05);
+      for (const spot of this.spotPool) {
+        const caster = spot.castShadow ? shadowed.shift() : undefined;
+        const pick = caster ?? others.shift();
+        spot.shadow.intensity = caster ? 1 : 0;
+        spot.shadow.autoUpdate = !!caster;
+        spot.shadow.needsUpdate = spot.castShadow && !spot.shadow.map;
         if (!pick) {
           spot.intensity = 0;
-          if (spot.castShadow) {
-            spot.castShadow = false;
-            this.renderer.shadowMap.needsUpdate = true;
-          }
           continue;
         }
         spot.position.set(pick.src.position[0], pick.src.position[1], pick.src.position[2]);
@@ -695,11 +719,6 @@ export class ThreeStage {
         spot.distance = pick.src.range;
         spot.angle = pick.src.angleRad;
         spot.penumbra = pick.src.penumbra;
-        const wantShadow = pick.src.shadows && pick.intensity > 0.05;
-        if (spot.castShadow !== wantShadow) {
-          spot.castShadow = wantShadow;
-          this.renderer.shadowMap.needsUpdate = true;
-        }
         const targetFar = pick.src.range || 30;
         if (spot.shadow.camera.far !== targetFar) {
           spot.shadow.camera.far = targetFar;
@@ -714,6 +733,7 @@ export class ThreeStage {
    * the square around the camera's target that has shadows, in metres from its middle.
    */
   setWorldScale(scale: { near: number; far: number; shadowExtent: number } | null): void {
+    this.programsDirty = true;
     const extent = scale?.shadowExtent ?? 14;
     this.sunDistance = scale ? extent * 3 : SUN_DISTANCE;
     const shadow = this.shadowLight.shadow;
@@ -797,7 +817,7 @@ export class ThreeStage {
       this.staticMeshes.push(this.addBoxMesh(box, painted));
     }
     this.boxBatches.build(this.staticMeshes);
-    void this.renderer.compileAsync(this.scene, this.camera).catch(() => undefined);
+    this.programsDirty = true;
     return errors;
   }
 
@@ -910,7 +930,7 @@ export class ThreeStage {
     }));
     this.rebuildLightPool();
     this.structureBatches.build(this.structureMeshes);
-    void this.renderer.compileAsync(this.scene, this.camera).catch(() => undefined);
+    this.programsDirty = true;
     this.renderer.shadowMap.needsUpdate = true;
     return errors;
   }
@@ -924,6 +944,10 @@ export class ThreeStage {
 
   /** Shows what play has changed since the scene began: props opened, and props placed. */
   setPropChanges(opened: readonly string[], placed: readonly StaticBox[]): void {
+    if (this.roomSource) {
+      const {units, boxes, structures} = this.roomSource;
+      this.rooms.configure(units, boxes.filter(b => !opened.includes(b.id)), structures);
+    }
     for (const mesh of this.staticMeshes) mesh.visible = !opened.includes(mesh.name);
     for (const mesh of this.placedMeshes) {
       mesh.removeFromParent();
@@ -943,40 +967,68 @@ export class ThreeStage {
    * Replaces the scene's models. Models that can never block the view are instanced, so a field of
    * crops costs a few draws. A model that fails to load shows a placeholder, and its error is returned.
    */
-  async setModels(models: readonly SceneModel[], urlOf: (asset: string) => string | undefined): Promise<string[]> {
+  async setModels(models: readonly SceneModel[], urlOf: (asset: string) => string | undefined, focus?: Vec3): Promise<string[]> {
     const generation = ++this.modelGeneration;
-    const assets = [...new Set(models.map((model) => model.asset))];
     const errors: string[] = [];
-    const loader = new GLTFLoader();
-    const loaded = new Map<string, THREE.Object3D>();
-    await Promise.all(assets.map(async (asset) => {
-      const url = urlOf(asset);
-      try {
-        if (!url) throw new Error('it is not in the manifest');
-        loaded.set(asset, (await loader.loadAsync(url)).scene);
-      } catch (error) {
-        errors.push(`asset: model ${asset} failed to load: ${String(error)}`);
-      }
-    }));
-    const disposables: { dispose(): void }[] = [];
-    for (const scene of loaded.values()) {
-      scene.updateMatrixWorld(true);
-      scene.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (mesh.isMesh) disposables.push(mesh.geometry, ...[mesh.material].flat());
-      });
-    }
-    if (generation !== this.modelGeneration) {
-      for (const item of disposables) item.dispose();
-      return [];
-    }
-
     this.clearModels();
-    this.modelDisposables = disposables;
-    this.totalModels = models.length;
     this.modelRoot.add(this.cutawayModelBatches, this.cutawayModelSolos);
     this.cutawayModelBatches.visible = !this.cutawayActive;
     this.cutawayModelSolos.visible = this.cutawayActive;
+    const byAsset = new Map<string, SceneModel[]>();
+    for (const model of models) {
+      const placements = byAsset.get(model.asset);
+      if (placements) placements.push(model);
+      else byAsset.set(model.asset, [model]);
+    }
+    const origin = focus ?? this.camera.position.toArray();
+    const nearest = (placements: SceneModel[]) => {
+      let best = Infinity;
+      for (const { position: [x, y, z] } of placements) {
+        best = Math.min(best, (x - origin[0]) ** 2 + (y - origin[1]) ** 2 + (z - origin[2]) ** 2);
+      }
+      return best;
+    };
+    const pending = [...byAsset.values()].map(items => ({ items, distance: nearest(items) }));
+    pending.sort((a, b) => a.distance - b.distance);
+    const loader = new GLTFLoader();
+    const load = async () => {
+      while (generation === this.modelGeneration && pending.length) {
+        const { items } = pending.shift()!;
+        const asset = items[0]!.asset;
+        let source: THREE.Object3D | undefined;
+        try {
+          const url = urlOf(asset);
+          if (!url) throw new Error('it is not in the manifest');
+          source = (await loader.loadAsync(url)).scene;
+        } catch (error) {
+          errors.push(`asset: model ${asset} failed to load: ${String(error)}`);
+        }
+        const owned = new Set<{ dispose(): void }>();
+        if (source) {
+          source.updateMatrixWorld(true);
+          source.traverse(object => {
+            const mesh = object as THREE.Mesh;
+            if (mesh.isMesh) for (const part of [mesh.geometry, ...[mesh.material].flat()]) owned.add(part);
+          });
+          for (const texture of texturesOf(source)) owned.add(texture);
+        }
+        if (generation !== this.modelGeneration) {
+          for (const part of owned) part.dispose();
+          return;
+        }
+        this.modelDisposables.push(...owned);
+        this.installModels(items, source);
+        this.totalModels += items.length;
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      }
+    };
+    await Promise.all(Array.from({length: Math.min(3, pending.length)}, load));
+    return errors;
+  }
+
+  private installModels(models: SceneModel[], source: THREE.Object3D | undefined): void {
+    const disposables = this.modelDisposables;
+    const installed: THREE.Object3D[] = [];
     const placed = new THREE.Matrix4();
     const placement = (model: SceneModel) => placed.compose(
       new THREE.Vector3(model.position[0], model.position[1], model.position[2]),
@@ -1011,14 +1063,15 @@ export class ThreeStage {
       else map.set(key, { asset: model.asset, items: [model], castShadow });
     };
     for (const model of models) {
-      const scene = loaded.get(model.asset);
+      const scene = source;
       if (!scene) {
         const marker = new THREE.Mesh(this.placeholderGeometry, this.placeholderMaterial);
         marker.position.set(model.position[0], model.position[1] + 0.75, model.position[2]);
         marker.name = `missing:${model.id}`;
         this.modelRoot.add(marker);
+        installed.push(marker);
       } else if (canBlockView(model)) {
-        this.addSoloModel(model, scene, placement(model).clone(), disposables);
+        installed.push(this.addSoloModel(model, scene, placement(model).clone(), disposables));
         addGrouped(instancedCutaway, model);
       } else {
         addGrouped(instancedAlways, model);
@@ -1026,7 +1079,7 @@ export class ThreeStage {
     }
     const buildInstancedGroup = (groups: Map<string, { asset: string; items: SceneModel[]; castShadow: boolean }>, targetRoot: THREE.Group, prefix: string) => {
       for (const [key, { asset, items, castShadow }] of groups) {
-        loaded.get(asset)!.traverse((object) => {
+        source!.traverse((object) => {
           const mesh = object as THREE.Mesh;
           if (!mesh.isMesh) return;
           const batch = new THREE.InstancedMesh(mesh.geometry, mesh.material, items.length);
@@ -1038,19 +1091,24 @@ export class ThreeStage {
           batch.name = `${prefix}:${key}`;
           disposables.push(batch);
           targetRoot.add(batch);
+          installed.push(batch);
         });
       }
     };
     buildInstancedGroup(instancedAlways, this.modelRoot, 'models');
     buildInstancedGroup(instancedCutaway, this.cutawayModelBatches, 'models-batch');
-    freezeTransforms(this.modelRoot);
+    for (const object of installed) {
+      freezeTransforms(object);
+      this.roomModels.set(object, new THREE.Box3().setFromObject(object));
+    }
     this.renderer.shadowMap.needsUpdate = true;
-    for (const texture of texturesOf(this.modelRoot)) this.coldTextures.add(texture);
-    void this.renderer.compileAsync(this.modelRoot, this.camera, this.scene).catch(() => undefined);
-    return errors;
+    if (source) {
+      for (const texture of texturesOf(source)) this.coldTextures.add(texture);
+      for (const root of installed) this.queuePrograms(root);
+    }
   }
 
-  private addSoloModel(model: SceneModel, scene: THREE.Object3D, matrix: THREE.Matrix4, disposables: { dispose(): void }[]): void {
+  private addSoloModel(model: SceneModel, scene: THREE.Object3D, matrix: THREE.Matrix4, disposables: { dispose(): void }[]): THREE.Group {
     const root = new THREE.Group();
     root.name = model.id;
     root.applyMatrix4(matrix);
@@ -1072,6 +1130,7 @@ export class ThreeStage {
     this.cutawayModelSolos.add(root);
     const [x, y, z] = model.collider!.offset ?? [0, 0, 0];
     this.cutawayModels.push({ materials, center: [model.position[0] + x, model.position[1] + y, model.position[2] + z], halfExtents: model.collider!.halfExtents });
+    return root;
   }
 
   private setDebugLayer(name: string, layer: (THREE.Object3D & { geometry: THREE.BufferGeometry; material: THREE.Material }) | null): void {
@@ -1224,10 +1283,16 @@ export class ThreeStage {
   }
 
   private clearModels(): void {
+    this.modelRoot.traverse(part => this.coldPrograms.delete(part));
+    for (const obj of this.roomModels.keys()) this.hiddenByRoom.delete(obj);
+    this.roomModels.clear();
     this.cutawayModelBatches.clear();
     this.cutawayModelSolos.clear();
     this.modelRoot.clear();
-    for (const item of this.modelDisposables) item.dispose();
+    for (const item of this.modelDisposables) {
+      if (item instanceof THREE.Texture) this.coldTextures.delete(item);
+      item.dispose();
+    }
     this.modelDisposables = [];
     this.cutawayModels = [];
     this.totalModels = 0;
@@ -1261,6 +1326,8 @@ export class ThreeStage {
     const shadow = this.shadowLight.shadow;
     const texel = (shadow.camera.right - shadow.camera.left) / shadow.mapSize.x;
     snapToShadowTexels(this.target, this.sunOffset, texel, this.shadowCenter);
+    if (this.shadows?.moving.children.length && this.shadowLight.target.position.distanceToSquared(this.shadowCenter) < 0.25
+      && this.followGoal.copy(this.shadowLight.position).sub(this.shadowLight.target.position).distanceToSquared(this.sunOffset) < 0.01) return;
     this.shadowLight.position.copy(this.shadowCenter).add(this.sunOffset);
     this.shadowLight.target.position.copy(this.shadowCenter);
   }
@@ -1311,6 +1378,7 @@ export class ThreeStage {
     this.cutawayModelSolos.visible = focus !== null;
     if (focus === null) {
       if (!this.cutawayActive) return;
+      this.renderer.shadowMap.needsUpdate = true;
       this.cutawayActive = false;
       for (const mesh of this.staticMeshes) {
         const material = mesh.material as THREE.MeshStandardMaterial;
@@ -1320,6 +1388,7 @@ export class ThreeStage {
       for (const item of this.cutawayWalls) for (const material of item.materials) material.opacity = 1;
       return;
     }
+    if (!this.cutawayActive) this.renderer.shadowMap.needsUpdate = true;
     this.cutawayActive = true;
     const from: Vec3 = [this.camera.position.x, this.camera.position.y, this.camera.position.z];
     for (const mesh of this.staticMeshes) {
@@ -1383,11 +1452,31 @@ export class ThreeStage {
     return hit ? [hit.x, hit.y, hit.z] : null;
   }
 
+  setRooms(units: readonly SceneUnit[], boxes: StaticBox[], structures: Structures): void {
+    this.roomSource = { units, boxes, structures };
+    this.rooms.configure(units, boxes, structures);
+  }
+
+  updateRooms(): void {
+    this.rooms.update(this.camera.position, this.frustum, this.cutawayActive);
+    for (const [object, bounds] of this.roomModels) this.setRoomVisible(object, this.rooms.sees(bounds));
+  }
+
+  setRoomVisible(object: THREE.Object3D, visible: boolean): void {
+    if (object.parent === this.shadows.moving) {
+      this.shadows.setMovingVisible(object, visible);
+      return;
+    }
+    object.visible = visible;
+    if (visible) this.hiddenByRoom.delete(object);
+    else this.hiddenByRoom.add(object);
+  }
+
   /** Tests against the frustum from the latest camera placement. */
   isVisible(position: Vec3, radius: number): boolean {
     this.sphere.center.set(position[0], position[1] + radius * 0.5, position[2]);
     this.sphere.radius = radius;
-    return this.frustum.intersectsSphere(this.sphere);
+    return this.frustum.intersectsSphere(this.sphere) && this.rooms.sees(this.sphere.getBoundingBox(this.actorBounds));
   }
 
   /** Scales the renderer's pixel ratio (0.5..1) for adaptive/mobile quality without resizing layout. */
@@ -1407,6 +1496,7 @@ export class ThreeStage {
    * on constrained/mobile viewports while keeping full quality on desktop.
    */
   setLowQuality(low: boolean, artProfile?: ArtProfile): void {
+    this.programsDirty = true;
     if (low) {
       this.applyBloom(null);
       this.renderer.shadowMap.enabled = false;
@@ -1432,7 +1522,7 @@ export class ThreeStage {
    * character's first frame holds the view still for most of a second.
    */
   async prepare(object: THREE.Object3D): Promise<void> {
-    await this.renderer.compileAsync(object, this.camera, this.scene);
+    await this.withDisplayTarget(() => this.renderer.compileAsync(object, this.camera, this.scene));
     for (const texture of texturesOf(object)) {
       if ((this.renderer.properties.get(texture) as { __webglInit?: boolean }).__webglInit) continue;
       this.renderer.initTexture(texture);
@@ -1448,7 +1538,7 @@ export class ThreeStage {
    */
   private drawOnce(object: THREE.Object3D): void {
     const added = !object.parent;
-    if (added) this.scene.add(object);
+    if (added) this.shadows.moving.add(object);
     const culled: THREE.Object3D[] = [];
     object.traverse((child) => {
       if (!child.frustumCulled) return;
@@ -1460,13 +1550,50 @@ export class ThreeStage {
     const target = new THREE.WebGLRenderTarget(1, 1);
     const previous = this.renderer.getRenderTarget();
     this.renderer.shadowMap.needsUpdate = true;
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene, this.camera);
+    } finally {
+      this.renderer.setRenderTarget(previous);
+      target.dispose();
+      object.visible = shown;
+      for (const child of culled) child.frustumCulled = true;
+      if (added) object.removeFromParent();
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  /** The bloom pass draws into a linear target. Compiling for the canvas prepares a different program. */
+  private withDisplayTarget<T>(compile: () => T): T {
+    const previous = this.renderer.getRenderTarget();
+    const target = this.composer?.composer.readBuffer ?? null;
+    if (target === previous) return compile();
     this.renderer.setRenderTarget(target);
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(previous);
-    target.dispose();
-    object.visible = shown;
-    for (const child of culled) child.frustumCulled = true;
-    if (added) object.removeFromParent();
+    try { return compile(); }
+    finally { this.renderer.setRenderTarget(previous); }
+  }
+
+  private queuePrograms(root: THREE.Object3D): void {
+    root.traverse(part => { if ((part as THREE.Mesh).isMesh) this.coldPrograms.add(part); });
+  }
+
+  /** Warm hidden geometry in small groups before a doorway or camera cut first exposes it. */
+  private warmPrograms(): void {
+    const mapping = this.scene.environment?.mapping;
+    if (this.programsDirty || mapping !== this.programEnvironment) {
+      this.programsDirty = false;
+      this.programEnvironment = mapping;
+      this.coldPrograms.clear();
+      this.queuePrograms(this.scene);
+    }
+    if (!this.coldPrograms.size) return;
+    for (const part of this.coldPrograms) {
+      this.coldPrograms.delete(part);
+      this.warmGroup.children.push(part);
+      if (this.warmGroup.children.length === 12) break;
+    }
+    try { this.withDisplayTarget(() => this.renderer.compile(this.warmGroup, this.camera, this.scene)); }
+    finally { this.warmGroup.children.length = 0; }
   }
 
   render(): void {
@@ -1474,9 +1601,11 @@ export class ThreeStage {
     this.boxBatches.sync();
     this.structureBatches.sync();
     // The shadow pass doubles character draws, so a far camera skips it on some frames.
-    this.renderer.shadowMap.needsUpdate = this.frameIndex % this.shadowCadence === 0;
+    if (this.renderer.shadowMap.needsUpdate) this.shadows.invalidate();
+    this.renderer.shadowMap.needsUpdate ||= this.frameIndex % this.shadowCadence === 0;
     this.frameIndex += 1;
     this.updateLightPool(performance.now() / 1000);
+    this.warmPrograms();
     this.renderer.info.reset();
     if (this.composer) this.composer.composer.render();
     else this.renderer.render(this.scene, this.camera);
@@ -1539,6 +1668,7 @@ export class ThreeStage {
     for (const name of [...this.debugLayers.keys()]) this.setDebugLayer(name, null);
     this.placeholderGeometry.dispose();
     this.placeholderMaterial.dispose();
+    this.shadows.dispose();
     this.renderer.dispose();
     // Browsers limit live WebGL contexts, so a closed preview must not keep one.
     this.renderer.forceContextLoss();

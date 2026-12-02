@@ -1,3 +1,4 @@
+import { RegionServer } from './regions.ts';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -274,6 +275,7 @@ export function createAssetImportHandler(options: { token: string; assets: Asset
 export async function startWorldServer(options: WorldServerOptions): Promise<WorldServer> {
   const { host, projectDir, libraryDir, viewToken, hostToken, hostBridge, hostname = '127.0.0.1', handlers = [] } = options;
 
+  const regions = new RegionServer(projectDir);
   const server = createServer((req, res) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://local');
@@ -283,6 +285,7 @@ export async function startWorldServer(options: WorldServerOptions): Promise<Wor
         return;
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/world/')) {
+        if (await regions.serve(url.pathname, host.data, req, res)) return;
         await serveProjectFile(projectDir, libraryDir, url.pathname.slice('/world'.length), req, res);
         return;
       }
@@ -373,6 +376,7 @@ export async function startWorldServer(options: WorldServerOptions): Promise<Wor
     server,
     close: () => new Promise((done) => {
       for (const client of sockets.clients) client.terminate();
+      regions.close();
       sockets.close();
       if (hostSockets) {
         for (const client of hostSockets.clients) client.terminate();

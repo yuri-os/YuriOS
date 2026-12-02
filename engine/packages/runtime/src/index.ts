@@ -617,6 +617,7 @@ export class WorldHost {
   readonly session: string;
   readonly personaBound: boolean;
   private worldData: WorldData;
+  private mapRevision = 0;
   private readonly assetBase: string;
   private readonly snapshotEvery: number;
   private readonly captureTimeoutMs: number;
@@ -676,6 +677,7 @@ export class WorldHost {
     const next = await createSimulation(data, this.seed, undefined, this.personaBound);
     const previous = this.sim;
     this.worldData = data;
+    this.mapRevision++;
     this.sim = next;
     previous.physics?.dispose();
     this.clock = new FixedStepClock(this.sim.stepMs);
@@ -731,7 +733,7 @@ export class WorldHost {
         cameraZones: this.data.scene.cameraZones ?? [],
         ...this.outfits(),
         ...this.characters(),
-        ...(this.data.world && this.data.scene.world ? { world: { settings: this.data.scene.world, data: this.data.world.file, base: this.data.worldPath ?? '' } } : {}),
+        ...(this.data.world && this.data.scene.world ? { world: { settings: this.data.scene.world, data: this.data.world.file, base: this.data.worldPath ?? '', revision: this.mapRevision } } : {}),
         ...(this.data.scene.environment ? { environment: this.data.scene.environment } : {}),
         ...(this.data.scene.lights?.length ? { lights: this.data.scene.lights } : {}),
         ...(this.data.scene.units?.length ? { units: this.data.scene.units } : {}),

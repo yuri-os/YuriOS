@@ -1,3 +1,4 @@
+import type { RoomVisibility } from './room-visibility.ts';
 import * as THREE from 'three';
 
 /** Where a scene's boxes and structure pieces wait while their batches are drawn: picking sees them, the camera does not. */
@@ -30,9 +31,15 @@ export class StaticBatches {
   private pieces: Piece[] = [];
   private materials: THREE.MeshStandardMaterial[] = [];
   private casterMaterials: THREE.Material[] = [];
+  private casterBatches: THREE.BatchedMesh[] = [];
   private active = false;
 
-  constructor(parent: THREE.Object3D, name: string) {
+  private readonly rooms?: RoomVisibility;
+  private readonly camera?: THREE.Camera;
+
+  constructor(parent: THREE.Object3D, name: string, rooms?: RoomVisibility, camera?: THREE.Camera) {
+    this.rooms = rooms;
+    this.camera = camera;
     this.root.name = name;
     this.root.visible = false;
     parent.add(this.root);
@@ -71,12 +78,26 @@ export class StaticBatches {
       const batch = new THREE.BatchedMesh(group.length, vertices, indices, material);
       batch.name = `${this.root.name}: ${look.name || look.color.getHexString()}`;
       batch.receiveShadow = first.receiveShadow;
+      const bounds: THREE.Box3[] = [];
       for (const mesh of group) {
         mesh.updateWorldMatrix(true, false);
         const instance = batch.addInstance(batch.addGeometry(mesh.geometry));
         batch.setMatrixAt(instance, mesh.matrixWorld);
+        bounds[instance] = new THREE.Box3().setFromObject(mesh);
         drawn.set(mesh, [{ batch, instance }]);
       }
+      const rooms = this.rooms;
+      if (rooms) batch.customSort = (items, camera) => {
+        if (rooms.culling && camera === this.camera) {
+          let kept = 0;
+          for (const item of items) {
+            // BatchedMesh's multi-draw list carries the instance index alongside its draw range.
+            if (rooms.sees(bounds[(item as typeof item & { index: number }).index]!)) items[kept++] = item;
+          }
+          items.length = kept;
+        }
+        items.sort((a,b) => a.z - b.z);
+      };
       this.root.add(batch);
     }
     // The shadow casters, by which side of them casts: positions only, drawn into no colour or depth in the view.
@@ -98,6 +119,8 @@ export class StaticBatches {
       this.casterMaterials.push(material, depth);
       const batch = new THREE.BatchedMesh(group.length, vertices, indices, material);
       batch.name = `${this.root.name}: shadows`;
+      batch.visible = false;
+      this.casterBatches.push(batch);
       batch.castShadow = true;
       // Its own, so the shared depth material is not switched between batched and single meshes in every shadow pass.
       batch.customDepthMaterial = depth;
@@ -139,6 +162,11 @@ export class StaticBatches {
     }
   }
 
+  /** Only the native static shadow traversal needs these meshes in its draw list. */
+  showCasters(show: boolean): void {
+    for (const batch of this.casterBatches) batch.visible = show;
+  }
+
   /** The batches' own materials, for a change of art profile to recompile. */
   forEachMaterial(visit: (material: THREE.Material) => void): void {
     for (const material of this.materials) visit(material);
@@ -159,6 +187,7 @@ export class StaticBatches {
     this.pieces = [];
     this.materials = [];
     this.casterMaterials = [];
+    this.casterBatches = [];
   }
 }
 

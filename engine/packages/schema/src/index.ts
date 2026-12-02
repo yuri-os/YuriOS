@@ -546,7 +546,7 @@ export interface Welcome {
   scene: {
     id: string; controlled: string | null; staticBoxes: StaticBox[]; models: SceneModel[]; structures: Structures; presentation: 'world' | 'story'; cameras: CameraMode[]; cameraZones: CameraZone[]; outfits?: Record<string, Outfit>; /** Actor ID to the character it is. */ characters?: Record<string, Character>;
     /** The world the scene stands on. A view fetches its files from `base`, under the asset base. */
-    world?: { settings: SceneWorld; data: WorldFile; base: string };
+    world?: { settings: SceneWorld; data: WorldFile; base: string; revision?: number };
     environment?: SceneEnvironment;
     lights?: SceneLight[];
     units?: SceneUnit[];

@@ -12,6 +12,7 @@ import { LAYER, PAINT, buildingLook, type BuildingLook } from './surfaces.ts';
  */
 
 export interface MeshData {
+  bounds?: { min: [number, number, number]; max: [number, number, number] };
   positions: Float32Array;
   normals: Float32Array;
   indices: Uint32Array;

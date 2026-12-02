@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { EnvironmentState, Vec3 } from '@yuri3d/schema';
 import { SLAB, insideRing, moonPhase, skyLight, wallPieces, type BuildingLayout, type SkyLight, type WorldModel } from '@yuri3d/world';
+import { meshKinds, regionKey, type CookedRegion } from './region.ts';
+import type { RoomVisibility } from '../room-visibility.ts';
+import { Skyline } from './skyline.ts';
+import type { Regions } from './load.ts';
 import type { WorldQuality } from './auto-quality.ts';
 import { ChunkBatch } from './batch.ts';
 import { localBuilder, modelOf, workerBuilder, type Builder, type ChunkMeshes, type WorldFiles } from './builder.ts';
@@ -22,6 +26,9 @@ export type { WorldQuality };
 
 export interface WorldRendererOptions {
   files: WorldFiles;
+  movingCasters?: THREE.Group;
+  rooms?: RoomVisibility;
+  setRoomVisible?(object: THREE.Object3D, visible: boolean): void;
   /** A project asset's URL, or undefined when the project lacks it. */
   assetUrl(id: string): string | undefined;
   quality?: WorldQuality;
@@ -94,6 +101,7 @@ interface ChunkView {
 interface WholeBuilding {
   index: number;
   objects: THREE.Object3D[];
+  bounds: THREE.Box3;
   doors: Float32Array;
   /** Each door's swing now, 0 shut to 1 open. */
   swing: Float32Array;
@@ -109,19 +117,36 @@ export function geometryOf(data: MeshData): THREE.BufferGeometry {
   geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
   for (const [name, attribute] of Object.entries(data.attributes)) geometry.setAttribute(name, new THREE.BufferAttribute(attribute.array, attribute.size));
   geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
-  geometry.computeBoundingSphere();
-  geometry.computeBoundingBox();
+  if (data.bounds) {
+    geometry.boundingBox = new THREE.Box3(new THREE.Vector3(...data.bounds.min), new THREE.Vector3(...data.bounds.max));
+    geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+  } else {
+    geometry.computeBoundingSphere();
+    geometry.computeBoundingBox();
+  }
   return geometry;
 }
 
 export class WorldRenderer {
   readonly root = new THREE.Group();
   readonly world: WorldModel;
+  private readonly rooms?: RoomVisibility;
+  private readonly setRoomVisible: (object: THREE.Object3D, visible: boolean) => void;
+  private readonly streamBox = new THREE.Box3();
+  private nextVisibilityCheck = 0;
+  private wasIndoors = false;
+  private readonly regionViews = new Map<string, { objects: THREE.Mesh[]; users: number }>();
+  private readonly regions?: Regions;
+  private readonly skyline?: Skyline;
+  private readonly movingCasters: THREE.Group;
+  private installedRegion = false;
+  private readonly uploads: (() => void)[] = [];
+  private readonly retryAt = new Map<string, number>();
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly builder: Builder;
   private readonly uniforms: WorldUniforms;
-  private readonly quality: (typeof QUALITY)[WorldQuality];
+  private quality: (typeof QUALITY)[WorldQuality];
   private readonly viewDistance: number;
   private readonly onError: (message: string) => void;
   private readonly materials: {
@@ -154,6 +179,7 @@ export class WorldRenderer {
   /** Where the chunks in reach were last listed, and whether every one of them had been asked for then. */
   private chunksListedAt: [number, number] | null = null;
   private chunksComplete = false;
+  private nearbyChunks: [number, number][] = [];
   private wholeAt: [number, number, number] | null = null;
   private wholeDirty = true;
   private detailScale = 1;
@@ -163,9 +189,9 @@ export class WorldRenderer {
   private readonly hidden: THREE.DataTexture;
   private readonly trees: TreeLayer;
   private readonly maps: NearMaps;
-  private readonly grass: GrassLayer | null;
+  private grass: GrassLayer | null;
   private readonly sky: SkyDome;
-  private readonly weather: Precipitation;
+  private weather: Precipitation;
   private readonly doorGeometry: THREE.BoxGeometry;
   private pending = 0;
   private pendingWhole = 0;
@@ -185,6 +211,14 @@ export class WorldRenderer {
   private readonly doorScale = new THREE.Vector3();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, options: WorldRendererOptions) {
+    this.rooms = options.rooms;
+    this.setRoomVisible = options.setRoomVisible ?? ((object, visible) => { object.visible = visible; });
+    this.regions = options.files.regions;
+    this.movingCasters = options.movingCasters ?? this.root;
+    if (this.regions) {
+      this.skyline = new Skyline(this.regions.index, options.files.file.chunks);
+      this.root.add(this.skyline.mesh);
+    }
     this.renderer = renderer;
     this.scene = scene;
     this.world = modelOf(options.files);
@@ -216,21 +250,11 @@ export class WorldRenderer {
 
     // Buildings are numbered in chunk order, so a shell knows which byte says it is hidden.
     let total = 0;
-    for (const key of this.world.file.chunks) {
+    for (const [ordinal, key] of this.world.file.chunks.entries()) {
       const [cx, cz] = key.split('_').map(Number) as [number, number];
       this.chunkFirst.set(key, total);
-      const buildings = this.world.chunk(cx, cz)?.buildings ?? [];
-      buildings.forEach((building, index) => {
-        let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-        for (let i = 0; i < building.points.length; i += 2) {
-          minX = Math.min(minX, building.points[i]!);
-          maxX = Math.max(maxX, building.points[i]!);
-          minZ = Math.min(minZ, building.points[i + 1]!);
-          maxZ = Math.max(maxZ, building.points[i + 1]!);
-        }
-        this.buildingChunk[total + index] = { cx, cz, index, minX, minZ, maxX, maxZ, minY: building.base + (building.minHeight ?? 0), maxY: building.base + building.height };
-      });
-      total += buildings.length;
+      this.indexBuildings(cx, cz, total);
+      total += this.regions?.index.counts[ordinal] ?? this.world.chunk(cx, cz)?.buildings.length ?? 0;
     }
     const width = 256;
     this.hidden = new THREE.DataTexture(new Uint8Array(width * Math.max(1, Math.ceil(total / width))), width, Math.max(1, Math.ceil(total / width)), THREE.RedFormat, THREE.UnsignedByteType);
@@ -312,6 +336,20 @@ export class WorldRenderer {
     this.root.add(this.sky.mesh);
     this.weather = new Precipitation(this.maps.cover, this.maps.coverInfo, this.quality.drops, Math.round(this.quality.drops * 0.6));
     this.root.add(this.weather.rain, this.weather.snow);
+  }
+
+  private indexBuildings(cx: number, cz: number, first: number): void {
+    const buildings = this.world.chunk(cx, cz)?.buildings ?? [];
+    buildings.forEach((building, index) => {
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < building.points.length; i += 2) {
+        minX = Math.min(minX, building.points[i]!);
+        maxX = Math.max(maxX, building.points[i]!);
+        minZ = Math.min(minZ, building.points[i + 1]!);
+        maxZ = Math.max(maxZ, building.points[i + 1]!);
+      }
+      this.buildingChunk[first + index] = { cx, cz, index, minX, minZ, maxX, maxZ, minY: building.base + (building.minHeight ?? 0), maxY: building.base + building.height };
+    });
   }
 
   // --- Textures
@@ -410,17 +448,33 @@ export class WorldRenderer {
 
     const started = performance.now();
     let at = started;
+    const deadline = performance.now() + 2;
+    // WebGL uploads a new region on its first draw, after these callbacks return.
+    // Charge one new region per frame even when constructing its buffer views is cheap.
+    this.installedRegion = false;
+    while (this.uploads.length && !this.installedRegion && performance.now() < deadline) this.uploads.shift()!();
     this.updateTerrain(camera);
     at = this.lap('ground', at);
     this.updateChunks(cx, cz);
     at = this.lap('chunks', at);
     this.updateWhole(centre);
+    if (this.rooms) {
+      for (const region of this.regionViews.values()) for (const mesh of region.objects) {
+        const visible = this.rooms.sees(mesh.geometry.boundingBox!);
+        if (visible !== mesh.visible) this.setRoomVisible(mesh, visible);
+      }
+      for (const building of this.whole.values()) {
+        if (building.pending) continue;
+        const visible = this.rooms.sees(building.bounds);
+        for (const part of building.objects) if (visible !== part.visible) this.setRoomVisible(part, visible);
+      }
+    }
     at = this.lap('whole buildings', at);
     this.updateDoors(actors, dtSeconds);
     at = this.lap('doors', at);
-    this.trees.update(cx, cz);
+    if (this.trees.update(cx, cz)) this.renderer.shadowMap.needsUpdate = true;
     at = this.lap('trees', at);
-    this.maps.update(centre[0], centre[2]);
+    this.maps.update(centre[0], centre[2], 12, !!this.regions);
     at = this.lap('maps', at);
     this.grass?.update(centre[0], centre[2], focus ? this.focusVec.set(focus[0], focus[1], focus[2]) : null);
     at = this.lap('grass', at);
@@ -468,6 +522,20 @@ export class WorldRenderer {
       ambient: light.ambientIntensity * 0.55 + flash * 1.5,
       fog: { color: [light.fogColor[0] * fogScale, light.fogColor[1] * fogScale, light.fogColor[2] * fogScale], density },
     };
+  }
+
+  setQuality(tier: WorldQuality): void {
+    const quality = QUALITY[tier];
+    if (quality === this.quality) return;
+    this.quality = quality;
+    this.grass?.dispose();
+    this.grass = quality.grassRadius ? new GrassLayer(this.uniforms, this.maps, quality.grassRadius, quality.grassSpacing) : null;
+    if (this.grass) this.root.add(this.grass.mesh);
+    this.weather.dispose();
+    this.weather = new Precipitation(this.maps.cover, this.maps.coverInfo, quality.drops, Math.round(quality.drops * 0.6));
+    this.root.add(this.weather.rain, this.weather.snow);
+    this.detailScale = -1;
+    this.setDetailScale(1);
   }
 
   /** Scales LOD, tree and whole-building radii at runtime (for adaptive quality). */
@@ -519,9 +587,9 @@ export class WorldRenderer {
     };
     if (whole) this.pendingWhole += 1;
     else this.pending += 1;
-    this.builder.request(request).then((result) => {
-      settle();
-      if (!this.disposed) done(result as T);
+    const job = this.builder.request(request);
+    job.then((result) => {
+      if (!this.disposed) this.uploads.push(() => { settle(); done(result as T); });
     }, (error: unknown) => {
       settle();
       if (this.disposed) return;
@@ -646,31 +714,78 @@ export class WorldRenderer {
     // Listing and sorting a city's thousand chunks took 1.5 to 3 ms a frame, so once every chunk in
     // reach has been asked for, they are listed again only after the camera has moved on.
     const listed = this.chunksListedAt;
-    if (this.chunksComplete && listed && Math.hypot(x - listed[0], z - listed[1]) < CHUNK_RECHECK) return;
-    const near = this.world.chunksNear(x, z, this.viewDistance);
-    // Nearest first, so what is around the camera arrives first.
-    near.sort((a, b) => this.chunkDistance(a[0], a[1], x, z) - this.chunkDistance(b[0], b[1], x, z));
+    const indoors = this.rooms?.indoors ?? false;
+    const moved = !listed || Math.hypot(x - listed[0], z - listed[1]) >= CHUNK_RECHECK;
+    if (this.chunksComplete && !moved) return;
+    if (moved || indoors !== this.wasIndoors || (indoors && this.seconds >= this.nextVisibilityCheck)) {
+      this.chunksListedAt = [x, z];
+      this.wasIndoors = indoors;
+      this.nextVisibilityCheck = this.seconds + 0.5;
+      const nearby = this.world.chunksNear(x, z, this.viewDistance).map(chunk => {
+        const [cx, cz] = chunk;
+        const distance = this.chunkDistance(cx, cz, x, z);
+        let priority = 0;
+        if (indoors && this.regions && distance > this.world.chunkSize * 2) {
+          const b = this.world.chunkBounds(cx, cz), pad = this.world.chunkSize * 4;
+          this.streamBox.min.set(b.x0 - pad, this.world.terrain.min - 100, b.z0 - pad);
+          this.streamBox.max.set(b.x1 + pad, this.world.terrain.max + 1000, b.z1 + pad);
+          if (!this.rooms!.sees(this.streamBox)) priority = 1;
+        }
+        return { chunk, distance, priority };
+      });
+      // Fill the window view first. Use remaining frames to prepare nearby streets before
+      // an exit or camera cut reveals them all at once. The room still controls their draws.
+      nearby.sort((a, b) => a.priority - b.priority || a.distance - b.distance);
+      this.nearbyChunks = nearby.map(entry => entry.chunk);
+    }
+    const near = this.nearbyChunks;
     let complete = true;
     for (const [cx, cz] of near) {
       const key = `${cx}_${cz}`;
       if (!this.chunkFirst.has(key)) continue;
       let view = this.chunks.get(key);
       if (!view) {
+        if ((this.retryAt.get(key) ?? 0) > performance.now()) { complete = false; continue; }
         if (this.pending >= MAX_PENDING) {
           complete = false;
-          continue;
+          break;
         }
         view = { key, cx, cz, pending: true, used: this.frame };
         this.chunks.set(key, view);
         const chunkView = view;
-        this.request<ChunkMeshes>({ type: 'chunk', cx, cz, firstIndex: this.chunkFirst.get(key)! }, (meshes) => {
-          const started = performance.now();
-          this.showChunk(chunkView, meshes);
-          this.lap('chunk arrives', started);
-        }, () => {
+        const failed = () => {
+          this.retryAt.set(key, performance.now() + 2000);
           this.chunks.delete(key);
           this.chunksComplete = false;
-        });
+        };
+        if (this.regions) {
+          this.pending++;
+          this.regions.chunk(cx, cz).then(({ chunk, region, key: regionId }) => {
+            if (this.disposed) return;
+            this.uploads.push(() => {
+              this.pending--;
+              if (!this.world.chunk(cx, cz)) {
+                this.world.installCookedChunk(chunk.data);
+                this.builder.install(chunk.data);
+                this.indexBuildings(cx, cz, this.chunkFirst.get(key)!);
+                this.maps.install(cx, cz, chunk.grass);
+                this.wholeDirty = true;
+              }
+              this.showRegion(regionId, region);
+              this.trees.setChunk(key, chunk.trees);
+              chunkView.pending = false;
+            });
+          }, error => {
+            this.pending--;
+            if (this.disposed) return;
+            this.onError(`world: could not stream region (${String(error)})`);
+            failed();
+          });
+        } else {
+          this.request<ChunkMeshes>({ type: 'chunk', cx, cz, firstIndex: this.chunkFirst.get(key)! }, meshes => {
+            this.showChunk(chunkView, meshes);
+          }, failed);
+        }
       }
       view.used = this.frame;
     }
@@ -679,13 +794,37 @@ export class WorldRenderer {
       if (view.pending || this.chunkDistance(view.cx, view.cz, x, z) < keep) continue;
       this.dropChunk(view);
     }
-    this.chunksListedAt = [x, z];
     this.chunksComplete = complete;
   }
 
   private chunkDistance(cx: number, cz: number, x: number, z: number): number {
     const b = this.world.chunkBounds(cx, cz);
     return Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
+  }
+
+  private showRegion(key: string, region: CookedRegion): void {
+    const existing = this.regionViews.get(key);
+    if (existing) { existing.users++; return; }
+    const objects: THREE.Mesh[] = [];
+    for (const kind of meshKinds) {
+      const data = region.meshes[kind];
+      if (!data) continue;
+      const material = { shells: this.materials.shell, roads: this.materials.road, bridges: this.materials.bridge, water: this.materials.water }[kind];
+      const mesh = new THREE.Mesh(geometryOf(data), material);
+      mesh.name = `region ${key} ${kind}`;
+      mesh.matrixAutoUpdate = false;
+      mesh.castShadow = kind === 'shells' || kind === 'bridges';
+      mesh.receiveShadow = kind !== 'water';
+      if (kind === 'shells') mesh.customDepthMaterial = this.materials.shellDepth;
+      if (kind === 'bridges') mesh.customDepthMaterial = this.materials.bridgeDepth;
+      if (kind === 'water') mesh.renderOrder = 1;
+      this.root.add(mesh);
+      objects.push(mesh);
+    }
+    this.regionViews.set(key, { objects, users: 1 });
+    this.installedRegion = true;
+    for (const { data } of region.chunks) this.skyline?.show(data.chunk.join('_'), false);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private showChunk(view: ChunkView, meshes: ChunkMeshes): void {
@@ -699,12 +838,24 @@ export class WorldRenderer {
         geometry.dispose();
       }
     }
+    this.skyline?.show(view.key, false);
+    this.renderer.shadowMap.needsUpdate = true;
     this.trees.setChunk(view.key, meshes.trees);
   }
 
   private dropChunk(view: ChunkView): void {
     for (const kind of ['shells', 'roads', 'bridges', 'water'] as const) this.batches[kind].remove(view.key);
     this.trees.setChunk(view.key, null);
+    if (this.regions && !view.pending) {
+      const key = regionKey(view.cx, view.cz);
+      const group = this.regionViews.get(key)!;
+      if (--group.users === 0) {
+        for (const mesh of group.objects) { this.setRoomVisible(mesh, true); mesh.removeFromParent(); mesh.geometry.dispose(); }
+        this.regionViews.delete(key);
+        this.skyline?.showRegion(key, true);
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = true;
     this.chunks.delete(view.key);
   }
 
@@ -753,7 +904,7 @@ export class WorldRenderer {
         break;
       }
       const box = this.buildingChunk[index]!;
-      const entry: WholeBuilding = { index, objects: [], doors: new Float32Array(0), swing: new Float32Array(0), doorMesh: null, pending: true, wanted: true };
+      const entry: WholeBuilding = { index, objects: [], bounds: new THREE.Box3(), doors: new Float32Array(0), swing: new Float32Array(0), doorMesh: null, pending: true, wanted: true };
       this.whole.set(index, entry);
       this.request<BuildingDetail>({ type: 'detail', cx: box.cx, cz: box.cz, index: box.index, number: index }, (detail) => {
         const started = performance.now();
@@ -789,6 +940,7 @@ export class WorldRenderer {
       mesh.matrixAutoUpdate = false;
       this.root.add(mesh);
       entry.objects.push(mesh);
+      entry.bounds.union(mesh.geometry.boundingBox!);
     };
     add(detail.exterior, this.materials.exterior, true);
     add(detail.interior, this.materials.interior, true);
@@ -809,7 +961,13 @@ export class WorldRenderer {
       for (let i = 0; i < count; i++) doors.setColorAt(i, detail.doors[i * 8 + 7]! > 0.5 ? outside : inside);
       entry.doorMesh = doors;
       this.placeDoors(entry);
-      this.root.add(doors);
+      // Include the entire arc of each door even if the building bounds stop at its hinge.
+      for (let i = 0; i < count; i++) {
+        const o = i * 8, d = entry.doors, width = d[o + 3]! + 0.05;
+        entry.bounds.expandByPoint(this.doorPos.set(d[o]! - width, d[o + 1]!, d[o + 2]! - width));
+        entry.bounds.expandByPoint(this.doorPos.set(d[o]! + width, d[o + 1]! + d[o + 4]!, d[o + 2]! + width));
+      }
+      this.movingCasters.add(doors);
       entry.objects.push(doors);
     }
     this.setHidden(entry.index, true);
@@ -818,12 +976,14 @@ export class WorldRenderer {
 
   private dropWhole(entry: WholeBuilding): void {
     for (const object of entry.objects) {
+      this.setRoomVisible(object, true);
       object.removeFromParent();
       if (object !== entry.doorMesh) (object as THREE.Mesh).geometry.dispose();
     }
     entry.doorMesh?.dispose();
     this.setHidden(entry.index, false);
     this.whole.delete(entry.index);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Doors swing open as someone comes near and close behind them. */
@@ -956,6 +1116,8 @@ export class WorldRenderer {
 
   dispose(): void {
     this.disposed = true;
+    this.uploads.length = 0;
+    this.skyline?.dispose();
     this.builder.dispose();
     this.tiles.clear();
     for (const view of [...this.chunks.values()]) this.dropChunk(view);

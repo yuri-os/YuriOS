@@ -113,6 +113,7 @@ npm run yuri3d -- play ../my-room
 | `npm run preview -- --scene village` | Previews another scene. [Scenes and scenarios](#scenes-and-scenarios) lists them |
 | `&profile=atmospheric-horror` on the preview URL | Previews another art profile in that view: `anime-life-sim`, `atmospheric-horror`, `cozy-painted` or `neon-night` |
 | `&quality=medium` on the preview URL | Draws an imported world with less grass and fewer whole buildings and trees: `low`, `medium` or `high`, the default |
+| `npm run cook:map -- examples/m0-fixture new-york` | Prepares all render regions before visitors arrive. The host reuses them from the project’s `.yuri3d/render-v1/` directory and cooks missing or changed regions on demand. A project using shared map assets can pass `--library <shared-project-dir>`. |
 | `npm run yuri3d -- map examples/m0-fixture --id <id> --lat <lat> --lon <lon> --radius <m> --scene <name>` | Imports a square of the real world once, with a scene that stands on it. See [docs/worlds.md](docs/worlds.md) |
 | `node tools/make-textures.ts examples/m0-fixture --set world` | Generates the world's textures through ComfyUI. `--set apartment` makes the apartment's, and `--set highrise` the high-rise's |
 | `node tools/make-props.ts examples/m0-fixture --set apartment` | Generates the apartment's furniture: a picture of each piece through ComfyUI, then a model from it through Hunyuan3D-2. `--pictures` or `--models` runs one step. `--set highrise` makes the high-rise's |

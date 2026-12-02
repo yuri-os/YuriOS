@@ -48,29 +48,49 @@ export class NearMaps {
     this.cover = new THREE.DataTexture(new Float32Array(COVER_CELLS * COVER_CELLS), COVER_CELLS, COVER_CELLS, THREE.RedFormat, THREE.FloatType);
   }
 
+  private dirty = false;
+  private cooked = new Map<string, Uint8Array>();
+  revision = 0;
+
+  install(cx: number, cz: number, grass: Uint8Array): void {
+    this.cooked.set(`${cx}_${cz}`, grass.slice());
+    this.chunkArrived(this.world.chunkBounds(cx,cz));
+  }
+
+  chunkArrived(b: { x0: number; z0: number; x1: number; z1: number }): void {
+    const x = this.job?.cx ?? this.centreX, z = this.job?.cz ?? this.centreZ;
+    const reach = MAP_CELLS * MAP_CELL / 2 + this.world.chunkSize;
+    if (x + reach >= b.x0 && x - reach <= b.x1 && z + reach >= b.z0 && z - reach <= b.z1) this.dirty = true;
+  }
+
   /**
    * Moves the maps with the camera. Making them again takes a share of a frame for several frames,
    * because all at once it would be a visible stall; the old maps still cover the grass meanwhile.
    * The first time it finishes at once. Returns whether new maps were shown.
    */
-  update(x: number, z: number, rowsPerFrame = 24): boolean {
+  update(x: number, z: number, rowsPerFrame = 24, deferFirst = false): boolean {
     const snap = 16;
     const cx = Math.round(x / snap) * snap;
     const cz = Math.round(z / snap) * snap;
-    if (!this.job && cx === this.centreX && cz === this.centreZ) return false;
+    if (!this.dirty && !this.job && cx === this.centreX && cz === this.centreZ) return false;
     if (!this.job || this.job.cx !== cx || this.job.cz !== cz) {
       // A job for a place already left is started again for the new one.
+      this.dirty = false;
       this.job = { cx, cz, row: 0, heights: new Float32Array(MAP_CELLS * MAP_CELLS), density: new Uint8Array(MAP_CELLS * MAP_CELLS) };
     }
     const job = this.job;
-    const first = this.centreX === Infinity;
+    const first = this.centreX === Infinity && !deferFirst;
     const x0 = cx - (MAP_CELLS * MAP_CELL) / 2;
     const z0 = cz - (MAP_CELLS * MAP_CELL) / 2;
     const { terrain, land } = this.world;
     const end = first ? MAP_CELLS : Math.min(MAP_CELLS, job.row + rowsPerFrame);
     const pad = 0.6;
+    const exclusions = this.exclusions.filter(fp => fp.maxX + pad >= x0 && fp.minX - pad <= x0 + MAP_CELLS*MAP_CELL
+      && fp.maxZ + pad >= z0 && fp.minZ - pad <= z0 + MAP_CELLS*MAP_CELL);
+    let tileX = NaN, tileZ = NaN, densityTile: Uint8Array | undefined;
+    const {chunkSize, file: {bounds}} = this.world;
     const isExcluded = (px: number, pz: number, h: number): boolean => {
-      for (const fp of this.exclusions) {
+      for (const fp of exclusions) {
         if (px < fp.minX - pad || px > fp.maxX + pad || pz < fp.minZ - pad || pz > fp.maxZ + pad) continue;
         if (fp.kind === 'box') {
           if (h >= fp.minY - 3.0 && h <= fp.maxY + 1.0) return true;
@@ -92,7 +112,7 @@ export class NearMaps {
       const i = r * MAP_CELLS + c;
       const h = terrain.sample(px, pz);
       job.heights[i] = h;
-      if (this.exclusions.length && isExcluded(px, pz, h)) {
+      if (exclusions.length && isExcluded(px, pz, h)) {
         job.density[i] = 0;
         continue;
       }
@@ -101,11 +121,19 @@ export class NearMaps {
         job.density[i] = 0;
         continue;
       }
-      if (this.world.buildingAt(px, pz)) {
+      const gx = (px-bounds.min[0])/chunkSize, gz = (pz-bounds.min[1])/chunkSize;
+      const tx = Math.floor(gx), tz = Math.floor(gz);
+      if (tx !== tileX || tz !== tileZ) {
+        densityTile = this.cooked.get(`${tx}_${tz}`);
+        tileX = tx; tileZ = tz;
+      }
+      const density = densityTile?.[Math.floor((gz-tz)*64)*64 + Math.floor((gx-tx)*64)]
+        ?? Math.round(255 * grassDensity(cls) * (terrain.slope(px, pz) > 0.8 ? 0.2 : 1));
+      if (!density || this.world.buildingAt(px, pz)) {
         job.density[i] = 0;
         continue;
       }
-      job.density[i] = Math.round(255 * grassDensity(cls) * (terrain.slope(px, pz) > 0.8 ? 0.2 : 1));
+      job.density[i] = density;
     }
     job.row = end;
     if (job.row < MAP_CELLS) return false;
@@ -117,6 +145,7 @@ export class NearMaps {
     this.info.value.set(x0, z0, MAP_CELL);
     this.height.needsUpdate = true;
     this.density.needsUpdate = true;
+    this.revision++;
     this.makeCover(cx, cz);
     return true;
   }
@@ -227,11 +256,18 @@ export class GrassLayer {
   private readonly player = { value: new THREE.Vector3(0, -1e4, 0) };
   private readonly centre = { value: new THREE.Vector2() };
 
+  private readonly maps: NearMaps;
+  private readonly offsets: Float32Array;
+  private readonly span: number;
+  private revision = -1;
+
   constructor(uniforms: WorldUniforms, maps: NearMaps, radius: number, spacing: number) {
-    const span = radius * 2;
+    this.maps = maps;
+    // The density map snaps every 16 metres. Cover the extra half-step on each edge.
+    const span = this.span = radius * 2 + 16;
     const per = Math.floor(span / spacing);
     const count = per * per;
-    const offsets = new Float32Array(count * 4);
+    const offsets = this.offsets = new Float32Array(count * 4);
     let seed = 1234;
     const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let r = 0; r < per; r++) for (let c = 0; c < per; c++) {
@@ -245,8 +281,8 @@ export class GrassLayer {
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.index = base.index;
     for (const [name, attribute] of Object.entries(base.attributes)) geometry.setAttribute(name, attribute);
-    geometry.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 4));
-    geometry.instanceCount = count;
+    geometry.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(offsets.length), 4).setUsage(THREE.DynamicDrawUsage));
+    geometry.instanceCount = 0;
     const material = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide });
     const extra = {
       uNearHeight: { value: maps.height },
@@ -278,7 +314,7 @@ ${NOISE_GLSL}
 ${NEAR_HEIGHT_GLSL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
-  vec2 world = aOffset.xy + uSpan * floor((uCentre - aOffset.xy) / uSpan + 0.5);
+  vec2 world = aOffset.xy;
   float d = length(world - uCentre);
   vec2 dc = (world - uNearInfo.xy) / (uNearInfo.z * vec2(textureSize(uNearDensity, 0)));
   float density = texture(uNearDensity, dc).r;
@@ -334,6 +370,27 @@ diffuseColor.rgb = col;`)
   }
 
   update(cameraX: number, cameraZ: number, player: THREE.Vector3 | null): void {
+    if (this.revision !== this.maps.revision) {
+      this.revision = this.maps.revision;
+      const geometry = this.mesh.geometry as THREE.InstancedBufferGeometry;
+      const attr = geometry.getAttribute('aOffset') as THREE.InstancedBufferAttribute;
+      const density = this.maps.density.image.data as Uint8Array;
+      const {x: x0, y: z0} = this.maps.info.value;
+      const cx = x0 + MAP_CELLS*MAP_CELL/2, cz = z0 + MAP_CELLS*MAP_CELL/2;
+      let n = 0;
+      for (let i = 0; this.revision && i < this.offsets.length; i += 4) {
+        const ox = this.offsets[i]!, oz = this.offsets[i+1]!;
+        const x = ox + this.span*Math.floor((cx-ox)/this.span+0.5);
+        const z = oz + this.span*Math.floor((cz-oz)/this.span+0.5);
+        const col = Math.floor((x-x0)/MAP_CELL-0.5), row = Math.floor((z-z0)/MAP_CELL-0.5);
+        const cell = row*MAP_CELLS + col;
+        // Bilinear sampling cannot exceed the largest of its four neighbours.
+        if (Math.max(density[cell]!, density[cell+1]!, density[cell+MAP_CELLS]!, density[cell+MAP_CELLS+1]!) < this.offsets[i+2]! * 255) continue;
+        attr.setXYZW(n++, x, z, this.offsets[i+2]!, this.offsets[i+3]!);
+      }
+      geometry.instanceCount = n;
+      if (n) { attr.addUpdateRange(0,n*4); attr.needsUpdate = true; }
+    }
     this.centre.value.set(cameraX, cameraZ);
     if (player) this.player.value.copy(player);
   }

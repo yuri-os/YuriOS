@@ -3,12 +3,13 @@ import { watchKeyboard } from '@yuri3d/adapter-browser-input';
 import { VrmLibrary, outfitOptions, type VrmBody } from '@yuri3d/adapter-character-vrm';
 import { dressBody } from '@yuri3d/adapter-companion';
 import { FIRST_PERSON_ONLY_LAYER, THIRD_PERSON_ONLY_LAYER, ThreeStage, type CameraInfo, type PickVolume } from '@yuri3d/adapter-three';
-import type { AdaptiveSnapshot, AutoQuality, GrassFootprint, WorldFiles, WorldQuality, WorldQualityMode, WorldRenderer } from '@yuri3d/adapter-three/world';
+import { fetchWorldFiles } from '@yuri3d/adapter-three/world';
+import type { AdaptiveSnapshot, AutoQuality, GrassFootprint,  WorldQuality, WorldQualityMode, WorldRenderer } from '@yuri3d/adapter-three/world';
 import { DEFAULT_LIFE_SIM_LIMITS, EyeFollower, FixedZoneRig, LifeSimRig, ThirdPersonRig, applyLookDelta, firstPersonPose, segmentHitsBox, type CameraBlocker } from '@yuri3d/camera';
 import { selectBodyTier, type BodyTier } from '@yuri3d/core';
 import { SnapshotBuffer, type SimulationLink } from '@yuri3d/runtime/view';
 import { DEFAULT_ART_PROFILE } from '@yuri3d/schema';
-import type { ActorSnapshot, ArtProfile, AssetEntry, CameraMode, HostToView, InputKey, SessionSnapshot, Vec3, ViewStats, WeatherKind, Welcome, WorldChunk } from '@yuri3d/schema';
+import type { ActorSnapshot, ArtProfile, AssetEntry, CameraMode, HostToView, InputKey, SessionSnapshot, Vec3, ViewStats, WeatherKind, Welcome } from '@yuri3d/schema';
 import { GameUi } from './game-ui.ts';
 import type { Inspector } from './inspector.ts';
 import type { AssetLibrary } from './asset-library.ts';
@@ -49,45 +50,6 @@ const worldQuality: WorldQuality = worldQualityMode === 'auto' ? 'high' : worldQ
 /** The square around the camera's target that has shadows in a world, in metres from its middle. */
 const WORLD_SHADOW_EXTENT = 40;
 const WEATHERS: WeatherKind[] = ['clear', 'cloudy', 'overcast', 'fog', 'rain', 'storm', 'snow'];
-
-/** Runs `run` on every item, at most `limit` at a time, and gives the results in order. */
-async function inBatches<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await run(items[index]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
-/** Chunk files fetched at once when falling back to individual files (static builds). */
-const CHUNK_FETCHES = 16;
-
-/** Everything an imported world is drawn from, fetched from the project beside its `world.json`. */
-async function fetchWorldFiles(assetBase: string, world: NonNullable<Welcome['scene']['world']>): Promise<WorldFiles> {
-  const folder = `${assetBase}${world.base}`;
-  const get = async (name: string) => {
-    const response = await fetch(`${folder}${name}`);
-    if (!response.ok) throw new Error(`Could not load ${world.base}${name}: HTTP ${response.status}`);
-    return response;
-  };
-  const fetchChunks = async (): Promise<WorldChunk[]> => {
-    // Prefer the single gzipped chunk bundle endpoint (1 request instead of 1,500+ for large cities).
-    const bundled = await fetch(`${folder}chunks.bundle.json`).catch(() => null);
-    if (bundled?.ok) return (await bundled.json()) as WorldChunk[];
-    return inBatches(world.data.chunks, CHUNK_FETCHES, async (key) => (await get(`chunks/${key}.json`)).json() as Promise<WorldChunk>);
-  };
-  const [terrain, landcover, chunks] = await Promise.all([
-    get(world.data.terrain.file).then(async (response) => new Uint8Array(await response.arrayBuffer())),
-    get(world.data.landcover.file).then(async (response) => new Uint8Array(await response.arrayBuffer())),
-    fetchChunks(),
-  ]);
-  return { file: world.data, terrain, landcover, chunks, settings: world.settings };
-}
 
 interface ActorView {
   body: VrmBody | null;
@@ -142,10 +104,11 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
   /** Draws the scene's world, keeping the one already drawn when a new welcome brings the same. */
   const setWorld = async (message: Welcome) => {
     const world = message.scene.world;
-    const key = world ? JSON.stringify([message.assetBase, world.base, world.settings, world.data]) : '';
+    const key = world ? JSON.stringify([message.session, message.assetBase, world]) : '';
     if (key === worldKey) return;
     worldKey = key;
     const generation = ++worldGeneration;
+    if (worldView) stage.setRoomVisible(worldView.root, true);
     worldView?.dispose();
     worldView = null;
     autoQuality = null;
@@ -192,6 +155,9 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       }
       const view = new WorldRenderer(stage.renderer, stage.scene, {
         files,
+        movingCasters: stage.shadows.moving,
+        rooms: stage.rooms,
+        setRoomVisible: (object, visible) => stage.setRoomVisible(object, visible),
         quality: worldQuality,
         grassExclusions,
         assetUrl: (id) => {
@@ -283,7 +249,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       if (character) dressBody(body.vrm, character);
       view.body = body;
       view.placeholder.removeFromParent();
-      stage.scene.add(body.root);
+      stage.shadows.moving.add(body.root);
     }).catch((error: unknown) => {
       diagnostics.add(`asset: ${actor.id} failed to load: ${String(error)}`);
       console.error(error);
@@ -365,6 +331,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
           };
           for (const error of stage.setStaticBoxes(message.scene.staticBoxes, { materials: message.materials, urlOf: urlOfAsset, onLoadError: reportStructure })) reportStructure(error);
           for (const error of stage.setStructures(message.scene.structures, message.materials, urlOfAsset, reportStructure)) reportStructure(error);
+          stage.setRooms(message.scene.units ?? [], message.scene.staticBoxes, message.scene.structures);
           stage.setLights(message.scene.lights ?? []);
         }
         for (const id of ['camera-life-sim', 'camera-first-person', 'camera-third-person', 'camera-fixed']) button(id).hidden = !message.scene.cameras.includes(CAMERA_BUTTONS[id]!);
@@ -377,7 +344,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
           const asset = message.assets.find((candidate) => candidate.id === id);
           // The hash in the URL stops a reload from reusing an older copy of a changed file.
           return asset ? `${message.assetBase}${asset.uri}?v=${asset.sha256.slice(0, 12)}` : undefined;
-        }).then((errors) => {
+        }, message.snapshot.actors.find(a => a.id === message.snapshot.session?.controlled)?.position).then((errors) => {
           for (const error of errors) {
             diagnostics.add(error);
             console.error(error);
@@ -903,6 +870,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
     if (autoQuality && worldView && !covered()) {
       const nextQuality = autoQuality.sample(frameMs);
       if (nextQuality) {
+        if (adaptiveState?.tier !== nextQuality.tier) worldView.setQuality(nextQuality.tier);
         adaptiveState = nextQuality;
         stage.setPixelRatioScale(nextQuality.pixelRatioScale);
         worldView.setDetailScale(nextQuality.detailScale);
@@ -969,10 +937,12 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       }
       firstFrame = false;
     }
+    stage.updateRooms();
     gaze.position.copy(stage.camera.position);
     if (worldView) {
       actorPositions.length = sampled.length;
       for (let i = 0; i < sampled.length; i++) actorPositions[i] = sampled[i]!.position;
+      stage.setRoomVisible(worldView.root, stage.rooms.exteriorVisible);
       const lighting = worldView.update(stage.camera, focus?.position ?? null, actorPositions, buffer.latest()?.environment ?? null, dt);
       stage.setLighting(lighting);
     }
@@ -1001,6 +971,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       const view = actors.get(actor.id)!;
       const visible = stage.isVisible(actor.position, Math.max(1.2, view.height));
       if (!view.body) {
+        view.placeholder.visible = visible;
         view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
         continue;
       }
@@ -1008,7 +979,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       const tier = tiersEnabled ? selectBodyTier({ controlled: actor.id === controlledId, visible, distance }) : 'full';
       tierCounts[tier] += 1;
       view.body.setTier(tier);
-      view.body.root.visible = visible || !tiersEnabled;
+      stage.shadows.setMovingVisible(view.body.root, visible || !tiersEnabled);
       view.body.update(actor, dt);
     }
     const renderStart = performance.now();

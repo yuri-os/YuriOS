@@ -3,12 +3,12 @@ import { watchKeyboard } from '@yuri3d/adapter-browser-input';
 import { VrmLibrary, analyserLevelSource, outfitOptions, type VrmBody } from '@yuri3d/adapter-character-vrm';
 import { dressBody } from '@yuri3d/adapter-companion';
 import { FIRST_PERSON_ONLY_LAYER, ProceduralCat, THIRD_PERSON_ONLY_LAYER, ThreeStage, perchesFromUnit, type PickVolume } from '@yuri3d/adapter-three';
-import { AutoQuality, WorldRenderer, type AdaptiveSnapshot, type GrassFootprint, type WorldFiles, type WorldQuality, type WorldQualityMode } from '@yuri3d/adapter-three/world';
+import { fetchWorldFiles, AutoQuality, WorldRenderer, type AdaptiveSnapshot, type GrassFootprint, type WorldQuality, type WorldQualityMode } from '@yuri3d/adapter-three/world';
 import { DEFAULT_LIFE_SIM_LIMITS, EyeFollower, FixedZoneRig, LifeSimRig, ThirdPersonRig, applyLookDelta, firstPersonPose, segmentHitsBox, type CameraBlocker } from '@yuri3d/camera';
 import { DEFAULT_TIER_THRESHOLDS, selectBodyTier, type AudioLevelSource, type BodyTier } from '@yuri3d/core';
 import { SnapshotBuffer, type SimulationLink } from '@yuri3d/runtime/view';
 import { DEFAULT_ART_PROFILE } from '@yuri3d/schema';
-import type { ActorPresentation, ActorSnapshot, ArtProfile, AssetEntry, CameraMode, EnvironmentState, HostToView, InputKey, SceneUnit, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome, WorldChunk } from '@yuri3d/schema';
+import type { ActorPresentation, ActorSnapshot, ArtProfile, AssetEntry, CameraMode, EnvironmentState, HostToView, InputKey, SceneUnit, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome } from '@yuri3d/schema';
 import * as THREE from 'three';
 import WorldWorker from './world-worker.ts?worker&inline';
 
@@ -19,7 +19,7 @@ const LOOK_SEND_MS = 33;
 const ORBIT_DRAG_RADIANS = 0.005;
 const DRAG_THRESHOLD_PX = 5;
 const WORLD_SHADOW_EXTENT = 40;
-const CHUNK_FETCHES = 16;
+
 
 export interface LeaseMessage {
   type: 'lease';
@@ -158,39 +158,6 @@ export interface WorldViewHandle {
   focusControlled(immediately?: boolean): void;
   getState(): WorldViewState;
   dispose(): void;
-}
-
-async function inBatches<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await run(items[index]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
-async function fetchWorldFiles(assetBase: string, world: NonNullable<Welcome['scene']['world']>): Promise<WorldFiles> {
-  const folder = `${assetBase}${world.base}`;
-  const get = async (name: string) => {
-    const response = await fetch(`${folder}${name}`);
-    if (!response.ok) throw new Error(`Could not load ${world.base}${name}: HTTP ${response.status}`);
-    return response;
-  };
-  const fetchChunks = async (): Promise<WorldChunk[]> => {
-    const bundled = await fetch(`${folder}chunks.bundle.json`).catch(() => null);
-    if (bundled?.ok) return (await bundled.json()) as WorldChunk[];
-    return inBatches(world.data.chunks, CHUNK_FETCHES, async (key) => (await get(`chunks/${key}.json`)).json() as Promise<WorldChunk>);
-  };
-  const [terrain, landcover, chunks] = await Promise.all([
-    get(world.data.terrain.file).then(async (response) => new Uint8Array(await response.arrayBuffer())),
-    get(world.data.landcover.file).then(async (response) => new Uint8Array(await response.arrayBuffer())),
-    fetchChunks(),
-  ]);
-  return { file: world.data, terrain, landcover, chunks, settings: world.settings };
 }
 
 interface ActorView {
@@ -349,12 +316,13 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     if (!disposed) options.onState?.(currentState());
   };
 
-  const setWorld = async (message: Welcome, force = false) => {
+  const setWorld = async (message: Welcome) => {
     const world = message.scene.world;
-    const key = world ? JSON.stringify([message.assetBase, world.base, world.settings, world.data, worldQualityMode]) : '';
-    if (!force && key === worldKey) return;
+    const key = world ? JSON.stringify([message.session, message.assetBase, world]) : '';
+    if (key === worldKey) return;
     worldKey = key;
     const generation = ++worldGeneration;
+    if (worldView) stage.setRoomVisible(worldView.root, true);
     worldView?.dispose();
     worldView = null;
     autoQuality = null;
@@ -401,6 +369,9 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const quality: WorldQuality = worldQualityMode === 'auto' ? (effectiveLow ? 'low' : 'high') : worldQualityMode;
       const view = new WorldRenderer(stage.renderer, stage.scene, {
         files,
+        movingCasters: stage.shadows.moving,
+        rooms: stage.rooms,
+        setRoomVisible: (object, visible) => stage.setRoomVisible(object, visible),
         quality,
         grassExclusions,
         createWorker: () => new WorldWorker(),
@@ -431,6 +402,8 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       stage.setGroundProbe((origin, direction) => view.groundHit(origin, direction));
       emitState();
     } catch (error) {
+      if (generation !== worldGeneration || disposed) return;
+      worldKey = '';
       const msg = `world: ${String(error)}`;
       diagnostics.add(msg);
       options.onError?.(msg);
@@ -565,7 +538,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       if (audioSrc) body.setAudioLevelSource(audioSrc);
       view.body = body;
       view.placeholder.removeFromParent();
-      stage.scene.add(body.root);
+      stage.shadows.moving.add(body.root);
       emitState();
     };
 
@@ -591,7 +564,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       camera: stage.camera,
       lowQuality: low,
     });
-    stage.scene.add(apartmentCat.root);
+    stage.shadows.moving.add(apartmentCat.root);
   };
 
   link.onMessage((message) => {
@@ -646,6 +619,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
           };
           for (const error of stage.setStaticBoxes(message.scene.staticBoxes, { materials: message.materials, urlOf: urlOfAsset, onLoadError: reportStructure })) reportStructure(error);
           for (const error of stage.setStructures(message.scene.structures, message.materials, urlOfAsset, reportStructure)) reportStructure(error);
+          stage.setRooms(message.scene.units ?? [], message.scene.staticBoxes, message.scene.structures);
           stage.setLights(message.scene.lights ?? []);
         }
         mountApartmentCat(message);
@@ -657,7 +631,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         void stage.setModels(message.scene.models, (id) => {
           const asset = message.assets.find((candidate) => candidate.id === id);
           return asset ? `${message.assetBase}${asset.uri}?v=${asset.sha256.slice(0, 12)}` : undefined;
-        }).then((errors) => {
+        }, message.snapshot.actors.find(a => a.id === message.snapshot.session?.controlled)?.position).then((errors) => {
           for (const error of errors) {
             diagnostics.add(error);
             options.onError?.(error);
@@ -965,6 +939,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     if (autoQuality && worldView) {
       const nextQuality = autoQuality.sample(frameMs);
       if (nextQuality) {
+        if (adaptiveState?.tier !== nextQuality.tier) worldView.setQuality(nextQuality.tier);
         adaptiveState = nextQuality;
         stage.setPixelRatioScale(nextQuality.pixelRatioScale);
         worldView.setDetailScale(nextQuality.detailScale);
@@ -1018,6 +993,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       firstFrame = false;
     }
 
+    stage.updateRooms();
     gaze.position.copy(stage.camera.position);
     sampledHeadPositions.clear();
     for (let i = 0; i < sampled.length; i++) {
@@ -1028,6 +1004,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     if (worldView) {
       actorPositions.length = sampled.length;
       for (let i = 0; i < sampled.length; i++) actorPositions[i] = sampled[i]!.position;
+      stage.setRoomVisible(worldView.root, stage.rooms.exteriorVisible);
       const lighting = worldView.update(stage.camera, focus?.position ?? null, actorPositions, buffer.latest()?.environment ?? null, dt);
       stage.setLighting(lighting);
     }
@@ -1094,6 +1071,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const view = actors.get(actor.id)!;
       const visible = stage.isVisible(actor.position, Math.max(1.2, view.height));
       if (!view.body) {
+        view.placeholder.visible = visible;
         view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
         continue;
       }
@@ -1101,7 +1079,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const tier = selectBodyTier({ controlled: actor.id === controlledId, visible, distance }, tierThresholds);
       tierCounts[tier] += 1;
       view.body.setTier(tier);
-      view.body.root.visible = visible;
+      stage.shadows.setMovingVisible(view.body.root, visible);
       if (actor.presentation) {
         view.body.applyPresentation(
           actor.presentation,
@@ -1128,6 +1106,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const env = buffer.latest()?.environment;
       apartmentCat.setRain(env?.weather === 'rain' ? 0.9 : env?.weather === 'overcast' ? 0.35 : 0);
       apartmentCat.update(dt);
+      stage.shadows.setMovingVisible(apartmentCat.root, stage.isVisible(apartmentCat.root.position.toArray(), 0.65));
     }
 
     const renderStart = performance.now();
@@ -1193,7 +1172,11 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const low = mode === 'low' || (mode === 'auto' && isConstrainedViewport());
       stage.setLowQuality(low, artProfile);
       apartmentCat?.setLowQuality(low);
-      if (welcome) void setWorld(welcome, true);
+      autoQuality = mode === 'auto' ? new AutoQuality({ initialStep: low ? 0 : 4 }) : null;
+      adaptiveState = autoQuality?.snapshot() ?? null;
+      stage.setPixelRatioScale(adaptiveState?.pixelRatioScale ?? 1);
+      worldView?.setQuality(mode === 'auto' ? (low ? 'low' : 'high') : mode);
+      worldView?.setDetailScale(low ? 0.65 : 1);
       emitState();
     },
     setInputEnabled(enabled: boolean) {
@@ -1244,6 +1227,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
+      if (worldView) stage.setRoomVisible(worldView.root, true);
       worldView?.dispose();
       apartmentCat?.dispose();
       apartmentCat = null;

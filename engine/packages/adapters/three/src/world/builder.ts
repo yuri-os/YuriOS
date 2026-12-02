@@ -1,3 +1,4 @@
+import type { CookedRegion } from './region.ts';
 import type { SceneWorld, WorldChunk, WorldFile } from '@yuri3d/schema';
 import { WorldModel } from '@yuri3d/world';
 import { buildingDetail, chunkBridges, chunkRoads, chunkShells, chunkTrees, chunkWater, terrainTile, transferablesOf, type BuildingDetail, type MeshData } from './meshes.ts';
@@ -8,6 +9,7 @@ import { buildingDetail, chunkBridges, chunkRoads, chunkShells, chunkTrees, chun
  */
 
 export interface WorldFiles {
+  regions?: import('./load.ts').Regions;
   file: WorldFile;
   terrain: Uint8Array;
   landcover: Uint8Array;
@@ -67,6 +69,7 @@ export function modelOf(files: WorldFiles): WorldModel {
 
 /** What a builder can be asked: by a worker, or here when there is none. */
 export interface Builder {
+  install(chunk: WorldChunk): void;
   request<T extends BuildResult>(request: BuildRequest): Promise<T>;
   dispose(): void;
 }
@@ -74,6 +77,7 @@ export interface Builder {
 /** Builds in this thread, one request per idle moment, for a page with no workers. */
 export function localBuilder(world: WorldModel): Builder {
   return {
+    install() {}, // The local builder shares the page model.
     request<T extends BuildResult>(request: BuildRequest): Promise<T> {
       return new Promise((resolve, reject) => {
         setTimeout(() => {
@@ -92,8 +96,9 @@ export function localBuilder(world: WorldModel): Builder {
 /** Builds in a worker: it gets its own copy of the world once and answers requests in order. */
 export function workerBuilder(worker: Worker, files: WorldFiles): Builder {
   let counter = 0;
-  const pending = new Map<number, { resolve(value: BuildResult): void; reject(error: Error): void }>();
-  worker.onmessage = (event: MessageEvent<{ id: number; result?: BuildResult; error?: string }>) => {
+  type Reply = BuildResult | CookedRegion;
+  const pending = new Map<number, { resolve(value: Reply): void; reject(error: Error): void }>();
+  worker.onmessage = (event: MessageEvent<{ id: number; result?: Reply; error?: string }>) => {
     const entry = pending.get(event.data.id);
     if (!entry) return;
     pending.delete(event.data.id);
@@ -107,17 +112,20 @@ export function workerBuilder(worker: Worker, files: WorldFiles): Builder {
   const terrainCopy = files.terrain.slice();
   const landcoverCopy = files.landcover.slice();
   worker.postMessage(
-    { type: 'init', files: { ...files, terrain: terrainCopy, landcover: landcoverCopy } },
+    { type: 'init', files: { file: files.file, settings: files.settings, chunks: files.chunks, terrain: terrainCopy, landcover: landcoverCopy } },
     [terrainCopy.buffer, landcoverCopy.buffer],
   );
+  const send = <T extends Reply>(message: { request: BuildRequest } | { type: 'decode'; buffer: ArrayBuffer }, transfer: Transferable[] = []) => {
+    const id = ++counter;
+    return new Promise<T>((resolve, reject) => {
+      pending.set(id, { resolve: value => resolve(value as T), reject });
+      worker.postMessage({ id, ...message }, transfer);
+    });
+  };
+  if (files.regions) files.regions.decode = buffer => send<CookedRegion>({ type: 'decode', buffer }, [buffer]);
   return {
-    request<T extends BuildResult>(request: BuildRequest): Promise<T> {
-      const id = ++counter;
-      return new Promise<T>((resolve, reject) => {
-        pending.set(id, { resolve: resolve as (value: BuildResult) => void, reject });
-        worker.postMessage({ id, request });
-      });
-    },
+    install(chunk) { worker.postMessage({ type: 'install', chunk }); },
+    request<T extends BuildResult>(request: BuildRequest) { return send<T>({ request }); },
     dispose() {
       worker.terminate();
       for (const entry of pending.values()) entry.reject(new Error('World closed'));

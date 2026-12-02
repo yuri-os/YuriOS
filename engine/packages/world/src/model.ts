@@ -89,6 +89,14 @@ export class WorldModel {
     }
   }
 
+  /** Streaming views install the host's already cleared and grounded building records verbatim. */
+  installCookedChunk(chunk: WorldChunk): void {
+    const key = chunk.chunk.join('_');
+    this.chunkData.set(key, chunk);
+    this.buildingBoxes.delete(key);
+    this.treeCache.delete(key);
+  }
+
   /** The scene's cleared ground plans, as flat `x, z` lists. */
   private readonly cleared: number[][];
 

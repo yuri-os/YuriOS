@@ -5,5 +5,5 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@yuri3d/adapter-host-yurios": "*", "@yuri3d/runtime": "*", "@yuri3d/schema": "*", "ws": "8.22.1" }
+  "dependencies": { "@yuri3d/adapter-three": "*", "@yuri3d/adapter-host-yurios": "*", "@yuri3d/runtime": "*", "@yuri3d/schema": "*", "ws": "8.22.1" }
 }

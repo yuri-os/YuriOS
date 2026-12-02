@@ -84,7 +84,9 @@ async function openRoom() {
     latency: document.getElementById('latency'),
   };
   initVoice({ viseme: { context: vi.fn() }, els });
-  await vi.waitFor(() => expect(els.text.disabled).toBe(false));   // the greeting is done
+  // the input is never locked now, so the greeting being done is the composer
+  // with nothing in flight — Send not wearing Stop
+  await vi.waitFor(() => expect(els.send.classList.contains('processing')).toBe(false));
   return (event) => sse.onmessage({ data: JSON.stringify(event) });
 }
 
@@ -112,7 +114,9 @@ it('locks the composer like any turn and streams the new reply into her line', a
 
   again().click();
   // the composer, exactly as for a line you typed
-  expect(locked()).toEqual({ input: true, stop: true, title: 'stop processing' });
+  // the input stays live while she answers (a line typed now is queued),
+  // so what marks the turn in flight is Send wearing Stop
+  expect(locked()).toEqual({ input: false, stop: true, title: 'queue (enter) — escape stops her' });
   const [asked] = posts('/api/regenerate');
   expect(asked).toMatchObject({ id: 'h1', channel: 'web' });
   expect(asked.client_id).toBeTruthy();
@@ -132,7 +136,7 @@ it('locks the composer like any turn and streams the new reply into her line', a
 
   answer.settle({ session_id: 's1', message: {
     ...TEA, text: 'Coffee, then.', swipe: 1, swipes: 2 } });
-  await vi.waitFor(() => expect(locked().input).toBe(false));
+  await vi.waitFor(() => expect(locked().stop).toBe(false));
   expect(locked().stop).toBe(false);
   expect(line('h1').className).toBe('msg her');
   expect(line('h1').textContent).toContain('Coffee, then.');
@@ -142,7 +146,7 @@ it('locks the composer like any turn and streams the new reply into her line', a
   expect(enabled).toEqual([['prev', false], ['again', false]]);
 });
 
-it('Stop cancels the redo and puts her line back as it was', async () => {
+it('Escape cancels the redo and puts her line back as it was', async () => {
   await openRoom();
   const before = line('h1').innerHTML;
   routes['/api/regenerate'] = (init) => new Promise((_, reject) => {
@@ -153,7 +157,8 @@ it('Stop cancels the redo and puts her line back as it was', async () => {
 
   again().click();
   const { client_id: clientId } = posts('/api/regenerate')[0];
-  els.send.click();                                   // it is the Stop button now
+  // there is no Stop button any more — Escape is the way out of a redo
+  els.text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(posts('/api/chat/cancel')).toEqual([{ client_id: clientId, selfie_ids: [] }]);
   expect(locked().input).toBe(false);
   expect(line('h1').innerHTML).toBe(before);
@@ -168,7 +173,7 @@ it('a redo that fails says so and leaves the reply it had', async () => {
   });
   again().click();
   send({ type: 'draft', text: 'Half a', again: 'h1' });
-  await vi.waitFor(() => expect(locked().input).toBe(false));
+  await vi.waitFor(() => expect(locked().stop).toBe(false));
   expect(line('h1').textContent).toContain('Tea?');
   expect(line('h1').textContent).not.toContain('Half a');
   const control = line('h1').querySelector('.msg-swipe');

@@ -734,6 +734,32 @@ request. The dots are decoration: the indicator **MUST** still name her to a scr
 honouring `prefers-reduced-motion` **MUST NOT** take it away — three steady dots say the same
 thing without moving.
 
+**The composer stays live while she answers, and a line typed then waits its turn.** Locking the
+input for the length of a reply assumes the reply is the only thing happening, which on a local
+model it never is: a person who thinks of the next sentence while she is still on the last one
+should not have to hold it in their head. So the input **MUST NOT** be disabled by a turn in
+flight — only by the voice warm-up (§9.9), which really does have nothing to send to. A line sent
+then is **queued**: drawn in the column at once wearing a `queued` receipt, and sent when the
+request ahead of it finishes, in order, one request in flight at a time — the queue is the
+composer's, not the server's, so Stop can still mean "the one thing in flight".
+
+Sending **MUST NOT** interrupt her. It never did — the host serialises turns on one lock and one
+inference gate (§10.5, §17.4) — but a queue that says so is worth more than a locked box that
+implies the opposite.
+
+**The caret belongs in the box.** Sending is not the end of the exchange — the next line is typed
+in the same place — so the composer **MUST** return focus to the input the moment a line is sent
+or queued, and a finished turn **MUST** return it too, unless focus is somewhere the person
+deliberately put it (a panel, a control, the transcript). On a phone that distinction is the whole
+of it: a keyboard appearing over her reply is the thing not to do, and a keyboard that stays away
+while you are mid-sentence is the thing not to have done.
+
+**The send control carries one word, and it is not Stop.** While a turn is in flight it reads
+`QUEUE` (and a press or Enter queues, exactly as above); idle it reads `SEND`. A button that
+turns into a square and cancels what you were waiting for is two actions wearing one affordance,
+and at a glance it reads as neither. Cancelling still exists, off that control: `Escape` cancels
+the running turn — and **clears the queue with it**, because a stop that leaves more work behind
+is not what the word means. It is the way out of a turn that will not end, not a routine action.
 **A draft is unfolded, not swapped in.** The runner publishes a `draft` a sentence or a line at a
 time, on purpose (§10.5) — but replacing the bubble's whole text in one frame reads as a new
 message arriving, and on a local model each one lands seconds apart. So the column **SHOULD**
@@ -4648,9 +4674,9 @@ kept, and the corpus learns which one that was.
   newest is published with `regenerable: false` the moment the next line is drawn, so the control
   leaves every open room without a reload.
 
-  Asking again is a turn, and the room draws it as one. The composer runs it: the input locks and
-  Send becomes Stop, exactly as for a line you typed, and Stop cancels it through
-  `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
+  Asking again is a turn, and the room draws it as one. The composer runs it: the input stays live
+  and the send control reads Queue, exactly as for a line you typed (§2.6), and `Escape` cancels it
+  through `/api/chat/cancel` with the request's `client_id`. While the composer has any request in
   flight, or a new line is arriving as a draft from any room, the control's buttons are
   disabled — a redo pressed then would only be refused once that line lands. The new reply streams *into* her line, not under
   it: the run publishes `draft {text: "", again: <id>}` before the first token, every draft after

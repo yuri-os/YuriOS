@@ -470,8 +470,13 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 
 .composer{ flex:none; display:flex; gap:8px; padding:12px; border-top:1px solid var(--rule); }
 .composer .icon-button{ width:40px; height:40px; }
+/* Send wears one word at a time (SPEC §2.6): the arrow when it sends, QUEUE
+   while she answers and pressing it would only put your line behind hers. */
+.send-queue{
+  font:9px var(--font-mono); letter-spacing:.12em; text-transform:uppercase;
+}
 #send.processing{ border-color:var(--amber); color:var(--amber); }
-#send.processing svg{ fill:currentColor; animation:pulse 1.2s ease-in-out infinite; }
+#send.processing:hover{ background:color-mix(in srgb, var(--amber) 12%, transparent); }
 #text{
   flex:1; min-width:0; width:100%; height:40px; padding:0 13px;
   border:1px solid var(--rule); border-radius:2px; outline:none;

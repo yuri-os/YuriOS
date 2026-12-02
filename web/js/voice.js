@@ -44,13 +44,18 @@ export function initVoice({ viseme, els }) {
   let muted = window.WorldControls?.isVoiceMuted?.() ?? true;
   let reconnectTimer = null;
 
-  // One in-flight request per composer. The send affordance remains enabled and
-  // becomes Stop while the input itself is locked.
+  // One request in flight at a time — but the input is NOT locked while she
+  // answers. A line typed then is *queued*: it is drawn at once, sent when the
+  // turn ahead of it finishes, and never interrupts her or the tool call she is
+  // in the middle of (the server serialises turns anyway, §10.5). Stop clears
+  // the queue with the turn, because "stop" that leaves more work behind is not
+  // what the button says.
   let processing = false;
   let requestId = null;
   //: her line landed while the request that asked for it is still open (the
   //: server writes her memory after drawing the reply, §10.5)
   let replySeen = false;
+  const queued = [];                    // typed while she was answering
   let transport = null;
   let aborter = null;
   let llmDone = false;
@@ -384,7 +389,9 @@ export function initVoice({ viseme, els }) {
 
   function renderProcessing() {
     renderBusy();
-    if (els.text) els.text.disabled = processing || warming;
+    // Only the voice warm-up shuts the input. While she is answering you can
+    // keep typing; Enter queues the line instead of taking it (see `sendText`).
+    if (els.text) els.text.disabled = warming;
     if (els.mic) {
       els.mic.disabled = warming ||
         (processing && (transport !== 'voice' || llmDone));
@@ -396,11 +403,12 @@ export function initVoice({ viseme, els }) {
     if (!els.send) return;
     els.send.disabled = warming && !processing;
     els.send.classList.toggle('processing', processing);
-    els.send.title = processing ? 'stop processing' : 'send';
-    els.send.setAttribute('aria-label', els.send.title);
-    els.send.innerHTML = processing
-      ? '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/></svg>'
-      : sendMarkup;
+    // The button never carries two meanings. Idle it sends; while she answers
+    // it queues — the word is the affordance, because "the arrow turned into a
+    // square" is a puzzle and "QUEUE" is not (SPEC §2.6).
+    els.send.title = processing ? 'queue (enter) — escape stops her' : 'send';
+    els.send.setAttribute('aria-label', processing ? 'queue' : 'send');
+    els.send.innerHTML = processing ? '<span class="send-queue">QUEUE</span>' : sendMarkup;
   }
 
   // The chat column's ‹ ↻ › wait on the composer too (SPEC §39.5): one request
@@ -449,10 +457,38 @@ export function initVoice({ viseme, els }) {
     window.WorldChat?.typing?.(false);
     renderProcessing();
     if (!wantsVoice()) disconnectVoice();
-    // Only reclaim focus if the composer still has it — if the user dismissed
-    // the mobile keyboard (or never focused it, e.g. a mic turn) to read her
-    // reply, don't yank the keyboard back open under them.
-    if (document.activeElement === els.text) els.text?.focus();
+    // Reclaim the caret only while the person is still *in the conversation*:
+    // the box itself, the send button they just pressed, or nothing at all.
+    // Anything else — the inner-life tab, a file control, the transcript — is a
+    // deliberate move, and on a phone a keyboard appearing over her reply is
+    // exactly the thing not to do.
+    const active = document.activeElement;
+    if (active === els.text || active === els.send || active === document.body) {
+      els.text?.focus();
+    }
+    drainQueue();
+  }
+
+  /** A line typed while she was answering: drawn now, sent when the turn ahead
+   *  of it is done. It waits its whole life on the client — one request open at
+   *  a time keeps Stop meaning "the one thing in flight". */
+  function queueLine(text, sent) {
+    const clientId = newRequestId();
+    queued.push({ text, image: sent, clientId });
+    window.WorldChat?.addPendingUser?.(text, clientId, sent?.url, 'queued');
+    els.text.value = '';
+    clearPicture();
+    els.text?.focus();                  // queued or sent, the next line is typed here
+  }
+
+  function drainQueue() {
+    if (processing || warming || !queued.length) return;
+    const next = queued.shift();
+    beginProcessing(next.clientId, 'http');
+    sendHttp('/api/chat', {
+      text: next.text, session_id: sessionId, channel: 'web',
+      client_id: next.clientId, image_id: next.image?.id,
+    }, next.clientId);
   }
 
   function completeLlm(clientId, selfieIds = []) {
@@ -811,6 +847,10 @@ export function initVoice({ viseme, els }) {
 
   function stopProcessing() {
     if (!processing) return;
+    // Every queued line goes with it: Stop means stop, not "finish the rest".
+    for (const waiting of queued.splice(0)) {
+      window.WorldChat?.stopPending?.(waiting.clientId);
+    }
     const clientId = requestId;
     const selfieIds = [...activeSelfies];
     window.WorldChat?.stopPending?.(clientId);
@@ -828,7 +868,6 @@ export function initVoice({ viseme, els }) {
   }
 
   function sendText() {
-    if (processing) return;
     endReplay();                        // answering her outranks re-reading her
     const text = els.text.value.trim();
     // A picture is a turn on its own — words are optional once one is armed.
@@ -836,10 +875,15 @@ export function initVoice({ viseme, els }) {
     // exist yet, so the line waits for the chip to settle.
     if ((!text && !picture) || warming || pictureBusy) return;
     const sent = picture;
+    if (processing) { queueLine(text, sent); return; }
     const clientId = newRequestId();
     window.WorldChat?.addPendingUser?.(text, clientId, sent?.url);
     els.text.value = '';
     clearPicture();
+    // The next line is typed here too, so the caret comes back at once — a
+    // click on Send used to leave focus on the button and make you reach for
+    // the box again before you could keep talking (SPEC §2.6).
+    els.text?.focus();
     if (wantsVoice() && ws?.readyState === 1) {
       beginProcessing(clientId, 'voice');
       if (playing) { stopPlayback(); ws.send(JSON.stringify({ type: 'bargein' })); }
@@ -899,9 +943,13 @@ export function initVoice({ viseme, els }) {
   }
 
   els.text.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); sendText(); }
+    if (e.key === 'Enter') { e.preventDefault(); sendText(); return; }
+    // There is no Stop button any more: the one word on it is the one action it
+    // has. Cancelling still exists for the turn that will not end — Escape, and
+    // it takes the queue with it.
+    if (e.key === 'Escape' && processing) { e.preventDefault(); stopProcessing(); }
   });
-  els.send?.addEventListener('click', () => processing ? stopProcessing() : sendText());
+  els.send?.addEventListener('click', () => sendText());
 
   // chat.js draws the per-message "read it out" button; this owns the socket
   // that answers it. A global handle, like WorldChat and WorldControls, for the

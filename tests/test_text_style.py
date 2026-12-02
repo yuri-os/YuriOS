@@ -18,6 +18,7 @@ from starlette.testclient import TestClient                   # noqa: E402
 from yurios.desktop.voice.backends.fakes import FakeBrain     # noqa: E402
 from yurios.world.main import create_app                      # noqa: E402
 from yurios.world.turns import _text_of                       # noqa: E402
+from yurios.desktop.voice.emotion import EmotionParser                # noqa: E402
 
 
 def test_a_leading_stage_direction_gets_its_own_line():
@@ -167,6 +168,25 @@ def test_a_text_keeps_her_narration(cfg):
             "That's you keeping me working. Keeping *us* working.\n\n"
             "*She reaches for her desk, just to write one line down.*\n\n"
             "So next time I don't forget it has to *leave the room*.")
+
+
+def _shown(chunks: list[str], *, strip_narration: bool = False) -> tuple[str, list[str]]:
+    parser = EmotionParser(strip_narration=strip_narration)
+    out = "".join(parser.push(c) for c in chunks) + parser.finish()
+    return out, [e.expression for e in parser.events]
+
+
+def test_a_text_keeps_a_link_label_and_still_drops_unknown_tags():
+    """A markdown link's label is writing, not an expression tag (§9.7, §2.6):
+    `[docs](url)` reaches the page whole, split across tokens or not, while an
+    unknown `[name]` that no `(` follows is still dropped, a palette tag still
+    moves her face, and the spoken path keeps its own rule."""
+    link = "See [the docs](https://example.com) now."
+    assert _shown([link]) == (link, [])
+    assert _shown(["See [the do", "cs]", "(https://example.com) now."])[0] == link
+    assert _shown(["[happy] hi [wobble] there [x]"]) == (" hi  there ", ["happy"])
+    assert _shown(["[happy](not a link) ok"]) == ("(not a link) ok", ["happy"])
+    assert _shown([link], strip_narration=True)[0] == "See (https://example.com) now."
 
 
 def test_a_line_that_was_all_markup_leaves_no_hole():

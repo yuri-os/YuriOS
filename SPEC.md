@@ -1580,7 +1580,9 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   greetings and replies before the brain assembles their prompts.
   The parser (`yurios/desktop/voice/emotion.py`)
   **MUST** strip tags from the shown text on every channel, emit an expression event when a tag
-  closes (the face leads the voice), tolerate split tags, and drop unknown tags silently.
+  closes (the face leads the voice), tolerate split tags, and drop unknown tags silently. On a
+  text turn an unknown `[name]` followed at once by `(` is not a tag but a markdown link's label
+  (`[the docs](https://…)`, which the room renders, §2.6), and **MUST** be kept.
   Narration — `*asterisk actions*` and bracketed stage directions — is the **spoken path's rule
   alone** (streaming-safe, dropping an unclosed span rather than speaking it), for the same reason
   the spoken-style block is: a text turn **MUST NOT** strip it. On the page it is not markup but

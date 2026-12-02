@@ -222,10 +222,14 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 .load-earlier:hover:not(:disabled),
 .load-earlier:focus-visible{ border-color:var(--soft); color:var(--ink); }
 .load-earlier:disabled{ cursor:progress; }
+/* The header row may wrap, but no word in it may break: in the sanctuary's
+   narrow column a line's resend · delete took the room and squeezed
+   "you · no reply" into a letter per line. Now the controls drop to a row
+   of their own instead (SPEC §2.6). */
 .msg .who{
-  display:flex; align-items:baseline; gap:8px; margin-bottom:7px;
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; margin-bottom:7px;
   color:var(--dim); font:9px var(--font-mono);
-  letter-spacing:.1em; text-transform:uppercase;
+  letter-spacing:.1em; text-transform:uppercase; white-space:nowrap;
 }
 .msg.her .who{ color:var(--soft); }
 .msg .who em{ font-style:normal; color:var(--amber); }

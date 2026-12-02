@@ -30,6 +30,7 @@ from yurios.sim import (
 )
 
 from .hosting import CharacterHost
+from .world_audio import WorldAudioHub
 from .world_bridge import WorldBridge
 
 log = logging.getLogger("world.host.worlds")
@@ -105,8 +106,10 @@ def register(
     require,
     *,
     bridge: WorldBridge | None = None,
+    audio_hub: WorldAudioHub | None = None,
 ) -> None:
-    """Declare every `/api/worlds*`, `/worlds/{wid}/world/*`, and `/ws/worlds/{wid}/view` route."""
+    """Declare every `/api/worlds*`, `/worlds/{wid}/world/*`, `/ws/worlds/{wid}/view`,
+    and `/ws/worlds/{wid}/audio` route (SPEC §40.4, §40.6, §40.9)."""
 
     def _enrich(status_dict: dict[str, Any]) -> dict[str, Any]:
         return _enrich_world(host, worlds, bridge, status_dict)
@@ -617,3 +620,12 @@ def register(
                 await websocket.close()
             except Exception:
                 pass
+
+    # --- Multiplexed world audio WebSocket (/ws/worlds/{wid}/audio) (SPEC §40.9) ---
+
+    @app.websocket("/ws/worlds/{wid}/audio")
+    async def world_audio_ws(websocket: WebSocket, wid: str):
+        if audio_hub is None:
+            await websocket.close(code=1013, reason="world audio unavailable")
+            return
+        await audio_hub.handle_socket(websocket, wid)

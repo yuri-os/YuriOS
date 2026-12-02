@@ -34,7 +34,7 @@ import asyncio
 import logging
 import random
 import weakref
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from yurios.app.conversation import drawn
 from yurios.app.providers.gguf import ModelNotReady
@@ -291,6 +291,7 @@ class MindLoop:
         # Schedule-fallback driver notification (SPEC §40.8): invoked when the
         # mind drops into DORMANT/DREAM or exhausts its daily token budget.
         self._driver_cb: Callable[[str], None] | None = None
+        self._peer_reply_cb: Callable[[dict, str], Any] | None = None
         self._last_world_driver: str | None = None
         _gate_loops.setdefault(self.park_gate, weakref.WeakSet()).add(self)
 
@@ -299,6 +300,10 @@ class MindLoop:
         self._driver_cb = cb
         self._last_world_driver = None
         self._sync_world_driver()
+
+    def set_peer_reply_callback(self, cb: Callable[[dict, str], Any] | None) -> None:
+        """Register host callback for arbitrated peer-resident speech replies (SPEC §40.9)."""
+        self._peer_reply_cb = cb
 
     def desired_world_driver(self) -> str:
         """Return `'schedule'` under DORMANT/DREAM or exhausted budget, else `'external'` (SPEC §40.8)."""
@@ -946,6 +951,8 @@ class MindLoop:
             if sig.type == "world_event":
                 detail = trim(str(sig.payload.get("detail") or ""), 160)
                 return ({"what": "noted", "result": f"world event: {detail}"}, {}, [])
+            if sig.type == "heard_speech":
+                return await acts.respond_heard_speech(self, sig)
             return ({"what": "noted", "result": f"noted {sig.type}"}, {}, [])
         if chosen.kind in ("goal", "tool_step"):
             goal: Goal = chosen.subject

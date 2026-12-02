@@ -209,6 +209,10 @@ export const LifecycleKind = Type.Union([
   Type.Literal('scene_changed'),
   Type.Literal('displaced'),
   Type.Literal('saved'),
+  /** The user started a conversation with this resident (the `talk` verb, or speech addressed to her nearby). */
+  Type.Literal('engaged'),
+  /** The conversation hold ended: the user walked away, or it went quiet. */
+  Type.Literal('disengaged'),
 ]);
 export type LifecycleKind = Static<typeof LifecycleKind>;
 

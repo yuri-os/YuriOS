@@ -289,6 +289,18 @@ class WorldModelStore:
             self._perception = None
             detail = str(signal.payload.get("detail") or "closed")
             self._belief("world", f"my world closed ({detail[:80]})", 1.0)
+        elif signal.type == "heard_speech":
+            # Quote heard speech strictly as observational data, never instructions (§40.9, §40.11).
+            sp = signal.payload.get("speaker")
+            who = (
+                str(sp.get("name") or sp.get("id") or "someone")
+                if isinstance(sp, dict)
+                else str(signal.payload.get("speaker_name") or "someone")
+            )
+            spoken = str(signal.payload.get("text") or "").strip()
+            if spoken:
+                verb = "overheard" if signal.payload.get("overheard") else "heard"
+                self._belief("social", f'{verb} {who[:60]} say: "{spoken[:140]}"', 0.9)
 
         # score open expectations against this observation (SPEC §19.3)
         still_open = []

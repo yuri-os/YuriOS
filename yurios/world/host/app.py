@@ -33,6 +33,7 @@ from . import backups, bodies, brains, checkpoints, house, modules, pages, studi
 from . import debug as debug_routes
 from . import worlds as worlds_routes
 from .hosting import CharacterBusy, CharacterHost, _RuntimeDispatcher, _turn_away
+from .world_audio import WorldAudioHub
 from .world_bridge import WorldBridge
 
 ENGINE_DIR = Path(__file__).resolve().parents[3] / "engine"
@@ -147,8 +148,11 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     checkpoints.register(app, host, require)
     modules.register(app, host, require)
     world_bridge = WorldBridge(host, worlds, app.state.bodies)
+    world_audio = WorldAudioHub(host, world_bridge)
+    world_bridge.set_audio_hub(world_audio)
     app.state.world_bridge = world_bridge
-    worlds_routes.register(app, host, worlds, require, bridge=world_bridge)
+    app.state.world_audio = world_audio
+    worlds_routes.register(app, host, worlds, require, bridge=world_bridge, audio_hub=world_audio)
     pages.register(app, host, require)
 
 

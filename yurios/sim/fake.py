@@ -51,6 +51,7 @@ class FakeWorld:
         self.intents: list[dict[str, Any]] = []
         self.blocked_targets: set[str] = set()
         self.presentations: list[dict[str, Any]] = []
+        self.speeches: list[dict[str, Any]] = []
         self.arrivals: list[dict[str, Any]] = []
         self.focused_actor: str | None = None
         self.active_views: int = 0
@@ -139,6 +140,9 @@ class FakeWorld:
             self._handle_intent(message)
         elif msg_type == "presentation":
             self.presentations.append(dict(message))
+        elif msg_type == "speech":
+            self.speeches.append(dict(message))
+            self._handle_speech(message)
         elif msg_type == "user.focus":
             raw_actor = message.get("actorId")
             self.focused_actor = str(raw_actor) if isinstance(raw_actor, str) else None
@@ -212,6 +216,44 @@ class FakeWorld:
             self._emit_perception(actor_id)
         self._emit({"type": "outcome", "intent_id": intent_id, "actorId": actor_id, "status": "done"})
 
+    def _same_earshot(self, loc_a: dict[str, Any], loc_b: dict[str, Any]) -> bool:
+        unit_a = str(loc_a.get("unit") or "")
+        unit_b = str(loc_b.get("unit") or "")
+        if unit_a and unit_b:
+            return unit_a == unit_b
+        room_a = str(loc_a.get("room") or "")
+        room_b = str(loc_b.get("room") or "")
+        floor_a = loc_a.get("floor")
+        floor_b = loc_b.get("floor")
+        return bool(room_a and room_a == room_b and floor_a == floor_b)
+
+    def _handle_speech(self, message: dict[str, Any]) -> None:
+        """Route `speech` to residents within earshot via `perception.heard` (SPEC §40.9)."""
+        if not message.get("active"):
+            return
+        spoken = str(message.get("text") or "").strip()
+        if not spoken:
+            return
+        speaker_id = str(message["actorId"])
+        if speaker_id == "user":
+            hearers = [
+                cid for cid in self.residents
+                if cid in self.near
+                or (self.user_unit and self.resident_locations.get(cid, {}).get("unit") == self.user_unit)
+            ]
+        else:
+            speaker_loc = self.resident_locations.get(speaker_id) or {}
+            hearers = [
+                cid for cid in self.residents
+                if cid != speaker_id
+                and self._same_earshot(speaker_loc, self.resident_locations.get(cid) or {})
+            ]
+        for hearer_id in hearers:
+            self._emit_perception(
+                hearer_id,
+                heard=[{"speaker": speaker_id, "text": spoken, "distance": 2.0}],
+            )
+
     def emit_perception(
         self,
         actor_id: str,
@@ -220,8 +262,9 @@ class FakeWorld:
         nearby_actors: list[dict[str, Any]] | None = None,
         nearby_objects: list[dict[str, Any]] | None = None,
         actions: list[str] | None = None,
+        heard: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Emit a structured `perception` message for `actor_id` in offline tests (SPEC §40.8)."""
+        """Emit a structured `perception` message for `actor_id` in offline tests (SPEC §40.8–§40.9)."""
         if location is not None:
             self.resident_locations[actor_id] = dict(location)
         self._emit_perception(
@@ -229,6 +272,7 @@ class FakeWorld:
             nearby_actors=nearby_actors,
             nearby_objects=nearby_objects,
             actions=actions,
+            heard=heard,
         )
 
     def _emit_perception(
@@ -238,9 +282,20 @@ class FakeWorld:
         nearby_actors: list[dict[str, Any]] | None = None,
         nearby_objects: list[dict[str, Any]] | None = None,
         actions: list[str] | None = None,
+        heard: list[dict[str, Any]] | None = None,
     ) -> None:
         loc = dict(self.resident_locations.get(actor_id) or {"building": self.record.scene})
         unit = str(loc.get("unit") or "")
+        if nearby_actors is None:
+            computed_nearby: list[dict[str, Any]] = []
+            for other_id in self.residents:
+                if other_id == actor_id:
+                    continue
+                if self._same_earshot(loc, self.resident_locations.get(other_id) or {}):
+                    other_name = str(self.resident_meta.get(other_id, {}).get("name") or other_id)
+                    computed_nearby.append({"id": other_id, "name": other_name, "distance": 2.0})
+        else:
+            computed_nearby = list(nearby_actors)
         default_objects = (
             [
                 {"id": f"{unit}.window", "label": "window", "distance": 2.0, "verbs": ["go_to", "look_at"]},
@@ -255,10 +310,10 @@ class FakeWorld:
             "actorId": actor_id,
             "tick": self.tick,
             "location": loc,
-            "nearby_actors": list(nearby_actors) if nearby_actors is not None else [],
+            "nearby_actors": computed_nearby,
             "nearby_objects": list(nearby_objects) if nearby_objects is not None else default_objects,
             "actions": list(actions) if actions is not None else ["moveTo", "approach", "interact", "goHome", "stop"],
-            "heard": [],
+            "heard": list(heard) if heard is not None else [],
         })
 
     def set_weather(self, weather: str) -> None:

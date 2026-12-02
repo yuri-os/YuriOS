@@ -796,6 +796,17 @@ export class WorldHost {
     for (const listener of this.viewChangeListeners) listener();
   }
 
+  /** Turns an actor's body to face a point on the ground plane, without moving it. */
+  faceToward(actorId: string, point: Vec3): boolean {
+    const transform = this.sim.world.get<Transform>(actorId, 'transform');
+    if (!transform) return false;
+    const dx = point[0] - transform.position[0];
+    const dz = point[2] - transform.position[2];
+    if (Math.hypot(dx, dz) < 1e-3) return false;
+    transform.yaw = Math.atan2(dx, dz);
+    return true;
+  }
+
   /** Switch a dynamic resident between external mind control and engine schedule fallback (SPEC §40.8). */
   setResidentDriver(actorId: string, driver: 'external' | 'schedule'): boolean {
     const res = this.residents.get(actorId);

@@ -16,7 +16,9 @@ _ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _CLOCK_MODES = frozenset({"realtime", "fixed", "sim"})
 _INTENT_KINDS = frozenset({"moveTo", "approach", "interact", "sayTo", "goHome", "stop"})
 _OUTCOME_STATUSES = frozenset({"done", "blocked", "unreachable", "cancelled", "timeout"})
-_LIFECYCLE_KINDS = frozenset({"body_ready", "world_closing", "scene_changed", "displaced", "saved"})
+_LIFECYCLE_KINDS = frozenset({
+    "body_ready", "world_closing", "scene_changed", "displaced", "saved", "engaged", "disengaged",
+})
 _WEATHER_KINDS = frozenset({"clear", "cloudy", "overcast", "fog", "rain", "storm", "snow"})
 _DRIVERS = frozenset({"external", "schedule"})
 
@@ -411,4 +413,20 @@ def make_presentation(actor_id: str, op: str, params: dict[str, Any] | None = No
     msg: dict[str, Any] = {"type": "presentation", "actorId": actor_id, "op": op}
     if params:
         msg["params"] = dict(params)
+    return msg
+
+
+def make_speech(
+    actor_id: str,
+    *,
+    active: bool = True,
+    text: str | None = None,
+    target: str | None = None,
+) -> dict[str, Any]:
+    """Build a ``host-v1`` ``speech`` notification for engine earshot routing (SPEC §40.9)."""
+    msg: dict[str, Any] = {"type": "speech", "actorId": actor_id, "active": bool(active)}
+    if text is not None:
+        msg["text"] = text[:4000]
+    if target:
+        msg["target"] = target
     return msg

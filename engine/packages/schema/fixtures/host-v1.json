@@ -146,6 +146,18 @@
         "detail": "shutdown"
       },
       {
+        "type": "lifecycle",
+        "kind": "engaged",
+        "actorId": "yuri",
+        "detail": "talk"
+      },
+      {
+        "type": "lifecycle",
+        "kind": "disengaged",
+        "actorId": "yuri",
+        "detail": "the user walked away"
+      },
+      {
         "type": "diagnostic",
         "code": "UNKNOWN_OP",
         "message": "Unsupported host-v1 message",

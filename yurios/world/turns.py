@@ -293,10 +293,17 @@ class TextTurns:
                   session_id: str | None = None,
                   client_id: str | None = None,
                   image_id: str | None = None,
-                  replaces: str | None = None) -> dict:
+                  replaces: str | None = None,
+                  speaker: dict | None = None) -> dict:
         """Drive one text turn. Returns {"session_id": …, "message": entry}
         (`message` is None for an empty reply). Raises on a mid-stream brain
         failure — the caller decides how to surface it; nothing was committed.
+
+        `speaker` is an optional `{id, name, is_user}` descriptor (SPEC §40.9).
+        When omitted, the turn belongs to the human user. When `is_user` is
+        False (another resident speaking in a shared World), the line is
+        attributed in the transcript, prompt, and Vault without firing a human
+        `user_message` preempt or writing into `USER.md`.
 
         `image_id` is a picture the sender put on the shelf first
         (`POST /api/uploads`, SPEC §35). It rides two lanes from here: the
@@ -328,14 +335,15 @@ class TextTurns:
                                          client_id=client_id,
                                          session_id=session_id,
                                          image_url=attachment.url
-                                         if attachment else None)
+                                         if attachment else None,
+                                         speaker=speaker)
             if replaces:
                 rt.discard_line(replaces)
             committed: list[bool] = []
             try:
                 return await self._answer(user_entry, text, attachment, committed,
                                           session_id=session_id, channel=channel,
-                                          client_id=client_id)
+                                          client_id=client_id, speaker=speaker)
             except BaseException:
                 # The turn on your line broke, was stopped, or came back empty.
                 # The line stays — you said it — and every room is told it
@@ -348,11 +356,14 @@ class TextTurns:
 
     async def _answer(self, user_entry: dict, text: str, attachment,
                       committed: list[bool], *, session_id: str, channel: str,
-                      client_id: str | None) -> dict:
+                      client_id: str | None,
+                      speaker: dict | None = None) -> dict:
         """The rest of `run`, once your line is drawn: her reply to it.
         `committed` gains an entry the moment the turn can no longer fail back."""
         rt = self.rt
-        rt.signals.post("user_message", {"text": text}, source=channel)
+        is_user = not isinstance(speaker, dict) or bool(speaker.get("is_user", True))
+        if is_user:
+            rt.signals.post("user_message", {"text": text}, source=channel)
         # A selfie may be holding her brain's VRAM right now (§7.6): wait
         # at the door rather than loading the chat model back onto a card
         # the render hasn't finished with. Her line is already in the chat
@@ -361,13 +372,16 @@ class TextTurns:
         # that very counter, so a turn that announced itself and then
         # blocked here would be waiting on a park waiting on it.
         await rt.park_gate.wait()
-        rt.turn_started()
+        rt.turn_started(proactive=not is_user)
         # The image part is the brain's business, not the runner's: what
         # this passes is the data url, and only when there is one, so a
         # brain seam that never heard of pictures (the route tests' fake)
         # keeps its two-argument signature.
-        reply_kw = {"image": rt.uploads.data_url(attachment)} \
-            if attachment else {}
+        reply_kw: dict = {}
+        if attachment:
+            reply_kw["image"] = rt.uploads.data_url(attachment)
+        if speaker is not None:
+            reply_kw["speaker"] = speaker
         raw, drafts = await self._pump(
             rt.brain.stream_reply(session_id, text, **reply_kw),
             session_id=session_id, channel=channel, client_id=client_id)
@@ -391,14 +405,17 @@ class TextTurns:
         # gap waits for it instead of unloading the model it is talking to
         # (§7.6). No `wait` first: the turn came through the gate at the
         # top, and this is the same turn.
+        persist_kw = {"speaker": speaker} if speaker is not None else {}
         async with rt.park_gate.hold():
             tool_outcomes = await rt.brain.persist(
-                session_id, text, "".join(raw))
+                session_id, text, "".join(raw), **persist_kw)
         if entry:
             rt.turn_filed(entry["id"])     # now it can be rated (§37.1)
-        rt.signals.post("turn_committed",
-                        {"text": text, "reply": reply,
-                         "tool_outcomes": tool_outcomes}, source=channel)
+        sig_payload: dict = {"text": text, "reply": reply,
+                             "tool_outcomes": tool_outcomes}
+        if speaker is not None:
+            sig_payload["speaker"] = speaker
+        rt.signals.post("turn_committed", sig_payload, source=channel)
         selfies = rt.selfies.active_ids(client_id) if rt.selfies else []
         return {"session_id": session_id, "message": entry,
                 "user_message": user_entry, "active_selfies": selfies}

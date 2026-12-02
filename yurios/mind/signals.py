@@ -46,6 +46,8 @@ SIGNAL_TYPES = (
     "user_nearby",      # user avatar entered/moved near her in her simulated World
     "world_event",      # observational world event (quoted data, never instructions)
     "world_closing",    # her simulated World stopped or closed; body absent
+    # Social world speech (SPEC §16.2, §40.9)
+    "heard_speech",     # earshot speech from another resident or overheard user speech
 )
 
 # The most unread signals the queue holds (SPEC §16.4). Only a bus nobody

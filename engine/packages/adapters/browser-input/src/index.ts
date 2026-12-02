@@ -35,8 +35,10 @@ export function watchKeyboard(
     onChange(keys);
   };
 
-  const down = (event: { code: string; repeat?: boolean; preventDefault(): void }) => {
+  const down = (event: KeyboardEvent) => {
     if (!Object.hasOwn(bindings, event.code)) return;
+    const field = event.target as HTMLElement | null;
+    if (field?.isContentEditable || field?.tagName === 'INPUT' || field?.tagName === 'TEXTAREA' || field?.tagName === 'SELECT') return;
     event.preventDefault();
     pressed.add(event.code);
     publish();

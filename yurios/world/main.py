@@ -27,7 +27,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -415,11 +415,13 @@ class Runtime:
         # effective_present = (hub.viewers > 0) OR spatial_present.
         self.spatial_present: bool = False
         self._effective_present: bool = False
-        # Embodied simulated World hooks (SPEC §40.8): populated by WorldBridge
+        # Embodied simulated World hooks (SPEC §40.8–§40.9): populated by WorldBridge
         # and forwarded into MindLoop/WorldModelStore even if mind boots later.
         self._world_residence: tuple[str, str, str] | None = None
         self.world_weather: str | None = None
         self._world_driver_cb: Callable[[str], None] | None = None
+        self._world_on_spoken: Callable[[dict], None] | None = None
+        self._world_peer_reply: Callable[[dict, str], Any] | None = None
 
     # The voice stack used to be four attributes on the Runtime and everything
     # downstream reads them by name (the route, /api/health, the desktop route's
@@ -494,15 +496,31 @@ class Runtime:
         dispatch: Callable[[dict], None] | None,
         look_around: Callable[[], dict] | None,
         driver_cb: Callable[[str], None] | None = None,
+        on_spoken: Callable[[dict], None] | None = None,
+        on_peer_reply: Callable[[dict, str], Any] | None = None,
     ) -> None:
-        """Wire in-process world intent dispatch, perception hydration, and driver sync (SPEC §40.8)."""
+        """Wire in-process world intent dispatch, perception hydration, driver sync,
+        and P4 earshot speech hooks (SPEC §40.8–§40.9)."""
         self._world_driver_cb = driver_cb
+        self._world_on_spoken = on_spoken
+        self._world_peer_reply = on_peer_reply
         if self.autonomous:
             self.brain.set_world_hands(dispatch, look_around)
         if self.mind is not None:
             self.mind.set_driver_callback(driver_cb)
+            self.mind.set_peer_reply_callback(on_peer_reply)
         elif driver_cb is not None:
             driver_cb(self.world_driver_mode())
+
+    async def reply_to_peer(self, speaker: dict, text: str) -> dict:
+        """Ask the host's world bridge + turn arbiter to run a peer-speech reply (SPEC §40.9)."""
+        cb = getattr(self, "_world_peer_reply", None)
+        if cb is None:
+            return {"spoken": False, "reason": "no_world_bridge"}
+        res = cb(speaker, text)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res if isinstance(res, dict) else {"spoken": False, "reason": "invalid"}
 
     def still_in_the_room(self) -> bool:
         """True when a greeting would be a reconnect, not an arrival (§9.8).
@@ -597,7 +615,8 @@ class Runtime:
                      report_title: str | None = None,
                      report_job: str | None = None,
                      unheard: bool = False,
-                     session_id: str | None = None) -> dict:
+                     session_id: str | None = None,
+                     speaker: dict | None = None) -> dict:
         """Commit one chat entry: append the ring, publish the `message` event.
         `proactive` marks lines she spoke unprompted (greeting, ambient, a
         finished selfie) — the YuriOS flag, same meaning. `channel` names the
@@ -658,6 +677,12 @@ class Runtime:
             entry["unheard"] = True
         if session_id:
             entry["session_id"] = session_id
+        if isinstance(speaker, dict):
+            entry["speaker"] = {
+                "id": str(speaker.get("id") or ""),
+                "name": str(speaker.get("name") or ""),
+                "is_user": bool(speaker.get("is_user", True)),
+            }
         if (drawn or {}).get("turn_id"):
             # Filed before it was drawn — a voice reply persists before the
             # socket posts it — so it can be rated from the moment it lands
@@ -690,6 +715,15 @@ class Runtime:
                 self.hub.publish("gallery", {"action": "seen", "seen": True,
                                              "days_left": None, **sent})
         self.hub.publish("message", entry)
+        # SPEC §40.9: notify the WorldBridge when a resident speaks (reply/murmur)
+        # or when the human user speaks to her so earshot neighbours hear/overhear.
+        if role in ("assistant", "user") and text:
+            on_spoken = getattr(self, "_world_on_spoken", None)
+            if callable(on_spoken):
+                try:
+                    on_spoken(entry)
+                except Exception:  # noqa: BLE001
+                    log.debug("world speech hook error", exc_info=True)
         if settles is not None:
             her = self.chatlog.line(settles["id"])
             if her and her.get("turn_id"):
@@ -1605,6 +1639,8 @@ class Runtime:
             mind.world.update_world_weather(self.world_weather)
         if self._world_driver_cb is not None:
             mind.set_driver_callback(self._world_driver_cb)
+        if self._world_peer_reply is not None:
+            mind.set_peer_reply_callback(self._world_peer_reply)
         if mind.hands.guard is not None:
             mind.hands.guard.observe(self.post_tool_notice)
             mind.hands.guard.observe(self.tell_mind_of_call)

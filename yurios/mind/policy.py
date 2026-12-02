@@ -131,6 +131,8 @@ SIGNAL_BASE = {
     "world_event": 0.5,
     "world_arrived": 0.45,
     "world_left": 0.35,
+    # Social world speech (SPEC §40.9) — deterministic, zero LLM calls
+    "heard_speech": 0.68,
 }
 
 
@@ -138,6 +140,11 @@ def appraise_signal(sig, *, surprise: float = 0.0) -> Appraisal:
     base = SIGNAL_BASE.get(sig.type, 0.3)
     if sig.type == "intent_outcome" and sig.payload.get("status") not in (None, "done"):
         base = min(1.0, base + 0.15)
+    elif sig.type == "heard_speech":
+        if sig.payload.get("overheard"):
+            base = 0.28   # overheard speech addressed to someone else: low salience (§40.9)
+        elif sig.payload.get("addressed"):
+            base = 0.78
     score = min(1.0, base + 0.3 * surprise)
     return Appraisal(sig, "signal", score, f"{sig.type} (surprise={surprise:.2f})")
 

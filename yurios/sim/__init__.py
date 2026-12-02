@@ -1,6 +1,7 @@
 """Simulated 3D Worlds service: registry, Node supervision, host-v1 connector, and proxy (SPEC §40)."""
 from __future__ import annotations
 
+from .arbiter import ArbiterConfig, FloorDecision, TurnArbiter
 from .connector import HostConnector
 from .fake import FakeWorld
 from .models import (
@@ -25,6 +26,7 @@ from .protocol import (
     make_resident_driver,
     make_resident_remove,
     make_save_now,
+    make_speech,
     make_user_arrive,
     make_user_focus,
     validate_engine_to_host,
@@ -56,10 +58,12 @@ from .supervisor import (
 )
 
 __all__ = [
+    "ArbiterConfig",
     "CLOCK_MODES",
     "ClockMode",
     "CoalescingViewQueue",
     "FakeWorld",
+    "FloorDecision",
     "HOST_PROTOCOL_VERSION",
     "HostConnector",
     "InputLeaseManager",
@@ -67,6 +71,7 @@ __all__ = [
     "NodeWorldRunner",
     "PRESET_BY_ID",
     "RunningTarget",
+    "TurnArbiter",
     "WORLDS_SCHEMA_VERSION",
     "WORLD_PRESETS",
     "WorldBudget",
@@ -90,6 +95,7 @@ __all__ = [
     "make_resident_driver",
     "make_resident_remove",
     "make_save_now",
+    "make_speech",
     "make_user_arrive",
     "make_user_focus",
     "new_world_id",

@@ -204,7 +204,7 @@ export function lampTube(lamp: Placed): { center: V3; size: V3 } {
     // Lamps whose upper head is narrower than 75% of the base fall back to the top 15% of geometry.
     [barLow, barHigh] = extent(lamp.shape, (_x, y) => y >= min[1] + (max[1] - min[1]) * 0.85);
   }
-  const thickness = Math.max(0.03, Math.max(barHigh[1] - barLow[1], barHigh[2] - barLow[2]) * 1.1 * lamp.scale);
+  const thickness = Math.min(0.12, Math.max(0.03, Math.max(barHigh[1] - barLow[1], barHigh[2] - barLow[2]) * 1.1 * lamp.scale));
   const floor = lamp.top - (max[1] - min[1]) * lamp.scale;
   const y = floor + ((barLow[1] + barHigh[1]) / 2 - min[1]) * lamp.scale;
   // The bar's middle from the model's, turned as the model is.
@@ -214,6 +214,6 @@ export function lampTube(lamp: Placed): { center: V3; size: V3 } {
   const z = middle(lamp.z) - along * Math.sin(lamp.yaw) + across * Math.cos(lamp.yaw);
   if (Math.abs(Math.sin(lamp.yaw)) > 1e-6 && Math.abs(Math.cos(lamp.yaw)) > 1e-6) throw new Error('The lamp tube is a box along x or z, so the lamp must face along one of them');
   const rawSpan = Math.max(barHigh[0] - barLow[0], (max[0] - min[0]) * 0.4);
-  const length = rawSpan * 0.96 * lamp.scale;
+  const length = Math.min(0.35, rawSpan * 0.65 * lamp.scale);
   return { center: [x, y, z], size: Math.abs(Math.sin(lamp.yaw)) > 0.5 ? [thickness, thickness, length] : [length, thickness, thickness] };
 }

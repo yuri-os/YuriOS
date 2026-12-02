@@ -226,7 +226,7 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
       includeDefaultNpc: false,
       leaveOutMissing: true,
     });
-    expect(base.counts.units).toBe(8);
+    expect(base.counts.units).toBe(9); // penthouse duplex + 2 residential floors × 4
     expect(base.counts.liftStops).toBe(5); // G, 20, 21, 30, R
 
     const expanded = await buildTowerScene({
@@ -240,10 +240,12 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
       includeDefaultNpc: false,
       leaveOutMissing: true,
     });
-    expect(expanded.counts.units).toBe(12); // auto-expanded to 3 residential floors × 4
+    expect(expanded.counts.units).toBe(13); // penthouse duplex + auto-expanded 3 residential floors × 4
     expect(expanded.counts.liftStops).toBe(6); // G, 20, 21, 22, 30, R
     const units = expanded.scene['units'] as Array<{ id: string; anchors: Record<string, unknown>; arrival: number[]; spawn: number[] }>;
-    expect(units.length).toBe(12);
+    expect(units.length).toBe(13);
+    expect(units[0]?.id).toBe('penthouse');
+    expect(units[0]?.anchors['stairs']).toBeDefined();
     for (const unit of units) {
       expect(unit.anchors['bed']).toBeDefined();
       expect(unit.anchors['window']).toBeDefined();
@@ -272,10 +274,13 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     const received: EngineMsg[] = [];
     const conn = bridge.attach((msg) => received.push(msg));
 
-    // Welcome lists all 8 house-tower units.
+    // Welcome lists the penthouse duplex first plus all 8 residential floor units.
     const welcome = received.find((m) => m.type === 'welcome');
-    expect(welcome?.type).toBe('welcome');
-    if (welcome?.type === 'welcome') expect(welcome.units.length).toBe(8);
+    expect(welcome?.type === 'welcome').toBe(true);
+    if (welcome?.type === 'welcome') {
+      expect(welcome.units.length).toBe(9);
+      expect(welcome.units[0]).toBe('penthouse');
+    }
 
     // Spawn 3 dynamic residents in 3 different units with host-supplied VRM URLs.
     for (const [id, unitId] of [['yuri', 'unit-20a'], ['adia', 'unit-20b'], ['mika', 'unit-21a']] as const) {
@@ -401,6 +406,123 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     expect(moved).toBeGreaterThan(0.5);
     // Schedule driver never fabricates fake host intent outcomes.
     expect(received.some((m) => m.type === 'outcome')).toBe(false);
+
+    conn.detach();
+    bridge.dispose();
+  }, 20_000);
+
+  it('routes earshot speech only to residents within earshot and excludes distant units (SPEC §40.9)', async () => {
+    const data = await loadProject(FIXTURE, 'house-tower');
+    const host = await WorldHost.create({ data, assetBase: '/worlds/ht/world/', personaBound: true });
+    hosts.push(host);
+    host.pause();
+    const bridge = createYuriOSHostBridge({ host, statusIntervalMs: 0 });
+    const received: EngineMsg[] = [];
+    const conn = bridge.attach((msg) => received.push(msg));
+
+    // Yuri and Hana share unit-20a; Mina lives upstairs in unit-21a (out of earshot).
+    conn.receive({
+      type: 'resident.add',
+      actorId: 'yuri',
+      characterId: 'yuri',
+      name: 'Yuri',
+      unitId: 'unit-20a',
+      driver: 'external',
+    });
+    conn.receive({
+      type: 'resident.add',
+      actorId: 'hana',
+      characterId: 'hana',
+      name: 'Hana',
+      unitId: 'unit-20a',
+      driver: 'external',
+    });
+    conn.receive({
+      type: 'resident.add',
+      actorId: 'mina',
+      characterId: 'mina',
+      name: 'Mina',
+      unitId: 'unit-21a',
+      driver: 'external',
+    });
+
+    received.length = 0;
+    conn.receive({
+      type: 'speech',
+      actorId: 'yuri',
+      active: true,
+      text: 'Want some tea?',
+    });
+
+    const hanaHeard = received.filter((m) => m.type === 'perception' && m.actorId === 'hana' && m.heard.length > 0);
+    const minaHeard = received.filter((m) => m.type === 'perception' && m.actorId === 'mina' && m.heard.length > 0);
+    const yuriSelf = received.filter((m) => m.type === 'perception' && m.actorId === 'yuri' && m.heard.length > 0);
+
+    expect(hanaHeard.length).toBe(1);
+    if (hanaHeard[0]?.type === 'perception') {
+      expect(hanaHeard[0].heard[0]?.speaker).toBe('yuri');
+      expect(hanaHeard[0].heard[0]?.text).toBe('Want some tea?');
+    }
+    expect(minaHeard.length).toBe(0);
+    expect(yuriSelf.length).toBe(0);
+
+    // Subsequent perception does not replay the same heard utterance twice.
+    received.length = 0;
+    host.stepTicks(305);
+    const hanaAgain = received.filter((m) => m.type === 'perception' && m.actorId === 'hana' && m.heard.length > 0);
+    expect(hanaAgain.length).toBe(0);
+
+    conn.detach();
+    bridge.dispose();
+  }, 15_000);
+
+  it('holds a resident the user talks to: she stops, faces them, and is released when they walk off (SPEC §40.7)', async () => {
+    const data = await loadProject(FIXTURE, 'house-tower');
+    const host = await WorldHost.create({ data, assetBase: '/worlds/ht/world/', personaBound: true });
+    hosts.push(host);
+    host.pause();
+    const bridge = createYuriOSHostBridge({ host, statusIntervalMs: 0 });
+    const received: EngineMsg[] = [];
+    const conn = bridge.attach((msg) => received.push(msg));
+    conn.receive({ type: 'resident.add', actorId: 'yuri', characterId: 'yuri', name: 'Yuri', unitId: 'unit-20a', driver: 'schedule' });
+    host.stepTicks(2);
+
+    const user = host.controlled!;
+    const her = host.actorLocomotionState('yuri')!.position;
+    host.teleportActor(user, [her[0] + 1.4, her[1], her[2]], 0);
+    received.length = 0;
+    host.submit({ type: 'Interact', actor: user, target: 'yuri', verb: 'talk' } as never);
+    host.stepTicks(2);
+
+    const engagedMsgs = received.filter((m) => m.type === 'lifecycle' && m.kind === 'engaged');
+    expect(engagedMsgs).toHaveLength(1);
+    expect(engagedMsgs[0]).toMatchObject({ actorId: 'yuri', detail: 'talk' });
+    // Turned to face the user, who stands on her +x side.
+    const yaw = host.snapshot().actors.find((a) => a.id === 'yuri')!.yaw;
+    expect(Math.abs(yaw - Math.PI / 2)).toBeLessThan(0.05);
+
+    // The schedule fallback would otherwise walk her to an anchor every ~15 s.
+    const before = host.actorLocomotionState('yuri')!.position;
+    host.stepTicks(1900);
+    const after = host.actorLocomotionState('yuri')!.position;
+    expect(Math.hypot(after[0] - before[0], after[2] - before[2])).toBeLessThan(0.05);
+    expect(received.some((m) => m.type === 'lifecycle' && m.kind === 'disengaged')).toBe(false);
+
+    // Walking off releases her.
+    host.teleportActor(user, [her[0] + 9, her[1], her[2]], 0);
+    host.stepTicks(20);
+    const released = received.filter((m) => m.type === 'lifecycle' && m.kind === 'disengaged');
+    expect(released).toHaveLength(1);
+    expect(released[0]).toMatchObject({ actorId: 'yuri', detail: 'the user walked away' });
+
+    // Speech addressed to her from across the building does not stop her; from nearby it does.
+    received.length = 0;
+    conn.receive({ type: 'speech', actorId: 'user', active: true, text: 'hey', target: 'yuri' });
+    expect(received.some((m) => m.type === 'lifecycle' && m.kind === 'engaged')).toBe(false);
+    const now = host.actorLocomotionState('yuri')!.position;
+    host.teleportActor(user, [now[0] + 3, now[1], now[2]], 0);
+    conn.receive({ type: 'speech', actorId: 'user', active: true, text: 'hey', target: 'yuri' });
+    expect(received.filter((m) => m.type === 'lifecycle' && m.kind === 'engaged')).toHaveLength(1);
 
     conn.detach();
     bridge.dispose();

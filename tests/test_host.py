@@ -149,6 +149,9 @@ def test_every_body_of_a_character_is_reachable_by_her_own_id(tmp_path, monkeypa
         assert text.status_code == 200
         assert text.text == "text room"
         assert text.headers["cache-control"] == "no-cache"
+        # The world page frames it as the resident panel (SPEC §40.7): this origin only.
+        assert "frame-ancestors 'self'" in text.headers["content-security-policy"]
+        assert text.headers["x-frame-options"] == "SAMEORIGIN"
         assert client.get("/characters/yuri/text").status_code == 200
         assert client.get("/characters/unknown/text/").status_code == 404
         live2d = client.get("/characters/yuri/live2d", follow_redirects=False)

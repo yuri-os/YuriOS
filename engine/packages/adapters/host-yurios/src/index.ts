@@ -26,6 +26,11 @@ const PERCEPTION_OBJECT_RADIUS_M = 10.0;
 const PERCEPTION_CADENCE_TICKS = 300;
 const PLAN_TIMEOUT_TICKS = 5400; // ~90s of sim time (enough for tall multi-floor lift trips)
 const SCHEDULE_ROTATE_TICKS = 900; // ~15s between gentle schedule steps
+// A conversation hold (SPEC §40.7): talking to a resident stops her where she stands, turned to
+// face the user, until the user walks off or the conversation goes quiet.
+const ENGAGE_RELEASE_M = 5.0;
+const ENGAGE_IDLE_TICKS = 7200; // ~2 min of sim time with nothing said either way
+const ENGAGE_CHECK_TICKS = 15;
 
 export interface YuriOSHostOptions {
   host: WorldHost;
@@ -56,6 +61,7 @@ interface ResidentRecord {
   lastPerceptionTick: number;
   nextScheduleTick: number;
   scheduleStep: number;
+  pendingHeard: Array<{ speaker: string; text: string; distance?: number }>;
 }
 
 type LiftSubphase = 'walk_to_call' | 'call' | 'wait_open' | 'enter_car' | 'press_panel' | 'riding' | 'exit_car';
@@ -98,6 +104,9 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
   const connections = new Map<number, { send: (message: EngineToHost) => void; timer: ReturnType<typeof setInterval> | null; lastKey: string }>();
   const residents = new Map<string, ResidentRecord>();
   const activePlans = new Map<string, ActivePlan>();
+  /** Residents held in a conversation with the user → the tick of the last thing said. */
+  const engaged = new Map<string, { lastActivityTick: number }>();
+  let eventSeq = host.eventsSince(0).at(-1)?.seq ?? 0;
   let focusedActorId: string | null = null;
   let nextId = 0;
   let reqSeq = 0;
@@ -266,6 +275,9 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
       for (const verb of avail.verbs) actions.add(`${verb}:${avail.target}`);
     }
 
+    const rec = residents.get(actorId);
+    const heard = rec && rec.pendingHeard.length > 0 ? rec.pendingHeard.splice(0) : [];
+
     const msg: EngineToHost = {
       type: 'perception',
       actorId,
@@ -274,7 +286,7 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
       nearby_actors,
       nearby_objects: nearby_objects.slice(0, 16),
       actions: [...actions].slice(0, 24),
-      heard: [],
+      heard,
     };
     const key = JSON.stringify({
       location,
@@ -411,6 +423,72 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
     finishPlan(existing, 'cancelled', reason);
   };
 
+  const userActor = () => {
+    const snap = host.snapshot();
+    return host.controlled ? snap.actors.find((a) => a.id === host.controlled) : undefined;
+  };
+
+  /**
+   * Hold `actorId` in a conversation with the user: she stops what she was walking to, turns to
+   * face them, and the schedule fallback leaves her alone until the hold ends. `talk` is the user
+   * pressing the talk verb on her; `speech` is the user saying something to her while nearby.
+   */
+  const engage = (actorId: string, reason: 'talk' | 'speech'): void => {
+    if (!residents.has(actorId)) return;
+    const user = userActor();
+    const self = host.actorLocomotionState(actorId);
+    if (!user || !self) return;
+    const near = Math.abs(user.position[1] - self.position[1]) <= EARSHOT_VERTICAL_M
+      && horizDist(self.position, user.position) <= (reason === 'talk' ? ENGAGE_RELEASE_M : EARSHOT_RADIUS_M);
+    if (!near) return;
+    const held = engaged.get(actorId);
+    if (held) {
+      held.lastActivityTick = host.tick;
+      return;
+    }
+    engaged.set(actorId, { lastActivityTick: host.tick });
+    if (activePlans.has(actorId)) cancelPlan(actorId, 'the user came up to talk to you');
+    host.submit({ type: 'Stop', actor: actorId } as never);
+    host.faceToward(actorId, user.position);
+    host.applyPresentation(actorId, 'look_at', { entity: user.id });
+    broadcast({ type: 'lifecycle', kind: 'engaged', actorId, detail: reason });
+  };
+
+  const disengage = (actorId: string, detail: string): void => {
+    if (!engaged.delete(actorId)) return;
+    if (residents.has(actorId)) host.applyPresentation(actorId, 'look_at', {});
+    broadcast({ type: 'lifecycle', kind: 'disengaged', actorId, detail });
+  };
+
+  const stepEngagements = (): void => {
+    if (engaged.size === 0) return;
+    const user = userActor();
+    for (const [actorId, held] of [...engaged]) {
+      const self = host.actorLocomotionState(actorId);
+      if (!user || !self) {
+        disengage(actorId, 'the user is gone');
+        continue;
+      }
+      const apart = Math.abs(user.position[1] - self.position[1]) > EARSHOT_VERTICAL_M
+        || horizDist(self.position, user.position) > ENGAGE_RELEASE_M;
+      if (apart) disengage(actorId, 'the user walked away');
+      else if (host.tick - held.lastActivityTick > ENGAGE_IDLE_TICKS) disengage(actorId, 'the conversation went quiet');
+      else if (!activePlans.has(actorId) && self.goal === null) host.faceToward(actorId, user.position);
+    }
+  };
+
+  /** The user used the `talk` verb on a resident (the view's E / click). */
+  const scanTalkEvents = (): void => {
+    const events = host.eventsSince(eventSeq);
+    if (events.length === 0) return;
+    eventSeq = events.at(-1)!.seq;
+    for (const event of events) {
+      if (event.type !== 'interaction.completed' || event.data['verb'] !== 'talk') continue;
+      const target = String(event.data['target'] ?? '');
+      if (event.data['actor'] === host.controlled && residents.has(target)) engage(target, 'talk');
+    }
+  };
+
   const startIntentPlan = (
     actorId: string,
     intentId: string | null,
@@ -427,6 +505,11 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
 
     if (activePlans.has(actorId)) {
       cancelPlan(actorId, 'superseded by a new intent');
+    }
+    if (intentId !== null && engaged.has(actorId)) {
+      const towardUser = (kind === 'approach' || kind === 'sayTo') && typeof target === 'string'
+        && resolveActorTarget(target)?.id === host.controlled;
+      if (!towardUser) disengage(actorId, 'she moved on');
     }
 
     let destination: Vec3 | null = null;
@@ -789,6 +872,7 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
     for (const [actorId, rec] of residents) {
       if (rec.driver !== 'schedule') continue;
       if (activePlans.has(actorId)) continue;
+      if (engaged.has(actorId)) continue;
       if (host.tick < rec.nextScheduleTick) continue;
       const unit = rec.unitId ? host.units.find((u) => u.id === rec.unitId) : undefined;
       if (!unit) continue;
@@ -816,9 +900,11 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
   });
 
   const stopTickWatch = host.onTick((tick) => {
+    scanTalkEvents();
     for (const plan of [...activePlans.values()]) {
       stepPlan(plan);
     }
+    if (tick % ENGAGE_CHECK_TICKS === 0) stepEngagements();
     stepSchedules();
     if (tick % 30 === 0) {
       for (const actorId of residents.keys()) {
@@ -884,6 +970,7 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
           lastPerceptionTick: -PERCEPTION_CADENCE_TICKS,
           nextScheduleTick: host.tick + 10,
           scheduleStep: prev?.scheduleStep ?? 0,
+          pendingHeard: prev?.pendingHeard ?? [],
         });
         host.addResident({
           actorId: message.actorId,
@@ -903,6 +990,7 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
       }
       case 'resident.remove': {
         cancelPlan(message.actorId, 'resident removed');
+        engaged.delete(message.actorId);
         residents.delete(message.actorId);
         if (focusedActorId === message.actorId) focusedActorId = null;
         host.removeResident(message.actorId);
@@ -968,7 +1056,36 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
         break;
       }
       case 'speech': {
-        // Accepted cleanly in P3; earshot heard_speech routing lands in P4.
+        // SPEC §40.9: route active spoken text to every other resident within
+        // engine-determined earshot (same unit or within EARSHOT_RADIUS_M on the same storey).
+        const spoken = typeof message.text === 'string' ? message.text.trim() : '';
+        if (!message.active || !spoken) break;
+        // Talking to a resident who is near holds her in the conversation; her own replies keep it alive.
+        if (message.actorId === 'user' && message.target) engage(message.target, 'speech');
+        else if (engaged.has(message.actorId)) engaged.get(message.actorId)!.lastActivityTick = host.tick;
+        const snap = host.snapshot();
+        const speakerActor = message.actorId === 'user'
+          ? (host.controlled ? snap.actors.find((a) => a.id === host.controlled) : snap.actors[0])
+          : snap.actors.find((a) => a.id === message.actorId);
+        if (!speakerActor) break;
+        const speakerUnit = unitAt(speakerActor.position);
+        for (const [hearerId, hearerRec] of residents.entries()) {
+          if (hearerId === message.actorId) continue;
+          const hearerActor = snap.actors.find((a) => a.id === hearerId);
+          if (!hearerActor) continue;
+          const hearerUnit = unitAt(hearerActor.position);
+          const sameUnit = Boolean(speakerUnit && hearerUnit && speakerUnit.id === hearerUnit.id);
+          const dy = Math.abs(hearerActor.position[1] - speakerActor.position[1]);
+          const dist = horizDist(hearerActor.position, speakerActor.position);
+          const withinEarshot = dy <= EARSHOT_VERTICAL_M && dist <= EARSHOT_RADIUS_M;
+          if (!sameUnit && !withinEarshot) continue;
+          hearerRec.pendingHeard.push({
+            speaker: message.actorId,
+            text: spoken,
+            distance: Math.round(dist * 100) / 100,
+          });
+          emitPerception(hearerId, true);
+        }
         break;
       }
       case 'intent': {
@@ -1027,6 +1144,7 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
       stopViewWatch();
       stopTickWatch();
       activePlans.clear();
+      engaged.clear();
       for (const conn of connections.values()) {
         if (conn.timer) clearInterval(conn.timer);
       }

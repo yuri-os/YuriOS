@@ -58,3 +58,26 @@ it('names the lines history drew before she said who she is', async () => {
   await vi.waitFor(() => expect(document.querySelectorAll('.msg.her')).toHaveLength(2));
   expect(who()).toEqual(['Iris', 'Iris']);
 });
+
+it('labels peer resident speech with the speaker name instead of "you" (SPEC §40.9)', async () => {
+  document.body.innerHTML = '<div id="messages"></div>';
+  window.YuriOSRuntime = { apiPath: (path) => path, httpPath: (path) => path };
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (String(url).startsWith('/api/history')) {
+      return { ok: true, json: async () => ({ messages: [
+        { id: 'u1', role: 'user', text: 'Hey Yuri', speaker: { id: 'hana', name: 'Hana', is_user: false } },
+        { id: 'u2', role: 'user', text: 'Hi from human' },
+      ] }) };
+    }
+    if (url === '/api/inbox') return { ok: true, json: async () => ({ entries: [] }) };
+    throw new Error(`unexpected request: ${url}`);
+  }));
+  vi.stubGlobal('EventSource', FakeEventSource);
+
+  // eslint-disable-next-line no-new-func
+  new Function(SOURCE)();
+  await window.WorldChat.connect();
+  await vi.waitFor(() => expect(document.querySelectorAll('.msg.you')).toHaveLength(2));
+  const labels = [...document.querySelectorAll('.msg.you .who')].map((el) => el.textContent.trim());
+  expect(labels).toEqual(['Hana', 'you']);
+});

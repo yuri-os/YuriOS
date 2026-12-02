@@ -132,9 +132,20 @@ export interface MountWorldViewOptions {
   onWelcome?: (welcome: Welcome) => void;
   onState?: (state: WorldViewState) => void;
   onActorSelect?: (actorId: string) => void;
+  /** The user used the `talk` verb on another actor (E, R, or a click on her): the page opens the conversation. */
+  onActorTalk?: (actorId: string) => void;
   onInputAttempt?: () => void;
   onError?: (message: string) => void;
   onClose?: () => void;
+}
+
+export interface SpatialAudioState {
+  listener: {
+    position: Vec3;
+    forward: Vec3;
+    up: Vec3;
+  };
+  actors: Record<string, Vec3>;
 }
 
 export interface WorldViewHandle {
@@ -143,6 +154,7 @@ export interface WorldViewHandle {
   setQuality(mode: WorldQualityMode): void;
   setInputEnabled(enabled: boolean): void;
   setSpeakerAudioLevel(actorId: string, source: AudioLevelSource | null): void;
+  getSpatialAudioState(): SpatialAudioState;
   focusControlled(immediately?: boolean): void;
   getState(): WorldViewState;
   dispose(): void;
@@ -716,6 +728,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
 
   const useVerb = (target: string, verb: string, queue: boolean) => {
     if (!controlled) return;
+    if (verb === 'talk' && target !== controlled && actors.has(target)) options.onActorTalk?.(target);
     if (queue) command({ type: 'QueueAction', actor: controlled, action: { kind: 'interact', target, verb } });
     else command({ type: 'Interact', actor: controlled, target, verb });
   };
@@ -913,6 +926,9 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   let frameCounter = 0;
   let cachedFirstPersonPrompt = '';
   const actorPositions: Vec3[] = [];
+  const sampledHeadPositions = new Map<string, Vec3>();
+  const listenerForward = new THREE.Vector3(0, 0, -1);
+  const listenerUp = new THREE.Vector3(0, 1, 0);
 
   const frame = (now: number) => {
     if (disposed) return;
@@ -1003,6 +1019,12 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     }
 
     gaze.position.copy(stage.camera.position);
+    sampledHeadPositions.clear();
+    for (let i = 0; i < sampled.length; i++) {
+      const a = sampled[i]!;
+      const h = actors.get(a.id)?.height ?? 1.6;
+      sampledHeadPositions.set(a.id, [a.position[0], a.position[1] + h * 0.85, a.position[2]]);
+    }
     if (worldView) {
       actorPositions.length = sampled.length;
       for (let i = 0; i < sampled.length; i++) actorPositions[i] = sampled[i]!.position;
@@ -1188,6 +1210,20 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       if (source) speakerAudio.set(actorId, source);
       else speakerAudio.delete(actorId);
       actors.get(actorId)?.body?.setAudioLevelSource(source);
+    },
+    getSpatialAudioState(): SpatialAudioState {
+      stage.camera.getWorldDirection(listenerForward);
+      listenerUp.copy(stage.camera.up).applyQuaternion(stage.camera.quaternion).normalize();
+      const actorMap: Record<string, Vec3> = {};
+      for (const [id, pos] of sampledHeadPositions) actorMap[id] = [pos[0], pos[1], pos[2]];
+      return {
+        listener: {
+          position: [stage.camera.position.x, stage.camera.position.y, stage.camera.position.z],
+          forward: [listenerForward.x, listenerForward.y, listenerForward.z],
+          up: [listenerUp.x, listenerUp.y, listenerUp.z],
+        },
+        actors: actorMap,
+      };
     },
     focusControlled,
     getState: currentState,

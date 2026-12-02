@@ -43,6 +43,10 @@
     </div>
   </header>
 
+  <!-- The focused resident (SPEC §40.7): her text room, framed (`?embed=world`), so the
+       world has every feature that room has — history, read-aloud, ratings, swipes,
+       pictures, stop, inner life, files, gallery, settings, the mic — from one codepath.
+       Her voice plays through this page's spatial mixer (world.js `YuriWorldEmbed`). -->
   <aside id="companion-panel" class="companion-panel" aria-label="Focused resident" hidden>
     <div class="cp-head">
       <img id="cp-portrait" class="cp-portrait" alt="">
@@ -55,22 +59,16 @@
       </div>
       <div class="cp-head-actions">
         <button id="cp-visit" class="world-btn world-btn-quiet" type="button" title="Go to her unit">Visit</button>
-        <button id="cp-close" class="world-btn world-btn-quiet" type="button" aria-label="Hide panel">&times;</button>
+        <button id="cp-close" class="world-btn world-btn-quiet" type="button" aria-label="Hide panel" title="Hide panel — she keeps talking">&times;</button>
       </div>
     </div>
     <div class="cp-links">
-      <a id="cp-link-text" href="#">Text</a>
-      <a id="cp-link-mind" href="#">Mind</a>
-      <a id="cp-link-studio" href="#">Studio</a>
-      <span id="cp-inner-life" class="cp-inner-life"></span>
+      <a id="cp-link-text" href="#" target="_blank" rel="noopener">Text &nearr;</a>
+      <a id="cp-link-mind" href="#" target="_blank" rel="noopener">Mind &nearr;</a>
+      <a id="cp-link-studio" href="#" target="_blank" rel="noopener">Studio &nearr;</a>
+      <span class="cp-hint"><kbd>E</kbd> talk · <kbd>Esc</kbd> back to the world</span>
     </div>
-    <div id="cp-messages" class="cp-messages" aria-live="polite"></div>
-    <form id="cp-form" class="cp-form">
-      <button id="cp-voice" class="world-btn world-btn-quiet" type="button" aria-pressed="false" title="Toggle voice &amp; lip-sync">Voice</button>
-      <button id="cp-mic" class="world-btn world-btn-quiet" type="button" aria-pressed="false" title="Toggle microphone" hidden>Mic</button>
-      <input id="cp-input" class="cp-input" type="text" placeholder="Say something…" autocomplete="off">
-      <button id="cp-send" class="world-btn world-btn-primary" type="submit">Send</button>
-    </form>
+    <iframe id="cp-room" class="cp-room" title="Conversation" allow="microphone; autoplay"></iframe>
   </aside>
 
   <div id="lease-banner" class="lease-banner" role="status" aria-live="polite" hidden>

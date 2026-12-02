@@ -295,6 +295,13 @@
       "texture": "texture.world-grass",
       "tileSize": 1.5,
       "roughness": 0.92
+    },
+    "floor-lamp-glow": {
+      "name": "Floor lamp glow",
+      "color": "#1a1816",
+      "emissive": "#ffdfb8",
+      "emissiveIntensity": 0.65,
+      "roughness": 0.6
     }
   },
   "worlds": {

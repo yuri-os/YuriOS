@@ -323,7 +323,9 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   const D = 24;
   const STOREY = 3.3;
   const unitsPerFloor = Math.max(2, Math.min(6, options.unitsPerFloor ?? 4));
-  const minResFloors = options.minUnits && options.minUnits > 0 ? Math.ceil(options.minUnits / unitsPerFloor) : 0;
+  // The two-story duplex penthouse on HOME/HOME+1 always counts as the first addressable unit.
+  const neededResUnits = options.minUnits && options.minUnits > 1 ? options.minUnits - 1 : 0;
+  const minResFloors = neededResUnits > 0 ? Math.ceil(neededResUnits / unitsPerFloor) : 0;
   const resFloors = Math.max(options.residentialFloors ?? 0, minResFloors);
   const firstResFloor = options.firstResidentialStorey ?? 20;
   const minHomeStorey = resFloors > 0 ? firstResFloor + resFloors + 2 : 30;
@@ -411,6 +413,7 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     'sign-vertical': { name: 'Vertical neon sign', color: '#000000', texture: 'texture.neon-vertical', tileSize: 4, emissive: '#ffffff', emissiveIntensity: 2.6 },
     'holo-billboard': { name: 'Rooftop hologram', color: '#000000', texture: 'texture.holo-ad', tileSize: 9, emissive: '#ffffff', emissiveIntensity: 2.2 },
     'holo-lobby': { name: 'Lobby hologram', color: '#000000', texture: 'texture.holo-ad', tileSize: 3.4, emissive: '#ffffff', emissiveIntensity: 1.6 },
+    'floor-lamp-glow': { name: 'Floor lamp glow', color: '#1a1816', emissive: '#ffdfb8', emissiveIntensity: 0.65, roughness: 0.6 },
   };
 
   // --- The façade: four walls from the lobby to the parapet
@@ -740,7 +743,7 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   await place({ id: 'coffee-table', prop: 'coffee-table', fit: { long: 1.1 }, faces: 'south', at: [X(15.6), Z(20.2)], y: H30 }, down);
   const lamp = await place({ id: 'floor-lamp', prop: 'floor-lamp', fit: { height: 1.75 }, faces: 'south', at: [X(17.9), Z(18.2)], y: H30 }, down);
   const tube = lampTube(lamp);
-  boxes.push({ id: 'lamp-tube', center: tube.center.map(round), halfExtents: tube.size.map((value) => round(value / 2)), material: 'lamp-tube' });
+  boxes.push({ id: 'lamp-tube', center: tube.center.map(round), halfExtents: tube.size.map((value) => round(value / 2)), material: 'floor-lamp-glow' });
   await place({ id: 'bookcase', prop: 'bookcase', fit: { height: 1.8 }, faces: 'west', at: [0, Z(19.6)], against: 'east', y: H30 }, down);
   await place({ id: 'plant', prop: 'monstera', fit: { height: 1.5 }, faces: 'south', turn: 0.5, at: [X(9.2), Z(22.7)], y: H30 }, down);
   box('sign-koi-home', [A.west, A.west + 0.04], [H30 + 2.4, H30 + 5.4], [17.8, 20.8], 'sign-koi');
@@ -752,7 +755,9 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   await place({ id: 'arcade', prop: 'arcade-cabinet', fit: { height: 1.75 }, faces: 'south', at: [X(19.0), 0], against: 'north', y: H31 }, up);
   await place({ id: 'plant-upstairs', prop: 'monstera', fit: { height: 1.2 }, faces: 'south', at: [X(9.0), Z(14.1)], y: H31 }, up);
 
-  // --- Multi-unit residential floors (SPEC §40.7)
+  // --- Addressable residential units (SPEC §40.7)
+  // The two-story duplex penthouse with stairs (floors HOME & HOME+1) is always unit #0 so
+  // residents and the player start in the signature duplex apartment rather than a lower floor.
   const units: Array<{
     id: string;
     label: string;
@@ -761,7 +766,30 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     arrival: [number, number, number];
     spawn: [number, number, number];
     anchors: Record<string, [number, number, number]>;
-  }> = [];
+  }> = [
+    {
+      id: 'penthouse',
+      label: 'Penthouse Duplex',
+      floor: HOME,
+      bounds: {
+        min: [round(X(A.west)), round(H30), round(Z(A.north))],
+        max: [round(X(A.east)), round(APT_TOP), round(Z(A.south))],
+      },
+      arrival: [round(X(19.4)), round(H30 + 0.02), round(Z(21.6))],
+      spawn: [round(X(15.6)), round(H30 + 0.02), round(Z(16.5))],
+      anchors: {
+        door: [round(X(14.6)), round(H30 + 0.02), round(Z(7.0))],
+        kitchen: [round(X(10.0)), round(H30 + 0.02), round(Z(8.2))],
+        desk: [round(X(deskFront + 0.9)), round(H30 + 0.02), round(Z(deskV))],
+        seat: [round(X(13.6)), round(H30 + 0.02), round(Z(18.4))],
+        window: [round(X(16.0)), round(H30 + 0.02), round(Z(22.5))],
+        stairs: [round(X(22.2)), round(H30 + 0.02), round(Z(16.4))],
+        bed: [round(X(13.0)), round(H31 + 0.02), round(Z(9.8))],
+        arcade: [round(X(19.0)), round(H31 + 0.02), round(Z(8.8))],
+        wardrobe: [round(X(10.2)), round(H31 + 0.02), round(Z(10.6))],
+      },
+    },
+  ];
 
   if (resStoreys.length > 0) {
     const spanW = W - 2 * IN;
@@ -908,11 +936,11 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   // --- Lights (capped at 16, the scene budget)
   const light = (id: string, u: number, y: number, v: number, color: string, intensity: number, range: number, extra: Record<string, unknown> = {}) => ({ id, kind: 'point', position: [round(X(u)), round(y), round(Z(v))], color, intensity, range, ...extra });
   const lights = [
-    { id: 'home-key', kind: 'spot', position: [round(X(16)), round(APT_TOP - 0.2), round(Z(16))], target: [round(X(15.6)), round(H30), round(Z(19.5))], color: theme.keyLightColor, intensity: 60, range: 14, angle: 50, penumbra: 0.7, shadows: true },
+    { id: 'home-key', kind: 'spot', position: [round(X(16)), round(APT_TOP - 0.2), round(Z(16))], target: [round(X(15.6)), round(H30), round(Z(19.5))], color: theme.keyLightColor, intensity: 32, range: 14, angle: 50, penumbra: 0.7, shadows: true },
     light('home-window', 16, H30 + 2.2, 22.8, theme.windowGlowColor, 4, 12),
     light('home-desk', 9.2, H30 + 1.3, 12.3, '#5cf6ff', 1.6, 4),
     light('home-kitchen', 9, H30 + 1.6, 7.8, '#ffb35c', 2, 4.5),
-    light('home-lamp', middle(lamp.x) - x0, tube.center[1] - 0.12, middle(lamp.z) - z0 - 0.1, '#e4ecff', 2.2, 5),
+    light('home-lamp', middle(lamp.x) - x0, tube.center[1] - 0.12, middle(lamp.z) - z0 - 0.1, '#ffdfb8', 0.45, 3.5),
     light('home-bed', 13, H31 + 1.6, 9.5, '#ff2a6d', 3, 6, { flicker: 0.05 }),
     light('home-mezzanine', 15, APT_TOP - 0.4, 10.5, '#ffc89a', 11, 11),
     light('home-arcade', 19, H31 + 1.2, 8, '#b537f2', 1.6, 4),
@@ -926,10 +954,8 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     light('roof-billboard', 16, ROOF + 4.5, 18.5, '#46d7ff', 6, 18),
   ];
 
-  const playerPos: [number, number, number] = units.length > 0
-    ? units[0]!.arrival
-    : [round(X(19.4)), round(H30 + 0.02), round(Z(21.6))];
-  const includeDefaultNpc = options.includeDefaultNpc ?? (units.length === 0);
+  const playerPos: [number, number, number] = [round(X(19.4)), round(H30 + 0.02), round(Z(21.6))];
+  const includeDefaultNpc = options.includeDefaultNpc ?? (resStoreys.length === 0);
 
   const scene = {
     schemaVersion: 1,

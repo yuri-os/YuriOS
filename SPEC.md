@@ -4772,7 +4772,7 @@ Two boundary rules are invariant across every phase:
 | Direction | Messages |
 |---|---|
 | Host → engine | `hello`, `clock.sync` (house clock and clock mode), `resident.add` / `resident.remove` (VRM URL + capsule metrics), `presentation` (maps every §4 `avatar` op; `look_at` adds `{entity}` and `{anchor}` targets), `intent {id, actor, kind: moveTo \| approach \| interact \| sayTo \| goHome \| stop}`, `speech {actor, active, text?, target?}` (simulation perception/earshot only — never audio RMS levels), `user.focus {actor}`, `user.arrive {unit \| actor}`, `save.now` |
-| Engine → host | `welcome`, `perception {actor, location {building, floor, unit, room}, nearby_actors, nearby_objects, actions, heard[]}` (play observations only, sent on change plus a slow cadence), `outcome {intent_id, status: done \| blocked \| unreachable \| cancelled \| timeout, reason?}`, `user {position, unit, near[], freecam, active_views}`, `lifecycle {body_ready, world_closing, scene_changed, displaced}` |
+| Engine → host | `welcome`, `perception {actor, location {building, floor, unit, room}, nearby_actors, nearby_objects, actions, heard[]}` (play observations only, sent on change plus a slow cadence), `outcome {intent_id, status: done \| blocked \| unreachable \| cancelled \| timeout, reason?}`, `user {position, unit, near[], freecam, active_views}`, `lifecycle {body_ready, world_closing, scene_changed, displaced, saved, engaged, disengaged}` |
 
   - Unknown ops and unsupported protocol versions **MUST** emit structured diagnostics and **MUST
     NOT** crash either process.
@@ -4876,9 +4876,29 @@ Two boundary rules are invariant across every phase:
   characters on the same backend so focusing or hearing multiple residents does not multiply the
   ~2.2 GB per-stack RSS by N.
 - **Arrival and focus.** Entering a character from the switchboard (`/worlds/{wid}/?resident=<id>`)
-  issues `user.arrive` to place the user's walking avatar at a safe arrival spot in/outside her
-  unit and focuses the chrome (chat, voice, inner life) on her, so conversation starts immediately
-  while still letting the user walk away or ride the lift.
+  focuses the chrome (chat, voice, inner life) on her. The controlling tab issues `user.arrive`
+  once both its lease and the simulation welcome have arrived, placing the walking avatar at her
+  unit. A tab that enters as a spectator MUST skip this entry arrival, including when it later
+  gains control. Movement shortcuts MUST leave typing and selection in form fields to the browser.
+  The resident panel MUST have at most one history load or live character subscription at a time.
+  Changing focus MUST discard any pending history for the previous selection.
+- **The resident panel is her text room.** The panel frames the focused resident's own text room
+  (§6.7) at `/characters/<id>/text/?embed=world`, so the world carries every feature that room
+  has from one codepath rather than a second, thinner chat. The host **MUST** let only this origin
+  frame that page (`frame-ancestors 'self'`). Embedded, the room shows no enter card, attaches to
+  character SSE with `presence=0` (the combined presence contract below), and plays her voice
+  through the world page's spatial mixer (§40.9). Changing focus replaces the framed room, which
+  discards the previous room's history and subscription with it; hiding the panel does not, so a
+  conversation carries on while the user walks.
+- **Talking to a resident.** The view reports the `talk` verb on another actor (E or R near her,
+  or a click on her) to the page, which opens the panel on her with the cursor in her composer.
+  The engine then holds her in the conversation: she stops where she stands, turns to face the
+  user, and the schedule fallback (§40.8) leaves her alone. Speech addressed to her while she is
+  within earshot (§40.9) starts or refreshes the same hold. The hold ends when the user walks more
+  than 5 m away or changes storey, after two minutes of sim time with nothing said either way, or
+  when her own mind dispatches an intent that does not lead toward the user. The engine reports
+  each transition as a `lifecycle` `engaged` / `disengaged` message, which the host gives her mind
+  as a `world_event` signal.
 - **Combined presence contract.**
   - The world page attaches to character SSE with `presence=0`. Spatial presence is true when
     `user.near` includes the character while at least one non-freecam world view is connected.
@@ -4931,7 +4951,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.9 Social life and spatial speech
 
-*Status: planned (phase P4).*
+*Status: implemented (phase P4).*
 
 - **Earshot speech.** A resident's spoken reply or murmur is delivered as a `heard_speech` signal
   only to residents within engine-determined earshot, quoted as data rather than instructions. The
@@ -4954,9 +4974,20 @@ Two boundary rules are invariant across every phase:
     carries user mic PCM + addressed target upstream to the shared STT/VAD stack and speaker-tagged
     `{speaker, pcm, sr, utterance_id}` PCM frames downstream for every resident speaking within
     earshot.
-  - The browser routes each speaker into a dedicated WebAudio `PannerNode` (3D-spatialized from
-    the actor's interpolated transform and camera listener) → per-speaker `AnalyserNode` →
-    `VrmBody.setAudioLevelSource(...)`.
+  - The browser routes each speaker into a dedicated per-speaker `AnalyserNode` →
+    `PannerNode` (3D-spatialized from the actor's interpolated transform and camera listener) →
+    one master gain. The analyser feeds `VrmBody.setAudioLevelSource(...)` and sits ahead of the
+    panner and the gain, so lip-sync follows what she says rather than how loud it is where the
+    listener stands, and muting silences the speakers without freezing a face.
+  - The focused resident's conversation runs on her own voice loop (`/ws/voice`, §9), from the
+    embedded room (§40.7), with its playback connected into her chain in that mixer. The world
+    socket carries everyone else, so a world view still holds at most one character voice socket.
+    Her reply on `voice` or `world_voice` was already spoken by the loop that ran it, and the
+    host **MUST NOT** synthesize it a second time on the world socket.
+  - The room's voice switch governs every voice the page plays: the master gain follows it, and
+    the page holds the world socket open only while it is on.
+  - The world socket follows the voice socket's heartbeat (§9): the client **MUST** answer each
+    `ping` with `pong`, or the idle guard closes the connection.
 
 ### §40.10 Authoring and asset generation
 

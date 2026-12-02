@@ -19,7 +19,7 @@ from .hosting import (CharacterHost)
 log = logging.getLogger("world.host")
 
 
-def _html(path):
+def _html(path, *, frame_self: bool = False):
     """Vite entry HTML keeps a stable URL while hashed `/assets/*` names move.
 
     `Cache-Control: no-cache` (SPEC §32.1, revalidate every load) so a rebuild is not stuck
@@ -28,7 +28,7 @@ def _html(path):
     unhashed scripts are stamped with their content on the way out
     (`raw_assets`), so a copy a browser already held cannot outlive an edit.
     """
-    return raw_assets.page(path, WEB_DIR)
+    return raw_assets.page(path, WEB_DIR, frame_self=frame_self)
 
 
 def _entry(*parts: str):
@@ -113,12 +113,14 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     # The bodyless client (SPEC §6.7): the transcript, the composer and the voice
     # loop with no renderer behind them. Same bundle root, so /assets/* below
-    # serves it; shared/runtime.js reads the character out of this path.
+    # serves it; shared/runtime.js reads the character out of this path. The
+    # world page frames it as the focused resident's panel (`?embed=world`,
+    # SPEC §40.7), so this origin — and only this origin — may frame it.
     @app.get("/characters/{character_id}/text")
     @app.get("/characters/{character_id}/text/")
     async def character_text(character_id: str):
         require(character_id)
-        return _html(DIST_DIR / "text" / "index.html")
+        return _html(DIST_DIR / "text" / "index.html", frame_self=True)
 
     # The mind debug page (SPEC §24.3): not a room — it never speaks to her, it
     # reads her files. Character-scoped by path like the rooms above, so

@@ -78,7 +78,8 @@ class SessionStore:
         return self._data["sessions"].get(session_id)
 
     def append_message(self, session_id: str, role: str, content: str,
-                       turn_id: str | None = None) -> None:
+                       turn_id: str | None = None,
+                       speaker: dict | None = None) -> None:
         """Admit one line to the §7.1 window.
 
         Two shapes, because a line reaches the window by two routes. Usually the
@@ -110,7 +111,8 @@ class SessionStore:
             self.log.add({"id": uuid.uuid4().hex[:8], "role": role,
                           "text": content, "ts": _stamp(),
                           "session_id": session_id,
-                          **({"turn_id": turn_id} if turn_id else {})},
+                          **({"turn_id": turn_id} if turn_id else {}),
+                          **({"speaker": dict(speaker)} if isinstance(speaker, dict) else {})},
                          window=True, drawn=False)
         s["last_active"] = _now()
         self._save()

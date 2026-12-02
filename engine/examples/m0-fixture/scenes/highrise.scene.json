@@ -1357,8 +1357,8 @@
     {
       "id": "lamp-tube",
       "center": [931.898, 102.7695, -659.7999],
-      "halfExtents": [0.097, 0.5389, 0.5389],
-      "material": "lamp-tube"
+      "halfExtents": [0.0657, 0.06, 0.06],
+      "material": "floor-lamp-glow"
     },
     {
       "id": "sign-koi-home",
@@ -2751,7 +2751,7 @@
       "position": [930, 107.25, -662],
       "target": [929.6, 101.15, -658.5],
       "color": "#b9c9e8",
-      "intensity": 60,
+      "intensity": 32,
       "range": 14,
       "angle": 50,
       "penumbra": 0.7,
@@ -2785,9 +2785,9 @@
       "id": "home-lamp",
       "kind": "point",
       "position": [931.9, 102.6495, -659.9],
-      "color": "#e4ecff",
-      "intensity": 2.2,
-      "range": 5
+      "color": "#ffdfb8",
+      "intensity": 0.45,
+      "range": 3.5
     },
     {
       "id": "home-bed",
@@ -2880,6 +2880,30 @@
       "color": "#46d7ff",
       "intensity": 6,
       "range": 18
+    }
+  ],
+  "units": [
+    {
+      "id": "penthouse",
+      "label": "Penthouse Duplex",
+      "floor": 30,
+      "bounds": {
+        "min": [922.075, 101.15, -671.85],
+        "max": [937.925, 107.45, -654.15]
+      },
+      "arrival": [933.4, 101.17, -656.4],
+      "spawn": [929.6, 101.17, -661.5],
+      "anchors": {
+        "door": [928.6, 101.17, -671],
+        "kitchen": [924, 101.17, -669.8],
+        "desk": [923.6197, 101.17, -665.7],
+        "seat": [927.6, 101.17, -659.6],
+        "window": [930, 101.17, -655.5],
+        "stairs": [936.2, 101.17, -661.6],
+        "bed": [927, 104.47, -668.2],
+        "arcade": [933, 104.47, -669.2],
+        "wardrobe": [924.2, 104.47, -667.4]
+      }
     }
   ],
   "entities": [

@@ -11,7 +11,7 @@
   "artProfile": "manhattan-dusk",
   "world": {
     "id": "new-york",
-    "viewDistance": 2200,
+    "viewDistance": 1400,
     "clear": [
       [
         [-428, 55],
@@ -1441,8 +1441,8 @@
     {
       "id": "lamp-tube",
       "center": [-362.102, 104.4395, 118.2001],
-      "halfExtents": [0.097, 0.5389, 0.5389],
-      "material": "lamp-tube"
+      "halfExtents": [0.0657, 0.06, 0.06],
+      "material": "floor-lamp-glow"
     },
     {
       "id": "sign-koi-home",
@@ -1464,13 +1464,13 @@
     },
     {
       "id": "res-corr-neon-20",
-      "center": [-363.2, 72.785, 103.02],
+      "center": [-363.2, 72.765, 103.02],
       "halfExtents": [14.9, 0.015, 0.02],
       "material": "neon-amber"
     },
     {
       "id": "res-cove-unit-20a",
-      "center": [-375.8875, 72.785, 123.79],
+      "center": [-375.8875, 72.765, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1482,7 +1482,7 @@
     },
     {
       "id": "res-cove-unit-20b",
-      "center": [-367.9625, 72.785, 123.79],
+      "center": [-367.9625, 72.765, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1494,7 +1494,7 @@
     },
     {
       "id": "res-cove-unit-20c",
-      "center": [-360.0375, 72.785, 123.79],
+      "center": [-360.0375, 72.765, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1506,7 +1506,7 @@
     },
     {
       "id": "res-cove-unit-20d",
-      "center": [-352.1125, 72.785, 123.79],
+      "center": [-352.1125, 72.765, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1524,13 +1524,13 @@
     },
     {
       "id": "res-corr-neon-21",
-      "center": [-363.2, 76.085, 103.02],
+      "center": [-363.2, 76.065, 103.02],
       "halfExtents": [14.9, 0.015, 0.02],
       "material": "neon-amber"
     },
     {
       "id": "res-cove-unit-21a",
-      "center": [-375.8875, 76.085, 123.79],
+      "center": [-375.8875, 76.065, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1542,7 +1542,7 @@
     },
     {
       "id": "res-cove-unit-21b",
-      "center": [-367.9625, 76.085, 123.79],
+      "center": [-367.9625, 76.065, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1554,7 +1554,7 @@
     },
     {
       "id": "res-cove-unit-21c",
-      "center": [-360.0375, 76.085, 123.79],
+      "center": [-360.0375, 76.065, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -1566,7 +1566,7 @@
     },
     {
       "id": "res-cove-unit-21d",
-      "center": [-352.1125, 76.085, 123.79],
+      "center": [-352.1125, 76.065, 123.79],
       "halfExtents": [3.7825, 0.015, 0.02],
       "material": "neon-amber"
     },
@@ -3528,8 +3528,8 @@
           [-348.15, 106],
           [-379.85, 106]
         ],
-        "y": 72.82,
-        "material": "dark-metal",
+        "y": 72.8,
+        "material": "stair-concrete",
         "light": {
           "color": "#cfe0ff",
           "intensity": 0.7
@@ -3543,11 +3543,11 @@
           [-372.005, 123.85],
           [-379.77, 123.85]
         ],
-        "y": 72.82,
-        "material": "dark-metal",
+        "y": 72.8,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3558,11 +3558,11 @@
           [-364.08, 123.85],
           [-371.845, 123.85]
         ],
-        "y": 72.82,
-        "material": "dark-metal",
+        "y": 72.8,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3573,11 +3573,11 @@
           [-356.155, 123.85],
           [-363.92, 123.85]
         ],
-        "y": 72.82,
-        "material": "dark-metal",
+        "y": 72.8,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3588,11 +3588,11 @@
           [-348.23, 123.85],
           [-355.995, 123.85]
         ],
-        "y": 72.82,
-        "material": "dark-metal",
+        "y": 72.8,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3603,8 +3603,8 @@
           [-348.15, 106],
           [-379.85, 106]
         ],
-        "y": 76.12,
-        "material": "dark-metal",
+        "y": 76.1,
+        "material": "stair-concrete",
         "light": {
           "color": "#cfe0ff",
           "intensity": 0.7
@@ -3618,11 +3618,11 @@
           [-372.005, 123.85],
           [-379.77, 123.85]
         ],
-        "y": 76.12,
-        "material": "dark-metal",
+        "y": 76.1,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3633,11 +3633,11 @@
           [-364.08, 123.85],
           [-371.845, 123.85]
         ],
-        "y": 76.12,
-        "material": "dark-metal",
+        "y": 76.1,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3648,11 +3648,11 @@
           [-356.155, 123.85],
           [-363.92, 123.85]
         ],
-        "y": 76.12,
-        "material": "dark-metal",
+        "y": 76.1,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       },
       {
@@ -3663,11 +3663,11 @@
           [-348.23, 123.85],
           [-355.995, 123.85]
         ],
-        "y": 76.12,
-        "material": "dark-metal",
+        "y": 76.1,
+        "material": "stair-concrete",
         "light": {
           "color": "#ffd9b8",
-          "intensity": 0.9
+          "intensity": 1.05
         }
       }
     ],
@@ -4213,7 +4213,7 @@
       "position": [-364, 108.92, 116],
       "target": [-364.4, 102.82, 119.5],
       "color": "#ffd9b8",
-      "intensity": 60,
+      "intensity": 32,
       "range": 14,
       "angle": 50,
       "penumbra": 0.7,
@@ -4247,9 +4247,9 @@
       "id": "home-lamp",
       "kind": "point",
       "position": [-362.1, 104.3195, 118.1],
-      "color": "#e4ecff",
-      "intensity": 2.2,
-      "range": 5
+      "color": "#ffdfb8",
+      "intensity": 0.45,
+      "range": 3.5
     },
     {
       "id": "home-bed",
@@ -4345,6 +4345,28 @@
     }
   ],
   "units": [
+    {
+      "id": "penthouse",
+      "label": "Penthouse Duplex",
+      "floor": 30,
+      "bounds": {
+        "min": [-371.925, 102.82, 106.15],
+        "max": [-356.075, 109.12, 123.85]
+      },
+      "arrival": [-360.6, 102.84, 121.6],
+      "spawn": [-364.4, 102.84, 116.5],
+      "anchors": {
+        "door": [-365.4, 102.84, 107],
+        "kitchen": [-370, 102.84, 108.2],
+        "desk": [-370.3803, 102.84, 112.3],
+        "seat": [-366.4, 102.84, 118.4],
+        "window": [-364, 102.84, 122.5],
+        "stairs": [-357.8, 102.84, 116.4],
+        "bed": [-367, 106.14, 109.8],
+        "arcade": [-361, 106.14, 108.8],
+        "wardrobe": [-369.8, 106.14, 110.6]
+      }
+    },
     {
       "id": "unit-20a",
       "label": "Apt 20A",
@@ -4495,7 +4517,7 @@
       "id": "player",
       "components": {
         "transform": {
-          "position": [-375.8875, 69.84, 107.75],
+          "position": [-360.6, 102.84, 121.6],
           "yaw": 0
         },
         "avatar": {

@@ -1,9 +1,10 @@
-"""Resident sync, §4 presentation relay, arrival, spatial presence, and P3 embodied mind bridge (SPEC §40.7–§40.8).
+"""Resident sync, §4 presentation relay, arrival, spatial presence, P3 embodied mind,
+and P4 earshot social speech bridge (SPEC §40.7–§40.9).
 
 Connects ``CharacterHost`` (characters, ``VrmController`` / ``EventHub``, ``BodyLibrary``,
 ``WorldModelStore``, ``SignalBus``) to ``WorldSupervisor`` (running ``host-v1`` Worlds)
-without introducing any import cycle: this module sits in ``yurios/world/host/`` and calls
-downward into ``yurios/sim/`` and ``yurios/characters/``.
+and per-world ``TurnArbiter`` without introducing any import cycle: this module sits
+in ``yurios/world/host/`` and calls downward into ``yurios/sim/`` and ``yurios/characters/``.
 """
 from __future__ import annotations
 
@@ -13,7 +14,10 @@ import uuid
 from typing import Any
 
 from yurios.characters.bodylib import BodyLibrary
+from yurios.kernel.clock import Clock
 from yurios.sim import (
+    ArbiterConfig,
+    TurnArbiter,
     WorldState,
     WorldSupervisor,
     make_intent,
@@ -21,6 +25,7 @@ from yurios.sim import (
     make_resident_add,
     make_resident_driver,
     make_resident_remove,
+    make_speech,
     make_user_arrive,
     make_user_focus,
 )
@@ -28,6 +33,9 @@ from yurios.sim import (
 from .hosting import CharacterHost
 
 log = logging.getLogger("world.host.bridge")
+
+#: Horizontal earshot radius matching engine `host-yurios` (SPEC §40.9).
+EARSHOT_RADIUS_M = 8.0
 
 #: Avatar ops forwarded from `rt.hub` to the engine's `host-v1` `presentation` channel (SPEC §4, §40.7).
 _FORWARDED_AVATAR_OPS = frozenset({
@@ -64,16 +72,23 @@ class WorldBridge:
         host: CharacterHost,
         worlds: WorldSupervisor,
         bodies: BodyLibrary,
+        *,
+        clock: Clock | None = None,
+        arbiter_config: ArbiterConfig | None = None,
     ) -> None:
         self.host = host
         self.worlds = worlds
         self.bodies = bodies
+        self._clock = clock
+        self._arbiter_config = arbiter_config
         # world_id -> set of currently spawned active resident character_ids
         self._spawned: dict[str, set[str]] = {}
         # world_id -> list of dormant resident character_ids beyond max_active_residents
         self._dormant: dict[str, list[str]] = {}
         # world_id -> latest spatial presence set from engine `user` message
         self._near_by_world: dict[str, set[str]] = {}
+        self._active_views_by_world: dict[str, int] = {}
+        self._freecam_by_world: dict[str, bool] = {}
         # character_id -> (world_id, relay_task, hub_queue)
         self._relays: dict[str, tuple[str, asyncio.Task[None], asyncio.Queue[dict[str, Any]]]] = {}
         # P3 embodied-mind state (SPEC §40.8)
@@ -82,10 +97,67 @@ class WorldBridge:
         self._user_nearby: dict[str, bool] = {}
         # intent_id -> (character_id, kind, target)
         self._pending_intents: dict[str, tuple[str, str, str]] = {}
+        # P4 social speech & earshot state (SPEC §40.9)
+        self._arbiters: dict[str, TurnArbiter] = {}
+        # world_id -> {actor_id -> set of nearby resident ids within earshot}
+        self._earshot_edges: dict[str, dict[str, set[str]]] = {}
+        # world_id -> (last_user_text, addressed_actor_id)
+        self._last_user_target: dict[str, tuple[str, str]] = {}
+        self._audio_hub: Any = None
         self._unsub_msg = worlds.add_message_listener(self._on_engine_message)
         self._unsub_state = worlds.add_state_listener(self._on_world_state)
         self._pending_tasks: set[asyncio.Task[None]] = set()
         self._sync_locks: dict[str, asyncio.Lock] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def set_audio_hub(self, audio_hub: Any) -> None:
+        """Attach the `/ws/worlds/{wid}/audio` fanout hub (SPEC §40.9)."""
+        self._audio_hub = audio_hub
+
+    def arbiter_for(self, world_id: str) -> TurnArbiter:
+        """Return (or lazily create) the per-world `TurnArbiter` (SPEC §40.9)."""
+        arb = self._arbiters.get(world_id)
+        if arb is None:
+            arb = TurnArbiter(
+                world_id,
+                clock=self._clock,
+                config=self._arbiter_config,
+            )
+            self._arbiters[world_id] = arb
+        return arb
+
+    def user_in_earshot(self, world_id: str, actor_id: str) -> bool:
+        """True iff ≥1 non-freecam view is open and the user's avatar is within earshot (SPEC §40.9)."""
+        if self._active_views_by_world.get(world_id, 0) <= 0:
+            return False
+        if self._freecam_by_world.get(world_id, False):
+            return False
+        return actor_id in self._near_by_world.get(world_id, set())
+
+    def earshot_cluster_for(self, world_id: str, actor_id: str, extra: str = "") -> frozenset[str]:
+        """Connected earshot cluster containing `actor_id` (and optional `extra` peer)."""
+        edges = self._earshot_edges.get(world_id, {})
+        clusters = TurnArbiter.compute_clusters(edges)
+        members = set(clusters.get(actor_id, {actor_id}))
+        if extra:
+            members.add(extra)
+            members.update(clusters.get(extra, ()))
+        return frozenset(members)
+
+    def on_user_spoke(self, world_id: str, target_actor_id: str, text: str) -> None:
+        """Notify engine earshot and TurnArbiter when the human user speaks to a resident (SPEC §40.9)."""
+        clean = (text or "").strip()
+        if not clean:
+            return
+        self._last_user_target[world_id] = (clean, target_actor_id)
+        cluster = self.earshot_cluster_for(world_id, target_actor_id)
+        self.arbiter_for(world_id).note_user_speech(cluster)
+        self._schedule(
+            self.worlds.send_to_world(
+                world_id,
+                make_speech("user", active=True, text=clean, target=target_actor_id),
+            )
+        )
 
     def active_and_dormant(self, world_id: str) -> tuple[list[str], list[str]]:
         """Return `(active_ids, dormant_ids)` for `world_id` respecting `max_active_residents`."""
@@ -179,10 +251,86 @@ class WorldBridge:
             driver = "schedule" if mode == "schedule" else "external"
             self._schedule(self.worlds.send_to_world(world_id, make_resident_driver(character_id, driver)))
 
-        rt.attach_world_hands(_dispatch, _look_around, _on_driver)
+        def _on_spoken(entry: dict[str, Any]) -> None:
+            spoken_text = str(entry.get("text") or "").strip()
+            if not spoken_text:
+                return
+            role = str(entry.get("role") or "")
+            if role == "user":
+                sp = entry.get("speaker")
+                is_human = not isinstance(sp, dict) or bool(sp.get("is_user", True))
+                # `world_voice` already calls `on_user_spoke` directly before starting TTS.
+                if is_human and entry.get("channel") != "world_voice":
+                    self.on_user_spoke(world_id, character_id, spoken_text)
+                return
+            if role != "assistant":
+                return
+            self._schedule(
+                self.worlds.send_to_world(
+                    world_id,
+                    make_speech(character_id, active=True, text=spoken_text),
+                )
+            )
+            # Live `/ws/worlds/{wid}/audio` turns (`channel == "world_voice"`) already
+            # streamed their own TTS chunks, and so did her own voice loop (`voice`: the
+            # world page's embedded room, routed into the same spatial mixer). Synthesize
+            # spatial TTS here for peer replies, typed replies, and murmurs — strictly
+            # skipped when unattended (§40.9).
+            if entry.get("channel") not in ("world_voice", "voice") and self._audio_hub is not None:
+                rec_sp = self.host.registry.get(character_id)
+                sp_name = rec_sp.display.name if rec_sp is not None else character_id
+                self._schedule(
+                    self._audio_hub.speak_resident(
+                        world_id, character_id, sp_name, spoken_text, rt=rt
+                    )
+                )
+
+        async def _on_peer_reply(speaker: dict[str, Any], text: str) -> dict[str, Any]:
+            peer_id = str(speaker.get("id") or "")
+            cluster = self.earshot_cluster_for(world_id, character_id, extra=peer_id)
+            attended = self.user_in_earshot(world_id, character_id)
+            pressure = rt.mind.budget.pressure() if rt.mind is not None else 0.0
+            arbiter = self.arbiter_for(world_id)
+            decision = arbiter.try_acquire_floor(
+                character_id,
+                cluster,
+                incoming_text=text,
+                attended=attended,
+                char_budget_pressure=pressure,
+            )
+            if not decision.granted:
+                return {"spoken": False, "reason": decision.reason}
+            spoken_text = ""
+            spoke = False
+            try:
+                res = await rt.turns.run(
+                    text,
+                    channel="world_speech",
+                    speaker={
+                        "id": peer_id or "resident",
+                        "name": str(speaker.get("name") or peer_id or "resident"),
+                        "is_user": False,
+                    },
+                )
+                msg_entry = res.get("message") if isinstance(res, dict) else None
+                spoken_text = str(msg_entry.get("text") or "") if isinstance(msg_entry, dict) else ""
+                spoke = bool(spoken_text)
+                return {"spoken": spoke, "reply": spoken_text, "reason": "ok" if spoke else "empty"}
+            finally:
+                est_tokens = max(16, (len(text) + len(spoken_text)) // 4) if spoke else 0
+                arbiter.release_floor(
+                    character_id,
+                    spoken_text=spoken_text,
+                    estimated_tokens=est_tokens,
+                    attended=attended,
+                    spoke=spoke,
+                )
+
+        rt.attach_world_hands(_dispatch, _look_around, _on_driver, _on_spoken, _on_peer_reply)
 
     async def sync_world_residents(self, world_id: str) -> None:
         """Synchronise spawned resident bodies, relays, and embodied mind seams for one running World."""
+        self._loop = asyncio.get_running_loop()
         lock = self._sync_locks.setdefault(world_id, asyncio.Lock())
         async with lock:
             await self._sync_world_residents_locked(world_id)
@@ -206,7 +354,7 @@ class WorldBridge:
             self._user_nearby.pop(gone, None)
             rt_gone = self.host.runtime(gone)
             if rt_gone is not None:
-                rt_gone.attach_world_hands(None, None, None)
+                rt_gone.attach_world_hands(None, None, None, None, None)
             try:
                 await self.worlds.send_to_world(world_id, make_resident_remove(gone))
             except Exception:
@@ -334,6 +482,10 @@ class WorldBridge:
 
     def _clear_world_presence(self, world_id: str) -> None:
         self._near_by_world.pop(world_id, None)
+        self._active_views_by_world.pop(world_id, None)
+        self._freecam_by_world.pop(world_id, None)
+        self._earshot_edges.pop(world_id, None)
+        self._last_user_target.pop(world_id, None)
         for rec in self.host.registry.list():
             if rec.residence.world == world_id:
                 self._clear_spatial_presence(rec.id)
@@ -365,6 +517,8 @@ class WorldBridge:
             self._propagate_weather(world_id, msg.get("weather"))
             active_views = int(msg.get("active_views", 0) or 0)
             freecam = bool(msg.get("freecam", False))
+            self._active_views_by_world[world_id] = active_views
+            self._freecam_by_world[world_id] = freecam
             raw_near = msg.get("near")
             near_set = (
                 {str(a) for a in raw_near}
@@ -398,6 +552,20 @@ class WorldBridge:
                 return
             if rt.mind is not None:
                 rt.mind.world.update_perception(msg)
+            # Track earshot graph for per-world TurnArbiter cluster partitioning (§40.9).
+            world_edges = self._earshot_edges.setdefault(world_id, {})
+            near_peers: set[str] = set()
+            raw_actors = msg.get("nearby_actors")
+            if isinstance(raw_actors, list):
+                for item in raw_actors:
+                    if not isinstance(item, dict):
+                        continue
+                    other_id = str(item.get("id") or "")
+                    dist = float(item.get("distance", 0.0) or 0.0)
+                    if other_id and other_id != actor_id and dist <= EARSHOT_RADIUS_M:
+                        if self.host.registry.get(other_id) is not None:
+                            near_peers.add(other_id)
+            world_edges[actor_id] = near_peers
             loc = msg.get("location")
             if isinstance(loc, dict):
                 new_place = _place_label(loc)
@@ -411,6 +579,52 @@ class WorldBridge:
                         {"place": new_place, "location": dict(loc), "world": world_id},
                         source="world",
                     )
+            # SPEC §40.9: route engine-determined earshot speech to `heard_speech` signals.
+            raw_heard = msg.get("heard")
+            if isinstance(raw_heard, list):
+                for item in raw_heard:
+                    if not isinstance(item, dict):
+                        continue
+                    sp_id = str(item.get("speaker") or "")
+                    spoken_txt = str(item.get("text") or "").strip()
+                    if not sp_id or not spoken_txt or sp_id == actor_id:
+                        continue
+                    dist_val = item.get("distance")
+                    if sp_id == "user":
+                        last_target = self._last_user_target.get(world_id)
+                        addressed_to = last_target[1] if last_target else ""
+                        if addressed_to == actor_id:
+                            continue  # directly addressed resident already handles the user turn
+                        rt.signals.post(
+                            "heard_speech",
+                            {
+                                "speaker": {"id": "user", "name": rt.cfg.user_name, "is_user": True},
+                                "text": spoken_txt,
+                                "distance": dist_val,
+                                "overheard": True,
+                                "addressed": False,
+                                "addressed_to": addressed_to,
+                                "can_reply": False,
+                                "world": world_id,
+                            },
+                            source="world",
+                        )
+                    else:
+                        sp_rec = self.host.registry.get(sp_id)
+                        sp_name = sp_rec.display.name if sp_rec is not None else sp_id
+                        rt.signals.post(
+                            "heard_speech",
+                            {
+                                "speaker": {"id": sp_id, "name": sp_name, "is_user": False},
+                                "text": spoken_txt,
+                                "distance": dist_val,
+                                "overheard": False,
+                                "addressed": True,
+                                "can_reply": True,
+                                "world": world_id,
+                            },
+                            source="world",
+                        )
         elif msg_type == "outcome":
             actor_id = str(msg.get("actorId") or "")
             intent_id = str(msg.get("intent_id") or "")
@@ -446,6 +660,22 @@ class WorldBridge:
                             {"world": world_id, "detail": detail},
                             source="world",
                         )
+            elif kind in ("engaged", "disengaged"):
+                # The conversation hold (SPEC §40.7): the engine stopped her and turned her to
+                # face the user, or let her go again. Observational data for her mind.
+                actor_id = str(msg.get("actorId") or "")
+                rt = self.host.runtime(actor_id) if actor_id else None
+                if rt is not None:
+                    who = rt.cfg.user_name or "the user"
+                    if kind == "engaged":
+                        detail = f"{who} came up to talk to you; you stopped and turned to face them"
+                    else:
+                        detail = f"your conversation with {who} ended ({msg.get('detail') or 'they left'})"
+                    rt.signals.post(
+                        "world_event",
+                        {"event": kind, "detail": detail, "world": world_id},
+                        source="world",
+                    )
             elif kind == "displaced":
                 actor_id = str(msg.get("actorId") or "")
                 rt = self.host.runtime(actor_id) if actor_id else None
@@ -456,15 +686,26 @@ class WorldBridge:
                         source="world",
                     )
 
-    def _schedule(self, coro: Any) -> None:
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
+    def _spawn_on_loop(self, loop: asyncio.AbstractEventLoop, coro: Any) -> None:
+        if loop.is_closed():
             coro.close()
             return
         task = loop.create_task(coro)
         self._pending_tasks.add(task)
         task.add_done_callback(self._pending_tasks.discard)
+
+    def _schedule(self, coro: Any) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+            self._loop = loop
+        except RuntimeError:
+            saved = self._loop
+            if saved is None or saved.is_closed():
+                coro.close()
+                return
+            saved.call_soon_threadsafe(self._spawn_on_loop, saved, coro)
+            return
+        self._spawn_on_loop(loop, coro)
 
     async def close(self) -> None:
         """Tear down relays and listeners cleanly on host shutdown."""

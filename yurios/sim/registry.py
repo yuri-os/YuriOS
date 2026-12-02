@@ -266,11 +266,22 @@ def expand_tower_units(
     source_dir = project_dir if (project_dir / "worlds").is_dir() else (fixture_dir if (fixture_dir / "worlds").is_dir() else None)
     if node_bin and maker.is_file() and source_dir is not None and scene_id in ("house-tower", "new-york", "highrise"):
         try:
+            tower_defaults = {
+                "highrise": ("hong-kong", "kowloon-night", "34", "30"),
+                "new-york": ("new-york", "manhattan-dusk", "40", "36"),
+                "house-tower": ("new-york", "manhattan-dusk", "34", "30"),
+            }
+            world_arg, theme_arg, storeys_arg, home_arg = tower_defaults[scene_id]
             cmd = [
                 node_bin,
                 str(maker),
                 str(source_dir),
                 "--scene", scene_id,
+                "--world", world_arg,
+                "--theme", theme_arg,
+                "--storeys", storeys_arg,
+                "--home-storey", home_arg,
+                "--floors", "0" if scene_id != "house-tower" else "2",
                 "--min-units", str(min_units),
             ]
             if source_dir != project_dir:

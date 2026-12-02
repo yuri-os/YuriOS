@@ -27,6 +27,8 @@ const theme = (arg('theme', 'manhattan-dusk')!) as CityThemeId;
 const residentialFloors = Number(arg('floors', '2'));
 const unitsPerFloor = Number(arg('units-per-floor', '4'));
 const minUnits = Number(arg('min-units', '8'));
+const storeysArg = arg('storeys');
+const homeStoreyArg = arg('home-storey');
 const dryRun = process.argv.includes('--dry-run');
 
 const built = await buildTowerScene({
@@ -34,6 +36,8 @@ const built = await buildTowerScene({
   sceneId,
   worldId,
   theme,
+  ...(storeysArg !== undefined ? { storeys: Number(storeysArg) } : {}),
+  ...(homeStoreyArg !== undefined ? { homeStorey: Number(homeStoreyArg) } : {}),
   residentialFloors,
   unitsPerFloor,
   minUnits,

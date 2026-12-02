@@ -45,7 +45,10 @@ SUMMARISE_SYSTEM = (
     "long-term — things that will still matter in a month. One per line, no "
     "bullets, no preamble. Facts about them, the relationship, or the world "
     "— not that a diary was written, a picture was made, or a night was "
-    "folded. If nothing durable happened output NOTHING and nothing else.")
+    "folded. Lines marked [peer] are speech from another resident, not the "
+    "human user — always name that resident explicitly and never attribute "
+    "their statements to the user. If nothing durable happened output NOTHING "
+    "and nothing else.")
 
 #: Night bookkeeping the summariser used to store as if it were about *them*.
 #: "folded a note" is a real event; "folded the day into what I keep" is not.
@@ -199,13 +202,24 @@ class DreamConsolidator:
     async def _evolve_partner(self, report: ConsolidationReport) -> None:
         """USER.md is a living model, not a log. Compact it whenever DREAM
         runs — even a quiet night — so a frozen early-phase and a contradicting
-        pair of bullets cannot wait for the next extracted fact to move."""
+        pair of bullets cannot wait for the next extracted fact to move.
+
+        SPEC §21, §40.9: non-user peer-resident exchanges are excluded from
+        USER.md evolution — a day containing only `[peer]` exchanges never
+        counts toward `days_together` or writes into `USER.md`."""
         evolve = getattr(self.store, "evolve_partner", None)
         if not callable(evolve):
             return
-        days = sum(1 for _ in self.episodic.glob("*.md"))
-        if await evolve(days_together=days):
+        user_days = getattr(self.store, "user_journal_days", None)
+        if callable(user_days):
+            days = int(user_days())
+        else:
+            days = sum(1 for _ in self.episodic.glob("*.md"))
+        if days > 0 and await evolve(days_together=days):
             report.user_md_rewritten = True
+        elif days == 0 and getattr(self.store, "partner_evolution_pending", lambda: False)():
+            if await evolve(days_together=0):
+                report.user_md_rewritten = True
         progress = read_json(self.progress_path, {}) or {}
         progress["partner_evolved_on"] = day_of(self.clock.now())
         write_json(self.progress_path, progress)

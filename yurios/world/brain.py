@@ -419,15 +419,17 @@ class ToolBrain(BrainAdapter):
 
     # -- prompt assembly: the blocks + the situation (SPEC §19.2) ------
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
-                        lore, leave_out: tuple[str, ...] = ()) -> object:
+                        lore, leave_out: tuple[str, ...] = (),
+                        speaker: dict | None = None) -> object:
         """B2's assembly, then the present tense appended — so every prompt
         (reply, greeting, ambient self-talk) knows when and where she is. With
         the mind running, the block is the world model's live stage (presence,
         threads, expectations included); mindless, it degrades to Build #4's
         rendering of host state. The clock is the guard's injected one, never
         the wall clock."""
-        soul, prompt = await super()._assemble(session_id, text, window=window,
-                                               lore=lore, leave_out=leave_out)
+        soul, prompt = await super()._assemble(
+            session_id, text, window=window,
+            lore=lore, leave_out=leave_out, speaker=speaker)
         if self.world is not None:
             situation = self.world.situation()
         else:
@@ -442,23 +444,31 @@ class ToolBrain(BrainAdapter):
 
     # -- the ReplyBrain seam, re-streamed through the tool loop ----------------
     async def stream_reply(self, session_id: str, text: str,
-                           image: str | None = None) -> AsyncIterator[str]:
-        async for token in self._stream(session_id, text, image, again=False):
+                           image: str | None = None,
+                           speaker: dict | None = None) -> AsyncIterator[str]:
+        async for token in self._stream(
+            session_id, text, image, again=False, speaker=speaker
+        ):
             yield token
 
     async def stream_again(self, session_id: str, text: str,
-                           image: str | None = None) -> AsyncIterator[str]:
+                           image: str | None = None,
+                           speaker: dict | None = None) -> AsyncIterator[str]:
         """Another reply to the line she just answered, through the same loop
         and with the same hands (SPEC §39.2). What a hand did in the reply it
         replaces stays done — a note written is still on her desk."""
-        async for token in self._stream(session_id, text, image, again=True):
+        async for token in self._stream(
+            session_id, text, image, again=True, speaker=speaker
+        ):
             yield token
 
     async def _stream(self, session_id: str, text: str, image: str | None,
-                      *, again: bool) -> AsyncIterator[str]:
+                      *, again: bool,
+                      speaker: dict | None = None) -> AsyncIterator[str]:
         # bookkeeping mirrors BrainAdapter._stream (B2 §2.2), with the tools
         # directive between the assembly and the admission
-        soul, prompt, turn_index = await self._open(session_id, text, again=again)
+        soul, prompt, turn_index = await self._open(
+            session_id, text, again=again, speaker=speaker)
         goal_status = asm.is_goal_status_request(text)
         goal_mutation = asm.is_goal_mutation_request(text)
         directive = self.directive()
@@ -468,7 +478,9 @@ class ToolBrain(BrainAdapter):
             prompt.messages[0]["content"] += f"\n\n## TOOLS\n\n{directive}"
         # a picture you sent (§35) is marked, and your line admitted unless
         # this is a reply said again to it
-        self._admit(session_id, text, image, prompt, turn_index, soul, again=again)
+        self._admit(
+            session_id, text, image, prompt, turn_index, soul,
+            again=again, speaker=speaker)
 
         raw: list[str] = []
         outcomes: list[dict] = []
@@ -497,10 +509,11 @@ class ToolBrain(BrainAdapter):
         super().abandon(session_id)
 
     async def persist(self, session_id: str, user_text: str,
-                      reply: str) -> list[dict]:
+                      reply: str,
+                      speaker: dict | None = None) -> list[dict]:
         """B1's post-turn pipeline, but the corpus gets the model-verbatim record
         — markers and tool results included — so the training log reflects what
-        actually happened in the turn, not just what was spoken (§7.4)."""
+        actually happened in the turn, not just what was spoken (§7.4, §40.9)."""
         pending = session_id in self._pending
         raw = self._raw.pop(session_id, None)
         if raw:
@@ -508,7 +521,7 @@ class ToolBrain(BrainAdapter):
             # the record she reads back next turn says it the way she was shown.
             raw = native_to_markers(raw)
         outcomes = self._tool_outcomes.pop(session_id, [])
-        await super().persist(session_id, user_text, raw or reply)
+        await super().persist(session_id, user_text, raw or reply, speaker=speaker)
         return outcomes if pending else []
 
     # -- ambient speech (SPEC §8.3): the greeting pattern, with any cue ---------

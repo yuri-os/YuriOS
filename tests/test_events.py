@@ -122,6 +122,29 @@ async def test_a_turn_that_says_nothing_does_not_leave_her_typing(cfg):
     assert rt.hub.sticky["typing"] == {"type": "typing", "on": False}
 
 
+async def test_a_conversation_that_just_spoke_is_not_an_arrival(cfg):
+    """SPEC §9.8: a page reload inside a live thread must not be greeted — the
+    opener would say "there you are" over the sentence you were typing. The ring
+    is what is read, so a restart (which empties `greeted`) cannot resurrect the
+    arrival either."""
+    import datetime
+
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+
+    fresh = rt.brain.resolve_session(None)
+    assert rt.turns.greet_is_moot(fresh) is False      # nothing said yet
+
+    now = datetime.datetime.fromtimestamp(rt.clock.now()).isoformat(timespec="seconds")
+    rt.transcript.append({"role": "user", "text": "still here", "ts": now})
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is True
+
+    old = datetime.datetime.fromtimestamp(rt.clock.now() - 3600).isoformat(timespec="seconds")
+    rt.transcript[-1]["ts"] = old                      # an hour of silence
+    rt.greeted.clear()                                 # a fresh arrival, as after a restart
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is False
+
+
 async def test_a_turn_is_counted_on_the_process_wide_door(cfg):
     """A neighbour's camera may lend out the model THIS character's turn is
     streaming from (§7.6a — the park lends every LLM LM Studio has loaded),

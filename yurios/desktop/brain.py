@@ -41,9 +41,10 @@ log = logging.getLogger("desktop.brain")
 #: purpose: this is a glance back over her shoulder, not the raw window.
 GREETING_LOOKBACK = 6
 
-GREET_CUE = ("(({user} just opened the sanctuary and put their headset on — no "
-             "words yet; you speak first. One short spoken greeting that "
-             "surfaces something {user} told you before. "
+GREET_CUE = ("((The room is quiet: {user} is here, and has not spoken. You may speak "
+             "first if you have something to say — a thought you were having, a question, "
+             "something you want them to hear. Continue the thread you were on; this is "
+             "not an arrival, so do not greet them or reintroduce yourself. "
              f"{asm.OWN_VOICE} Lead with an expression tag.))")
 
 

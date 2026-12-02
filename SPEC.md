@@ -1562,7 +1562,14 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   fire at most once per session — a reconnect or a second socket **MUST NOT**
   speak a second greeting over the first. A new session id minted inside a
   short rejoin of the last viewer leaving (an SSE flap, a switch of rooms)
-  **MUST NOT** count as an arrival either. A greeting that will say nothing — one already spoken
+  **MUST NOT** count as an arrival either, and **MUST NOT** interrupt a live conversation: if either
+  of them spoke inside a short window (five minutes) the room is a thread, not an arrival, and a page
+  reload mid-thread gets no opener at all — the guard reads the transcript ring, so a restart does not
+  resurrect it either. Nor may she talk over a line already in the composer: text in the box is
+  someone present and composing, and a greeting is for a room that is waiting. When she does speak
+  first, the cue **SHOULD** frame it as an initiative — a thought she was having, a question,
+  something she wants said — and **MUST NOT** re-introduce her or greet an arrival that did not
+  happen. A greeting that will say nothing — one already spoken
   this session, or a flap — **MUST NOT** wait on the inference gate: it has no model call to
   make, and a page reload that queues it behind her own work shows the room as busy with nothing
   coming. On the **first-ever** arrival there is no memory to

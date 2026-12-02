@@ -35,6 +35,7 @@ before a new one starts; text turns simply queue behind each other.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 import re
 import sys
@@ -72,6 +73,11 @@ def _text_of(chunks: list[str]) -> str:
 #: gets a repaint, never what it shows — so `Dr.` flushing early costs one event
 #: and nothing else. That is why it is this and not the sentence cutter.
 _BOUNDARY = re.compile(r"[.!?…\n]")
+
+#: A conversation that spoke inside this window is live, and a greeting for it
+#: would be a re-introduction ("there you are") in the middle of a thread. Five
+#: minutes of silence is a room you left; twenty seconds is a page reload.
+GREET_QUIET_S = 300.0
 
 #: How much unpublished text may pile up before a draft goes out regardless.
 #: Prose that offers no boundary — a URL, a code block, a model that forgot its
@@ -222,6 +228,29 @@ class TextTurns:
         if self.rt.still_in_the_room():
             self.rt.greeted.add(session_id)
             return True
+        # A conversation that spoke a moment ago is not an arrival. Every restart
+        # empties `greeted`, so without this a page reload in the middle of a
+        # thread gets an opener — and an opener that says "there you are" while
+        # you are still in the sentence you were typing (SPEC §9.8).
+        if self._spoke_recently():
+            self.rt.greeted.add(session_id)
+            return True
+        return False
+
+    def _spoke_recently(self) -> bool:
+        """Did either of them say something inside `GREET_QUIET_S`? Read from the
+        transcript ring, which is seeded from disk at boot, so a restart does not
+        make a live conversation look like a new arrival either."""
+        for entry in reversed(self.rt.transcript):
+            if entry.get("role") not in ("user", "assistant"):
+                continue
+            if not (entry.get("text") or "").strip():
+                continue
+            try:
+                said = datetime.datetime.fromisoformat(str(entry.get("ts") or ""))
+            except (TypeError, ValueError):
+                return False
+            return (self.rt.clock.now() - said.timestamp()) < GREET_QUIET_S
         return False
 
     async def greet(self, *, channel: str,

@@ -912,10 +912,17 @@ export function initVoice({ viseme, els }) {
   if (wantsVoice()) connect();
   else {
     setStatus('live', 'text online');
-    const greetingId = newRequestId();
-    beginProcessing(greetingId, 'http');
-    sendHttp('/api/greeting', {
-      session_id: sessionId, channel: 'web', client_id: greetingId,
-    }, greetingId);
+    // She speaks first only into a room where nobody is already mid-sentence:
+    // text sitting in the box means you are present and composing, and an
+    // opener that says "there you are" over your half-typed line is worse than
+    // silence (SPEC §9.8). The host has its own guard for a conversation that
+    // spoke a moment ago — this one is for the words in your hands.
+    if (!els.text?.value.trim()) {
+      const greetingId = newRequestId();
+      beginProcessing(greetingId, 'http');
+      sendHttp('/api/greeting', {
+        session_id: sessionId, channel: 'web', client_id: greetingId,
+      }, greetingId);
+    }
   }
 }

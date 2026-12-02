@@ -52,8 +52,8 @@ async def _retire_bootstrap(state) -> None:
 GREET_CUE = ("((The room is quiet: {user} is here, and has not spoken. You may speak "
              "first if you have something to say — a thought you were having, a question, "
              "something you want them to hear. Continue the thread you were on; this is "
-             "not an arrival, so do not greet them or reintroduce yourself. "
-             f"{asm.OWN_VOICE} Lead with an expression tag.))")
+             "not an arrival, so do not greet them or reintroduce yourself. {context}"
+             f"{asm.OWN_VOICE}))")
 
 
 #: How many of the previous conversation's lines a greeting opens on. Small on

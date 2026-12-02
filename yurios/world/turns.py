@@ -74,6 +74,11 @@ def _text_of(chunks: list[str]) -> str:
 #: and nothing else. That is why it is this and not the sentence cutter.
 _BOUNDARY = re.compile(r"[.!?…\n]")
 
+#: Her own lines in a row, unanswered, past which the room does not need
+#: another one. Two bubbles into silence is already a question; a third is
+#: talking to a wall (SPEC §9.8).
+GREET_MAX_UNANSWERED = 2
+
 #: A conversation that spoke inside this window is live, and a greeting for it
 #: would be a re-introduction ("there you are") in the middle of a thread. Five
 #: minutes of silence is a room you left; twenty seconds is a page reload.
@@ -235,7 +240,33 @@ class TextTurns:
         if self._spoke_recently():
             self.rt.greeted.add(session_id)
             return True
+        # …and nobody wants a third bubble into a silence. Her own unanswered
+        # run is a question already asked; the mind is where the answer to
+        # "what do I do with that" belongs (journal, a goal, a note she keeps),
+        # not another line into the room (SPEC §9.8).
+        if self._unanswered_run()[0] >= GREET_MAX_UNANSWERED:
+            self.rt.greeted.add(session_id)
+            return True
         return False
+
+    def _unanswered_run(self) -> tuple[int, float | None]:
+        """(how many of her lines trail the last thing you said, when the oldest
+        of them was). Read from the ring, newest first: anything of hers above
+        the last user line is a bubble nobody picked up."""
+        count = 0
+        oldest: float | None = None
+        for entry in reversed(self.rt.transcript):
+            role = entry.get("role")
+            if role == "user":
+                break
+            if role != "assistant" or not (entry.get("text") or "").strip():
+                continue
+            count += 1
+            try:
+                oldest = datetime.datetime.fromisoformat(str(entry.get("ts") or "")).timestamp()
+            except (TypeError, ValueError):
+                oldest = None
+        return count, oldest
 
     def _spoke_recently(self) -> bool:
         """Did either of them say something inside `GREET_QUIET_S`? Read from the

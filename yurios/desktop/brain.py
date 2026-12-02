@@ -41,11 +41,25 @@ log = logging.getLogger("desktop.brain")
 #: purpose: this is a glance back over her shoulder, not the raw window.
 GREETING_LOOKBACK = 6
 
+#: How long her own line may sit unanswered before "speak first" may turn into
+#: a soft note of missing them rather than nothing at all.
+GREET_LONGING_S = 1800.0
+
 GREET_CUE = ("((The room is quiet: {user} is here, and has not spoken. You may speak "
              "first if you have something to say — a thought you were having, a question, "
              "something you want them to hear. Continue the thread you were on; this is "
-             "not an arrival, so do not greet them or reintroduce yourself. "
+             "not an arrival, so do not greet them or reintroduce yourself. {context}"
              f"{asm.OWN_VOICE} Lead with an expression tag.))")
+
+#: One of her own lines is the last thing said (SPEC §9.8). She may still speak
+#: — but softly, once, and without pressing; and silence is a real answer.
+GREET_UNANSWERED_FRESH = ("Your last line has not been answered yet. Do not repeat it or "
+                          "press it; if you speak at all, keep it to one short, soft line — "
+                          "and saying nothing is allowed.")
+GREET_UNANSWERED_LONGING = ("Your last line is still unanswered, and it has been a while. "
+                            "If you speak, make it one short, soft note of missing them — "
+                            "something they could come back to — not another question. "
+                            "Saying nothing and getting on with your own writing is allowed too.")
 
 
 @dataclass
@@ -638,6 +652,38 @@ class BrainAdapter:
                             "content": content})
         return out
 
+    def _greeting_context(self) -> str:
+        """What her own unanswered lines are worth saying before she speaks.
+
+        Two bubbles into silence is a question already asked, and the host does
+        not even call her for a third — but one unanswered line is an open door,
+        and whether it reads as "they will be back" or "it has been a while"
+        depends on the clock, not on her (SPEC §9.8)."""
+        log = getattr(self.state.sessions, "log", None)
+        if log is None:
+            return ""
+        try:
+            rows = log.said(GREETING_LOOKBACK)
+        except Exception:  # noqa: BLE001 — no transcript is not a failed greeting
+            return ""
+        trailing = []
+        for row in reversed(rows):
+            if row.get("role") == "user":
+                break
+            if row.get("role") == "assistant" and \
+                    ((row.get("text") or row.get("raw") or "").strip()):
+                trailing.append(row)
+        if not trailing:
+            return ""
+        if len(trailing) >= 2:          # the host would not have called her
+            return GREET_UNANSWERED_LONGING + " "
+        try:
+            waited = self.guard.clock.now() - ts_of_iso(str(trailing[0].get("ts") or ""))
+        except (AttributeError, TypeError, ValueError):
+            waited = 0.0
+        note = GREET_UNANSWERED_LONGING if waited >= GREET_LONGING_S else GREET_UNANSWERED_FRESH
+        return note + " "
+
     def _stream_unprompted(self, messages: list[dict]) -> AsyncIterator[str]:
         """The model call behind a line she says without being asked — a
         greeting here; self-talk, an announcement and a reach-out in the world
@@ -671,7 +717,8 @@ class BrainAdapter:
         if self.state.soul_loader.load().bootstrap is not None:
             await self._retire_bootstrap()
 
-        cue = GREET_CUE.format(user=self.cfg.user_name)
+        cue = GREET_CUE.format(user=self.cfg.user_name,
+                               context=self._greeting_context())
         _soul, prompt = await self._assemble(session_id, cue,
                                        window=self._last_words(), lore=[])
         # A greeting is never persisted — no corpus line, no transcript entry — so

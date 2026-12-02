@@ -145,6 +145,28 @@ async def test_a_conversation_that_just_spoke_is_not_an_arrival(cfg):
     assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is False
 
 
+async def test_two_of_her_lines_into_silence_are_not_an_invitation(cfg):
+    """SPEC §9.8: two unanswered bubbles are already a question. The room does
+    not call her for a third — her own work (journal, a goal) is the place for
+    it, and the mind already owns that."""
+    import datetime
+
+    cfg = cfg.model_copy(update={"tools_backend": "off", "mind_enabled": False})
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    old = datetime.datetime.fromtimestamp(rt.clock.now() - 3600).isoformat(timespec="seconds")
+
+    rt.transcript.extend([
+        {"role": "user", "text": "hey", "ts": old},
+        {"role": "assistant", "text": "one", "ts": old},
+        {"role": "assistant", "text": "two", "ts": old},
+    ])
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is True
+
+    rt.transcript[-1]["role"] = "user"                 # the second one answered
+    rt.greeted.clear()
+    assert rt.turns.greet_is_moot(rt.brain.resolve_session(None)) is False
+
+
 async def test_a_turn_is_counted_on_the_process_wide_door(cfg):
     """A neighbour's camera may lend out the model THIS character's turn is
     streaming from (§7.6a — the park lends every LLM LM Studio has loaded),

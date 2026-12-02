@@ -1569,7 +1569,14 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   someone present and composing, and a greeting is for a room that is waiting. When she does speak
   first, the cue **SHOULD** frame it as an initiative — a thought she was having, a question,
   something she wants said — and **MUST NOT** re-introduce her or greet an arrival that did not
-  happen. A greeting that will say nothing — one already spoken
+  happen. She also **MUST NOT** stack: two of her own lines in a row unanswered are a question
+  already asked, and the room does not call her for a third — the reply to "what do I do with that
+  silence" is her own work (her journal, a goal, a note she keeps), which the mind already owns.
+  With one line unanswered she may still speak, but the cue **MUST** tell her so and how long it
+  has been: a soft note of missing them if it has been a while, one short line if it has not, and
+  silence as a real answer either way.
+
+A greeting that will say nothing — one already spoken
   this session, or a flap — **MUST NOT** wait on the inference gate: it has no model call to
   make, and a page reload that queues it behind her own work shows the room as busy with nothing
   coming. On the **first-ever** arrival there is no memory to

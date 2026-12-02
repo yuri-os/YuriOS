@@ -413,6 +413,11 @@
    *  waits for it, as a second line typed would. */
   function setBusy(on) {
     busy = Boolean(on);
+    // No turn in flight means no draft is being written: whatever is still in
+    // the bubble is the tail of one that has already committed (its commit can
+    // land by a path that never calls addMsg — a recovery, a deduped line), and
+    // leaving it there reads as her answer arriving twice.
+    if (!busy) dropDraft();
     settleControls();
   }
 
@@ -1273,8 +1278,12 @@
   let recoveryPending = false;
 
   function receiveMessage(message) {
-    // her line landing is the end of the waiting, whichever room sent it
-    if (message.role === 'assistant') dropTyping();
+    // her line landing is the end of the waiting, whichever room sent it.
+    // The draft goes with it here rather than only in `addMsg`, because a line
+    // that arrives twice (SSE and the response body) is deduped there — and a
+    // dim copy of her reply staying under the real one is exactly what a
+    // left-standing draft looks like.
+    if (message.role === 'assistant') { dropTyping(); dropDraft(); }
     // A locally submitted line is already visible. Confirm it immediately,
     // even while old history is still loading, instead of hiding its receipt
     // behind the backfill queue for up to five seconds.

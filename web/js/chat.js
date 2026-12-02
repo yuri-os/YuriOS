@@ -208,7 +208,7 @@
       typingEl.setAttribute('role', 'status');
       // `herName()` is markup, not text — a `data-char-name` span the `hello`
       // renames afterwards. Escaped into `innerHTML` it printed the tag itself.
-      messages.insertBefore(typingEl, draftAnchor());
+      messages.insertBefore(typingEl, draftAnchor() || firstQueued());
     }
     paintTyping();
   }
@@ -1239,19 +1239,27 @@
         const at = el.dataset?.ts;
         if (!at) continue;
         if (at <= ts) {
-          // after it, and after any still-sending line of yours that follows
-          // it: that one was said later still, it just has no stamp yet
-          let next = el.nextElementSibling;
-          while (next && next.classList.contains('pending') && !next.dataset.ts)
-            next = next.nextElementSibling;
-          messages.insertBefore(div, next);   // null appends; a draft stays below
+          // Right after it — and so *above* any line of yours still sending or
+          // queued below it. That line has no stamp yet because the host has
+          // not taken it: the host stamps a line when its turn takes the lock,
+          // so whatever is committed while yours waits was said before it, in
+          // this room or another (§2.6). Stepping past it drew her reply to
+          // another tab under the line you had not yet been able to say.
+          messages.insertBefore(div, el.nextElementSibling);   // null appends
           return;
         }
         first = el;
       }
       if (first) { messages.insertBefore(div, first); return; }
     }
-    messages.insertBefore(div, typingEl || draftAnchor());
+    messages.insertBefore(div, typingEl || draftAnchor() || firstQueued());
+  }
+
+  /** The first line of yours still waiting in the composer's queue (§2.6), or
+   *  null. It has not been said yet, so her lines, her draft and her typing
+   *  dots all go above it until it leaves the queue. */
+  function firstQueued() {
+    return messages?.querySelector(':scope > .msg.queued') || null;
   }
 
   // the bottom of the column: above her draft while one is arriving, since the
@@ -1310,7 +1318,7 @@
       ts: new Date().toISOString(),
     };
     const div = document.createElement('div');
-    div.className = 'msg you pending';
+    div.className = receipt === 'queued' ? 'msg you pending queued' : 'msg you pending';
     div.dataset.clientId = clientId;
     div.dataset.said = text || '';
     if (imageUrl) div.dataset.image = imageUrl;
@@ -1368,6 +1376,7 @@
   function markSending(clientId) {
     const div = pending.get(clientId);
     if (!div) return;
+    div.classList.remove('queued');
     const receipt = div.querySelector('.receipt');
     if (receipt) receipt.textContent = 'sending…';
     clearTimeout(pendingExpiry.get(clientId));
@@ -1386,7 +1395,7 @@
     }
     const div = pending.get(clientId);
     if (!div) return;
-    div.classList.remove('pending');
+    div.classList.remove('pending', 'queued');
     const receipt = div.querySelector('.receipt');
     if (receipt) receipt.textContent = 'stopped';
   }
@@ -1397,7 +1406,7 @@
     if (!draftEl) {
       draftEl = document.createElement('div');
       draftEl.className = 'msg her draft';
-      messages.appendChild(draftEl);
+      messages.insertBefore(draftEl, firstQueued());   // null appends
       settleControls();
       paintDraft();                   // her name at once, so the bubble is never blank
     }
@@ -1770,17 +1779,19 @@
             `${charName} / ${document.documentElement.dataset.room || 'Sanctuary'}`;
         }
       } else if (m.type === 'message') {
-        // Her committed line is the end of the turn for the reader, even though
-        // the request behind it is still writing her memory (§10.5): release
-        // the composer here so her reply does not arrive under a button that
-        // still says "working". `reply_to` names the request it answers, so a
-        // reply to Telegram or to another tab does not unlock this one.
-        if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to);
         // She filed this one as unheard because she could not know anyone was
         // here — but this page *is* here, and rendering it is being seen. Clear
         // it now, or a line you watched arrive keeps a badge on the switchboard.
         if (m.unheard) markInboxRead();
         receiveMessage(m);
+        // Her committed line is the end of the turn for the reader, even though
+        // the request behind it is still writing her memory (§10.5): release
+        // the composer here so her reply does not arrive under a button that
+        // still says "working". `reply_to` names the request it answers, so a
+        // reply to Telegram or to another tab does not unlock this one. After
+        // the line is drawn, not before: the release sends the next queued line,
+        // and the reply has to be in the column above it first.
+        if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to);
       } else if (m.type === 'rating') receiveRating(m);
       else if (m.type === 'swipe') receiveSwipe(m);
       else if (m.type === 'unanswered') receiveUnanswered(m);

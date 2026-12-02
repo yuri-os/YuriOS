@@ -105,3 +105,73 @@ it('a queued line reads sending once it leaves the queue', async () => {
              client_id: 'q1', ts: '2026-11-25T20:00:00' });
   expect(document.querySelectorAll('#messages .msg')).toHaveLength(1);   // adopted, not doubled
 });
+
+/* A queued line has not been said yet (SPEC §2.6): her reply to the line
+ * before it, and the draft of that reply, belong above it in the column —
+ * and the queue may only drain once that reply is drawn. */
+it('her reply lands above a line still waiting in the queue', async () => {
+  const es = await room();
+  const texts = () => [...document.querySelectorAll('#messages .msg')]
+    .map((el) => el.textContent);
+  const at = (needle) => {
+    const i = texts().findIndex((t) => t.includes(needle));
+    expect(i, `"${needle}" is drawn`).toBeGreaterThanOrEqual(0);
+    return i;
+  };
+  let atRelease = null;
+  window.WorldVoice = { replyArrived: () => { atRelease = texts(); } };
+
+  line(es, { type: 'message', id: 'u1', role: 'user', text: 'second line',
+             ts: '2026-11-25T20:00:00' });
+  await vi.waitFor(() => at('second line'));          // past the backfill
+  window.WorldChat.addPendingUser('third, queued', 'q1', undefined, 'queued');
+
+  line(es, { type: 'typing', on: true });
+  expect(document.querySelector('.msg.typing')).toBeTruthy();
+  expect([...document.querySelectorAll('#messages .msg')]
+    .indexOf(document.querySelector('.msg.typing'))).toBeLessThan(at('third, queued'));
+
+  const draftAt = () => [...document.querySelectorAll('#messages .msg')]
+    .indexOf(document.querySelector('.msg.draft'));
+  line(es, { type: 'draft', text: 'You said' });
+  expect(draftAt()).toBeGreaterThanOrEqual(0);
+  expect(draftAt()).toBeLessThan(at('third, queued'));
+
+  line(es, { type: 'message', id: 'a1', role: 'assistant', text: 'You said second.',
+             ts: '2026-11-25T20:00:05', reply_to: 'r1' });
+  expect(at('second line')).toBeLessThan(at('You said second.'));
+  expect(at('You said second.')).toBeLessThan(at('third, queued'));
+  // the release came after her line was in the column, not before
+  expect(atRelease.some((t) => t.includes('You said second.'))).toBe(true);
+
+  // once it leaves the queue it is said: her next words go under it
+  window.WorldChat.markSending('q1');
+  line(es, { type: 'draft', text: 'And third' });
+  expect(at('third, queued')).toBeLessThan(draftAt());
+});
+
+/* A line of yours still sending has no stamp because the host has not taken
+ * it yet — another room's turn holds the lock. Her reply to that turn was said
+ * before yours, so it goes above your line, not under it (SPEC §2.6). */
+it('her reply to another room lands above your line still waiting for the host', async () => {
+  const es = await room();
+  const texts = () => [...document.querySelectorAll('#messages .msg')]
+    .map((el) => el.textContent);
+  const at = (needle) => texts().findIndex((t) => t.includes(needle));
+
+  line(es, { type: 'message', id: 'u1', role: 'user', text: 'from tab A',
+             ts: '2026-11-25T20:00:00' });
+  await vi.waitFor(() => expect(at('from tab A')).toBeGreaterThanOrEqual(0));
+  window.WorldChat.addPendingUser('from tab B', 'b1');          // sending…
+
+  line(es, { type: 'message', id: 'a1', role: 'assistant', text: 'Reply to A.',
+             ts: '2026-11-25T20:00:03' });
+  expect(at('from tab A')).toBeLessThan(at('Reply to A.'));
+  expect(at('Reply to A.')).toBeLessThan(at('from tab B'));
+
+  // …and once the host takes it, it is confirmed where it stands
+  line(es, { type: 'message', id: 'u2', role: 'user', text: 'from tab B',
+             client_id: 'b1', ts: '2026-11-25T20:00:11' });
+  expect(at('Reply to A.')).toBeLessThan(at('from tab B'));
+  expect(document.querySelectorAll('#messages .msg')).toHaveLength(3);
+});

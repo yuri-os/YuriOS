@@ -720,7 +720,11 @@ re-clamps it.
 The column **MUST** stand in the order its committed lines were said (their `ts`), not the
 order they reached the page: the opening backfill, the live stream and a reconnect's catch-up
 race, and a line you sent is confirmed before the history above it may have loaded. A backfill
-that arrives after the page stopped waiting for it is laid down in its place, not dropped.
+that arrives after the page stopped waiting for it is laid down in its place, not dropped. A line
+of yours the host has not yet taken — still sending behind another room's turn, or waiting in the
+composer's queue — has no `ts` yet, and the host stamps it only when its turn takes the lock, so
+anything committed meanwhile was said before it: her lines, her draft and her typing indicator go
+**above** it, never under it.
 
 **Waiting is hers to show.** Between your line and her first word sits a turn — the prompt's
 prefill, her reasoning pass, her hands — and on a local model that is where a minute goes. The

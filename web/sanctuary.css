@@ -194,6 +194,25 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
   height:var(--bar-h); flex:none; display:flex; align-items:center; gap:11px;
   padding:0 16px; border-bottom:1px solid var(--rule); background:var(--void);
 }
+/* The conversation's edge, draggable (SPEC §2.6, shared/chat-resize.js). The
+   grip sits just inside the column's left border; the scene re-fits off the
+   width it changes, because the stage observes its own container. It is a
+   `separator` to a screen reader, so it takes focus and arrow keys. */
+#chat-col > .chat-resize{
+  position:absolute; top:0; bottom:0; left:-4px; width:9px; z-index:11;
+  cursor:col-resize; touch-action:none;
+}
+#chat-col > .chat-resize::after{
+  content:""; position:absolute; top:50%; left:4px; width:1px; height:46px;
+  transform:translateY(-50%); background:var(--rule); transition:background .12s;
+}
+#chat-col > .chat-resize:hover::after,
+#chat-col > .chat-resize:focus-visible::after,
+#chat-col > .chat-resize.dragging::after{
+  background:var(--acid); box-shadow:0 0 8px var(--acid);
+}
+#chat-col > .chat-resize:focus-visible{ outline:none; }
+@media (max-width:720px){ #chat-col > .chat-resize{ display:none; } }
 .chat-copy{ display:grid; gap:2px; min-width:0; }
 .chat-copy b{
   font-size:14px; font-weight:520; overflow:hidden;

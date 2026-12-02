@@ -1265,6 +1265,14 @@
     if (draftFrame === null) draftFrame = raf(unfold);
   }
 
+  // The column's width is draggable on the room pages (shared/chat-resize.js):
+  // one custom property, `--chat-w`, which the scene, the top bar and the
+  // caption already hang off. The text room centres its transcript and has no
+  // edge to drag, so the installer finds no column and does nothing.
+  import('/shared/chat-resize.js')
+    .then((mod) => mod.installChatResize?.())
+    .catch(() => { /* a room without the module just keeps the house width */ });
+
   let es = null;
 
   // The backfill lands asynchronously, and the stream is already live by then:

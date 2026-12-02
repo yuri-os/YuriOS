@@ -64,17 +64,16 @@ def _text_of(chunks: list[str]) -> str:
     which is the paragraph break it meant and the only one markdown renders
     anyway. Single breaks are untouched — three lines are still three bubbles.
 
-     One break is *added*, deliberately. A stage direction that opens a line and
-     is followed by speech on the same line — `*She nods.* Less frequent.` — is
-     hard to read as two things: the action vanishes into the sentence it was
-     meant to frame, and the room renders one italic clause running straight into
-     her words. So it goes on its own line (`_ACTION_THEN_SPEECH`), which is what
-     the shape means. Her verbatim text is untouched: this is the *shown* text,
-     and the corpus keeps what the model actually wrote (§10.5)."""
+    One break is *added*, deliberately. A stage direction that opens a line and
+    is followed by speech on the same line — `*She nods.* Less frequent.` — is
+    hard to read as two things: the action vanishes into the sentence it was
+    meant to frame, and the room renders one italic clause running straight into
+    her words. So it goes on its own line (`_ACTION_THEN_SPEECH`), which is what
+    the shape means. Her verbatim text is untouched: this is the *shown* text,
+    and the corpus keeps what the model actually wrote (§10.5)."""
     text = re.sub(r"[ \t]{2,}", " ", "".join(chunks))
     text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
-    text = _ACTION_THEN_SPEECH.sub(
-        lambda m: m.group(1).rstrip() + "\n" + m.group(2), text)
+    text = _ACTION_THEN_SPEECH.sub(_break_after_action, text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
@@ -83,8 +82,24 @@ def _text_of(chunks: list[str]) -> str:
 #: them), group 2 the speech; the shown text puts one newline between them. A
 #: line that is *only* an action does not match — there is no speech to move —
 #: and nothing mid-sentence does: this is anchored at the start of a line,
-#: because a leading action is the one that frames a reply.
-_ACTION_THEN_SPEECH = re.compile(r"^((?:\*[^*\n]+\*[ \t]*)+)(\S.*)$", re.M)
+#: because a leading action is the one that frames a reply. The asterisks hug
+#: their words, as markdown's emphasis does, so a list bullet (`* item with
+#: *emphasis*`) is never mistaken for one.
+_ACTION_THEN_SPEECH = re.compile(
+    r"^((?:\*(?=\S)[^*\n]+(?<=\S)\*[ \t]*)+)(\S.*)$", re.M)
+
+#: What makes a leading `*…*` narration rather than an emphasised word: more
+#: than one word (`*leans in*`), or a clause that ends (`*Sighs.*`). A lone word
+#: — `*Really* nice` — is emphasis on the sentence it opens, and splitting it off
+#: would strand it on a line of its own.
+_NARRATION = re.compile(r"\s|[.!?…,;:—]$")
+
+
+def _break_after_action(m: re.Match[str]) -> str:
+    actions = m.group(1).rstrip()
+    if not any(_NARRATION.search(a) for a in re.findall(r"\*([^*\n]+)\*", actions)):
+        return m.group(0)
+    return actions + "\n" + m.group(2)
 
 #: Sentence enders and the line break. Cadence only — this decides when the room
 #: gets a repaint, never what it shows — so `Dr.` flushing early costs one event

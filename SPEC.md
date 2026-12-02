@@ -1705,8 +1705,11 @@ a frontend:
   **MUST** collapse a run of blank lines to one: the break she wrote survives, the hole does not; and one
   break is *added* — a line that opens with one or more `*stage directions*` and then carries on
   with speech **MUST** be shown with the speech on its own line, because the action frames the
-  words and rendered inline it reads as one italic clause running into them (the verbatim text is
-  untouched: this is the shown text))
+  words and rendered inline it reads as one italic clause running into them. A stage direction here
+  is narration: its asterisks hug its words, as markdown emphasis does (so a `* ` list bullet is
+  never one), and it is more than one word or ends a clause — a lone `*Really*` opening a sentence
+  is emphasis on that sentence and **MUST NOT** be split from it (the verbatim text is untouched:
+  this is the shown text))
   → verbatim persist → `message` commit
   + `turn_committed` signal. The runner **MUST** announce the wait as hers (§2.6): `typing {on:
   true}` on the bus when the stream starts, and `{on: false}` either at her first `draft` — the

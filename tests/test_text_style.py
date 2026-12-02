@@ -26,7 +26,8 @@ def test_a_leading_stage_direction_gets_its_own_line():
     text breaks after it. Her verbatim text keeps what she wrote."""
     assert _text_of(["*She nods, already filing it away.* Less frequent, then."]) == (
         "*She nods, already filing it away.*\nLess frequent, then.")
-    assert _text_of(["*A* *B* two actions, then speech"]) == "*A* *B*\ntwo actions, then speech"
+    assert _text_of(["*laughs* *leans in* okay, then"]) == "*laughs* *leans in*\nokay, then"
+    assert _text_of(["*Sighs.* Fine."]) == "*Sighs.*\nFine."
 
 
 def test_the_break_does_not_touch_an_action_that_stands_alone():
@@ -35,6 +36,19 @@ def test_the_break_does_not_touch_an_action_that_stands_alone():
     assert _text_of(["*She nods.*"]) == "*She nods.*"
     assert _text_of(["she said *quietly* that it was fine"]) == (
         "she said *quietly* that it was fine")
+
+
+def test_the_break_does_not_touch_markdown_that_only_looks_like_an_action():
+    """Her lines render as markdown (§2.6), so the break must not cut through
+    it: a list bullet is `* ` — an asterisk that hugs nothing — and a lone word
+    in asterisks opening a sentence is emphasis on that sentence, not a beat."""
+    for line in ["* item with *emphasis* inside",
+                 "*Really* nice of you",
+                 "*a* and *b* both mid-line",
+                 "**Bold** opener"]:
+        assert _text_of([line]) == line
+    assert _text_of(["- one\n* two with *stress* here\n*Nods slowly.* Three."]) == (
+        "- one\n* two with *stress* here\n*Nods slowly.*\nThree.")
 
 
 def make_brain(cfg, vault, chat, clock, controller):

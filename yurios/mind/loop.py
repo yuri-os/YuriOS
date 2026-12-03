@@ -163,6 +163,12 @@ class MindLoop:
         # semantic facts told her *what* is true of you, and nothing told her
         # when any of it happened.
         self.store = state.store
+        # What she has already been over lately (SPEC §15.5) — a two-day window
+        # of lines, similarity, and heat that cools. The murmur consult it
+        # before saying the same thing again.
+        from .topics import TopicHeat
+        self.topics = TopicHeat(clock, getattr(state.store, "embedder", None),
+                                self.vault.vault / "state" / "topics.jsonl")
         self.dream = DreamConsolidator(self.vault, state.store, clock,
                                        utility=self._utility
                                        if state.utility else None)

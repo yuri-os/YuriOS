@@ -2321,7 +2321,14 @@ surface between turns.
   notes. The guidance stays in her register instead ("only something you have actually just
   noticed; if nothing has caught you since the last time, say nothing"), and any stricter
   de-duplication would have to happen where the line is *made*: the murmur streams, so buffering it
-  to compare would trade a barge-in for a filter. The **body reflexes** (gaze drift, expression
+  to compare would trade a barge-in for a filter. What she is about to murmur **SHOULD** be checked against what she
+  has already been over lately: the lines of the last two days, a similarity test, and a heat that decays
+  with a day's half-life — not a ban, and not a topic model, so a subject said twice tonight is warm
+  and the same subject tomorrow is cold again. A warm subject means she says nothing, which is what
+  someone who notices they are repeating themselves does. The heat **MUST** be fed by what was actually
+  said (text and time; embedding only when something asks), and one line posted twice — a regenerate, the
+  tagged and stripped halves of one post — **MUST** count once, or merely storing a line would make its
+  subject look twice as warm. The **body reflexes** (gaze drift, expression
   pulse, posture, rain-gazing at the scene's canonical window target) survive as REGULATE-owned
   reflexes: no model, no journal, seeded RNG, silent while engaged, while the room is empty, and
   in DORMANT/DREAM.

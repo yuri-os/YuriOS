@@ -599,6 +599,11 @@ class Runtime:
             # socket posts it — so it can be rated from the moment it lands
             # (SPEC §37.1). A text reply is the other order: `turn_filed`.
             entry["rateable"] = True
+        if self.mind is not None and role in ("user", "assistant"):
+            # What she has been over lately (SPEC §15.5). Text and timestamp
+            # only — embedding happens when something asks, so a turn pays
+            # nothing for it.
+            self.mind.topics.note(text, role=role, origin=origin or "")
         self.transcript.append(entry)
         del self.transcript[:-RING_SIZE]
         # …and the same entry to disk, so the column survives the next restart

@@ -452,6 +452,19 @@ def _complete_timer_promises(loop, timer: dict) -> None:
 async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     """The Ukagaka murmur, now decided rather than diced — ambient, never
     persisted, dropped if she can't be heard (SPEC §15.5)."""
+    # Has she been over this already? (SPEC §15.5.) The heat is decayed, so a
+    # subject said twice in the last six hours is warm and the same subject
+    # tomorrow is cold. A warm one is not *banned* — she simply says nothing,
+    # which is what someone who notices they are repeating themselves does.
+    try:
+        _line, hot = await loop.topics.hottest(window_s=6 * 3600)
+    except Exception:                        # noqa: BLE001 — heat is optional
+        hot = 0.0
+    if hot >= 1.5:
+        return ({"what": "speak",
+                 "result": "let the murmur go — she has been over this already"},
+                {"topics": {"hot": round(hot, 2)}}, [])
+
     # Never the same kind twice running: a murmur about the work she is doing
     # and then one about the room reads as someone thinking; four about the same
     # sill reads as a loop.

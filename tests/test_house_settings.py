@@ -3,8 +3,7 @@
 The `.env` table is tests/test_envfile.py's. These are the things House settings
 does that are not lines in that file: restarting the server it was saved for,
 editing the files `.env` only names (her third-party MCP servers, the house
-scene overlay), and moving a character's night jobs and scene library in and
-out as files.
+scene overlay), and managing a character's night jobs, scene library and skills.
 """
 from __future__ import annotations
 
@@ -23,7 +22,9 @@ from fastapi.testclient import TestClient
 from fastapi import HTTPException
 
 from yurios import daemon
+from yurios.app import vaultgit
 from yurios.characters import CharacterRegistry
+from yurios.mind.workspace import SkillStore
 from yurios.world.config import Config
 from yurios.world.host import create_host_app
 from yurios.world.host import house as house_routes
@@ -248,6 +249,56 @@ def test_an_imported_job_is_filed_under_the_name_it_declares():
     bare = "---\ntitle: t\n---\n\nbody\n"
     assert module_routes.declared_name(bare, "from-file") == "from-file"
     assert module_routes.with_name(bare, "x").startswith("---\nname: x\ntitle: t\n---\n")
+
+
+# --- skills --------------------------------------------------------------------------
+
+def test_parked_character_skills_share_the_runtime_store_and_vault_history(board, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(board.root / "state"))
+    vault = Path(board.registry.require("yuri").paths.vault)
+    store = SkillStore(vault / "skills")
+    vaultgit.ensure_repo(vault)
+    endpoint = "/api/characters/yuri/skills"
+    path = f"{endpoint}/tea-timer"
+    text = "---\nname: tea-timer\ndescription: When making tea\nmetadata: keep me\n---\n\nTime a steep.\n"
+
+    assert board.client.put(path, json={"text": text, "create": True}).status_code == 200
+    assert "tea-timer" in store.catalog()
+    assert board.client.put(path, json={"text": text, "create": True}).status_code == 409
+    assert board.client.get(path).json()["text"] == text
+    assert board.client.get("/api/characters/mia/skills").json() == {"skills": []}
+
+    store.write("tea-timer/steep-times.md", "For black tea, start with three minutes.\n")
+    changed = text.replace("metadata:", "enabled: false\nmetadata:")
+    assert board.client.put(path, json={"text": changed}).status_code == 200
+    assert board.client.get(path).json()["text"] == changed
+    skill, = board.client.get(endpoint).json()["skills"]
+    assert skill["enabled"] is False
+    assert skill["files"] == ["steep-times.md"]
+    assert store.catalog() == ""
+
+    assert board.client.delete(path).json()["deleted"] is True
+    assert not (store.root / "tea-timer").exists()
+    assert board.client.put(path, json={"text": text}).status_code == 404
+    assert [row["subject"] for row in vaultgit.log_records(vault, limit=3)] == [
+        "skills: removed tea-timer", "skills: edited tea-timer", "skills: added tea-timer"]
+
+
+def test_skill_editor_can_repair_a_file_and_cannot_delete_a_linked_folder(board):
+    store = SkillStore(Path(board.registry.require("yuri").paths.vault) / "skills")
+    store.write("older Skill/SKILL.md", "Legacy prose.\n")
+    endpoint = "/api/characters/yuri/skills"
+    path = f"{endpoint}/older%20Skill"
+    assert board.client.get(path).json()["text"] == "Legacy prose.\n"
+    bad = "---\ndescription: broken: YAML\n---\n\nInstructions.\n"
+    assert board.client.put(path, json={"text": bad}).status_code == 422
+    assert store.read("older Skill/SKILL.md") == "Legacy prose.\n"
+    fixed = "---\ndescription: When needed\n---\n\nInstructions.\n"
+    assert board.client.put(path, json={"text": fixed}).status_code == 200
+
+    (store.root / "alias").symlink_to(store.root / "older Skill", target_is_directory=True)
+    assert board.client.delete(f"{endpoint}/alias").status_code == 400
+    assert store.read("older Skill/SKILL.md") == fixed
 
 
 # --- scene libraries as modules --------------------------------------------------------

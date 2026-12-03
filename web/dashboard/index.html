@@ -69,7 +69,7 @@
       </button>
       <!-- The house's settings, not a character's: models, the bind and its
            owner token, voice, keys — the `.env` every character inherits (§11).
-           The drawer's Settings button, one scope down, edits one character's
+           The drawer's character links, one scope down, edit one character's
            record; this one edits the file underneath all of them, on a page of
            its own (/settings/, SPEC §11.2) rather than a dialog over the board. -->
       <a id="settings-open" class="button button-quiet" href="/settings/"
@@ -201,9 +201,10 @@
       <a id="drawer-mind" class="button button-quiet" href="#"><svg><use href="#i-mind"></use></svg>Debug mind</a>
       <a id="drawer-studio" class="button button-quiet" href="#"><svg><use href="#i-card"></use></svg>Edit in studio</a>
       <button id="drawer-export" class="button button-quiet" type="button"><svg><use href="#i-download"></use></svg><span>Export PNG</span></button>
-      <button id="profile-open" class="button button-quiet" type="button"><svg><use href="#i-tune"></use></svg>Settings</button>
+      <button id="profile-open" class="button button-quiet" type="button"><svg><use href="#i-tune"></use></svg>Quick profile</button>
     </div>
     <div id="export-error" class="form-error" role="alert"></div>
+    <nav id="drawer-settings" class="drawer-settings" aria-label="Character settings"></nav>
     <nav id="detail-tabs" class="detail-tabs" aria-label="Character details">
       <button type="button" role="tab" aria-selected="true" data-tab="journal">Journal</button>
       <button type="button" role="tab" aria-selected="false" data-tab="log">Log</button>

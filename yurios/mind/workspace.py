@@ -52,6 +52,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -653,13 +654,13 @@ class SkillStore(Workspace):
         rel = f"{name}/SKILL.md"
         try:
             text = self.read(rel)
+            folder = self.resolve(name)
+            files = sorted(p.name for p in folder.iterdir()
+                           if p.is_file() and p.name != "SKILL.md"
+                           and not p.name.startswith("."))
         except (OutsideTheDesk, FileNotFoundError, OSError):
             return None
         front, body = self._split(text)
-        folder = self.resolve(name)
-        files = sorted(p.name for p in folder.iterdir()
-                       if p.is_file() and p.name != "SKILL.md"
-                       and not p.name.startswith("."))
         return Skill(
             name=str(front.get("name") or name),
             description=str(front.get("description") or "").strip(),
@@ -673,16 +674,22 @@ class SkillStore(Workspace):
         return [s for s in found if s is not None]
 
     @staticmethod
-    def _split(text: str) -> tuple[dict, str]:
+    def _split(text: str, *, strict: bool = False) -> tuple[dict, str]:
         m = FRONTMATTER_RE.match(text)
         if not m:
+            if strict:
+                raise ValueError("SKILL.md needs YAML frontmatter between --- lines")
             return {}, text
         try:
             front = yaml.safe_load(m.group(1)) or {}
-        except yaml.YAMLError:
+        except yaml.YAMLError as exc:
+            if strict:
+                raise ValueError(f"Invalid YAML frontmatter: {exc}") from exc
             log.warning("a SKILL.md has unreadable frontmatter; treating it as "
                         "bodyless prose")
             return {}, text
+        if strict and not isinstance(front, dict):
+            raise ValueError("SKILL.md frontmatter must contain named fields")
         return (front if isinstance(front, dict) else {}), text[m.end():]
 
     # ---------------------------------------------------------------- catalog
@@ -698,6 +705,20 @@ class SkillStore(Workspace):
         return "\n".join(lines)
 
     # ------------------------------------------------------------------ write
+
+    def write_file(self, name: str, text: str) -> None:
+        """Save the human editor's whole file, including custom metadata."""
+        if len(text.encode("utf-8")) > self.max_file_bytes:
+            raise DeskFull(f"SKILL.md exceeds the {self.max_file_bytes}-byte limit")
+        front, _ = self._split(text, strict=True)
+        description = front.get("description")
+        if not isinstance(description, str) or not description.strip():
+            raise ValueError("A skill needs a description of when to use it")
+        if "name" in front and front["name"] != name:
+            raise ValueError(f"The skill name must match its folder, {name!r}, as a YAML string")
+        if not isinstance(front.get("enabled", True), bool):
+            raise ValueError("The enabled field must be true or false")
+        self.write(f"{name}/SKILL.md", text)
 
     def save(self, name: str, *, description: str, body: str,
              author: str = "her") -> Skill:
@@ -736,7 +757,5 @@ class SkillStore(Workspace):
             return False
         if not folder.is_dir():
             return False
-        for path in sorted(folder.rglob("*"), reverse=True):
-            path.unlink() if path.is_file() else path.rmdir()
-        folder.rmdir()
+        shutil.rmtree(folder)
         return True

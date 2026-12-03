@@ -1,7 +1,6 @@
 """The files a character carries that travel as modules (SPEC §11.4).
 
-Two of her behaviours are files rather than settings, and both are worth
-moving between characters and installations whole:
+Some of her behaviours are files rather than settings:
 
 - **Night jobs** — `vault/dreams/<name>.md`, YAML frontmatter over the prompt
   she is given at night (§21.2). The runtime's own routes (`/api/mind/dream/
@@ -12,6 +11,8 @@ moving between characters and installations whole:
 - **Selfie scene libraries** — her `selfie.yaml` (§7.6). The studio edits the
   rows; this adds the file as a unit: export it, and parse a YAML file someone
   handed you into rows the studio's PUT accepts, to replace hers or merge in.
+- **Skills** — `vault/skills/<name>/SKILL.md` (§34.3). The same store her
+  catalog and tools read, editable with or without a running character.
 
 Validation is the runner's (`validate_job_file`) and the library's
 (`selfiebook.parse_text`), never a second opinion: a file this accepts is one
@@ -36,6 +37,7 @@ from yurios.characters import CharacterRecord, selfiebook
 from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
                                    DreamRunner, load_job_files,
                                    validate_job_file)
+from yurios.mind.workspace import DeskFull, OutsideTheDesk, SKILL_NAME_RE, SkillStore
 
 from .hosting import CharacterHost
 
@@ -142,7 +144,75 @@ def _read_job_upload(data: bytes, filename: str, *, remaining_bytes: int,
     return files
 
 
+def _skill_store(record: CharacterRecord) -> SkillStore:
+    root = Path(record.paths.vault) / "skills"
+    if root.is_symlink():
+        raise HTTPException(400, "The skills directory must be inside this character's Vault")
+    return SkillStore(root)
+
+
+def _skill_path(store: SkillStore, name: str) -> Path:
+    # Existing folders can predate the slug rule, but a route always addresses
+    # one actual folder, including when a local symlink points at another skill.
+    if not name.isprintable() or name != name.strip() or name != Path(name).name or "\\" in name:
+        raise HTTPException(400, "Invalid skill folder name")
+    path = store.root / name / "SKILL.md"
+    if path.parent.is_symlink() or path.is_symlink():
+        raise HTTPException(400, "A skill folder and its SKILL.md must be regular Vault entries")
+    try:
+        return store.resolve(f"{name}/SKILL.md")
+    except OutsideTheDesk as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _list_skills(record: CharacterRecord) -> list[dict]:
+    store = _skill_store(record)
+    rows = []
+    for folder in store.names():
+        try:
+            _skill_path(store, folder)
+        except HTTPException:
+            continue
+        skill = store.get(folder)
+        if skill is not None:
+            rows.append({"folder": folder, **skill.as_dict()})
+    return rows
+
+
+def _read_skill(record: CharacterRecord, name: str) -> str:
+    store = _skill_store(record)
+    _skill_path(store, name)
+    try:
+        return store.read(f"{name}/SKILL.md")
+    except FileNotFoundError as exc:
+        raise HTTPException(404, f"No skill called {name}") from exc
+
+
+def _write_skill(record: CharacterRecord, name: str, text: str, *, create: bool) -> None:
+    if create and not SKILL_NAME_RE.fullmatch(name):
+        raise HTTPException(422, "Use 1–49 lowercase letters, digits and hyphens, starting with a letter or digit")
+    store = _skill_store(record)
+    path = _skill_path(store, name)
+    if create and path.exists():
+        raise HTTPException(409, f"A skill called {name} already exists")
+    if not create and not path.is_file():
+        raise HTTPException(404, f"No skill called {name}")
+    try:
+        store.write_file(name, text)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except DeskFull as exc:
+        raise HTTPException(413, str(exc)) from exc
+
+
+def _remove_skill(record: CharacterRecord, name: str) -> None:
+    store = _skill_store(record)
+    if not _skill_path(store, name).is_file() or not store.remove(name):
+        raise HTTPException(404, f"No skill called {name}")
+
+
 def register(app: FastAPI, host: CharacterHost, require) -> None:
+    skill_changes = asyncio.Lock()
 
     def jobs_dir(record: CharacterRecord) -> Path:
         root = Path(record.paths.vault) / DreamRunner.JOBS_DIR
@@ -295,6 +365,41 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             await commit(record, f"dreams: imported {', '.join(imported)}")
             reload(record)
         return {"imported": imported, "skipped": skipped, "refused": refused}
+
+    # --- skills (SPEC §11.4.4) ---------------------------------------------------
+
+    @app.get("/api/characters/{character_id}/skills")
+    async def character_skills(character_id: str):
+        return {"skills": await asyncio.to_thread(_list_skills, require(character_id))}
+
+    @app.get("/api/characters/{character_id}/skills/{name}")
+    async def character_skill(character_id: str, name: str):
+        text = await asyncio.to_thread(_read_skill, require(character_id), name)
+        return {"folder": name, "text": text}
+
+    @app.put("/api/characters/{character_id}/skills/{name}")
+    async def save_character_skill(character_id: str, name: str, request: Request):
+        record = require(character_id)
+        try:
+            body = await request.json()
+        except ValueError as exc:
+            raise HTTPException(422, "Send a JSON object with the SKILL.md text") from exc
+        text = body.get("text") if isinstance(body, Mapping) else None
+        if not isinstance(text, str):
+            raise HTTPException(422, "Send the whole SKILL.md file as text")
+        create = body.get("create") is True
+        async with skill_changes:
+            await asyncio.to_thread(_write_skill, record, name, text, create=create)
+            await commit(record, f"skills: {'added' if create else 'edited'} {name}")
+        return {"folder": name}
+
+    @app.delete("/api/characters/{character_id}/skills/{name}")
+    async def delete_character_skill(character_id: str, name: str):
+        record = require(character_id)
+        async with skill_changes:
+            await asyncio.to_thread(_remove_skill, record, name)
+            await commit(record, f"skills: removed {name}")
+        return {"folder": name, "deleted": True}
 
     # --- selfie scene libraries -----------------------------------------------------
 

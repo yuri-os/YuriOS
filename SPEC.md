@@ -2120,7 +2120,7 @@ what is saved but waiting for a restart.
 
 ### §11.4 — A character's own page, and the files she carries as modules
 
-Below the house pages the rail lists every character on the node. Her page has three tabs.
+Below the house pages the rail lists every character on the node. Her page has four tabs.
 
 - §11.4.1 **Settings.** Her brain overrides (§31.4, applied to a running conversation at once),
   her profile and background switches (the record the switchboard drawer edits, §29), and her own
@@ -2143,6 +2143,14 @@ Below the house pages the rail lists every character on the node. Her page has t
   into hers (a row named in both takes the incoming one) or **replace** it, take another
   character's library the same two ways, go back to the shipped one, or edit the whole file as YAML.
   The studio still edits it row by row; both write through the same PUT.
+- §11.4.4 **Skills.** List, add, edit and delete skills in her `vault/skills/` (§34.3),
+  through owner-or-loopback routes under `/api/characters/<id>/skills` that work while
+  she is stopped. The editor can load or download an individual `SKILL.md` as Markdown.
+  Saves **MUST** use the skill store's file limits and atomic writes, preserve custom
+  frontmatter and leave supporting files in place. Creating a skill **MUST NOT**
+  overwrite an existing one. Deleting a skill requires confirmation and removes its
+  folder, including supporting files. Writes and deletions **MUST** be committed as
+  a person's edit (`now=True`). The next skill catalog read uses the saved files.
 
 ### §11.5 — Checkpoints from Civitai, for her local camera
 
@@ -4308,9 +4316,10 @@ changes; a runtime does not know it has neighbours.
   **MUST** display an unrecognised state as unknown rather than inventing one.
 - §32.3 **One design system.** The board, both bodies (§6.6) and the shared `.env` panel (§11)
   carry the same chrome (§6.3): entering a character must not feel like leaving the app. The board
-  reaches the house file too, under **House settings** — one scope up from the drawer's
-  per-character Settings, a page of its own (§11.2) whose API the host serves itself, so it
-  answers with nothing running.
+  reaches the house file too, under **House settings**, a page of its own (§11.2) whose
+  API the host serves itself, so it answers with nothing running. The drawer **MUST**
+  link directly to the selected character's Settings, Night jobs, Selfie scenes and
+  Skills tabs (§11.4). Quick profile opens the drawer's runtime profile editor.
 - §32.4 **The API is same-origin JSON** (`web/dashboard/API.md`): `GET /api/characters`,
   `GET /api/connections`, `PUT|DELETE /api/connections/<name>`,
   `GET /api/connections/<name>/check` (§31.1), `POST /api/characters/import`, `GET|PATCH /api/characters/<id>/profile`,

@@ -78,6 +78,7 @@ export function pickFiles({ accept = "", multiple = false } = {}) {
   return new Promise((resolve) => {
     const input = el("input", { type: "file", accept, multiple, hidden: true });
     input.addEventListener("change", () => { resolve([...input.files]); input.remove(); });
+    input.addEventListener("cancel", () => { resolve([]); input.remove(); });
     document.body.append(input);
     input.click();
   });

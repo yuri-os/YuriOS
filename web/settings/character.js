@@ -1,7 +1,7 @@
-/* One character, from House settings (SPEC §11.4).
+/* Character profile, night jobs and selfie scenes in House settings (SPEC §11.4).
  *
  * The house page edits the file underneath every character; this edits what is
- * hers on top of it, in three tabs:
+ * hers on top of it:
  *
  * - **Settings** — her own brain (blank = inherit the house, applied to her
  *   running conversation at once), her profile and background switches (the

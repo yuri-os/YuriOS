@@ -8,6 +8,8 @@
  * themselves are /shared/settings.js, the same ones every room's gear draws.
  */
 
+import { CHARACTER_TABS } from "../shared/character-settings.js";
+
 /** The pages that are not `.env` pages: the files `.env` only names. */
 export const ADDON_PAGES = Object.freeze([
   { id: "mcp", title: "MCP servers", icon: "plug",
@@ -25,12 +27,6 @@ export const SUB_PAGES = Object.freeze([
     note: "Checkpoints for her local camera, from Civitai: the most downloaded for every "
       + "family it can load, each saying whether this build loads it. Downloads run on "
       + "the server; pick the one her camera uses when it lands." },
-]);
-
-export const CHARACTER_TABS = Object.freeze([
-  { id: "settings", title: "Settings" },
-  { id: "jobs", title: "Night jobs" },
-  { id: "scenes", title: "Selfie scenes" },
 ]);
 
 /** `#/models`, `#/models/CHAT_MODEL`, `#/mcp`, `#/character/mia/jobs` → where

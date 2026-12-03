@@ -24,15 +24,17 @@
  *
  * Below the house pages sit the files `.env` only names (addons.js) and one
  * page per character (character.js, SPEC §11.4): her overrides ride the same
- * save bar; her night jobs and scene library are files with their own buttons.
+ * save bar; her night jobs, scene library and skills have their own file editors.
  */
+import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
 import { renderMcp, renderOverlay } from "./addons.js";
 import { characterSettings, renderJobs, renderScenes } from "./character.js";
 import { renderCheckpoints } from "./checkpoints.js";
 import {
-  ADDON_PAGES, CHARACTER_TABS, SUB_PAGES, changedFromDefault, glance, indexFields, parseRoute,
+  ADDON_PAGES, SUB_PAGES, changedFromDefault, glance, indexFields, parseRoute,
   pendingRestart, shown,
 } from "./model.js";
+import { renderSkills } from "./skills.js";
 import { api, el, icon } from "./ui.js";
 import { yuricoreSection } from "./yuricore.js";
 
@@ -191,12 +193,12 @@ function overviewPanel(form) {
         el("span", { className: "sec-count", textContent: String(state.characters.length) })),
       listTable(state.characters, [
         { head: "Character", cell: (c) => el("a", { className: "row-link",
-          href: `#/character/${encodeURIComponent(c.id)}` }, el("span", { textContent: c.name })) },
+          href: characterSettingsHash(c.id) }, el("span", { textContent: c.name })) },
         { head: "State", cell: (c) => c.state, className: "mono muted" },
         { head: "Model", cell: (c) => c.model || "house", className: "mono" },
         { head: "Her files", cell: (c) => el("span", { className: "row-links" },
           ...CHARACTER_TABS.slice(1).map((t) => el("a", { className: "text-link",
-            href: `#/character/${encodeURIComponent(c.id)}/${t.id}`, textContent: t.title }))) },
+            href: characterSettingsHash(c.id, t.id), textContent: t.title }))) },
       ])));
   }
 
@@ -249,7 +251,7 @@ function drawRail() {
     railItem(`#/${page.id}`, icon(page.icon), page.title, { page: page.id })));
   nodes.railCharacters.replaceChildren(...state.characters.map((c) => {
     const dot = el("i", { className: `char-dot state-${c.state}`, title: c.state });
-    return railItem(`#/character/${encodeURIComponent(c.id)}`, dot, c.name,
+    return railItem(characterSettingsHash(c.id), dot, c.name,
       { page: "character", character: c.id });
   }));
   nodes.railCharacters.previousElementSibling.hidden = !state.characters.length;
@@ -405,11 +407,13 @@ async function renderCharacter() {
         el("a", { className: "text-link", href: `/studio/?character=${enc}`, textContent: "Studio" }))),
     el("nav", { className: "char-tabs", role: "tablist" },
       ...CHARACTER_TABS.map((t) => el("a", { className: `char-tab${t.id === tab ? " on" : ""}`,
-        href: `#/character/${enc}/${t.id}`, textContent: t.title, role: "tab" }))),
+        href: characterSettingsHash(id, t.id), textContent: t.title, role: "tab",
+        ariaSelected: String(t.id === tab) }))),
     content);
   try {
     if (tab === "jobs") await renderJobs(content, character, state.characters);
     else if (tab === "scenes") await renderScenes(content, character, state.characters);
+    else if (tab === "skills") await renderSkills(content, character);
     else {
       const panel = await characterPanel(character);
       // only if we are still on her settings when it arrives

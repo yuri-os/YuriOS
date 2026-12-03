@@ -159,8 +159,13 @@ const reloadManifest = async (): Promise<void> => {
   host.useManifest(reloaded.manifest);
 };
 
+const reloadScene = async (): Promise<void> => {
+  const reloaded = await loadProject(projectDir, values.scene, undefined, libraryDir ? { libraryDir } : undefined);
+  await host.reload(reloaded);
+};
+
 const hostBridge = hostToken
-  ? createYuriOSHostBridge({ host, saveNow: flushSave, reloadManifest })
+  ? createYuriOSHostBridge({ host, saveNow: flushSave, reloadManifest, reloadScene })
   : undefined;
 
 const server = await startWorldServer({

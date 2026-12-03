@@ -527,4 +527,49 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     conn.detach();
     bridge.dispose();
   }, 20_000);
+
+  it('reloads its scene from disk on scene.reload and keeps the world clock in sim mode (SPEC §40.5, §40.7)', async () => {
+    const data = await loadProject(FIXTURE, 'house-tower');
+    const host = await WorldHost.create({ data, personaBound: true });
+    hosts.push(host);
+    host.pause();
+    let reloads = 0;
+    const bridge = createYuriOSHostBridge({
+      host,
+      statusIntervalMs: 0,
+      reloadScene: async () => {
+        reloads += 1;
+        await host.reload(await loadProject(FIXTURE, 'house-tower'));
+      },
+    });
+    const received: EngineMsg[] = [];
+    const conn = bridge.attach((msg) => received.push(msg));
+
+    conn.receive({ type: 'scene.reload' });
+    await new Promise((done) => setTimeout(done, 200));
+    expect(reloads).toBe(1);
+    expect(received.some((m) => m.type === 'lifecycle' && m.kind === 'scene_changed')).toBe(true);
+
+    // `sim` sets the pace and keeps the hour; `realtime` sets the house's hour.
+    host.submit({ type: 'SetTime', time: 21.5, timeScale: 0 } as never);
+    host.stepTicks(1);
+    conn.receive({ type: 'clock.sync', mode: 'sim', epochMs: 0, hourOfDay: 9 });
+    host.stepTicks(1);
+    expect(host.snapshot().environment?.time ?? 0).toBeGreaterThan(21);
+    conn.receive({ type: 'clock.sync', mode: 'realtime', epochMs: 0, hourOfDay: 9 });
+    host.stepTicks(1);
+    expect(host.snapshot().environment?.time).toBeCloseTo(9, 1);
+
+    conn.detach();
+    bridge.dispose();
+
+    // A world-host that cannot reload says so instead of going quiet.
+    const silent = createYuriOSHostBridge({ host, statusIntervalMs: 0 });
+    const said: EngineMsg[] = [];
+    const conn2 = silent.attach((msg) => said.push(msg));
+    conn2.receive({ type: 'scene.reload' });
+    expect(said.some((m) => m.type === 'diagnostic' && m.code === 'SCENE_RELOAD_FAILED')).toBe(true);
+    conn2.detach();
+    silent.dispose();
+  }, 30_000);
 });

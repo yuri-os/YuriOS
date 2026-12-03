@@ -348,7 +348,18 @@ def register(
             record.lifecycle.autostart = bool(body["autostart"])
         if "enabled" in body:
             record.lifecycle.enabled = bool(body["enabled"])
+        if isinstance(body.get("budget"), dict):
+            # The World's own social budget (SPEC §40.9); the arbiter reads it per call.
+            budget = body["budget"]
+            if "max_unattended_turns_per_hour" in budget:
+                turns = int(budget["max_unattended_turns_per_hour"])
+                if turns < 0 or turns > 3600:
+                    raise HTTPException(400, "max_unattended_turns_per_hour must be between 0 and 3600")
+                record.budget.max_unattended_turns_per_hour = turns
         worlds.registry.upsert(record)
+        if "clock_mode" in body or "fixed_hour" in body:
+            # A running World takes it now rather than at its next start (SPEC §40.5).
+            await worlds.apply_clock(wid)
         worlds.hub.publish(
             "world",
             {"world": _enrich(worlds.status(wid).to_dict())},
@@ -451,16 +462,32 @@ def register(
             cid = item["id"]
             require(cid)
             wanted[cid] = str(item.get("unit") or "").strip()
+        # Plan every unit assignment before mutating the registry: a full world must
+        # fail cleanly with 409 rather than leaving half-updated residences behind,
+        # and units freed by residents removed in this PUT are available to incoming ones.
+        claimed: set[str] = {u for u in wanted.values() if u}
+        planned: dict[str, str] = {}
+        for cid, req_unit in wanted.items():
+            if req_unit:
+                planned[cid] = req_unit
+            elif bridge is not None:
+                try:
+                    unit = await asyncio.to_thread(
+                        bridge.assign_unit_for, wid, cid, "", occupied=set(claimed)
+                    )
+                except ValueError as exc:
+                    raise HTTPException(409, str(exc)) from exc
+                claimed.add(unit)
+                planned[cid] = unit
+            else:
+                planned[cid] = ""
         # A resident moved in from another World leaves that one too (§40.7).
         left: set[str] = set()
         for rec in host.registry.list():
-            if rec.id in wanted:
+            if rec.id in planned:
                 if rec.residence.world and rec.residence.world != wid:
                     left.add(rec.residence.world)
-                unit = wanted[rec.id]
-                if not unit and bridge is not None:
-                    unit = await asyncio.to_thread(bridge.assign_unit_for, wid, rec.id, "")
-                rec.residence = ResidenceBinding(world=wid, unit=unit)
+                rec.residence = ResidenceBinding(world=wid, unit=planned[rec.id])
                 host.registry.upsert(rec)
             elif rec.residence.world == wid:
                 rec.residence = ResidenceBinding()
@@ -493,7 +520,10 @@ def register(
         if world_id:
             _require_world(world_id)
             if not unit and bridge is not None:
-                unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, "")
+                try:
+                    unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, "")
+                except ValueError as exc:
+                    raise HTTPException(409, str(exc)) from exc
         record.residence = ResidenceBinding(world=world_id, unit=unit if world_id else "")
         host.registry.upsert(record)
         for affected in dict.fromkeys(w for w in (prev_world, world_id) if w):

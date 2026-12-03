@@ -120,6 +120,11 @@ export const HostManifestReload = Type.Object({
   type: Type.Literal('manifest.reload'),
 }, { additionalProperties: false });
 
+/** Re-read the project's scene from disk and apply it as a live edit (SPEC §40.7, §40.10). */
+export const HostSceneReload = Type.Object({
+  type: Type.Literal('scene.reload'),
+}, { additionalProperties: false });
+
 export const HostToEngine = Type.Union([
   HostHello,
   HostClockSync,
@@ -133,6 +138,7 @@ export const HostToEngine = Type.Union([
   HostUserArrive,
   HostSaveNow,
   HostManifestReload,
+  HostSceneReload,
 ]);
 export type HostToEngine = Static<typeof HostToEngine>;
 

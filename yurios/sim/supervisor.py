@@ -32,7 +32,7 @@ from yurios.kernel.clock import Clock
 from yurios.kernel.hub import EventHub
 
 from .connector import HostConnector
-from .models import WorldJob, WorldRecord, WorldState, WorldStatus, new_world_id
+from .models import ClockMode, WorldJob, WorldRecord, WorldState, WorldStatus, new_world_id
 from .proxy import InputLeaseManager
 from .registry import (
     PRESET_BY_ID,
@@ -156,6 +156,13 @@ class NodeWorldRunner:
         self._connector: HostConnector | None = None
         self._stderr_lines: list[str] = []
         self._stderr_task: asyncio.Task[None] | None = None
+        # Set when `/host` drops while the process may still be alive (SPEC §40.4):
+        # a world nobody can talk to is down, whatever its process table says.
+        self._lost = asyncio.Event()
+        #: Grace window after `/host` drops to see if the child actually exited.
+        self._lost_exit_grace_s: float = 0.05
+        #: Why `wait_exit` returned, when it was not the process exiting.
+        self.exit_reason: str | None = None
 
     async def start(self) -> dict[str, Any]:
         cli_path = self.engine_dir / "packages" / "world-host" / "src" / "cli.ts"
@@ -231,6 +238,7 @@ class NodeWorldRunner:
             fixed_hour=self.record.fixed_hour,
             persona_bound=True,
             on_message=self._on_message,
+            on_disconnect=self._lost.set,
         )
         return await self._connector.connect(timeout_s=10.0)
 
@@ -243,10 +251,37 @@ class NodeWorldRunner:
             return False
         return await self._connector.save_now(timeout_s=timeout_s)
 
+    async def set_clock(self, mode: ClockMode, fixed_hour: float) -> None:
+        if self._connector is not None:
+            await self._connector.set_clock(mode, fixed_hour)
+
     async def wait_exit(self) -> int:
+        """Until the process exits — or `/host` is lost, which the supervisor
+        treats the same way: stop what is left of it and restart (SPEC §40.4)."""
         if self._proc is None:
             return 0
-        return await self._proc.wait()
+        exited = asyncio.ensure_future(self._proc.wait())
+        lost = asyncio.ensure_future(self._lost.wait())
+        try:
+            done, _ = await asyncio.wait({exited, lost}, return_when=asyncio.FIRST_COMPLETED)
+            if exited in done:
+                return exited.result()
+            # Socket FIN often arrives milliseconds before SIGCHLD when a child
+            # crashes; give `_proc.wait()` a brief grace window so real crashes
+            # still report their exit code instead of "lost its /host connection".
+            if self._lost_exit_grace_s > 0:
+                try:
+                    return await asyncio.wait_for(asyncio.shield(exited), timeout=self._lost_exit_grace_s)
+                except asyncio.TimeoutError:
+                    pass
+            self.exit_reason = "lost its /host connection"
+            return -1
+        finally:
+            pending = [fut for fut in (exited, lost) if not fut.done()]
+            for fut in pending:
+                fut.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     async def stop(self) -> None:
         if self._connector is not None:
@@ -328,6 +363,11 @@ class _WorldSlot:
         self.residents: list[str] = []
         self.crash_times: list[float] = []
         self.lease = InputLeaseManager()
+        #: Its scene was rewritten on disk while it ran (new tower units): the next
+        #: resident sync reloads it first, so a new unit exists before anyone moves in.
+        self.scene_stale = False
+        #: Waiting on the engine's answer to one `scene.reload` (SPEC §40.7).
+        self.scene_waiter: asyncio.Future[bool] | None = None
 
 
 class WorldSupervisor:
@@ -415,8 +455,40 @@ class WorldSupervisor:
         )
         slot = self._slots.get(world_id)
         if slot is not None and units:
+            if set(units) - set(slot.units) and slot.state == "RUNNING":
+                slot.scene_stale = True
             slot.units = list(units)
         return units
+
+    async def reload_scene(self, world_id: str, *, timeout_s: float = 30.0) -> bool:
+        """Have a running World re-read its scene from disk, as a live edit, and
+        wait for it to say it did (`lifecycle.scene_changed`) — SPEC §40.7."""
+        slot = self._slots.get(world_id)
+        if slot is None or slot.runner is None or slot.state != "RUNNING":
+            return False
+        waiter: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        slot.scene_waiter = waiter
+        try:
+            await slot.runner.send({"type": "scene.reload"})
+            return await asyncio.wait_for(asyncio.shield(waiter), timeout=timeout_s)
+        except (asyncio.TimeoutError, Exception):
+            log.warning("world %s: scene reload did not complete", world_id, exc_info=True)
+            return False
+        finally:
+            if slot.scene_waiter is waiter:
+                slot.scene_waiter = None
+
+    async def flush_scene(self, world_id: str) -> bool:
+        """Reload a running World's scene if it was rewritten under it. True when
+        there was nothing to do or the reload landed."""
+        slot = self._slots.get(world_id)
+        if slot is None or not slot.scene_stale:
+            return True
+        slot.scene_stale = False
+        ok = await self.reload_scene(world_id)
+        if not ok:
+            log.warning("world %s: new units take effect at its next start", world_id)
+        return ok
 
     def _sync_slots(self) -> None:
         for record in self.registry.list():
@@ -518,9 +590,17 @@ class WorldSupervisor:
         slot.task = asyncio.create_task(self._supervise(slot), name=f"world-sup-{world_id}")
         return self.status(world_id)
 
+    @staticmethod
+    def _fail_scene_waiter(slot: _WorldSlot) -> None:
+        waiter = slot.scene_waiter
+        slot.scene_waiter = None
+        if waiter is not None and not waiter.done():
+            waiter.set_result(False)
+
     async def stop_world(self, world_id: str) -> WorldStatus:
         slot = self._slot(world_id)
         slot.stop_requested = True
+        self._fail_scene_waiter(slot)
         runner = slot.runner
         task = slot.task
         if runner is not None:
@@ -534,6 +614,7 @@ class WorldSupervisor:
                 await task
             except (asyncio.CancelledError, Exception):
                 pass
+        self._fail_scene_waiter(slot)
         slot.runner = None
         slot.task = None
         slot.state = "STOPPED"
@@ -552,9 +633,28 @@ class WorldSupervisor:
             self._slots.pop(world_id, None)
         removed = self.registry.delete(world_id)
         if removed is not None:
+            # Its save goes with it (SPEC §40.5): a folder left in place was booted
+            # by the next World given the same name, residents and all.
+            await asyncio.to_thread(self._archive_world_dir, world_id)
             self.hub.publish("world_removed", {"world_id": world_id})
             self.hub.sticky.pop(("world", world_id), None)
         return removed
+
+    def _archive_world_dir(self, world_id: str) -> None:
+        src = self.registry.world_dir(world_id)
+        if not src.exists():
+            return
+        stamp = datetime.fromtimestamp(self.clock.now()).strftime("%Y%m%d-%H%M%S")
+        dest = self.registry.archive_dir(world_id, stamp)
+        n = 2
+        while dest.exists():
+            dest = self.registry.archive_dir(world_id, f"{stamp}-{n}")
+            n += 1
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(src, dest)
+        except OSError:
+            log.warning("world %s: could not archive %s", world_id, src, exc_info=True)
 
     async def stop_all(self) -> None:
         for task in list(self._job_tasks):
@@ -584,8 +684,12 @@ class WorldSupervisor:
         custom_layout = floors is not None or units_per_floor is not None
         if custom_layout and preset != "house-tower":
             raise ValueError("tower floors and units per floor apply only to the House Tower preset")
-        existing_ids = {r.id for r in self.registry.list()}
-        wid = world_id or new_world_id(name, existing_ids)
+        taken = self.registry.taken_ids()
+        if world_id and world_id in taken:
+            # Checked before anything is written: scaffolding into a taken id
+            # overwrote that World's project before the registry refused it.
+            raise ValueError(f"world id already in use: {world_id}")
+        wid = world_id or new_world_id(name, taken)
         world_dir = self.registry.world_dir(wid)
         fresh_dir = not world_dir.exists()
         project_dir = world_dir / "project"
@@ -630,6 +734,20 @@ class WorldSupervisor:
         self._publish_world(slot)
         return record
 
+    async def apply_clock(self, world_id: str) -> bool:
+        """Push a World's edited `clock_mode` / `fixed_hour` into it while it runs
+        (SPEC §40.5). Returns False when it is not running; it reads the record at
+        its next start anyway."""
+        slot = self._slots.get(world_id)
+        record = self.registry.get(world_id)
+        if slot is None or record is None or slot.runner is None or slot.state != "RUNNING":
+            return False
+        set_clock = getattr(slot.runner, "set_clock", None)
+        if not callable(set_clock):
+            return False
+        await set_clock(record.clock_mode, record.fixed_hour)
+        return True
+
     async def reload_manifest(self, world_id: str) -> bool:
         """Ask a running world-host to reload its merged asset manifest (SPEC §40.10)."""
         slot = self._slots.get(world_id)
@@ -655,8 +773,8 @@ class WorldSupervisor:
         start_after: bool = False,
     ) -> WorldJob:
         """Start an async world creation job and stream progress on ``/api/worlds/events``."""
-        existing_ids = {r.id for r in self.registry.list()}
-        wid = new_world_id(name, existing_ids)
+        in_flight = {j.world_id for j in self._jobs.values() if j.status in ("queued", "running")}
+        wid = new_world_id(name, self.registry.taken_ids() | in_flight)
         job_id = f"job-{secrets.token_hex(6)}"
         job = WorldJob(id=job_id, kind=kind, world_id=wid, status="queued", progress=0.0, detail="queued")
         self._jobs[job_id] = job
@@ -824,6 +942,7 @@ class WorldSupervisor:
             self._publish_world(slot)
             runner: WorldRunner | None = None
             try:
+                slot.scene_stale = False
                 runner = self._make_runner(slot)
                 slot.runner = runner
                 welcome = await runner.start()
@@ -840,7 +959,8 @@ class WorldSupervisor:
                 await runner.stop()
                 if slot.stop_requested:
                     return
-                reason = f"world process exited unexpectedly (code {exit_code})"
+                reason = (getattr(runner, "exit_reason", None)
+                          or f"world process exited unexpectedly (code {exit_code})")
             except asyncio.CancelledError:
                 if runner is not None:
                     await runner.stop()
@@ -853,6 +973,7 @@ class WorldSupervisor:
                     except Exception:
                         pass
             finally:
+                self._fail_scene_waiter(slot)
                 slot.runner = None
                 slot.session = None
 
@@ -907,6 +1028,12 @@ class WorldSupervisor:
             self._publish_world(slot)
         elif msg_type == "lifecycle":
             self.hub.publish("world_lifecycle", {"world_id": slot.record.id, **msg})
+            if msg.get("kind") == "scene_changed" and slot.scene_waiter is not None \
+                    and not slot.scene_waiter.done():
+                slot.scene_waiter.set_result(True)
+        elif msg_type == "diagnostic" and msg.get("code") == "SCENE_RELOAD_FAILED":
+            if slot.scene_waiter is not None and not slot.scene_waiter.done():
+                slot.scene_waiter.set_result(False)
         for listener in list(self._message_listeners):
             try:
                 listener(slot.record.id, msg)

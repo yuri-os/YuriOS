@@ -38,6 +38,12 @@ export interface YuriOSHostOptions {
   saveNow?: () => Promise<void>;
   /** Reload the project's asset manifest after YuriOS registers a generated asset (SPEC §40.10). */
   reloadManifest?: () => Promise<void>;
+  /**
+   * Re-read the project's scene from disk and apply it as a live edit — YuriOS rewrote it,
+   * e.g. to add tower units for new residents (SPEC §40.7). Success is the `scene_changed`
+   * lifecycle notice every live edit sends; failure is a `SCENE_RELOAD_FAILED` diagnostic.
+   */
+  reloadScene?: () => Promise<void>;
   /** How often to push `user` / world-clock heartbeats while connected (ms). */
   statusIntervalMs?: number;
 }
@@ -102,7 +108,7 @@ function horizDist(a: Vec3, b: readonly [number, number] | Vec3): number {
 }
 
 export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBridge {
-  const { host, saveNow, reloadManifest, statusIntervalMs = 1000 } = options;
+  const { host, saveNow, reloadManifest, reloadScene, statusIntervalMs = 1000 } = options;
   const connections = new Map<number, { send: (message: EngineToHost) => void; timer: ReturnType<typeof setInterval> | null; lastKey: string }>();
   const residents = new Map<string, ResidentRecord>();
   const activePlans = new Map<string, ActivePlan>();
@@ -976,8 +982,12 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
       case 'clock.sync': {
         const snap = host.snapshot();
         if (snap.environment) {
-          const timeScale = message.mode === 'sim' ? (host.data.scene.environment?.timeScale ?? 1) : 0;
-          host.submit({ type: 'SetTime', time: message.hourOfDay % 24, timeScale } as never);
+          // `sim` runs the world's own clock at the scene's pace: a sync sets that pace and
+          // leaves its hour alone, or every periodic sync snapped it back to the house's.
+          const sim = message.mode === 'sim';
+          const timeScale = sim ? (host.data.scene.environment?.timeScale ?? 1) : 0;
+          const time = sim ? snap.environment.time : message.hourOfDay % 24;
+          host.submit({ type: 'SetTime', time, timeScale } as never);
         }
         break;
       }
@@ -1138,6 +1148,16 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
             send({ type: 'diagnostic', code: 'MANIFEST_RELOAD_FAILED', message: String(error), rawType: 'manifest.reload' });
           });
         }
+        break;
+      }
+      case 'scene.reload': {
+        if (!reloadScene) {
+          send({ type: 'diagnostic', code: 'SCENE_RELOAD_FAILED', message: 'this world-host cannot reload its scene', rawType: 'scene.reload' });
+          break;
+        }
+        reloadScene().catch((error: unknown) => {
+          send({ type: 'diagnostic', code: 'SCENE_RELOAD_FAILED', message: String(error), rawType: 'scene.reload' });
+        });
         break;
       }
     }

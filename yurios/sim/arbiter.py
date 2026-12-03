@@ -8,6 +8,8 @@ Enforces:
   4. Each character's own budget governor pressure (§17).
   5. Per-world unattended daily token budget cap (for exchanges when no user
      view is within earshot), rolling at local midnight on the injected clock.
+  6. Per-world unattended turns per rolling hour (`WorldBudget`); 0 means
+     residents do not talk to each other unless someone is listening.
 
 Pure simulation control logic — depends only on ``yurios.kernel.clock`` so
 ``yurios/sim`` introduces zero upward dependencies or import cycles.
@@ -48,6 +50,7 @@ class ArbiterConfig:
     max_loop_repeats: int = 2
     unattended_daily_tokens: int = 20_000
     char_budget_pressure_limit: float = 1.0
+    max_unattended_turns_per_hour: int = 30
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,7 @@ class TurnArbiter:
         self._last_spoke_at: dict[str, float] = {}
         self._budget_day: str = _day_key(self.clock.now())
         self._unattended_spent: int = 0
+        self._unattended_turns: list[float] = []
         self._denials: list[dict[str, Any]] = []
 
     @staticmethod
@@ -174,6 +178,10 @@ class TurnArbiter:
         # 2. Per-world unattended budget cap (§40.9)
         if not attended and self._unattended_spent >= self.config.unattended_daily_tokens:
             return self._deny(speaker_id, ckey, "unattended_budget")
+        if not attended:
+            self._unattended_turns = [t for t in self._unattended_turns if now - t < 3600.0]
+            if len(self._unattended_turns) >= max(0, self.config.max_unattended_turns_per_hour):
+                return self._deny(speaker_id, ckey, "unattended_rate")
 
         # 3. One speaker per earshot cluster (even if cluster membership drifted slightly)
         if state.active_speaker is not None and state.active_speaker != speaker_id:
@@ -247,6 +255,7 @@ class TurnArbiter:
                 if len(state.recent_turns) > 16:
                     del state.recent_turns[:-16]
         if not attended:
+            self._unattended_turns.append(now)
             tokens = max(0, int(estimated_tokens))
             if tokens == 0 and spoken_text:
                 tokens = max(16, len(spoken_text) // 4)
@@ -282,5 +291,8 @@ class TurnArbiter:
             "budget_day": self._budget_day,
             "unattended_spent": self._unattended_spent,
             "unattended_daily_tokens": self.config.unattended_daily_tokens,
+            "unattended_turns_last_hour": sum(
+                1 for t in self._unattended_turns if self.clock.now() - t < 3600.0),
+            "max_unattended_turns_per_hour": self.config.max_unattended_turns_per_hour,
             "recent_denials": list(self._denials[-10:]),
         }

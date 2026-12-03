@@ -14,6 +14,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import shutil
 import struct
@@ -375,12 +376,13 @@ def test_world_assets_http_routes_and_all_templates(tmp_path: Path):
 
         # Poll job until complete (mock backend finishes nearly instantaneously).
         status = None
-        for _ in range(40):
+        for _ in range(200):
             poll = client.get(f"/api/worlds/{wid}/assets/jobs/{job_id}")
             assert poll.status_code == 200
             status = poll.json()["job"]
             if status["state"] in ("succeeded", "failed"):
                 break
+            time.sleep(0.02)   # the job runs on a worker thread; give it the time
         assert status is not None and status["state"] == "succeeded", status
         assert status["result"]["assetId"] == "texture.linen"
 

@@ -4884,6 +4884,10 @@ Two boundary rules are invariant across every phase:
   - Unexpected exits restart with widening backoff and halt in a visible `CRASHED` state on a
     crash loop (patterned on §10.6). Stopping or crashing a World **MUST NOT** stop any character
     runtime.
+  - Losing the `/host` connection while the process still runs **MUST** be treated as a crash —
+    what is left of the process is stopped and the World restarted under the same backoff, with
+    "lost its /host connection" as the recorded reason — because a World the host cannot talk
+    to is down, whatever the process table says.
   - Concurrent running worlds **MUST** be bounded by `MAX_RUNNING_WORLDS` (default 2, configurable
     up to 3 by default policy) to cap Node + Rapier + city memory.
   - `WorldSupervisor` **MUST** resolve the Node ≥22.18 binary path explicitly (handling
@@ -4927,7 +4931,7 @@ Two boundary rules are invariant across every phase:
 
 | Direction | Messages |
 |---|---|
-| Host → engine | `hello`, `clock.sync` (house clock and clock mode), `resident.add` / `resident.remove` (VRM URL + capsule metrics), `presentation` (maps every §4 `avatar` op; `look_at` adds `{entity}` and `{anchor}` targets), `intent {id, actor, kind: moveTo \| approach \| interact \| sayTo \| goHome \| stop}`, `speech {actor, active, text?, target?}` (simulation perception/earshot only — never audio RMS levels), `user.focus {actor}`, `user.arrive {unit \| actor}`, `save.now` |
+| Host → engine | `hello`, `clock.sync` (house clock and clock mode), `resident.add` / `resident.remove` (VRM URL + capsule metrics), `presentation` (maps every §4 `avatar` op; `look_at` adds `{entity}` and `{anchor}` targets), `intent {id, actor, kind: moveTo \| approach \| interact \| sayTo \| goHome \| stop}`, `speech {actor, active, text?, target?}` (simulation perception/earshot only — never audio RMS levels), `user.focus {actor}`, `user.arrive {unit \| actor}`, `save.now`, `manifest.reload`, `scene.reload` (re-read the scene from disk and apply it as a live edit, §40.7) |
 | Engine → host | `welcome`, `perception {actor, location {building, floor, unit, room}, nearby_actors, nearby_objects, actions, heard[]}` (play observations only, sent on change plus a slow cadence), `outcome {intent_id, status: done \| blocked \| unreachable \| cancelled \| timeout, reason?}`, `user {position, unit, near[], freecam, active_views}`, `lifecycle {body_ready, world_closing, scene_changed, displaced, saved, engaged, disengaged}` |
 
   - Unknown ops and unsupported protocol versions **MUST** emit structured diagnostics and **MUST
@@ -4978,10 +4982,26 @@ Two boundary rules are invariant across every phase:
     tests stay deterministic. `clock_mode: "fixed"` **MAY** lock visual sun/sky lighting (e.g.
     perpetual dusk) without pausing or rewinding her real clock. Interactive time/weather jump
     hotkeys (`T`/`Y`) **MUST** be disabled on persona-bound worlds.
+    - `clock_mode: "sim"` runs the World's own clock at its scene's `timeScale`: a `clock.sync`
+      in that mode sets the pace and **MUST** leave the World's hour alone, so the periodic sync
+      does not snap it back to the house's.
+    - Editing `clock_mode` or `fixed_hour` **MUST** reach a running World at once, not at its
+      next start.
   - **Backup and restore coordination:** A house backup coordinates `DATA_DIR/worlds/<wid>/` with
     character snapshots. Restoring a single character's snapshot (§29.8) restores only her Vault
     and re-seats her body at her unit's home anchor in the live World (with a `lifecycle` notice
     to resync her location beliefs); it **MUST NOT** rewind a shared World for other residents.
+  - **A deleted World's save goes with it.** Deleting a World **MUST** move `DATA_DIR/worlds/<wid>/`
+    to `DATA_DIR/world-archives/<wid>-<timestamp>/` rather than leave it in place, and a new World
+    **MUST NOT** take an id whose folder is still on disk — otherwise it boots the old save,
+    residents and all. An explicit id already in use **MUST** be refused before anything is written.
+  - **A save does not choose who lives in a World.** An autosave restores every resident body that
+    was in it, and the engine cannot tell which of its bodies are residents. The host keeps a
+    ledger of the actors it has added to each World (`DATA_DIR/worlds/<wid>/residents.json`,
+    house state) and, once per World session before spawning anyone, **MUST** send
+    `resident.remove` for every actor in that ledger, the engine's welcome, or the character
+    registry who is not an active resident of that World now — a character archived, moved out,
+    or past the active cap while it was down.
 
 ### §40.6 Switchboard "Worlds" section and pages
 
@@ -5021,6 +5041,11 @@ Two boundary rules are invariant across every phase:
   shipped house tower uses the `new-york` preset and auto-expands residential floors/units when
   more than `max_active_residents` (default 8) characters live in it; residents beyond the active
   cap remain scheduled/dormant until active.
+  - Expansion regenerates the tower with the builder. There is no offline approximation of a
+    floor: when the builder cannot run, a World with no free unit **MUST** refuse the residence
+    (409, saying why) and **MUST NOT** hand out a unit id with no building behind it.
+  - New units written while the World runs **MUST** reach it before the resident given one is
+    added: the host sends `scene.reload` and waits for the engine's `scene_changed`.
 - **Dynamic residents and body rendering.**
   - `WorldHost` **MUST** support runtime `resident.add` and `resident.remove` (spawning/despawning
     capsule, avatar, and driver in a live Rapier world and updating attached views).
@@ -5136,9 +5161,21 @@ Two boundary rules are invariant across every phase:
   only to residents within engine-determined earshot, quoted as data rather than instructions. The
   user's avatar speech addresses the targeted character while other nearby residents overhear at
   low salience.
+  - **Who may answer.** A resident's line is said to the peer it answers, and otherwise to the
+    user; the engine's earshot carries no target, so the host remembers it. A hearer **MUST** be
+    offered a reply (`can_reply`) only for a line said to her, or for any line while the user is
+    within earshot with a view open; every other line she overhears at low salience. Unattended,
+    residents therefore never start a conversation among themselves — they can only carry on one
+    that was said to them.
 - **Turn arbiter (`yurios/sim/arbiter.py`, one per World).** Enforces at most one speaker per
   earshot cluster, exchange length caps, cooldowns, a reply-loop breaker, each character's own
-  budget governor (§17), and a per-world unattended budget cap.
+  budget governor (§17), a per-world unattended budget cap, and the World's own
+  `budget.max_unattended_turns_per_hour` over a rolling hour (0: no unattended turns), read per
+  call so an edit applies live.
+  - **A peer turn is charged what it cost.** Her whole prompt as the context meter measured it for
+    that turn, plus the two lines — never the length of the lines alone — is debited to the
+    World's unattended budget when nobody is listening, and always to her own budget governor
+    (§17), because her mind chose to answer.
 - **Deep turn attribution.** An optional `speaker` descriptor (`{id, name, is_user}`) **MUST**
   thread through `TextTurns.run`, `ConversationalBrain` (`world/brain_protocol.py`),
   `BrainAdapter`, `MemoryStore`, `ConversationLog`, and `chat.js` so memories record who spoke
@@ -5176,6 +5213,10 @@ Two boundary rules are invariant across every phase:
   safe simulation ticks through `@yuri3d/authoring` transactions with undo; failed patches leave
   the live World intact. Actors displaced by removed geometry move to a valid spawn and receive a
   `displaced` lifecycle signal.
+  - A live edit changes the place, not the time: the simulation tick, event sequence and action
+    counter **MUST** continue across it, so the host's event cursor and tick-based schedules are
+    never left ahead of a restarted clock. An edit of the same scene also keeps its hour, day and
+    weather; switching to a different scene starts from that scene's own sky.
 - **Asset generation.**
   - **Primary image/texture provider:** External **ComfyUI** configured via house-level `.env` and
     House Settings (§11.2, e.g. `COMFYUI_URL` — replacing `.yuri3d/services.json`).

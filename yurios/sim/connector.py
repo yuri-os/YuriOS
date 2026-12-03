@@ -116,6 +116,12 @@ class HostConnector:
             hour = dt.hour + dt.minute / 60.0 + dt.second / 3600.0
         await self.send(make_clock_sync(self._clock_mode, now_s * 1000.0, hour))
 
+    async def set_clock(self, mode: ClockMode, fixed_hour: float) -> None:
+        """Adopt a World's edited clock settings and push them now (SPEC §40.5)."""
+        self._clock_mode = mode
+        self._fixed_hour = float(fixed_hour)
+        await self.sync_clock()
+
     async def save_now(self, *, timeout_s: float = 5.0) -> bool:
         """Ask the world-host to flush an atomic autosave immediately."""
         if not self.connected:

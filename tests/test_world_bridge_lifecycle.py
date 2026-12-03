@@ -361,3 +361,145 @@ async def test_cross_world_move_out_of_order_sync_keeps_destination_relay_and_bo
         await bridge.close()
         await supervisor.stop_all()
         await host.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_world_s_save_is_archived_not_inherited(tmp_path: Path) -> None:
+    """SPEC §40.5: a new World with a deleted one's name must not boot its save."""
+    from yurios.sim import FakeWorld, WorldRegistry, WorldSupervisor
+
+    reg = WorldRegistry(tmp_path)
+    sup = WorldSupervisor(
+        reg, engine_dir=Path(__file__).resolve().parent.parent / "engine",
+        clock=VirtualClock(1_700_000_000.0),
+        runner_factory=lambda wrec, _p, autosave, on_msg: FakeWorld(
+            wrec, autosave_path=autosave, on_message=on_msg))
+    first = await asyncio.to_thread(sup.create_world_from_preset, name="Probe", preset="house-tower")
+    reg.autosave_path(first.id).write_text('{"tick": 490}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        await asyncio.to_thread(sup.create_world_from_preset, name="X", preset="house-tower",
+                                world_id=first.id)
+    await sup.remove_world(first.id)
+    assert not reg.world_dir(first.id).exists()
+    archived = list((tmp_path / "world-archives").iterdir())
+    assert [a.name.startswith(f"{first.id}-") for a in archived] == [True]
+    assert (archived[0] / "saves" / "autosave.json").is_file()
+
+    second = await asyncio.to_thread(sup.create_world_from_preset, name="Probe", preset="house-tower")
+    assert not reg.autosave_path(second.id).exists()
+
+    # An orphan folder left by an older build is not handed to a new World either.
+    (reg.world_dir("orphan") / "saves").mkdir(parents=True)
+    third = await asyncio.to_thread(sup.create_world_from_preset, name="Orphan", preset="house-tower")
+    assert third.id != "orphan"
+    await sup.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_bodies_the_save_brings_back_that_the_house_does_not_want_are_removed(
+    tmp_path: Path, seeded_vault, clock: VirtualClock
+) -> None:
+    """SPEC §40.5, §40.7: a World restarts from its autosave with every body that was
+    in it. One whose character has since left the house is taken out — found by the
+    house's own ledger, since the engine's welcome cannot say who is a resident."""
+    import json
+
+    from yurios.characters.models import (
+        CharacterPaths, CharacterRecord, DisplayMetadata, LifecycleFlags,
+    )
+
+    cfg, reg, host, supervisor, bridge, fakes = _resident_host(tmp_path, seeded_vault, clock)
+    try:
+        reg.add(CharacterRecord(
+            id="mina",
+            display=DisplayMetadata(name="Mina", description="resident"),
+            paths=CharacterPaths.under(cfg.data_dir / "characters" / "mina"),
+            lifecycle=LifecycleFlags(enabled=True, autostart=False, review_required=False),
+            residence=ResidenceBinding(world="house", unit="unit-20b"),
+        ))
+        await host.start("yuri")
+        await _run_world(supervisor, bridge)
+        assert set(fakes["house"].residents) == {"yuri", "mina"}
+        ledger = supervisor.registry.world_dir("house") / "residents.json"
+        assert set(json.loads(ledger.read_text())["residents"]) == {"yuri", "mina"}
+
+        await supervisor.stop_world("house")
+        reg.remove("mina")                       # archived while her World was down
+
+        saved = json.loads(supervisor.registry.autosave_path("house").read_text())
+        assert "mina" in saved["residents"]      # her body is in the save
+
+        supervisor.start_world("house")
+        assert await _until(lambda: supervisor.status("house").state == "RUNNING")
+        restarted = fakes["house"]
+        assert supervisor.status("house").residents == []   # and the welcome cannot say so
+        await bridge.sync_world_residents("house")          # the one RUNNING scheduled, or this
+        assert restarted.residents == ["yuri"]
+        assert any(m.get("type") == "resident.remove" and m.get("actorId") == "mina"
+                   for m in restarted.received)
+        assert json.loads(ledger.read_text())["residents"] == ["yuri"]
+
+        # Only once a session: a later sync does not remove her again.
+        removes = sum(1 for m in restarted.received if m.get("type") == "resident.remove")
+        await bridge.sync_world_residents("house")
+        assert sum(1 for m in restarted.received if m.get("type") == "resident.remove") == removes
+    finally:
+        await bridge.close()
+        await supervisor.stop_all()
+        await host.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_ledger_retains_stale_actor_if_resident_remove_fails_to_send(
+    tmp_path: Path, seeded_vault, clock: VirtualClock, monkeypatch
+) -> None:
+    """If resident.remove fails to reach the engine during reconciliation, the ledger
+    must keep the stale actor so a later sync retries instead of leaking her body."""
+    import json
+
+    from yurios.characters.models import (
+        CharacterPaths, CharacterRecord, DisplayMetadata, LifecycleFlags,
+    )
+
+    cfg, reg, host, supervisor, bridge, fakes = _resident_host(tmp_path, seeded_vault, clock)
+    try:
+        reg.add(CharacterRecord(
+            id="mina",
+            display=DisplayMetadata(name="Mina", description="resident"),
+            paths=CharacterPaths.under(cfg.data_dir / "characters" / "mina"),
+            lifecycle=LifecycleFlags(enabled=True, autostart=False, review_required=False),
+            residence=ResidenceBinding(world="house", unit="unit-20b"),
+        ))
+        await host.start("yuri")
+        await _run_world(supervisor, bridge)
+        await supervisor.stop_world("house")
+        reg.remove("mina")
+
+        # Simulate a transient send failure on the first remove attempt for mina.
+        real_send = supervisor.send_to_world
+        fail_once = {"mina": True}
+
+        async def flaky_send(world_id: str, message: dict) -> bool:
+            if message.get("type") == "resident.remove" and message.get("actorId") == "mina" and fail_once["mina"]:
+                fail_once["mina"] = False
+                return False
+            return await real_send(world_id, message)
+
+        monkeypatch.setattr(supervisor, "send_to_world", flaky_send)
+
+        supervisor.start_world("house")
+        assert await _until(lambda: supervisor.status("house").state == "RUNNING")
+        await asyncio.sleep(0.05)  # let RUNNING-triggered sync hit the flaky failure
+        ledger = supervisor.registry.world_dir("house") / "residents.json"
+        assert "mina" in json.loads(ledger.read_text())["residents"]
+        assert "house" not in bridge._reconciled
+
+        # Next sync succeeds, removes mina from the engine and clears her from the ledger.
+        await bridge.sync_world_residents("house")
+        assert "mina" not in fakes["house"].residents
+        assert json.loads(ledger.read_text())["residents"] == ["yuri"]
+        assert "house" in bridge._reconciled
+    finally:
+        await bridge.close()
+        await supervisor.stop_all()
+        await host.stop_all()

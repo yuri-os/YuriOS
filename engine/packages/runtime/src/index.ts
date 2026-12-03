@@ -44,11 +44,18 @@ import { gamePacks, parseContent, type GameContent } from './game-content.ts';
 import type { SimulationLink } from './view.ts';
 import { EMPTY_STRUCTURES, checkStructures, structureBoxes, structureRamps } from '@yuri3d/structures';
 import { createEnvironmentPackage, environmentOf, publicEnvironment } from '@yuri3d/gameplay-environment';
+import { clockOf } from '@yuri3d/gameplay-time';
 import { checkLifts, createLiftPackage, goVerb, liftEntity, type LiftCar } from '@yuri3d/gameplay-lift';
 import { WorldModel, WorldNav, WorldStreamer, worldPackage } from '@yuri3d/world';
 import { WorldChunk, WorldFile } from '@yuri3d/schema';
 
 export type { MultiLevelLeg, NavPortal } from '@yuri3d/adapter-nav-grid';
+
+/** The running state of the environment a live edit carries into the rebuilt world. */
+const CARRIED_ENVIRONMENT = [
+  'time', 'day', 'dayOfYear', 'weather', 'previous', 'intensity', 'wind', 'wetness', 'snow',
+  'timeScale', 'nextChange', 'rng', 'windAngle',
+] as const;
 export type { SimulationLink } from './view.ts';
 export { GameContent, contentAssets } from './game-content.ts';
 export { SCENE_CLIPS, sceneAssets, sceneMaterials } from './packaging.ts';
@@ -743,8 +750,37 @@ export class WorldHost {
       const prevControlledPos: Vec3 | null = prevControlledTr ? [...prevControlledTr.position] as Vec3 : null;
       const prevControlledYaw = prevControlledTr?.yaw ?? 0;
 
+      const sameScene = this.worldData.scene.id === data.scene.id;
       this.worldData = data;
       this.mapRevision++;
+      // A live edit changes the place, not the time (SPEC §40.10): the tick, the event
+      // sequence and the action counter go on from where they were, so a host holding
+      // an event cursor or a tick-based schedule is not left ahead of a restarted clock.
+      const carried = previous.serialize();
+      next.restoreCounters({
+        tick: carried.tick,
+        rng: carried.rng,
+        actionCounter: carried.actionCounter,
+        eventSeq: carried.eventSeq,
+        pendingCommands: [],
+      });
+      // An edit of the same scene keeps its hour, day and weather too; the scene's own
+      // settings (latitude, whether weather cycles) come from the edited data. A different
+      // scene starts from its own sky.
+      const prevEnv = environmentOf(previous.world);
+      const nextEnv = environmentOf(next.world);
+      if (prevEnv && nextEnv && sameScene) {
+        for (const key of CARRIED_ENVIRONMENT) {
+          (nextEnv as Record<string, unknown>)[key] = structuredClone(prevEnv[key]);
+        }
+      }
+      const prevClock = clockOf(previous.world);
+      const nextClock = clockOf(next.world);
+      if (prevClock && nextClock && sameScene) {
+        nextClock.day = prevClock.day;
+        nextClock.ticks = prevClock.ticks;
+        nextClock.minute = prevClock.minute;
+      }
       this.sim = next;
       previous.physics?.dispose();
       this.clock = new FixedStepClock(this.sim.stepMs);

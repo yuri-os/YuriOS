@@ -44,7 +44,12 @@ class FakeWorld:
             "unit-20a", "unit-20b", "unit-20c", "unit-20d",
             "unit-21a", "unit-21b", "unit-21c", "unit-21d",
         ]
+        #: Every resident body in the world, including ones restored from the
+        #: autosave that nobody has re-added — as the real engine restores them.
         self.residents: list[str] = []
+        #: The ones added this session: the real host-yurios map, which is all a
+        #: `welcome` can report, since a save does not mark who is a resident.
+        self.session_residents: set[str] = set()
         self.resident_meta: dict[str, dict[str, Any]] = {}
         self.resident_drivers: dict[str, str] = {}
         self.resident_locations: dict[str, dict[str, Any]] = {}
@@ -59,6 +64,10 @@ class FakeWorld:
         self.user_unit: str | None = None
         self.near: list[str] = []
         self.received: list[dict[str, Any]] = []
+        self.clock_syncs: list[dict[str, Any]] = []
+        self.scene_reloads = 0
+        #: Re-read on `scene.reload`, when a test wires it to the project on disk.
+        self.scene_units: Callable[[], list[str]] | None = None
         self.started = False
         self.stopped = False
         self.save_count = 0
@@ -72,6 +81,8 @@ class FakeWorld:
                 saved = json.loads(self.autosave_path.read_text(encoding="utf-8"))
                 if isinstance(saved, dict) and isinstance(saved.get("tick"), int):
                     self.tick = saved["tick"]
+                if isinstance(saved, dict) and isinstance(saved.get("residents"), list):
+                    self.residents = [str(r) for r in saved["residents"]]
             except (OSError, json.JSONDecodeError):
                 pass
         self.started = True
@@ -85,7 +96,7 @@ class FakeWorld:
             "tick": self.tick,
             "sceneId": self.record.scene,
             "units": list(self.units),
-            "residents": list(self.residents),
+            "residents": [r for r in self.residents if r in self.session_residents],
             "timeOfDay": self.time_of_day,
             "weather": self.weather,
         }
@@ -105,11 +116,18 @@ class FakeWorld:
             return
         msg_type = message["type"]
         if msg_type == "clock.sync":
-            self.time_of_day = float(message["hourOfDay"]) % 24.0
+            if message.get("mode") != "sim":
+                self.time_of_day = float(message["hourOfDay"]) % 24.0
+        elif msg_type == "scene.reload":
+            self.scene_reloads += 1
+            if self.scene_units is not None:
+                self.units = [str(u) for u in self.scene_units()]
+            self._emit({"type": "lifecycle", "kind": "scene_changed", "detail": "live edit applied"})
         elif msg_type == "resident.add":
             actor_id = str(message["actorId"])
             if actor_id not in self.residents:
                 self.residents.append(actor_id)
+            self.session_residents.add(actor_id)
             self.resident_meta[actor_id] = dict(message)
             self.resident_drivers[actor_id] = str(message.get("driver") or "external")
             unit_id = str(message.get("unitId") or "")
@@ -127,6 +145,7 @@ class FakeWorld:
             actor_id = str(message["actorId"])
             if actor_id in self.residents:
                 self.residents.remove(actor_id)
+            self.session_residents.discard(actor_id)
             self.resident_meta.pop(actor_id, None)
             self.resident_drivers.pop(actor_id, None)
             self.resident_locations.pop(actor_id, None)
@@ -354,6 +373,14 @@ class FakeWorld:
             "weather": self.weather,
         })
 
+    async def set_clock(self, mode: str, fixed_hour: float) -> None:
+        """What a real connector does on a live clock edit: adopt it, sync now."""
+        self.record.clock_mode = mode  # type: ignore[assignment]
+        self.record.fixed_hour = float(fixed_hour) % 24.0
+        self.clock_syncs.append({"mode": mode, "fixed_hour": float(fixed_hour)})
+        if mode == "fixed":
+            self.time_of_day = float(fixed_hour) % 24.0
+
     async def save_now(self, *, timeout_s: float = 5.0) -> bool:
         del timeout_s
         if not self.started or self.stopped:
@@ -399,7 +426,8 @@ class FakeWorld:
         if self.autosave_path is not None:
             self.autosave_path.parent.mkdir(parents=True, exist_ok=True)
             self.autosave_path.write_text(
-                json.dumps({"tick": self.tick, "scene": self.record.scene}),
+                json.dumps({"tick": self.tick, "scene": self.record.scene,
+                            "residents": list(self.residents)}),
                 encoding="utf-8",
             )
 

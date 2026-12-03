@@ -9,8 +9,13 @@ in ``yurios/world/host/`` and calls downward into ``yurios/sim/`` and ``yurios/c
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import json
 import logging
+import os
+import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 from yurios.characters.bodylib import BodyLibrary
@@ -49,6 +54,13 @@ _FORWARDED_AVATAR_OPS = frozenset({
     "animation",
     "load_model",
 })
+
+
+_NORM_RE = re.compile(r"[\W_]+")
+
+
+def _norm(text: str) -> str:
+    return _NORM_RE.sub(" ", (text or "").lower()).strip()
 
 
 def _place_label(location: dict[str, Any]) -> str:
@@ -103,6 +115,8 @@ class WorldBridge:
         # and perceptions can trail its closing notice down the socket; they are
         # not allowed to put her body back in a World that has gone (§40.5).
         self._closed: set[str] = set()
+        # Worlds whose bodies have been checked against the house this session.
+        self._reconciled: set[str] = set()
         # P3 embodied-mind state (SPEC §40.8)
         self._perceptions: dict[str, dict[str, Any]] = {}
         self._last_place: dict[str, str] = {}
@@ -115,6 +129,12 @@ class WorldBridge:
         self._earshot_edges: dict[str, dict[str, set[str]]] = {}
         # world_id -> (last_user_text, addressed_actor_id)
         self._last_user_target: dict[str, tuple[str, str]] = {}
+        # world_id -> {speaker_id -> (normalized line, who it was said to)}: a peer reply
+        # is said to that peer, anything else a resident says is said to the user. The
+        # engine's earshot does not carry a target, so the bridge remembers (§40.9).
+        self._speech_targets: dict[str, dict[str, tuple[str, str]]] = {}
+        # (world_id, character_id) -> the peer she is answering, while that turn runs.
+        self._replying_to: dict[tuple[str, str], str] = {}
         self._audio_hub: Any = None
         self._unsub_msg = worlds.add_message_listener(self._on_engine_message)
         self._unsub_state = worlds.add_state_listener(self._on_world_state)
@@ -132,14 +152,19 @@ class WorldBridge:
 
     def arbiter_for(self, world_id: str) -> TurnArbiter:
         """Return (or lazily create) the per-world `TurnArbiter` (SPEC §40.9)."""
+        base = self._arbiter_config or ArbiterConfig()
+        record = self.worlds.registry.get(world_id)
+        # The World's own budget (§40.9), read per call so an edit to it applies live.
+        want = (dataclasses.replace(
+                    base,
+                    max_unattended_turns_per_hour=record.budget.max_unattended_turns_per_hour)
+                if record is not None else base)
         arb = self._arbiters.get(world_id)
         if arb is None:
-            arb = TurnArbiter(
-                world_id,
-                clock=self._clock,
-                config=self._arbiter_config,
-            )
+            arb = TurnArbiter(world_id, clock=self._clock, config=want)
             self._arbiters[world_id] = arb
+        elif arb.config != want:
+            arb.config = want
         return arb
 
     def user_in_earshot(self, world_id: str, actor_id: str) -> bool:
@@ -186,27 +211,36 @@ class WorldBridge:
         ids = [r.id for r in residents]
         return ids[:cap], ids[cap:]
 
-    def assign_unit_for(self, world_id: str, character_id: str, requested_unit: str = "") -> str:
+    def assign_unit_for(
+        self,
+        world_id: str,
+        character_id: str,
+        requested_unit: str = "",
+        *,
+        occupied: set[str] | None = None,
+    ) -> str:
         """Resolve or auto-assign a free unit in `world_id`, expanding tower units if full (SPEC §40.7)."""
         requested = requested_unit.strip()
         if requested:
             return requested
-        occupied = {
-            rec.residence.unit
-            for rec in self.host.registry.list()
-            if rec.residence.world == world_id and rec.id != character_id and rec.residence.unit
-        }
+        if occupied is None:
+            occupied = {
+                rec.residence.unit
+                for rec in self.host.registry.list()
+                if rec.residence.world == world_id and rec.id != character_id and rec.residence.unit
+            }
         units = self.worlds.units_for_world(world_id)
         for uid in units:
             if uid not in occupied:
                 return uid
-        # Every unit is taken (e.g. >8 residents in the house tower): auto-expand residential floors!
+        # Every unit is taken (e.g. >8 residents in the house tower): expand the tower.
+        # Raises ValueError when it cannot; an id with no unit behind it is never invented.
         needed = len(occupied) + 1
         expanded = self.worlds.ensure_unit_capacity(world_id, needed)
         for uid in expanded:
             if uid not in occupied:
                 return uid
-        return f"unit-{needed}"
+        raise ValueError(f"world {world_id} has no free unit")
 
     def _wire_resident_runtime(self, character_id: str, world_id: str, unit_id: str) -> None:
         """Bind residence, weather, world-tool dispatch/look_around, and driver sync onto `Runtime` (SPEC §40.8)."""
@@ -284,6 +318,10 @@ class WorldBridge:
                 return
             if role != "assistant":
                 return
+            said_to = (self._replying_to.get((world_id, character_id), "")
+                       if entry.get("channel") == "world_speech" else "user")
+            self._speech_targets.setdefault(world_id, {})[character_id] = (
+                _norm(spoken_text), said_to)
             self._schedule(
                 self.worlds.send_to_world(
                     world_id,
@@ -321,6 +359,8 @@ class WorldBridge:
                 return {"spoken": False, "reason": decision.reason}
             spoken_text = ""
             spoke = False
+            replying = (world_id, character_id)
+            self._replying_to[replying] = peer_id
             try:
                 res = await rt.turns.run(
                     text,
@@ -336,7 +376,17 @@ class WorldBridge:
                 spoke = bool(spoken_text)
                 return {"spoken": spoke, "reply": spoken_text, "reason": "ok" if spoke else "empty"}
             finally:
-                est_tokens = max(16, (len(text) + len(spoken_text)) // 4) if spoke else 0
+                self._replying_to.pop(replying, None)
+                est_tokens = 0
+                if spoke:
+                    # What the turn cost, not the length of the two lines: her whole
+                    # prompt, as the context meter measured it for that turn (§40.9).
+                    meter = getattr(rt, "context", None)
+                    prompt_tokens = int(getattr(meter, "used", 0) or 0)
+                    est_tokens = max(16, prompt_tokens + (len(text) + len(spoken_text)) // 4)
+                    # Her mind chose to answer, so her own day pays for it too (§17).
+                    if rt.mind is not None:
+                        rt.mind.budget.debit_tokens(est_tokens)
                 arbiter.release_floor(
                     character_id,
                     spoken_text=spoken_text,
@@ -464,6 +514,73 @@ class WorldBridge:
                 self._unwire(cid, world_id, moved_out=True)
                 self._forget_body(cid, world_id=world_id)
 
+    # ------------------------------------------------------------ resident ledger
+
+    def _ledger_path(self, world_id: str) -> Path:
+        return self.worlds.registry.world_dir(world_id) / "residents.json"
+
+    def _ledger(self, world_id: str) -> set[str]:
+        """Actor ids the house has put in `world_id` and not taken out (SPEC §40.5).
+
+        House state beside the World's save, because the save itself cannot say
+        which of its bodies are residents: the engine restores every one of them
+        and its own resident map starts empty each boot.
+        """
+        try:
+            raw = json.loads(self._ledger_path(world_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+        ids = raw.get("residents") if isinstance(raw, dict) else None
+        return {str(i) for i in ids} if isinstance(ids, list) else set()
+
+    def _write_ledger(self, world_id: str, ids: set[str]) -> None:
+        path = self._ledger_path(world_id)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"residents": sorted(ids)}), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            log.warning("world %s: could not write resident ledger", world_id, exc_info=True)
+
+    def _ledger_note(self, world_id: str, actor_id: str, *, present: bool) -> None:
+        ids = self._ledger(world_id)
+        if (actor_id in ids) == present:
+            return
+        if present:
+            ids.add(actor_id)
+        else:
+            ids.discard(actor_id)
+        self._write_ledger(world_id, ids)
+
+    async def _reconcile_bodies(self, world_id: str, active_ids: list[str], reported: list[str]) -> bool:
+        """Once per session: take out every body the save brought back that the
+        house does not want in this World now (SPEC §40.5, §40.7).
+
+        A World restarts from its autosave with every resident body that was in
+        it — a character since moved out, archived, or past the active cap
+        included. Nobody re-adds those, so without this they stood in the World
+        for good. Removing an actor that is not there is a no-op on the engine.
+        """
+        ledger = self._ledger(world_id)
+        suspects = ledger | set(reported) | {rec.id for rec in self.host.registry.list()}
+        stale = sorted(suspects - set(active_ids))
+        removed: set[str] = set()
+        all_ok = True
+        for actor_id in stale:
+            sent = False
+            try:
+                sent = await self.worlds.send_to_world(world_id, make_resident_remove(actor_id))
+            except Exception:
+                log.warning("world %s: resident.remove failed for %s", world_id, actor_id, exc_info=True)
+            if sent:
+                removed.add(actor_id)
+            else:
+                all_ok = False
+        if ledger & removed:
+            self._write_ledger(world_id, ledger - removed)
+        return all_ok
+
     async def sync_world_residents(self, world_id: str) -> None:
         """Synchronise spawned resident bodies, relays, and embodied mind seams for one running World."""
         self._loop = asyncio.get_running_loop()
@@ -477,10 +594,16 @@ class WorldBridge:
         if st.state != "RUNNING" or world_id in self._closed:
             return
         self._open.add(world_id)
+        # New tower units written while it ran: the World takes them before anyone
+        # is given one (SPEC §40.7).
+        await self.worlds.flush_scene(world_id)
         active_ids, dormant_ids = self.active_and_dormant(world_id)
         self._dormant[world_id] = dormant_ids
         wanted = set(active_ids)
         current = self._spawned.setdefault(world_id, set())
+        if world_id not in self._reconciled:
+            if await self._reconcile_bodies(world_id, active_ids, list(st.residents or [])):
+                self._reconciled.add(world_id)
 
         # Despawn residents who moved out or became dormant.
         for gone in list(current - wanted):
@@ -490,10 +613,13 @@ class WorldBridge:
             rec_gone = self.host.registry.get(gone)
             self._unwire(gone, world_id,
                          moved_out=rec_gone is None or rec_gone.residence.world != world_id)
+            sent = False
             try:
-                await self.worlds.send_to_world(world_id, make_resident_remove(gone))
+                sent = await self.worlds.send_to_world(world_id, make_resident_remove(gone))
             except Exception:
                 log.warning("world %s: resident.remove failed for %s", world_id, gone, exc_info=True)
+            if sent:
+                self._ledger_note(world_id, gone, present=False)
 
         # Spawn or update active residents (up to max_active_residents).
         for cid in active_ids:
@@ -521,6 +647,7 @@ class WorldBridge:
                 sent = await self.worlds.send_to_world(world_id, msg)
                 if sent:
                     current.add(cid)
+                    self._ledger_note(world_id, cid, present=True)
                     self.ensure_relay(cid, world_id)
                     self._wire_resident_runtime(cid, world_id, rec.residence.unit or "")
             except Exception:
@@ -627,6 +754,7 @@ class WorldBridge:
         self._freecam_by_world.pop(world_id, None)
         self._earshot_edges.pop(world_id, None)
         self._last_user_target.pop(world_id, None)
+        self._speech_targets.pop(world_id, None)
         for rec in self.host.registry.list():
             if rec.residence.world == world_id:
                 self._clear_spatial_presence(rec.id, world_id=world_id)
@@ -646,6 +774,7 @@ class WorldBridge:
         if state == "RUNNING":
             self._open.add(world_id)
             self._closed.discard(world_id)
+            self._reconciled.discard(world_id)
             self._schedule(self.sync_world_residents(world_id))
         else:
             # STOPPED, CRASHED, or STARTING again after a crash: the World is not
@@ -662,6 +791,7 @@ class WorldBridge:
         was_open = world_id in self._open
         self._open.discard(world_id)
         self._closed.add(world_id)
+        self._reconciled.discard(world_id)
         spawned = self._spawned.pop(world_id, set())
         self._fail_pending_intents(world_id, reason=f"your world {detail}")
         self._clear_world_presence(world_id)
@@ -801,15 +931,26 @@ class WorldBridge:
                     else:
                         sp_rec = self.host.registry.get(sp_id)
                         sp_name = sp_rec.display.name if sp_rec is not None else sp_id
+                        # She may answer a line said to her, or any line while the user
+                        # is there to hear it; the rest she only overhears (§40.9). A
+                        # resident's line is said to the user unless it answered a peer.
+                        said = self._speech_targets.get(world_id, {}).get(sp_id)
+                        heard_norm = _norm(spoken_txt)
+                        said_to = (said[1] if said and heard_norm and (
+                            said[0] == heard_norm or said[0].startswith(heard_norm)
+                            or heard_norm.startswith(said[0])) else "")
+                        addressed = said_to == actor_id
+                        can_reply = addressed or self.user_in_earshot(world_id, actor_id)
                         rt.signals.post(
                             "heard_speech",
                             {
                                 "speaker": {"id": sp_id, "name": sp_name, "is_user": False},
                                 "text": spoken_txt,
                                 "distance": dist_val,
-                                "overheard": False,
-                                "addressed": True,
-                                "can_reply": True,
+                                "overheard": not can_reply,
+                                "addressed": addressed,
+                                "addressed_to": said_to,
+                                "can_reply": can_reply,
                                 "world": world_id,
                             },
                             source="world",

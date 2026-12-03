@@ -184,7 +184,41 @@ describe('transactional reload', () => {
     expect(host.data.scene.id).toBe('farm');
     expect(host.snapshot().actors.map((actor) => actor.id)).toContain('npc-vita');
     host.stepTicks(10);
-    expect(host.tick).toBe(10);
+    expect(host.tick).toBe(40); // the clock goes on through a reload (SPEC §40.10)
+    host.dispose();
+  });
+
+  it('keeps the clock, the event sequence and the sky through a live edit of the same scene', async () => {
+    const data = await loadProject(PROJECT, 'house-tower');
+    const host = await WorldHost.create({ data, seed: 1, personaBound: true });
+    host.pause();
+    host.submit({ type: 'SetTime', time: 21.5, timeScale: 0 } as never);
+    host.stepTicks(120);
+    const before = host.checkpoint() as { tick: number; eventSeq: number; actionCounter: number };
+    const timeBefore = host.snapshot().environment?.time;
+    expect(timeBefore).toBeCloseTo(21.5, 5);
+    await host.reload(await loadProject(PROJECT, 'house-tower'));
+    const after = host.checkpoint() as { tick: number; eventSeq: number; actionCounter: number };
+    expect(host.tick).toBe(120);
+    expect(after.eventSeq).toBe(before.eventSeq);
+    expect(after.actionCounter).toBe(before.actionCounter);
+    expect(host.snapshot().environment?.time).toBeCloseTo(21.5, 5);
+    host.dispose();
+  });
+
+  it('keeps the game clock day and minute through a live edit of a clock-driven scene', async () => {
+    const data = await loadProject(PROJECT, 'village');
+    const host = await WorldHost.create({ data, seed: 1 });
+    host.pause();
+    host.stepTicks(180);
+    const timeBefore = host.snapshot().session?.packs?.['gameplay.time'] as { day: number; minute: number } | undefined;
+    expect(timeBefore).toBeDefined();
+    expect(timeBefore!.minute).toBeGreaterThan(360);
+    await host.reload(await loadProject(PROJECT, 'village'));
+    host.stepTicks(1);
+    const timeAfter = host.snapshot().session?.packs?.['gameplay.time'] as { day: number; minute: number } | undefined;
+    expect(timeAfter?.day).toBe(timeBefore!.day);
+    expect(timeAfter?.minute).toBeGreaterThanOrEqual(timeBefore!.minute);
     host.dispose();
   });
 

@@ -71,9 +71,16 @@
       },
       {
         "type": "manifest.reload"
+      },
+      {
+        "type": "scene.reload"
       }
     ],
     "invalid": [
+      {
+        "type": "scene.reload",
+        "path": "../elsewhere"
+      },
       {
         "type": "hello",
         "protocol": "host-v99",

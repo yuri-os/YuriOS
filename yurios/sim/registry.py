@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -313,14 +312,15 @@ def expand_tower_units(
 ) -> list[str]:
     """Auto-expand a tower world's residential units when >8 residents are assigned (SPEC §40.7).
 
-    Prefers regenerating via ``engine/tools/make-house-tower.ts`` when Node and the
-    world dataset are present; falls back to extending ``scene.units`` in place for
-    lightweight/offline projects so unit assignment never fails.
+    Regenerates the tower via ``engine/tools/make-house-tower.ts``. Raises ``ValueError``
+    when that cannot be done: there is no offline approximation of a floor, so a world
+    without room says so rather than handing out a unit with no building behind it.
     """
     existing = read_scene_units(project_dir, scene_id)
     if len(existing) >= min_units:
         return [str(u["id"]) for u in existing]
 
+    why = ""
     maker = engine_dir / "tools" / "make-house-tower.ts"
     fixture_dir = engine_dir / "examples" / "m0-fixture"
     source_dir = project_dir if (project_dir / "worlds").is_dir() else (fixture_dir if (fixture_dir / "worlds").is_dir() else None)
@@ -358,94 +358,21 @@ def expand_tower_units(
                 updated = read_scene_units(project_dir, scene_id)
                 if len(updated) >= min_units:
                     return [str(u["id"]) for u in updated]
-        except (OSError, subprocess.SubprocessError):
-            pass
-
-    # Lightweight/offline fallback: append extra residential floor unit entries to scene JSON.
-    proj_path = project_dir / "project.json"
-    if not proj_path.is_file():
-        return [str(u["id"]) for u in existing]
-    try:
-        proj = json.loads(proj_path.read_text(encoding="utf-8"))
-        scene_rel = proj.get("scenes", {}).get(scene_id) if isinstance(proj, dict) else None
-        if not isinstance(scene_rel, str):
-            return [str(u["id"]) for u in existing]
-        scene_path = (project_dir / scene_rel).resolve()
-        scene_path.relative_to(project_dir.resolve())
-        scene = json.loads(scene_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, json.JSONDecodeError):
-        return [str(u["id"]) for u in existing]
-
-    units = list(existing)
-    used_ids = {str(u["id"]) for u in units}
-    units_per_floor = 4
-    base_floor = max((int(u.get("floor", 19)) for u in units), default=19) + 1
-    needed = max(0, min_units - len(units))
-    extra_floors = math.ceil(needed / units_per_floor)
-    template = units[0] if units else None
-    letters = "abcd"
-    for f_off in range(extra_floors):
-        floor_num = base_floor + f_off
-        dy = (f_off + 1) * 3.3
-        for idx, letter in enumerate(letters):
-            uid = f"unit-{floor_num}{letter}"
-            if uid in used_ids:
-                continue
-            used_ids.add(uid)
-            if template is not None:
-                bmin = template["bounds"]["min"]
-                bmax = template["bounds"]["max"]
-                arr = template["arrival"]
-                spw = template["spawn"]
-                dx = idx * 7.8
-                anchors = {
-                    k: [round(v[0] + dx, 3), round(v[1] + dy, 3), round(v[2], 3)]
-                    for k, v in template.get("anchors", {}).items()
-                    if isinstance(v, list) and len(v) == 3
-                }
-                units.append({
-                    "id": uid,
-                    "label": f"Apt {floor_num}{letter.upper()}",
-                    "floor": floor_num,
-                    "bounds": {
-                        "min": [round(bmin[0] + dx, 3), round(bmin[1] + dy, 3), round(bmin[2], 3)],
-                        "max": [round(bmax[0] + dx, 3), round(bmax[1] + dy, 3), round(bmax[2], 3)],
-                    },
-                    "arrival": [round(arr[0] + dx, 3), round(arr[1] + dy, 3), round(arr[2], 3)],
-                    "spawn": [round(spw[0] + dx, 3), round(spw[1] + dy, 3), round(spw[2], 3)],
-                    "anchors": anchors,
-                })
+                why = f" (the tower builder made {len(updated)} units, not {min_units})"
             else:
-                # Anchor offline fallback around the scene's controlled spawn rather than world origin.
-                ctrl_id = scene.get("controlled")
-                base_pos = [0.0, 0.0, 0.0]
-                for ent in scene.get("entities") or []:
-                    if isinstance(ent, dict) and ent.get("id") == ctrl_id:
-                        pos = (ent.get("components") or {}).get("transform", {}).get("position")
-                        if isinstance(pos, list) and len(pos) == 3:
-                            base_pos = [float(pos[0]), float(pos[1]), float(pos[2])]
-                            break
-                y = round(base_pos[1], 3)
-                x0 = round(base_pos[0] - 3.9 + idx * 0.5, 3)
-                z0 = round(base_pos[2] - 6.0, 3)
-                units.append({
-                    "id": uid,
-                    "label": f"Apt {floor_num}{letter.upper()}",
-                    "floor": floor_num,
-                    "bounds": {"min": [x0, y, z0], "max": [round(x0 + 7.8, 3), round(y + 3.0, 3), round(z0 + 12.0, 3)]},
-                    "arrival": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2], 3)],
-                    "spawn": [round(base_pos[0] + 1.2, 3), round(y + 0.02, 3), round(base_pos[2], 3)],
-                    "anchors": {
-                        "door": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2], 3)],
-                        "bed": [round(base_pos[0] - 1.5, 3), round(y + 0.02, 3), round(base_pos[2] - 1.5, 3)],
-                        "desk": [round(base_pos[0] + 1.5, 3), round(y + 0.02, 3), round(base_pos[2] - 1.0, 3)],
-                        "seat": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2] + 1.5, 3)],
-                        "window": [round(base_pos[0], 3), round(y + 0.02, 3), round(base_pos[2] + 3.0, 3)],
-                    },
-                })
-    scene["units"] = units
-    _atomic_write_json(scene_path, scene)
-    return [str(u["id"]) for u in units]
+                why = f" (the tower builder failed: {(proc.stderr or proc.stdout or '').strip()[-200:]})"
+        except (OSError, subprocess.SubprocessError) as exc:
+            why = f" (the tower builder could not run: {exc})"
+    elif scene_id not in ("house-tower", "new-york", "highrise"):
+        why = f" (scene {scene_id!r} is not a tower)"
+    else:
+        why = " (the tower builder needs Node >=22.18 and the city dataset)"
+
+    # No builder, or it failed: there is no offline approximation of a tower floor. Unit
+    # entries with no building behind them put residents in mid-air (SPEC §40.7).
+    raise ValueError(
+        f"this world has no free unit and its tower could not be expanded{why}"
+    )
 
 
 class WorldRegistry:
@@ -528,6 +455,23 @@ class WorldRegistry:
     def world_dir(self, world_id: str) -> Path:
         validate_world_id(world_id)
         return self.data_root / "worlds" / world_id
+
+    def taken_ids(self) -> set[str]:
+        """Ids a new world may not take: registered, or with a folder still on disk.
+
+        A folder with no record is a World's save and project left behind; a new
+        World given its id would boot from that save (SPEC §40.5).
+        """
+        taken = set(self._records)
+        root = self.data_root / "worlds"
+        if root.is_dir():
+            taken.update(child.name for child in root.iterdir() if child.is_dir())
+        return taken
+
+    def archive_dir(self, world_id: str, stamp: str) -> Path:
+        """Where a deleted World's folder is moved (SPEC §40.5): kept, never booted again."""
+        validate_world_id(world_id)
+        return self.data_root / "world-archives" / f"{world_id}-{stamp}"
 
     def project_dir(self, world_id: str) -> Path:
         record = self.get(world_id)

@@ -29,6 +29,7 @@ import litellm
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
+from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.usage import (StreamTally, chunk_prompt_tokens,
                                         chunk_text)
 
@@ -312,8 +313,12 @@ class LiteLLMUtilityModel:
         self.format_refused = False
 
     async def complete(self, messages: list[dict], **params) -> str:
+        """The answer alone (SPEC §2.4). A server that sends the reasoning
+        pass inline puts it in front of the answer, and it is not the caller's:
+        `complete_detailed` keeps it, for the one that has to tell a thought
+        from an answer."""
         text, _meta = await self.complete_detailed(messages, **params)
-        return text
+        return answer_of(text)
 
     async def complete_detailed(self, messages: list[dict],
                                 **params) -> tuple[str, dict]:

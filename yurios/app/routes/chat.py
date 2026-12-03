@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from yurios.app.providers.admission import InferenceBusy
+from yurios.app.providers.reasoning import answer_of
 from yurios.app.core import assemble as asm
 from yurios.app.memory import summarise
 from yurios.app.memory.store import Record
@@ -214,6 +215,9 @@ async def chat(req: ChatRequest, request: Request):
             return
 
         # ---- steps 7–8: transcript + corpus + bookkeeping ----
+        # The corpus keeps what she generated; the rest keeps what she said
+        # (SPEC §2.1) — a reasoning pass is neither the window nor her memory.
+        said = answer_of(reply)
         turn_id = state.corpus.log_turn(
             session_id=req.session_id, turn_index=turn_index,
             messages=prompt.messages, completion=reply,
@@ -222,13 +226,13 @@ async def chat(req: ChatRequest, request: Request):
             companion=soul.name.lower(),
             template_version=prompt.template_version,
             gen_params={"temperature": state.cfg.temperature})
-        state.sessions.append_message(req.session_id, "assistant", reply,
+        state.sessions.append_message(req.session_id, "assistant", said,
                                       turn_id=turn_id)
         state.sessions.bump_turn(req.session_id)
 
         # step 9: schedule the post-turn pipeline; never blocks the stream
         record = Record(session_id=req.session_id, turn_index=turn_index,
-                        user_msg=req.message, reply=reply)
+                        user_msg=req.message, reply=said)
         task = asyncio.create_task(
             post_turn(state, record, req.session_id, turn_index + 1))
         state.pending_tasks.add(task)

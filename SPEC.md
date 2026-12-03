@@ -313,9 +313,14 @@ rebuild it.
 append-only JSONL log (`corpus/turns.jsonl`) — the only place raw, trainable conversation
 data is kept, the seed of a future distillation corpus. `corpus/` is **personal data, not
 code**: gitignored, outside `vault/`, never committed, no phone-home. Each record carries
-the full prompt as sent, the completion, the model, and a `collection_scope` that **MUST**
+the full prompt as sent, the completion — as generated, a reasoning model's `<think>` pass included,
+since that is part of what it did — the model, and a `collection_scope` that **MUST**
 be one of `self` or `consented_hosted` (asserted in code) — a shipped card never logs a
 stranger's conversation home. Ratings arrive later in a sidecar and merge at export (§37).
+The corpus is the only place the pass is kept: the journal line, the memory index, the partner
+extraction and the summary all take what she *said*, with the pass removed. From 1 to 3 Dec 2026
+they took it whole, and her reasoning was journalled, recalled and filed as facts about you as if
+she had said it.
 
 ### §2.2 — The world voice route
 
@@ -484,9 +489,17 @@ parsing its JSON, and **MUST** budget enough tokens (`UTILITY_MAX_TOKENS`) that 
 pass does not truncate the answer to an empty string and silently lose the fact.
 A template that opens the `<think>` block in the generation prompt (Qwen3.5's, so YuriCore's) leaves
 the completion with only the closing tag; the direct GGUF route **MUST** give the block its opening
-tag back — before the first chunk of a thinking reply, and on a utility answer that closed one — so
+tag back — before the first chunk of a thinking reply, and on a utility completion that closed one or
+that a thinking call was cut off inside by its token ceiling (that text is all reasoning) — so
 every reader downstream sees the whole block, as an inline server sends it. On 1 Dec 2026, with
 `CHAT_THINKING=true`, YuriCore's reasoning went out as her reply.
+A utility model's `complete()` — what every utility caller reads — **MUST** return the answer alone,
+on every route: a leading `<think>…</think>` is removed, and a block that never closed is all
+reasoning and leaves the answer empty, which is what a server that splits the pass out returns for
+the same call. `complete_detailed()` keeps the pass, for the caller that has to tell a thought from
+an answer (the format rules below). Stripped only where JSON was parsed, the pass stayed in every
+answer that was written down instead: from 1 to 3 Dec 2026 YuriCore's opened her dream selfie's look
+(and so the `take_selfie` line in the chat), `summary.md`, lines of `facts.md` and a research page.
 When reply reasoning is enabled, `CHAT_REASONING_EFFORT` **MAY** request a provider effort
 (`low`, `medium`, or `high`); an empty value leaves the provider default intact. The effort
 **MUST** ride in the raw request body, and `CHAT_THINKING=false` **MUST** override it.
@@ -814,7 +827,11 @@ file — is what a turn depends on.
 **It is the same file the §7.1 window is built from, and there **MUST NOT** be a second.** A line
 is one append-only row carrying both of its versions: `text`, the sentences the page drew, and
 `raw`, what the model actually produced — tags and `*narration*` intact — because those differ and
-both are needed. Either half may be written first (a reply is drawn before it is admitted; a
+both are needed. `raw` is what she *said*, not every token: a reasoning pass at the head of each
+of a turn's passes **MUST** be taken out (its calls and their results stay), and only the corpus
+keeps it (§2.1). Left in, YuriCore's template — which drops a past reply's reasoning by keeping
+what follows its *last* `</think>` — dropped every pass but the final one, so a turn that read a
+note came back the next turn with no read in it. Either half may be written first (a reply is drawn before it is admitted; a
 greeting the other way round), so each patches the row the other made. A row reaches the window
 only when `SessionStore.append_message` admits it: far more is drawn than is prompted with, and
 inferring membership from "has a session" would silently widen the next prompt. The §4.4 rollback

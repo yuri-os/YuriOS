@@ -26,6 +26,7 @@ from yurios.app.core import assemble as asm
 from yurios.app.corpus import CorpusLogger  # noqa: F401 (documents the reused surface)
 from yurios.app.main import AppState, create_app
 from yurios.app.memory.store import Record
+from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import vaultgit
 from yurios.mind.util import dt_of, estimate_tokens, ts_of_iso
@@ -529,13 +530,25 @@ class BrainAdapter:
             return
         self.state.sessions.drop_last(session_id, "user")
 
+    def _said(self, reply: str) -> str:
+        """What she said, of what she generated: the reply less the reasoning
+        pass in front of it. Everything but the corpus keeps this (SPEC §2.1)."""
+        return answer_of(reply)
+
     async def persist(self, session_id: str, user_text: str,
                       reply: str) -> list[dict]:
         """Build #1's post-turn pipeline, verbatim: corpus line, then journal +
-        index + USER.md + summary + exactly one git commit (SPEC §2, §4.4)."""
+        index + USER.md + summary + exactly one git commit (SPEC §2, §4.4).
+
+        `reply` is what the model generated, and only the corpus keeps it
+        whole: a reasoning model's pass is part of what it did, and training
+        data. Her window, journal and memory keep what she *said* (`_said`) —
+        the pass is not something she told you, and from 1 Dec 2026 it was
+        being remembered, extracted from and summarised as if it were."""
         pend = self._pending.pop(session_id, None)
         if pend is None:
             return []
+        said = self._said(reply)
         turn_id = self.state.corpus.log_turn(
             session_id=session_id, turn_index=pend.turn_index,
             messages=pend.prompt.messages, completion=reply,
@@ -558,16 +571,16 @@ class BrainAdapter:
                               for m in pend.prompt.messages),
                 tokens_out=estimate_tokens(reply))
         record = Record(session_id=session_id, turn_index=pend.turn_index,
-                        user_msg=user_text, reply=reply)
+                        user_msg=user_text, reply=said)
         if pend.again:
             # Another reply in the place of her last (SPEC §39.3): the line
             # takes it, and what she remembers saying follows. The turn was
             # counted the first time; the corpus keeps both replies.
-            self.state.sessions.revise_last(session_id, reply, turn_id=turn_id)
+            self.state.sessions.revise_last(session_id, said, turn_id=turn_id)
             await refile_turn(self.state, record)
             self._told(pend)
             return []
-        self.state.sessions.append_message(session_id, "assistant", reply,
+        self.state.sessions.append_message(session_id, "assistant", said,
                                            turn_id=turn_id)
         self.state.sessions.bump_turn(session_id)
         await post_turn(self.state, record, session_id, pend.turn_index + 1)
@@ -579,9 +592,10 @@ class BrainAdapter:
         window already reads it (the log's own fold), so what is left is her
         memory of the exchange — its journal line and its index row."""
         turn_count = self.state.sessions.get(session_id)["turn_count"]
+        # A reply kept from 1 to 3 Dec 2026 may still carry its reasoning pass.
         record = Record(session_id=session_id,
                         turn_index=max(0, turn_count - 1),
-                        user_msg=user_text, reply=reply)
+                        user_msg=user_text, reply=self._said(reply))
         await refile_turn(self.state, record)
 
     # -- the greeting: she speaks first (SPEC §7) -------------------------------

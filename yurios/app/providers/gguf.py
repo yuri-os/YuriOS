@@ -37,6 +37,7 @@ from yurios.app.providers import gguf_audit, gguf_fit
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
+from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.usage import StreamTally
 from yurios.kernel.heap import trim_heap
 
@@ -380,10 +381,14 @@ def _opens_think(llama) -> bool:
     return prompt.rstrip().endswith("<think>")
 
 
-def _with_open_think(content: str) -> str:
-    """Put back the `<think>` a prompt-opened block lost — only when the
-    completion closed it (a grammar-forced JSON answer never reasoned)."""
-    if "</think>" in content and "<think>" not in content.split("</think>", 1)[0]:
+def _with_open_think(content: str, *, cut_off: bool = False) -> str:
+    """Put back the `<think>` a prompt-opened block lost — when the completion
+    closed it, or when a thinking call ran out of tokens before it could
+    (`cut_off`): that text is all reasoning, and without its tag it reads as
+    the answer. A grammar-forced JSON answer never reasoned and is left alone."""
+    if "<think>" in content.split("</think>", 1)[0]:
+        return content
+    if "</think>" in content or cut_off:
         return "<think>\n" + content
     return content
 
@@ -1433,8 +1438,10 @@ class GGUFUtilityModel:
         return self._loaded
 
     async def complete(self, messages: list[dict], **params) -> str:
+        """The answer alone, as `LiteLLMUtilityModel.complete` gives it
+        (SPEC §2.4): the reasoning pass is `complete_detailed`'s to keep."""
         text, _meta = await self.complete_detailed(messages, **params)
-        return text
+        return answer_of(text)
 
     async def complete_detailed(self, messages: list[dict], **params) -> tuple[str, dict]:
         async with inference_admission().slot(UTILITY_PRIORITY):
@@ -1538,7 +1545,8 @@ class GGUFUtilityModel:
                 cancel.set()
                 raise
             if not use_no_think and opens_think:
-                content = _with_open_think(content)
+                content = _with_open_think(
+                    content, cut_off=thinking and meta["finish_reason"] == "length")
             return content, meta
 
 

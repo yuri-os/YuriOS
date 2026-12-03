@@ -188,6 +188,32 @@ def native_to_markers(text: str) -> str:
     return _DSML_TAG.sub("", _DSML_BLOCK.sub(marker, text))
 
 
+#: The reasoning a pass opens with. A pass begins at the head of the record or
+#: on the line after one of the turn's own `[[…]]` lines (a call's result, or
+#: the note that a call did not parse) — so a tag that is only *text*, inside a
+#: note a tool returned, is left where it is. A block runs to its `</think>`;
+#: one that never closed was cut off, by the ceiling or by a call she wrote
+#: inside it, and runs to the next record line or the end.
+_PASS_REASONING = re.compile(
+    r"(?:\A|(?<=\]\]\n))\s*<think>(?:(?!\n\[\[).)*?(?:</think>\s*|(?=\n\[\[)|\Z)",
+    re.DOTALL | re.IGNORECASE)
+
+
+def without_reasoning(text: str) -> str:
+    """A turn's verbatim record less the reasoning each pass opened with (SPEC §2.6).
+
+    What she *said*: her words, her calls and what they returned — which is
+    what her window, her journal and her memory keep. The pass itself is the
+    corpus's alone (SPEC §2.1). Left in the window, a chat template that drops
+    a past reply's reasoning by keeping what follows its *last* `</think>`
+    dropped every pass but the final one, so a turn that read a note came back
+    next turn as a reply with no read in it.
+    """
+    if not text or "<think>" not in text.lower():
+        return text
+    return _PASS_REASONING.sub("", text)
+
+
 #: The closer, as the model actually writes it: two brackets, possibly with
 #: whitespace between them (`]]`, `] ]`, `]\n]`). Anchored at the end because it
 #: is tested against the buffer after every character.

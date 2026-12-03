@@ -45,7 +45,7 @@ from .tools.client import (
     ToolRunner, ToolSpec, arg_names_from_specs, build_directive)
 from .tools.guard import Guard, Turn, failure
 from .tools.timers import TimerBoard, abandon_timer_goals
-from .tooltags import ToolCall, ToolTagParser, native_to_markers
+from .tooltags import ToolCall, ToolTagParser, native_to_markers, without_reasoning
 
 log = logging.getLogger("world.brain")
 
@@ -474,6 +474,11 @@ class ToolBrain(BrainAdapter):
         self._raw.pop(session_id, None)
         self._tool_outcomes.pop(session_id, None)
         super().abandon(session_id)
+
+    def _said(self, reply: str) -> str:
+        """B1's rule over a record with passes in it: each pass's reasoning
+        comes out, her calls and their results stay (`without_reasoning`)."""
+        return without_reasoning(reply)
 
     async def persist(self, session_id: str, user_text: str,
                       reply: str) -> list[dict]:

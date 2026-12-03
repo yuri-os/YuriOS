@@ -19,6 +19,7 @@
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",
     "@pixiv/three-vrm-animation": "^3.5.5",
+    "@yuri3d/editor": "file:../engine/packages/editor",
     "@yuri3d/view": "file:../engine/packages/view",
     "three": "^0.185.1"
   }

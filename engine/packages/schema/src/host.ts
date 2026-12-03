@@ -116,6 +116,10 @@ export const HostSaveNow = Type.Object({
   requestId: HostId,
 }, { additionalProperties: false });
 
+export const HostManifestReload = Type.Object({
+  type: Type.Literal('manifest.reload'),
+}, { additionalProperties: false });
+
 export const HostToEngine = Type.Union([
   HostHello,
   HostClockSync,
@@ -128,6 +132,7 @@ export const HostToEngine = Type.Union([
   HostUserFocus,
   HostUserArrive,
   HostSaveNow,
+  HostManifestReload,
 ]);
 export type HostToEngine = Static<typeof HostToEngine>;
 

@@ -30,6 +30,7 @@ from yurios.sim import (
 )
 
 from .hosting import CharacterHost
+from .world_assets import WorldAssetService
 from .world_audio import WorldAudioHub
 from .world_bridge import WorldBridge
 
@@ -107,9 +108,10 @@ def register(
     *,
     bridge: WorldBridge | None = None,
     audio_hub: WorldAudioHub | None = None,
+    asset_service: WorldAssetService | None = None,
 ) -> None:
     """Declare every `/api/worlds*`, `/worlds/{wid}/world/*`, `/ws/worlds/{wid}/view`,
-    and `/ws/worlds/{wid}/audio` route (SPEC §40.4, §40.6, §40.9)."""
+    `/ws/worlds/{wid}/audio`, and `/api/worlds/{wid}/assets/*` route (SPEC §40.4, §40.6, §40.9, §40.10)."""
 
     def _enrich(status_dict: dict[str, Any]) -> dict[str, Any]:
         return _enrich_world(host, worlds, bridge, status_dict)
@@ -171,6 +173,8 @@ def register(
         max_active = int(body.get("max_active_residents", 8))
         raw_id = body.get("id")
         world_id = str(raw_id).strip() if isinstance(raw_id, str) and raw_id.strip() else None
+        floors = int(body["floors"]) if body.get("floors") is not None else None
+        units_per_floor = int(body["units_per_floor"]) if body.get("units_per_floor") is not None else None
         try:
             record = await asyncio.to_thread(
                 worlds.create_world_from_preset,
@@ -181,6 +185,8 @@ def register(
                 fixed_hour=fixed_hour,
                 autostart=autostart,
                 max_active_residents=max_active,
+                floors=floors,
+                units_per_floor=units_per_floor,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -263,6 +269,8 @@ def register(
         lat = float(body["lat"]) if body.get("lat") is not None else None
         lon = float(body["lon"]) if body.get("lon") is not None else None
         radius = int(body["radius"]) if body.get("radius") is not None else None
+        floors = int(body["floors"]) if body.get("floors") is not None else None
+        units_per_floor = int(body["units_per_floor"]) if body.get("units_per_floor") is not None else None
         job = worlds.submit_create_job(
             kind=kind,
             name=name,
@@ -270,6 +278,8 @@ def register(
             lat=lat,
             lon=lon,
             radius=radius,
+            floors=floors,
+            units_per_floor=units_per_floor,
             clock_mode=clock_mode,
             fixed_hour=float(body.get("fixed_hour", 18.0)),
             autostart=bool(body.get("autostart", False)),
@@ -629,3 +639,74 @@ def register(
             await websocket.close(code=1013, reason="world audio unavailable")
             return
         await audio_hub.handle_socket(websocket, wid)
+
+    # --- P5 World asset generation (/api/worlds/{wid}/assets/*) (SPEC §40.10) ---
+
+    @app.get("/api/worlds/{wid}/assets/providers")
+    async def get_world_asset_providers(wid: str):
+        _require_world(wid)
+        if asset_service is None:
+            raise HTTPException(503, "asset generation service unavailable")
+        return {"world_id": wid, "providers": asset_service.provider_status()}
+
+    @app.get("/api/worlds/{wid}/assets/jobs")
+    async def list_world_asset_jobs(wid: str):
+        _require_world(wid)
+        if asset_service is None:
+            return {"world_id": wid, "jobs": []}
+        return {"world_id": wid, "jobs": asset_service.list_jobs(wid)}
+
+    @app.post("/api/worlds/{wid}/assets/generate")
+    async def generate_world_asset(wid: str, request: Request):
+        _require_world(wid)
+        if asset_service is None:
+            raise HTTPException(503, "asset generation service unavailable")
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        from yurios.sim.assets import AssetGenerationError
+
+        asset_id = str(body.get("assetId") or body.get("asset_id") or "").strip()
+        category = str(body.get("category") or "image").strip().lower()
+        provider = str(body.get("provider") or "auto").strip().lower()
+        prompt = str(body.get("prompt") or "").strip()
+        seed = int(body["seed"]) if body.get("seed") is not None else None
+        raw_refs = body.get("references")
+        refs = [str(r) for r in raw_refs] if isinstance(raw_refs, list) else None
+        size = int(body.get("size") or 512)
+        try:
+            job = asset_service.submit(
+                world_id=wid,
+                asset_id=asset_id,
+                category=category,  # type: ignore[arg-type]
+                provider=provider,
+                prompt=prompt,
+                seed=seed,
+                references=refs,
+                size=size,
+            )
+        except AssetGenerationError as exc:
+            raise HTTPException(400, f"{exc.code}: {exc.message}") from exc
+        return JSONResponse({"job": job.to_dict()}, status_code=202)
+
+    @app.get("/api/worlds/{wid}/assets/jobs/{job_id}")
+    async def get_world_asset_job(wid: str, job_id: str):
+        _require_world(wid)
+        if asset_service is None:
+            raise HTTPException(404, "no such asset job")
+        job = asset_service.get_job(job_id)
+        if job is None or job.world_id != wid:
+            raise HTTPException(404, "no such asset job")
+        return {"job": job.to_dict()}
+
+    @app.post("/api/worlds/{wid}/assets/jobs/{job_id}/cancel")
+    async def cancel_world_asset_job(wid: str, job_id: str):
+        _require_world(wid)
+        if asset_service is None:
+            raise HTTPException(404, "no such asset job")
+        job = asset_service.get_job(job_id)
+        if job is None or job.world_id != wid:
+            raise HTTPException(404, "no such asset job")
+        cancelled = asset_service.cancel_job(job_id)
+        assert cancelled is not None
+        return {"job": cancelled.to_dict()}

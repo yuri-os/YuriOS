@@ -331,3 +331,90 @@ html, body {
 .world-btn-primary:disabled { opacity: .55; cursor: progress; }
 .world-btn-quiet { background: transparent; color: var(--soft); }
 .world-btn-quiet:hover { border-color: var(--soft); color: var(--ink); }
+
+/* P5 Live World Editor (@yuri3d/editor, SPEC §40.10) */
+.world-editor-panel {
+  position: fixed;
+  top: 56px;
+  left: 12px;
+  bottom: 16px;
+  width: min(350px, calc(100vw - 24px));
+  z-index: 25;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 12px;
+  overflow-y: auto;
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.we-shell { display: flex; flex-direction: column; gap: 10px; }
+.we-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.we-head h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .02em; }
+.we-subhead { margin: 4px 0 0; font: 11px var(--font-mono); text-transform: uppercase; color: var(--soft); }
+.we-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.we-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.we-shell button {
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: rgb(255 255 255 / .05);
+  color: var(--ink);
+  font: 11px var(--font-mono);
+  cursor: pointer;
+}
+.we-shell button:hover:not(:disabled) { border-color: var(--soft); }
+.we-shell button:disabled { opacity: .4; cursor: default; }
+.we-shell button[aria-pressed="true"] {
+  border-color: var(--acid);
+  background: rgb(215 255 88 / .18);
+  color: var(--acid);
+}
+.we-options { display: flex; flex-direction: column; gap: 8px; }
+.we-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: rgb(0 0 0 / .22);
+}
+.we-section h3 { margin: 0; font-size: 12px; color: var(--acid); }
+.we-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--soft); }
+.we-field input, .we-field select, .we-field textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  font: 12px var(--font-sans);
+}
+.we-swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.we-swatch { display: flex; align-items: center; gap: 6px; text-align: left; }
+.we-swatch i { width: 14px; height: 14px; border-radius: 2px; border: 1px solid var(--rule); flex: none; }
+.we-furnish-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.we-group { text-align: left; font-weight: 600; }
+.we-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.we-ref-preview { width: 100%; max-height: 160px; object-fit: contain; border: 1px solid var(--rule); border-radius: 3px; background: #fff; }
+.we-status { margin: 0; font-size: 12px; color: var(--amber); min-height: 1.2em; }
+.we-note { margin: 0; font-size: 11px; color: var(--soft); }
+.we-diff-box summary { cursor: pointer; font: 11px var(--font-mono); color: var(--soft); }
+.we-diff {
+  margin: 6px 0 0;
+  padding: 6px;
+  max-height: 130px;
+  overflow: auto;
+  background: rgb(0 0 0 / .35);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font: 10px var(--font-mono);
+  color: var(--soft);
+}
+.we-jobs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+.we-jobs li { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--rule); border-radius: 3px; }
+.we-jobs meter { width: 100%; height: 8px; }
+.we-jobs small { color: var(--red); }

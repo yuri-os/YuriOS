@@ -5137,7 +5137,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.10 Authoring and asset generation
 
-*Status: planned (phase P5).*
+*Status: implemented (phase P5).*
 
 - **Live world editor.** `@yuri3d/editor` mounts in the world page's edit mode. Edits apply at
   safe simulation ticks through `@yuri3d/authoring` transactions with undo; failed patches leave

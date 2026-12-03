@@ -3,8 +3,10 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createYuriOSHostBridge } from '@yuri3d/adapter-host-yurios';
+import { Backups, ProjectEditor } from '@yuri3d/authoring';
 import { WorldHost } from '@yuri3d/runtime';
 import { loadProject } from '@yuri3d/runtime/node';
+import type { EditService } from '@yuri3d/schema';
 import { startWorldServer } from './index.ts';
 
 interface StdinTokens {
@@ -105,11 +107,27 @@ const assetBase = values['asset-base'] || '/world/';
 const autosaveMs = Math.max(0, Number(values['autosave-ms'] ?? '30000'));
 
 const data = await loadProject(projectDir, values.scene, undefined, libraryDir ? { libraryDir } : undefined);
+let projectEditor: ProjectEditor | null = null;
+const editor: EditService = {
+  run: (call) => {
+    if (!projectEditor) throw new Error('Editor is not ready');
+    return projectEditor.run(call);
+  },
+};
 const host = await WorldHost.create({
   data,
   assetBase,
+  editor,
   seed: values.seed ? Number(values.seed) : undefined,
   personaBound,
+});
+const backups = new Backups(projectDir);
+projectEditor = new ProjectEditor({
+  projectDir,
+  ...(values.scene ? { sceneName: values.scene } : {}),
+  ...(libraryDir ? { libraryDir } : {}),
+  world: host,
+  backups,
 });
 
 if (savePath) {
@@ -136,8 +154,13 @@ const flushSave = async (): Promise<void> => {
   await saveInFlight;
 };
 
+const reloadManifest = async (): Promise<void> => {
+  const reloaded = await loadProject(projectDir, values.scene, undefined, libraryDir ? { libraryDir } : undefined);
+  host.useManifest(reloaded.manifest);
+};
+
 const hostBridge = hostToken
-  ? createYuriOSHostBridge({ host, saveNow: flushSave })
+  ? createYuriOSHostBridge({ host, saveNow: flushSave, reloadManifest })
   : undefined;
 
 const server = await startWorldServer({

@@ -39,9 +39,12 @@
           <option value="ultra">Quality: Ultra</option>
         </select>
       </label>
+      <button id="edit-toggle" class="hud-chip hud-panel-btn" type="button" aria-pressed="false" hidden>Edit</button>
       <button id="panel-toggle" class="hud-chip hud-panel-btn" type="button" hidden>Chat</button>
     </div>
   </header>
+
+  <aside id="world-editor-panel" class="world-editor-panel" aria-label="World editor" hidden></aside>
 
   <!-- The focused resident (SPEC §40.7): her text room, framed (`?embed=world`), so the
        world has every feature that room has — history, read-aloud, ratings, swipes,

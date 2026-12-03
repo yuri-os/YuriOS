@@ -36,6 +36,8 @@ export interface YuriOSHostOptions {
   host: WorldHost;
   /** Flush an atomic autosave to disk when the host requests `save.now`. */
   saveNow?: () => Promise<void>;
+  /** Reload the project's asset manifest after YuriOS registers a generated asset (SPEC §40.10). */
+  reloadManifest?: () => Promise<void>;
   /** How often to push `user` / world-clock heartbeats while connected (ms). */
   statusIntervalMs?: number;
 }
@@ -100,7 +102,7 @@ function horizDist(a: Vec3, b: readonly [number, number] | Vec3): number {
 }
 
 export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBridge {
-  const { host, saveNow, statusIntervalMs = 1000 } = options;
+  const { host, saveNow, reloadManifest, statusIntervalMs = 1000 } = options;
   const connections = new Map<number, { send: (message: EngineToHost) => void; timer: ReturnType<typeof setInterval> | null; lastKey: string }>();
   const residents = new Map<string, ResidentRecord>();
   const activePlans = new Map<string, ActivePlan>();
@@ -899,6 +901,27 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
     pushUserStateToAll();
   });
 
+  const stopReloadWatch = host.onReload(({ displaced }) => {
+    for (const actorId of [...activePlans.keys()]) {
+      cancelPlan(actorId, 'scene changed');
+    }
+    broadcast({ type: 'lifecycle', kind: 'scene_changed', detail: 'live edit applied' });
+    for (const item of displaced) {
+      if (residents.has(item.actorId)) {
+        broadcast({
+          type: 'lifecycle',
+          kind: 'displaced',
+          actorId: item.actorId,
+          detail: item.reason,
+        });
+      }
+    }
+    pushUserStateToAll();
+    for (const actorId of residents.keys()) {
+      emitPerception(actorId, true);
+    }
+  });
+
   const stopTickWatch = host.onTick((tick) => {
     scanTalkEvents();
     for (const plan of [...activePlans.values()]) {
@@ -1109,6 +1132,14 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
         }
         break;
       }
+      case 'manifest.reload': {
+        if (reloadManifest) {
+          reloadManifest().catch((error: unknown) => {
+            send({ type: 'diagnostic', code: 'MANIFEST_RELOAD_FAILED', message: String(error), rawType: 'manifest.reload' });
+          });
+        }
+        break;
+      }
     }
   };
 
@@ -1142,6 +1173,7 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
     notifyClosing,
     dispose() {
       stopViewWatch();
+      stopReloadWatch();
       stopTickWatch();
       activePlans.clear();
       engaged.clear();

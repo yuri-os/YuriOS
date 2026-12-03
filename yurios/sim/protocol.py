@@ -193,6 +193,12 @@ def validate_host_to_engine(raw: object) -> tuple[bool, str | None]:
             return False, err
         return (_is_id(raw["requestId"]), None if _is_id(raw["requestId"]) else "invalid requestId")
 
+    if msg_type == "manifest.reload":
+        err = _check_keys(raw, {"type"}, set())
+        if err:
+            return False, err
+        return True, None
+
     return False, f"unknown host-v1 message type {msg_type!r}"
 
 

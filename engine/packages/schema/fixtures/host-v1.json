@@ -68,6 +68,9 @@
       {
         "type": "save.now",
         "requestId": "save-1"
+      },
+      {
+        "type": "manifest.reload"
       }
     ],
     "invalid": [

@@ -407,6 +407,7 @@ ENRICHED = {"MIND_TOOL_ALLOWLIST": _hands_field,
             "MIND_SOUL_IN_PROMPTS": _choice("full", "brief", "off"),
             "NOTIFY_BACKEND": _choice("auto", "shell", "libnotify", "off"),
             "DESKTOP_BODY": _choice("vrm", "live2d"),
+            "WORLD_IMAGE_FALLBACK": _choice("forge", "off"),
             "EXPRESSION_DEFAULT": _choice("neutral", "happy", "sad", "surprised",
                                           "shy", "thinking", "playful", "tender")}
 
@@ -1002,6 +1003,19 @@ PAGES: list[dict] = [
          {"title": "Simulated worlds", "fields": [
              ("MAX_RUNNING_WORLDS", "Max running worlds"),
              ("YURIOS_NODE_BIN", "Node.js binary"),
+             ("COMFYUI_URL", "ComfyUI server URL"),
+             ("WORLD_IMAGE_FALLBACK", "Fallback image provider"),
+             ("COMFYUI_UNET", "ComfyUI diffusion model"),
+             ("COMFYUI_LORA", "ComfyUI speed-up LoRA"),
+             ("COMFYUI_CLIP", "ComfyUI text encoder"),
+             ("COMFYUI_VAE", "ComfyUI VAE"),
+             ("COMFYUI_STEPS", "ComfyUI steps"),
+             ("TRELLIS_PYTHON", "TRELLIS Python binary"),
+             ("TRELLIS_SETUP", "TRELLIS setup script"),
+             ("TRELLIS_MODEL", "TRELLIS model ID"),
+             ("TRELLIS_FACES", "TRELLIS target faces"),
+             ("TRELLIS_TEXTURE_SIZE", "TRELLIS texture size"),
+             ("TRELLIS_MIN_FREE_GB", "TRELLIS min free RAM (GiB)"),
          ]},
          {"title": "Idle life", "fields": [
              ("IDLE_SETTLE_S", "Quiet after a turn (s)"),

@@ -567,6 +567,8 @@ class WorldSupervisor:
         fixed_hour: float = 18.0,
         autostart: bool = False,
         max_active_residents: int = 8,
+        floors: int | None = None,
+        units_per_floor: int | None = None,
     ) -> WorldRecord:
         existing_ids = {r.id for r in self.registry.list()}
         wid = world_id or new_world_id(name, existing_ids)
@@ -579,6 +581,17 @@ class WorldSupervisor:
             engine_dir=self.engine_dir,
             library_dir=self.library_dir,
         )
+        if scene in ("house-tower", "new-york", "highrise") and (floors or units_per_floor):
+            n_floors = max(1, min(int(floors or 2), 20))
+            n_per = max(1, min(int(units_per_floor or 4), 8))
+            node_bin = resolve_node_bin(self._configured_node_bin) or ""
+            expand_tower_units(
+                project_dir,
+                scene_id=scene,
+                min_units=n_floors * n_per + 1,
+                engine_dir=self.engine_dir,
+                node_bin=node_bin,
+            )
         (self.registry.world_dir(wid) / "saves").mkdir(parents=True, exist_ok=True)
         (self.registry.world_dir(wid) / "backups").mkdir(parents=True, exist_ok=True)
         record = WorldRecord(
@@ -597,6 +610,14 @@ class WorldSupervisor:
         self._publish_world(slot)
         return record
 
+    async def reload_manifest(self, world_id: str) -> bool:
+        """Ask a running world-host to reload its merged asset manifest (SPEC §40.10)."""
+        slot = self._slots.get(world_id)
+        if slot is None or slot.runner is None or slot.state != "RUNNING":
+            return False
+        await slot.runner.send({"type": "manifest.reload"})
+        return True
+
     def submit_create_job(
         self,
         *,
@@ -606,6 +627,8 @@ class WorldSupervisor:
         lat: float | None = None,
         lon: float | None = None,
         radius: int | None = None,
+        floors: int | None = None,
+        units_per_floor: int | None = None,
         clock_mode: str = "realtime",
         fixed_hour: float = 18.0,
         autostart: bool = False,
@@ -633,6 +656,8 @@ class WorldSupervisor:
                         clock_mode=clock_mode,
                         fixed_hour=fixed_hour,
                         autostart=autostart,
+                        floors=floors,
+                        units_per_floor=units_per_floor,
                     )
                     self._update_job(job, status="running", progress=0.9, detail="registered world")
                 elif kind == "real_place":
@@ -690,6 +715,10 @@ class WorldSupervisor:
             raise RuntimeError("Node >=22.18 is required to import real-world map data")
         project_dir = self.registry.world_dir(world_id) / "project"
         project_dir.mkdir(parents=True, exist_ok=True)
+        # import-map.ts requires lowercase letters, digits, and dashes for --id and --scene.
+        map_id = re.sub(r"[^a-z0-9-]+", "-", world_id.lower()).strip("-") or "map"
+        if not map_id[0].isalnum():
+            map_id = f"m-{map_id}"
         # Seed minimal project.json referencing shared library before invoking yuri3d map.
         self._update_job(job, status="running", progress=0.25, detail=f"fetching map tiles ({lat:.4f}, {lon:.4f})")
         await asyncio.to_thread(
@@ -707,7 +736,8 @@ class WorldSupervisor:
             str(cli),
             "map",
             str(project_dir),
-            "--id", world_id,
+            "--id", map_id,
+            "--scene", map_id,
             "--name", name,
             "--lat", str(lat),
             "--lon", str(lon),
@@ -722,11 +752,21 @@ class WorldSupervisor:
                 f"map import failed (exit {proc.returncode}): "
                 f"{stderr.decode('utf-8', errors='replace').strip()[:300]}"
             )
+        # Point project.json entryScene at the newly generated map scene.
+        proj_path = project_dir / "project.json"
+        if proj_path.is_file():
+            try:
+                proj = json.loads(proj_path.read_text(encoding="utf-8"))
+                if isinstance(proj, dict) and map_id in (proj.get("scenes") or {}):
+                    proj["entryScene"] = map_id
+                    proj_path.write_text(json.dumps(proj, indent=2) + "\n", encoding="utf-8")
+            except (OSError, json.JSONDecodeError):
+                pass
         record = WorldRecord(
             id=world_id,
             name=name.strip(),
             project=project_dir.relative_to(self.registry.data_root).as_posix(),
-            scene=world_id,
+            scene=map_id,
             preset="real_place",
             clock_mode=clock_mode,  # type: ignore[arg-type]
             fixed_hour=fixed_hour,

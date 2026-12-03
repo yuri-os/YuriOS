@@ -88,6 +88,11 @@ export function initWorldsBoard({ toast }) {
       attrs: { href: `/worlds/${encodeURIComponent(world.id)}/` },
     }, "Enter");
 
+    const editLink = element("a", {
+      className: "button button-quiet",
+      attrs: { href: `/worlds/${encodeURIComponent(world.id)}/?edit=1` },
+    }, "Edit");
+
     const startStopBtn = world.state === "RUNNING" || world.state === "STARTING"
       ? element("button", { className: "button button-quiet", attrs: { type: "button" } }, "Stop")
       : element("button", { className: "button button-quiet", attrs: { type: "button" } }, "Start");
@@ -168,6 +173,7 @@ export function initWorldsBoard({ toast }) {
       ...(errNote ? [errNote] : []),
       element("div", { className: "world-card-actions" },
         enterLink,
+        editLink,
         startStopBtn,
         restartBtn,
         archiveBtn,
@@ -258,12 +264,19 @@ export function initWorldsBoard({ toast }) {
         const preset = kind === "template"
           ? form.elements.template_preset.value
           : form.elements.city_preset.value;
-        const res = await worldsApi.create({
+        const payload = {
           name,
           preset,
           clock_mode: clockMode,
           start: startNow,
-        });
+        };
+        if (kind === "city") {
+          const floors = Number(form.elements.floors?.value);
+          const unitsPerFloor = Number(form.elements.units_per_floor?.value);
+          if (Number.isFinite(floors) && floors >= 1) payload.floors = Math.round(floors);
+          if (Number.isFinite(unitsPerFloor) && unitsPerFloor >= 1) payload.units_per_floor = Math.round(unitsPerFloor);
+        }
+        const res = await worldsApi.create(payload);
         if (res?.world) state.worlds.set(res.world.id, res.world);
         render();
         dialog.close();

@@ -80,6 +80,7 @@ export interface RawWorld {
 }
 
 const DEFAULT_CAPSULE_RADIUS = 0.25;
+const DEFAULT_CAPSULE_HEIGHT = 1.6;
 const INSPECT_EVENTS = 64;
 
 /** Validates project data as a whole, so a broken reference fails before anything loads. */
@@ -612,6 +613,40 @@ export interface WorldHostOptions {
   personaBound?: boolean;
 }
 
+export interface DisplacedActor {
+  actorId: string;
+  from: Vec3;
+  to: Vec3;
+  reason: string;
+}
+
+export interface ReloadEvent {
+  displaced: DisplacedActor[];
+}
+
+function checkPositionSafe(pos: Vec3, radius: number, height: number, boxes: readonly StaticBox[]): string | null {
+  const footY = pos[1];
+  const bodyMinY = footY + 0.16;
+  const bodyMaxY = footY + Math.max(0.4, height - 0.05);
+  let supported = footY <= 0.25;
+  for (const box of boxes) {
+    const minX = box.center[0] - box.halfExtents[0];
+    const maxX = box.center[0] + box.halfExtents[0];
+    const minY = box.center[1] - box.halfExtents[1];
+    const maxY = box.center[1] + box.halfExtents[1];
+    const minZ = box.center[2] - box.halfExtents[2];
+    const maxZ = box.center[2] + box.halfExtents[2];
+    if (!supported && pos[0] >= minX - radius && pos[0] <= maxX + radius && pos[2] >= minZ - radius && pos[2] <= maxZ + radius) {
+      if (maxY >= footY - 0.45 && maxY <= footY + 0.22) supported = true;
+    }
+    if (maxY <= bodyMinY || minY >= bodyMaxY) continue;
+    if (pos[0] + radius * 0.85 > minX && pos[0] - radius * 0.85 < maxX && pos[2] + radius * 0.85 > minZ && pos[2] - radius * 0.85 < maxZ) {
+      return `obstructed by ${box.id}`;
+    }
+  }
+  return supported ? null : 'floor removed beneath actor';
+}
+
 /** Owns one running world. Works the same whether or not any view is attached. */
 export class WorldHost {
   readonly session: string;
@@ -627,6 +662,7 @@ export class WorldHost {
   private sim: Simulation;
   private clock: FixedStepClock;
   private paused = false;
+  private reloading = false;
   private seed: number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastAdvance = 0;
@@ -634,6 +670,7 @@ export class WorldHost {
   private readonly viewFreecam = new Map<string, boolean>();
   private readonly viewChangeListeners = new Set<() => void>();
   private readonly tickListeners = new Set<(tick: number) => void>();
+  private readonly reloadListeners = new Set<(event: ReloadEvent) => void>();
   private readonly residents = new Map<string, ResidentComponent>();
   private readonly presentations = new Map<string, ActorPresentation>();
   private readonly stats = new Map<string, ViewStats>();
@@ -669,20 +706,112 @@ export class WorldHost {
   }
 
   /**
-   * Replaces the running world with validated new data, restarting it from the new scene: actors go
-   * back to where the scene places them, and nothing from the old world is kept. If the new world
-   * cannot be built this throws, and the old one keeps running as if nothing happened.
+   * Replaces the running world with validated new data at a safe tick boundary (SPEC §40.10).
+   * If the new world cannot be built this throws, and the old one keeps running untouched.
+   * Dynamic residents (and persona-bound user positions) are preserved where still supported
+   * and unobstructed; any displaced actor moves to a valid spawn and is reported via `onReload`.
    */
   async reload(data: WorldData): Promise<void> {
     const next = await createSimulation(data, this.seed, undefined, this.personaBound);
-    const previous = this.sim;
-    this.worldData = data;
-    this.mapRevision++;
-    this.sim = next;
-    previous.physics?.dispose();
-    this.clock = new FixedStepClock(this.sim.stepMs);
-    this.lastKeys = [];
-    for (const view of this.views.values()) view.send(this.welcome());
+    this.reloading = true;
+    const displaced: DisplacedActor[] = [];
+    try {
+      const previous = this.sim;
+      const savedResidents: Array<{
+        actorId: string;
+        resident: ResidentComponent;
+        position: Vec3;
+        yaw: number;
+        radius: number;
+        height: number;
+      }> = [];
+      for (const [actorId, resident] of this.residents.entries()) {
+        const tr = previous.world.get<Transform>(actorId, 'transform');
+        const cap = previous.world.get<Capsule>(actorId, 'capsule');
+        savedResidents.push({
+          actorId,
+          resident: { ...resident },
+          position: tr ? [...tr.position] as Vec3 : [0, 0.02, 0],
+          yaw: tr?.yaw ?? 0,
+          radius: cap?.radius ?? DEFAULT_CAPSULE_RADIUS,
+          height: cap?.height ?? resident.height ?? DEFAULT_CAPSULE_HEIGHT,
+        });
+      }
+      const prevControlledId = controlOf(previous.world)?.controlled ?? null;
+      const prevControlledTr = prevControlledId ? previous.world.get<Transform>(prevControlledId, 'transform') : undefined;
+      const prevControlledCap = prevControlledId ? previous.world.get<Capsule>(prevControlledId, 'capsule') : undefined;
+      const prevControlledPos: Vec3 | null = prevControlledTr ? [...prevControlledTr.position] as Vec3 : null;
+      const prevControlledYaw = prevControlledTr?.yaw ?? 0;
+
+      this.worldData = data;
+      this.mapRevision++;
+      this.sim = next;
+      previous.physics?.dispose();
+      this.clock = new FixedStepClock(this.sim.stepMs);
+      this.lastKeys = [];
+
+      const boxes = fixedBoxes(data.scene);
+      const nextUnits = data.scene.units ?? [];
+      const fallbackSpawn = (unitId?: string): Vec3 => {
+        const matched = unitId ? nextUnits.find((u) => u.id === unitId) : undefined;
+        if (matched && !checkPositionSafe(matched.spawn, DEFAULT_CAPSULE_RADIUS, DEFAULT_CAPSULE_HEIGHT, boxes)) {
+          return [...matched.spawn] as Vec3;
+        }
+        for (const u of nextUnits) {
+          if (!checkPositionSafe(u.spawn, DEFAULT_CAPSULE_RADIUS, DEFAULT_CAPSULE_HEIGHT, boxes)) {
+            return [...u.spawn] as Vec3;
+          }
+        }
+        const ctrlId = controlOf(this.sim.world)?.controlled;
+        const ctrlTr = ctrlId ? this.sim.world.get<Transform>(ctrlId, 'transform') : undefined;
+        if (ctrlTr) return [ctrlTr.position[0] + 1.2, ctrlTr.position[1], ctrlTr.position[2]];
+        return [0, 0.02, 0];
+      };
+
+      // Re-seat the user's walking avatar in persona-bound worlds (relocating to valid spawn if displaced).
+      if (this.personaBound && prevControlledId && prevControlledPos && this.sim.world.has(prevControlledId)) {
+        const reason = checkPositionSafe(
+          prevControlledPos,
+          prevControlledCap?.radius ?? DEFAULT_CAPSULE_RADIUS,
+          prevControlledCap?.height ?? DEFAULT_CAPSULE_HEIGHT,
+          boxes,
+        );
+        const curTr = this.sim.world.get<Transform>(prevControlledId, 'transform');
+        if (!reason) {
+          this.teleportActor(prevControlledId, prevControlledPos, prevControlledYaw);
+        } else {
+          const safeTo: Vec3 = curTr ? [...curTr.position] as Vec3 : fallbackSpawn();
+          displaced.push({ actorId: prevControlledId, from: prevControlledPos, to: safeTo, reason });
+        }
+      }
+
+      // Re-seat dynamic residents in the reloaded world, relocating any displaced by removed/added geometry.
+      for (const saved of savedResidents) {
+        const reason = checkPositionSafe(saved.position, saved.radius, saved.height, boxes);
+        const targetPos = reason ? fallbackSpawn(saved.resident.unitId) : saved.position;
+        if (reason) {
+          displaced.push({ actorId: saved.actorId, from: saved.position, to: targetPos, reason });
+        }
+        this.addResident({
+          actorId: saved.actorId,
+          characterId: saved.resident.characterId,
+          name: saved.resident.name,
+          ...(saved.resident.unitId ? { unitId: saved.resident.unitId } : {}),
+          ...(saved.resident.vrmUrl ? { vrmUrl: saved.resident.vrmUrl } : {}),
+          height: saved.height,
+          ...(saved.resident.eyeHeight !== undefined ? { eyeHeight: saved.resident.eyeHeight } : {}),
+          radius: saved.radius,
+          driver: saved.resident.driver,
+          position: targetPos,
+          yaw: saved.yaw,
+        });
+      }
+
+      for (const view of this.views.values()) view.send(this.welcome());
+    } finally {
+      this.reloading = false;
+    }
+    for (const listener of this.reloadListeners) listener({ displaced });
   }
 
   /**
@@ -792,6 +921,12 @@ export class WorldHost {
   onTick(listener: (tick: number) => void): () => void {
     this.tickListeners.add(listener);
     return () => this.tickListeners.delete(listener);
+  }
+
+  /** Subscribe to live scene reloads (reports actors displaced by edited geometry, SPEC §40.10). */
+  onReload(listener: (event: ReloadEvent) => void): () => void {
+    this.reloadListeners.add(listener);
+    return () => this.reloadListeners.delete(listener);
   }
 
   private notifyViewChange(): void {
@@ -1141,7 +1276,7 @@ export class WorldHost {
   }
 
   advance(elapsedMs: number): number {
-    if (this.paused) return 0;
+    if (this.paused || this.reloading) return 0;
     const steps = this.clock.advance(elapsedMs);
     for (let i = 0; i < steps; i++) this.runTick();
     return steps;

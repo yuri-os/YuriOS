@@ -14,6 +14,11 @@ function initialResidentFromQuery() {
   return (params.get("resident") || "").trim();
 }
 
+function initialEditFromQuery() {
+  const params = new URLSearchParams(location.search);
+  return params.get("edit") === "1" || params.get("edit") === "true";
+}
+
 function formatWorldClock(env) {
   if (!env || typeof env.time !== "number") return "";
   const hours = Math.floor(env.time) % 24;
@@ -33,6 +38,8 @@ const el = {
   freecamBtn: document.getElementById("freecam-btn"),
   qualityWrap: document.getElementById("quality-wrap"),
   qualitySelect: document.getElementById("quality-select"),
+  editToggle: document.getElementById("edit-toggle"),
+  editorPanel: document.getElementById("world-editor-panel"),
   panelToggle: document.getElementById("panel-toggle"),
   panel: document.getElementById("companion-panel"),
   cpPortrait: document.getElementById("cp-portrait"),
@@ -59,9 +66,13 @@ const el = {
 
 const worldId = worldIdFromPath();
 const queryResident = initialResidentFromQuery();
+const queryEdit = initialEditFromQuery();
 
 let currentWorld = null;
 let viewHandle = null;
+let editorHandle = null;
+let editorLoading = null;
+let initialEditOpened = false;
 let socketLink = null;
 let eventSource = null;
 let toastTimer = 0;
@@ -144,6 +155,15 @@ function hideGate() {
 }
 
 function unmountView() {
+  if (editorHandle) {
+    editorHandle.dispose();
+    editorHandle = null;
+  }
+  editorLoading = null;
+  if (el.editToggle) {
+    el.editToggle.hidden = true;
+    el.editToggle.setAttribute("aria-pressed", "false");
+  }
   if (viewHandle) {
     viewHandle.dispose();
     viewHandle = null;
@@ -153,6 +173,56 @@ function unmountView() {
   el.qualityWrap.hidden = true;
   el.leaseBanner.hidden = true;
   el.promptPill.hidden = true;
+}
+
+function worldAssetApi() {
+  const base = `/api/worlds/${encodeURIComponent(worldId)}/assets`;
+  return {
+    async submit(payload) {
+      const res = await request(`${base}/generate`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      return res.job;
+    },
+    async list() {
+      const res = await request(`${base}/jobs`);
+      return Array.isArray(res?.jobs) ? res.jobs : [];
+    },
+    async status(jobId) {
+      const res = await request(`${base}/jobs/${encodeURIComponent(jobId)}`);
+      return res.job;
+    },
+    async cancel(jobId) {
+      const res = await request(`${base}/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      return res.job;
+    },
+  };
+}
+
+async function ensureEditor() {
+  if (editorHandle) return editorHandle;
+  if (!viewHandle || !el.editorPanel) return null;
+  if (!editorLoading) {
+    editorLoading = import("@yuri3d/editor")
+      .then(({ mountWorldEditor }) => {
+        if (!viewHandle || !el.editorPanel) return null;
+        editorHandle = mountWorldEditor(el.editorPanel, viewHandle.getEditorBridge(), {
+          assetApi: worldAssetApi(),
+          onToggle(open) {
+            el.editToggle?.setAttribute("aria-pressed", String(open));
+          },
+          onStatus(message) {
+            if (message && message.includes("failed")) showToast(message);
+          },
+        });
+        return editorHandle;
+      })
+      .finally(() => {
+        editorLoading = null;
+      });
+  }
+  return editorLoading;
 }
 
 function assignedResidents() {
@@ -469,12 +539,17 @@ function mountLiveWorld() {
     personaBound: true,
     onWelcome() {
       hideGate();
+      if (el.editToggle) el.editToggle.hidden = false;
       // Re-attach any active per-speaker WebAudio analysers onto newly mounted VRM bodies.
       for (const cid of spatialAudio.speakerIds()) {
         spatialAudio.ensureSpeaker(cid);
       }
       welcomed = true;
       arriveOnEntry();
+      if (queryEdit && !initialEditOpened) {
+        initialEditOpened = true;
+        void ensureEditor().then((ed) => ed?.setOpen(true));
+      }
     },
     onActorSelect(actorId) {
       if (assignedResidents().some((r) => r.id === actorId)) {
@@ -593,6 +668,10 @@ el.cameraBar.addEventListener("click", (event) => {
 
 el.qualitySelect.addEventListener("change", () => {
   viewHandle?.setQuality(el.qualitySelect.value);
+});
+
+el.editToggle?.addEventListener("click", () => {
+  void ensureEditor().then((ed) => ed?.toggle());
 });
 
 el.panelToggle.addEventListener("click", () => {

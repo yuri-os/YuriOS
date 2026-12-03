@@ -494,12 +494,17 @@
         <label class="field field-wide" data-wizard-kind="city">
           <span>City preset</span>
           <select id="world-city-preset" name="city_preset">
+            <option value="house-tower">House Tower (Manhattan)</option>
             <option value="new-york">New York (Manhattan)</option>
             <option value="highrise">Hong Kong (Kowloon Highrise)</option>
             <option value="hallstatt">Hallstatt (Lakeside)</option>
             <option value="apartment">Starter Apartment</option>
           </select>
         </label>
+        <div class="field-wide world-geo-row" data-wizard-kind="city" data-tower-opts>
+          <label class="field"><span>Tower floors (optional)</span><input name="floors" type="number" min="1" max="20" placeholder="2"></label>
+          <label class="field"><span>Units / floor (optional)</span><input name="units_per_floor" type="number" min="1" max="8" placeholder="4"></label>
+        </div>
         <label class="field field-wide" data-wizard-kind="template" hidden>
           <span>Template</span>
           <select id="world-template-preset" name="template_preset">

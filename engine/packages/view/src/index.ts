@@ -8,12 +8,12 @@ import { DEFAULT_LIFE_SIM_LIMITS, EyeFollower, FixedZoneRig, LifeSimRig, ThirdPe
 import { DEFAULT_TIER_THRESHOLDS, selectBodyTier, type AudioLevelSource, type BodyTier } from '@yuri3d/core';
 import { SnapshotBuffer, type SimulationLink } from '@yuri3d/runtime/view';
 import { DEFAULT_ART_PROFILE } from '@yuri3d/schema';
-import type { ActorPresentation, ActorSnapshot, ArtProfile, AssetEntry, CameraMode, EnvironmentState, HostToView, InputKey, SceneUnit, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome } from '@yuri3d/schema';
+import type { ActorPresentation, ActorSnapshot, ArtProfile, AssetEntry, AssetResult, CameraMode, EditResult, EnvironmentState, HostToView, InputKey, SceneUnit, SessionSnapshot, Vec3, ViewStats, ViewToHost, Welcome } from '@yuri3d/schema';
 import * as THREE from 'three';
 import WorldWorker from './world-worker.ts?worker&inline';
 
 export { analyserLevelSource };
-export type { AudioLevelSource, CameraMode, EnvironmentState, HostToView, SceneUnit, SimulationLink, ViewStats, ViewToHost, Welcome, WorldQuality, WorldQualityMode };
+export type { AssetResult, AudioLevelSource, CameraMode, EditResult, EnvironmentState, HostToView, PickVolume, SceneUnit, SimulationLink, ViewStats, ViewToHost, Welcome, WorldQuality, WorldQualityMode };
 
 const LOOK_SEND_MS = 33;
 const ORBIT_DRAG_RADIANS = 0.005;
@@ -148,6 +148,28 @@ export interface SpatialAudioState {
   actors: Record<string, Vec3>;
 }
 
+export interface EditorInteractionHooks {
+  onClick(ndcX: number, ndcY: number): boolean;
+  onHover?(ndcX: number, ndcY: number): void;
+  onEditResult?(result: EditResult): void;
+  onAssetResult?(result: AssetResult): void;
+  onWelcome?(welcome: Welcome): void;
+  onKeyDown?(event: KeyboardEvent): boolean;
+  onCancel?(): void;
+}
+
+export interface EditorViewBridge {
+  pick(ndcX: number, ndcY: number, volumes?: readonly PickVolume[]): { id: string; point: Vec3 } | null;
+  groundPoint(ndcX: number, ndcY: number): Vec3 | null;
+  setDebugSelection(box: { center: Vec3; halfExtents: Vec3 } | null): void;
+  send(message: ViewToHost): void;
+  welcome(): Welcome | null;
+  cameraMode(): CameraMode;
+  setCamera(mode: CameraMode): void;
+  release(): void;
+  setInteractionHooks(hooks: EditorInteractionHooks | null): void;
+}
+
 export interface WorldViewHandle {
   setCameraMode(mode: CameraMode): void;
   setFreeCam(enabled: boolean): void;
@@ -155,6 +177,7 @@ export interface WorldViewHandle {
   setInputEnabled(enabled: boolean): void;
   setSpeakerAudioLevel(actorId: string, source: AudioLevelSource | null): void;
   getSpatialAudioState(): SpatialAudioState;
+  getEditorBridge(): EditorViewBridge;
   focusControlled(immediately?: boolean): void;
   getState(): WorldViewState;
   dispose(): void;
@@ -228,6 +251,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   let disposed = false;
   let rafId = 0;
   let welcome: Welcome | null = null;
+  let editorHooks: EditorInteractionHooks | null = null;
   let firstPersonBody: VrmBody | null = null;
   const eyeFollower = new EyeFollower();
   let firstFrame = true;
@@ -638,11 +662,18 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
           }
         });
         options.onWelcome?.(message);
+        editorHooks?.onWelcome?.(message);
         emitState();
         break;
       }
       case 'snapshot':
         buffer?.push(message.snapshot, performance.now());
+        break;
+      case 'edit.result':
+        editorHooks?.onEditResult?.(message);
+        break;
+      case 'asset.result':
+        editorHooks?.onAssetResult?.(message);
         break;
       case 'error':
         options.onError?.(`${message.code}: ${message.message}`);
@@ -769,7 +800,18 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       lookDirty = true;
       return;
     }
-    if (!pointerStart || (cameraMode !== 'lifeSim' && !freecam)) return;
+    if (!pointerStart) {
+      if (editorHooks?.onHover && (cameraMode === 'lifeSim' || freecam)) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+          const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+          editorHooks.onHover(ndcX, ndcY);
+        }
+      }
+      return;
+    }
+    if (cameraMode !== 'lifeSim' && !freecam) return;
     if (Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > DRAG_THRESHOLD_PX) pointerStart.dragged = true;
     if (pointerStart.dragged) rig.drag(-event.movementX * ORBIT_DRAG_RADIANS, event.movementY * ORBIT_DRAG_RADIANS);
   };
@@ -777,7 +819,16 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   const onPointerUp = (event: PointerEvent) => {
     const start = pointerStart;
     pointerStart = null;
-    if (!start || start.dragged || freecam || cameraMode !== 'lifeSim') return;
+    if (!start || start.dragged) return;
+    if (editorHooks && start.button === 0 && (cameraMode === 'lifeSim' || freecam)) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        if (editorHooks.onClick(ndcX, ndcY)) return;
+      }
+    }
+    if (freecam || cameraMode !== 'lifeSim') return;
     if (!inputEnabled) return;
     if (start.button === 2 && controlled) {
       command({ type: 'CancelAction', actor: controlled });
@@ -806,7 +857,17 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.repeat) return;
     const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+    if (editorHooks) {
+      if (event.code === 'Escape') {
+        editorHooks.onCancel?.();
+        return;
+      }
+      if (editorHooks.onKeyDown?.(event)) {
+        event.preventDefault();
+        return;
+      }
+    }
     switch (event.code) {
       case 'KeyV': {
         const list = welcome?.scene.cameras ?? [];
@@ -1206,6 +1267,38 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
           up: [listenerUp.x, listenerUp.y, listenerUp.z],
         },
         actors: actorMap,
+      };
+    },
+    getEditorBridge(): EditorViewBridge {
+      return {
+        pick(ndcX, ndcY, volumes) {
+          return stage.pick(ndcX, ndcY, volumes ?? []);
+        },
+        groundPoint(ndcX, ndcY) {
+          return stage.groundPoint(ndcX, ndcY);
+        },
+        setDebugSelection(box) {
+          stage.setDebugSelection(box);
+        },
+        send(message) {
+          link.send(message);
+        },
+        welcome() {
+          return welcome;
+        },
+        cameraMode() {
+          return cameraMode;
+        },
+        setCamera(mode) {
+          setCameraMode(mode);
+        },
+        release() {
+          if (document.pointerLockElement === canvas) document.exitPointerLock();
+        },
+        setInteractionHooks(hooks) {
+          editorHooks = hooks;
+          if (!hooks) stage.setDebugSelection(null);
+        },
       };
     },
     focusControlled,

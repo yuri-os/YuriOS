@@ -174,6 +174,8 @@ export interface ProjectEditorOptions {
   projectDir: string;
   /** The running scene, or the project's entry scene. */
   sceneName?: string;
+  /** Optional read-only shared asset library root used as fallback (SPEC §40.5, §40.10). */
+  libraryDir?: string;
   /** What replaces the running world. It must leave the old world running if it throws. */
   world: { reload(data: WorldData): Promise<void> };
   /** Replaces a whole file. Replaceable so that tests can make a write fail. */
@@ -202,6 +204,7 @@ async function writeWhole(file: string, text: string): Promise<void> {
 export class ProjectEditor implements EditService {
   private readonly projectDir: string;
   private readonly sceneName: string | undefined;
+  private readonly libraryDir: string | undefined;
   private readonly world: ProjectEditorOptions['world'];
   private readonly write: (file: string, text: string) => Promise<void>;
   private readonly backups: FileBackups | null;
@@ -212,6 +215,7 @@ export class ProjectEditor implements EditService {
   constructor(options: ProjectEditorOptions) {
     this.projectDir = resolve(options.projectDir);
     this.sceneName = options.sceneName;
+    this.libraryDir = options.libraryDir ? resolve(options.libraryDir) : undefined;
     this.world = options.world;
     this.write = options.write ?? writeWhole;
     this.backups = options.backups === false ? null : options.backups ?? new Backups(this.projectDir);
@@ -294,9 +298,17 @@ export class ProjectEditor implements EditService {
     const scene = (await this.readJson(await this.fileFor('scene'), 'scene')).value as BuildScene;
     const project = (await this.readJson(resolve(this.projectDir, 'project.json'), 'project.json')).value as { assetManifest?: string; materials?: Record<string, SurfaceMaterial> };
     const manifestFile = resolve(this.projectDir, project.assetManifest ?? 'assets/manifest.json');
-    const assets = manifestFile.startsWith(this.projectDir + sep)
-      ? ((await this.readJson(manifestFile, 'the asset manifest').catch(() => ({ value: { assets: [] } }))).value as { assets?: AssetEntry[] }).assets ?? []
-      : [];
+    const merged = new Map<string, AssetEntry>();
+    if (this.libraryDir) {
+      const libManifest = resolve(this.libraryDir, 'assets/manifest.json');
+      const libAssets = ((await this.readJson(libManifest, 'library asset manifest').catch(() => ({ value: { assets: [] } }))).value as { assets?: AssetEntry[] }).assets ?? [];
+      for (const entry of libAssets) merged.set(entry.id, entry);
+    }
+    if (manifestFile.startsWith(this.projectDir + sep)) {
+      const projAssets = ((await this.readJson(manifestFile, 'the asset manifest').catch(() => ({ value: { assets: [] } }))).value as { assets?: AssetEntry[] }).assets ?? [];
+      for (const entry of projAssets) merged.set(entry.id, entry);
+    }
+    const assets = [...merged.values()];
     let output;
     try {
       output = planBuild({ scene, materials: project.materials ?? {}, assets }, build);
@@ -344,7 +356,12 @@ export class ProjectEditor implements EditService {
   private async validate(files: readonly FileText[]): Promise<WorldData> {
     const overlay = new Map(files.map((file) => [file.file, file.after]));
     try {
-      return await loadProject(this.projectDir, this.sceneName, async (path) => overlay.get(path) ?? await readFile(path, 'utf8'));
+      return await loadProject(
+        this.projectDir,
+        this.sceneName,
+        async (path) => overlay.get(path) ?? await readFile(path, 'utf8'),
+        this.libraryDir ? { libraryDir: this.libraryDir } : undefined,
+      );
     } catch (error) {
       throw new EditError('INVALID_EDIT', (error as Error).message);
     }
@@ -413,7 +430,7 @@ export class ProjectEditor implements EditService {
   private async rollBack(written: readonly FileText[], cause: Error): Promise<void> {
     try {
       for (const file of written) await this.write(file.file, file.before);
-      await this.world.reload(await loadProject(this.projectDir, this.sceneName));
+      await this.world.reload(await loadProject(this.projectDir, this.sceneName, undefined, this.libraryDir ? { libraryDir: this.libraryDir } : undefined));
     } catch (error) {
       throw new EditError('ROLLBACK_FAILED', `Writing failed (${cause.message}), and so did restoring the project (${(error as Error).message}). Check ${dirname(written[0]?.file ?? this.projectDir)}`);
     }

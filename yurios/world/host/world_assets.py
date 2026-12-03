@@ -32,6 +32,8 @@ from yurios.sim.assets import (
     register_generated_asset,
     run_trellis_worker,
     texture_prompt,
+    trellis_preflight,
+    trellis_unavailable_reason,
     validate_asset_id,
 )
 from yurios.world import vram
@@ -185,7 +187,7 @@ class BuiltInForgeImageProvider:
             on_progress(0.35, f"rendering via YuriOS Forge ({backend_name})")
         result = await asyncio.to_thread(backend.generate, req)
         raw = bytes(result.data)
-        final_bytes = make_tileable_png(raw, size=side) if category == "texture" else raw
+        final_bytes = await asyncio.to_thread(make_tileable_png, raw, size=side) if category == "texture" else raw
         used_seed = result.meta.get("seed") if isinstance(getattr(result, "meta", None), dict) else None
         return GeneratedOutput(
             data=final_bytes,
@@ -281,6 +283,7 @@ class WorldAssetService:
         return str(getattr(self.cfg, "world_image_fallback", "forge") or "forge").strip().lower() == "forge"
 
     def provider_status(self) -> dict[str, Any]:
+        trellis_reason = trellis_unavailable_reason(self._trellis_settings)
         return {
             "comfyui": {
                 "configured": self._comfy.configured(),
@@ -292,7 +295,8 @@ class WorldAssetService:
                 "available": self._forge.available(),
             },
             "trellis": {
-                "configured": bool(self._trellis_settings.python.strip()) and self._trellis_settings.worker.is_file(),
+                "configured": trellis_reason is None,
+                **({"reason": trellis_reason} if trellis_reason else {}),
                 "model": self._trellis_settings.model,
                 "license": "MIT",
             },
@@ -521,7 +525,8 @@ class WorldAssetService:
         size: int,
         on_progress: Callable[[float, str], None],
     ) -> GeneratedOutput:
-        floor = self._forge.resident_floor_gib()
+        # Resolving the backend can import torch and probe the GPU: keep it off the event loop.
+        floor = await asyncio.to_thread(self._forge.resident_floor_gib)
         holder = self._forge._backend or self._forge
         async with self._vram_guard(
             self.cfg,
@@ -544,6 +549,12 @@ class WorldAssetService:
         cancel_ev: asyncio.Event,
         on_progress: Callable[[float, str], None],
     ) -> GeneratedOutput:
+        # Step 0: refuse before any GPU work when TRELLIS cannot run here (SPEC §40.10), so a
+        # missing worker never costs a parked chat model and a reference render first. An
+        # injected runner is a test seam and brings its own idea of availability.
+        if self._trellis_runner is None:
+            await asyncio.to_thread(trellis_preflight, self._trellis_settings)
+
         # Step 1: resolve reference image (or generate one via ComfyUI -> Forge).
         image_bytes: bytes | None = None
         if job.references:

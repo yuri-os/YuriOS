@@ -44,8 +44,15 @@ export interface EditorAssetRequest {
   size?: number;
 }
 
+/** Whether the host can run each kind of generation, and why not when it cannot (SPEC §40.10). */
+export interface EditorProviderStatus {
+  model: { ready: boolean; reason?: string };
+}
+
 export interface EditorAssetApi {
   submit(request: EditorAssetRequest): Promise<EditorAssetJob>;
+  /** Optional: lets the panel disable a generator the host cannot run, instead of failing a job. */
+  providers?(): Promise<EditorProviderStatus>;
   list(): Promise<EditorAssetJob[]>;
   status(jobId: string): Promise<EditorAssetJob>;
   cancel(jobId: string): Promise<EditorAssetJob>;
@@ -152,6 +159,8 @@ export function mountWorldEditor(
   let yaw = 0;
   let target: Vec3 | null = null;
   let reference: { sha256: string; uri: string; assetId: string } | null = null;
+  /** `null` until the host has said; a generator is offered until it says otherwise. */
+  let providerStatus: EditorProviderStatus | null = null;
   let counter = 0;
   const editReplies = new Map<string, (result: EditResult) => void>();
   const assetReplies = new Map<string, (result: AssetResult) => void>();
@@ -544,6 +553,10 @@ export function mountWorldEditor(
   };
 
   const makeModel = (): void => {
+    if (providerStatus && !providerStatus.model.ready) {
+      say(providerStatus.model.reason ?? '3D model generation is not available on this host.');
+      return;
+    }
     const prompt = inputs.prompt.value.trim();
     if (!reference && !prompt) {
       say('Describe the prop or generate a reference picture first.');
@@ -707,7 +720,13 @@ export function mountWorldEditor(
     const where = target ? `Placement: ${target[0]}, ${target[2]}.` : 'Click the floor to pick placement (optional).';
     const actionRow = el('div', undefined, { class: 'we-row' });
     actionRow.append(button(reference ? 'New picture' : 'Make picture', makePicture, 'we-gen-picture'));
-    actionRow.append(button('Make 3D model (TRELLIS)', makeModel, 'we-gen-model'));
+    const modelButton = button('Make 3D model (TRELLIS)', makeModel, 'we-gen-model');
+    const modelBlocked = providerStatus !== null && !providerStatus.model.ready;
+    if (modelBlocked) {
+      modelButton.disabled = true;
+      modelButton.title = providerStatus?.model.reason ?? '3D model generation is not available on this host.';
+    }
+    actionRow.append(modelButton);
     furniture.append(
       el('h3', 'Furniture / Prop'),
       el('p', where, { class: 'we-note' }),
@@ -715,6 +734,9 @@ export function mountWorldEditor(
       field('Longest side (m)', inputs.modelSize),
       actionRow,
     );
+    if (modelBlocked) {
+      furniture.append(el('p', providerStatus?.model.reason ?? '3D model generation is not available on this host.', { class: 'we-note', id: 'we-gen-model-note' }));
+    }
     if (reference) {
       furniture.append(
         el('img', undefined, {
@@ -963,6 +985,13 @@ export function mountWorldEditor(
           .then((list) => {
             for (const item of list) jobs.set(item.id, item);
             renderJobs();
+          })
+          .catch(() => {});
+        void options.assetApi
+          .providers?.()
+          .then((status) => {
+            providerStatus = status;
+            if (tool === 'generate') renderOptions();
           })
           .catch(() => {});
       }

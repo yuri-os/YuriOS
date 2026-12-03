@@ -243,6 +243,66 @@ def read_scene_units(project_dir: Path, scene_id: str) -> list[dict[str, Any]]:
     return [dict(u) for u in raw_units if isinstance(u, dict) and isinstance(u.get("id"), str)]
 
 
+#: What the Create World wizard may ask of the House Tower, as ``tools/tower-builder.ts`` builds it.
+TOWER_FLOORS_RANGE = (1, 20)
+TOWER_UNITS_PER_FLOOR_RANGE = (2, 6)
+
+
+def build_tower_layout(
+    project_dir: Path,
+    *,
+    scene_id: str,
+    floors: int,
+    units_per_floor: int,
+    engine_dir: Path,
+    node_bin: str,
+) -> list[str]:
+    """Rebuild a House Tower scene with exactly ``floors`` x ``units_per_floor`` flats (SPEC §40.10).
+
+    Runs ``engine/tools/make-house-tower.ts`` with that layout and lets it size the building
+    around it (the residential floors sit below the duplex penthouse, which is one more unit).
+    Raises ``ValueError`` when the layout is out of range or the builder cannot produce it —
+    there is no offline approximation of a layout, so asking for one never silently yields
+    another.
+    """
+    lo_f, hi_f = TOWER_FLOORS_RANGE
+    lo_u, hi_u = TOWER_UNITS_PER_FLOOR_RANGE
+    if not lo_f <= floors <= hi_f:
+        raise ValueError(f"tower floors must be {lo_f}..{hi_f}, not {floors}")
+    if not lo_u <= units_per_floor <= hi_u:
+        raise ValueError(f"units per floor must be {lo_u}..{hi_u}, not {units_per_floor}")
+    maker = engine_dir / "tools" / "make-house-tower.ts"
+    fixture_dir = engine_dir / "examples" / "m0-fixture"
+    source_dir = project_dir if (project_dir / "worlds").is_dir() else fixture_dir
+    if not node_bin:
+        raise ValueError("a custom tower layout needs Node >=22.18 (set YURIOS_NODE_BIN)")
+    if not maker.is_file() or not (source_dir / "worlds").is_dir():
+        raise ValueError("the tower builder or its city dataset is missing from this install")
+    cmd = [
+        node_bin, str(maker), str(source_dir),
+        "--scene", scene_id,
+        "--world", "new-york",
+        "--theme", "manhattan-dusk",
+        "--floors", str(floors),
+        "--units-per-floor", str(units_per_floor),
+        "--min-units", "0",
+    ]
+    if source_dir != project_dir:
+        cmd += ["--out-dir", str(project_dir)]
+    try:
+        proc = subprocess.run(cmd, cwd=str(engine_dir), capture_output=True, text=True, timeout=180, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"the tower builder could not run: {exc}") from exc
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip()[-300:]
+        raise ValueError(f"the tower builder failed (exit {proc.returncode}): {tail}")
+    units = read_scene_units(project_dir, scene_id)
+    expected = floors * units_per_floor + 1
+    if len(units) != expected:
+        raise ValueError(f"the tower builder made {len(units)} units, not the {expected} asked for")
+    return [str(u["id"]) for u in units]
+
+
 def expand_tower_units(
     project_dir: Path,
     *,

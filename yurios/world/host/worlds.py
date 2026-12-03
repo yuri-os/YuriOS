@@ -60,6 +60,22 @@ def _safe_stopped_file(project_dir: Path, rel_path: str) -> Path | None:
     return None
 
 
+def _optional_int(body: dict[str, Any], key: str) -> int | None:
+    """An optional whole-number field of a JSON body; anything else is the client's 400."""
+    raw = body.get(key)
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise HTTPException(400, f"{key} must be a whole number")
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise HTTPException(400, f"{key} must be a whole number") from exc
+    if not value.is_integer():
+        raise HTTPException(400, f"{key} must be a whole number")
+    return int(value)
+
+
 def _residents_for_world(host: CharacterHost, world_id: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for rec in host.registry.list():
@@ -173,8 +189,8 @@ def register(
         max_active = int(body.get("max_active_residents", 8))
         raw_id = body.get("id")
         world_id = str(raw_id).strip() if isinstance(raw_id, str) and raw_id.strip() else None
-        floors = int(body["floors"]) if body.get("floors") is not None else None
-        units_per_floor = int(body["units_per_floor"]) if body.get("units_per_floor") is not None else None
+        floors = _optional_int(body, "floors")
+        units_per_floor = _optional_int(body, "units_per_floor")
         try:
             record = await asyncio.to_thread(
                 worlds.create_world_from_preset,
@@ -269,8 +285,8 @@ def register(
         lat = float(body["lat"]) if body.get("lat") is not None else None
         lon = float(body["lon"]) if body.get("lon") is not None else None
         radius = int(body["radius"]) if body.get("radius") is not None else None
-        floors = int(body["floors"]) if body.get("floors") is not None else None
-        units_per_floor = int(body["units_per_floor"]) if body.get("units_per_floor") is not None else None
+        floors = _optional_int(body, "floors")
+        units_per_floor = _optional_int(body, "units_per_floor")
         job = worlds.submit_create_job(
             kind=kind,
             name=name,

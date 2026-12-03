@@ -197,6 +197,11 @@ function worldAssetApi() {
       const res = await request(`${base}/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
       return res.job;
     },
+    async providers() {
+      const res = await request(`${base}/providers`);
+      const trellis = res?.providers?.trellis || {};
+      return { model: { ready: Boolean(trellis.configured), reason: trellis.reason || undefined } };
+    },
   };
 }
 

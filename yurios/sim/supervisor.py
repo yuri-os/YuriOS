@@ -34,7 +34,14 @@ from yurios.kernel.hub import EventHub
 from .connector import HostConnector
 from .models import WorldJob, WorldRecord, WorldState, WorldStatus, new_world_id
 from .proxy import InputLeaseManager
-from .registry import PRESET_BY_ID, WorldRegistry, expand_tower_units, read_scene_units, scaffold_world_project
+from .registry import (
+    PRESET_BY_ID,
+    WorldRegistry,
+    build_tower_layout,
+    expand_tower_units,
+    read_scene_units,
+    scaffold_world_project,
+)
 
 log = logging.getLogger("sim.supervisor")
 
@@ -570,9 +577,14 @@ class WorldSupervisor:
         floors: int | None = None,
         units_per_floor: int | None = None,
     ) -> WorldRecord:
+        custom_layout = floors is not None or units_per_floor is not None
+        if custom_layout and preset != "house-tower":
+            raise ValueError("tower floors and units per floor apply only to the House Tower preset")
         existing_ids = {r.id for r in self.registry.list()}
         wid = world_id or new_world_id(name, existing_ids)
-        project_dir = self.registry.world_dir(wid) / "project"
+        world_dir = self.registry.world_dir(wid)
+        fresh_dir = not world_dir.exists()
+        project_dir = world_dir / "project"
         scene = scaffold_world_project(
             project_dir,
             world_id=wid,
@@ -581,17 +593,21 @@ class WorldSupervisor:
             engine_dir=self.engine_dir,
             library_dir=self.library_dir,
         )
-        if scene in ("house-tower", "new-york", "highrise") and (floors or units_per_floor):
-            n_floors = max(1, min(int(floors or 2), 20))
-            n_per = max(1, min(int(units_per_floor or 4), 8))
-            node_bin = resolve_node_bin(self._configured_node_bin) or ""
-            expand_tower_units(
-                project_dir,
-                scene_id=scene,
-                min_units=n_floors * n_per + 1,
-                engine_dir=self.engine_dir,
-                node_bin=node_bin,
-            )
+        if custom_layout:
+            # Builder defaults (2 x 4) fill whichever half of the layout was left out.
+            try:
+                build_tower_layout(
+                    project_dir,
+                    scene_id=scene,
+                    floors=2 if floors is None else int(floors),
+                    units_per_floor=4 if units_per_floor is None else int(units_per_floor),
+                    engine_dir=self.engine_dir,
+                    node_bin=resolve_node_bin(self._configured_node_bin) or "",
+                )
+            except ValueError:
+                if fresh_dir:
+                    shutil.rmtree(world_dir, ignore_errors=True)
+                raise
         (self.registry.world_dir(wid) / "saves").mkdir(parents=True, exist_ok=True)
         (self.registry.world_dir(wid) / "backups").mkdir(parents=True, exist_ok=True)
         record = WorldRecord(

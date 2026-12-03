@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -158,7 +159,7 @@ class AssetJobRecord:
 
 def validate_asset_id(asset_id: str) -> str:
     cleaned = asset_id.strip()
-    if not _ASSET_ID_RE.fullmatch(cleaned):
+    if cleaned in (".", "..") or not _ASSET_ID_RE.fullmatch(cleaned):
         raise AssetGenerationError("BAD_PARAMS", f"invalid assetId {asset_id!r}")
     return cleaned
 
@@ -377,7 +378,10 @@ class ComfyUIClient:
                                     f"Could not fetch ComfyUI image: HTTP {img_resp.status}",
                                 )
                             raw = await img_resp.read()
-                        final_bytes = make_tileable_png(raw, size=size) if category == "texture" else raw
+                        final_bytes = (
+                            await asyncio.to_thread(make_tileable_png, raw, size=size)
+                            if category == "texture" else raw
+                        )
                         return GeneratedOutput(
                             data=final_bytes,
                             seed=seed,
@@ -391,51 +395,72 @@ class ComfyUIClient:
                 await asyncio.sleep(max(0.05, self.settings.poll_s))
 
 
+def _centre_weight(n: int) -> Any:
+    """Per-pixel weight along one axis: 1 at the centre, falling smoothly to 0 at both edges."""
+    import numpy as np
+
+    t = (np.arange(n, dtype=np.float32) + 0.5) / n
+    tri = 1.0 - np.abs(2.0 * t - 1.0)
+    return tri * tri * (3.0 - 2.0 * tri)
+
+
 def make_tileable_png(data: bytes, *, size: int = 512) -> bytes:
-    """Resize and seamlessly cross-blend edges of a surface texture into a PNG."""
+    """Resize a surface texture and make it wrap seamlessly in both axes, as a PNG.
+
+    Four copies of the picture are blended: as drawn, and rolled by half its width, half
+    its height, and both. Each copy is weighted to zero exactly where it has a seam — the
+    unrolled copy at the picture's own edges, a rolled copy across its middle — so the
+    result has no seam inside and its left/right and top/bottom edges continue into each
+    other. CPU-bound: callers on the event loop run it through ``asyncio.to_thread``.
+    """
     try:
+        import numpy as np
         from PIL import Image
     except ImportError:
         return data
 
     try:
         with Image.open(io.BytesIO(data)) as opened:
-            img = opened.convert("RGBA")
-            target = max(64, min(int(size), 1024))
-            if img.size != (target, target):
-                img = img.resize((target, target), Image.Resampling.LANCZOS)
-            w, h = img.size
-            # Offset by half and blend seams smoothly along both axes.
-            shifted = Image.new("RGBA", (w, h))
-            hw, hh = w // 2, h // 2
-            shifted.paste(img.crop((hw, hh, w, h)), (0, 0))
-            shifted.paste(img.crop((0, hh, hw, h)), (w - hw, 0))
-            shifted.paste(img.crop((hw, 0, w, hh)), (0, h - hh))
-            shifted.paste(img.crop((0, 0, hw, hh)), (w - hw, h - hh))
-            # Soft radial-like diamond alpha mask: keep original center, blend seam margins.
-            mask = Image.new("L", (w, h), 0)
-            px = mask.load()
-            if px is not None:
-                for y in range(h):
-                    dy = abs((y + 0.5) / h - 0.5) * 2.0
-                    for x in range(w):
-                        dx = abs((x + 0.5) / w - 0.5) * 2.0
-                        d = max(dx, dy)
-                        # Inner 55% = original shifted center; outer 45% fades smoothly into unshifted.
-                        t = 0.0 if d <= 0.55 else min(1.0, (d - 0.55) / 0.45)
-                        px[x, y] = int(round(t * 255))
-            blended = Image.composite(img, shifted, mask)
-            out = io.BytesIO()
-            blended.save(out, format="PNG")
-            return out.getvalue()
+            img = opened.convert("RGB")
+        target = max(64, min(int(size), 1024))
+        if img.size != (target, target):
+            img = img.resize((target, target), Image.Resampling.LANCZOS)
+        arr = np.asarray(img, dtype=np.float32)
+        h, w = arr.shape[:2]
+        wx = _centre_weight(w)[None, :, None]
+        wy = _centre_weight(h)[:, None, None]
+        rolled_x = np.roll(arr, w // 2, axis=1)
+        rolled_y = np.roll(arr, h // 2, axis=0)
+        rolled_xy = np.roll(rolled_x, h // 2, axis=0)
+        out_arr = (
+            wx * wy * arr
+            + (1.0 - wx) * wy * rolled_x
+            + wx * (1.0 - wy) * rolled_y
+            + (1.0 - wx) * (1.0 - wy) * rolled_xy
+        )
+        out = io.BytesIO()
+        Image.fromarray(np.clip(out_arr + 0.5, 0, 255).astype(np.uint8), "RGB").save(out, format="PNG")
+        return out.getvalue()
     except Exception:
         return data
+
+
+def image_extension(data: bytes) -> str:
+    """The file extension for picture bytes, by the signatures the engine's ``inspectImage`` accepts."""
+    if data[:4] == b"\x89PNG":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:4] == b"RIFF" and data[8:9] == b"W":
+        return "webp"
+    raise AssetGenerationError("UNSUPPORTED_IMAGE", "A generated picture must be a PNG, JPEG or WebP")
 
 
 def inspect_image_bytes(data: bytes) -> dict[str, int]:
     """Validate PNG/JPEG/WEBP bytes and return ``{width, height}``."""
     if len(data) < 24:
         raise AssetGenerationError("INVALID_IMAGE", "Image output is empty or truncated")
+    image_extension(data)
     # Fast PNG header check (works even without Pillow).
     if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
         width, height = struct.unpack(">II", data[16:24])
@@ -491,8 +516,77 @@ def non_metallic_glb(data: bytes) -> bytes:
     return header + padded + rest
 
 
+_ALLOWED_REQUIRED_EXTENSIONS = frozenset({"KHR_materials_unlit", "KHR_texture_transform", "KHR_mesh_quantization"})
+_ALLOWED_GLB_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
+_LARGEST_MODEL_METRES = 200.0
+_SMALLEST_MODEL_METRES = 0.01
+
+
+def _round4(value: float) -> float:
+    """JavaScript's ``Math.round(v * 10000) / 10000``, so metrics match the engine's bit for bit."""
+    return math.floor(value * 10000 + 0.5) / 10000
+
+
+def _mat_multiply(a: list[float], b: list[float]) -> list[float]:
+    out = [0.0] * 16
+    for c in range(4):
+        for r in range(4):
+            out[c * 4 + r] = sum(a[k * 4 + r] * b[c * 4 + k] for k in range(4))
+    return out
+
+
+def _padded(value: Any, defaults: tuple[float, ...]) -> list[float]:
+    items = value if isinstance(value, list) else []
+    return [float(items[i]) if i < len(items) and items[i] is not None else d for i, d in enumerate(defaults)]
+
+
+def _local_matrix(node: dict[str, Any]) -> list[float]:
+    matrix = node.get("matrix")
+    if isinstance(matrix, list) and len(matrix) == 16:
+        return [float(v) for v in matrix]
+    tx, ty, tz = _padded(node.get("translation"), (0.0, 0.0, 0.0))
+    x, y, z, w = _padded(node.get("rotation"), (0.0, 0.0, 0.0, 1.0))
+    sx, sy, sz = _padded(node.get("scale"), (1.0, 1.0, 1.0))
+    return [
+        (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0.0,
+        2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0.0,
+        2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0.0,
+        tx, ty, tz, 1.0,
+    ]
+
+
+def _world_matrices(gltf: dict[str, Any]) -> dict[int, list[float]]:
+    """Every node reachable from the default scene, with its world matrix, in visiting order."""
+    nodes = gltf.get("nodes") or []
+    out: dict[int, list[float]] = {}
+
+    def visit(index: Any, parent: list[float]) -> None:
+        if not isinstance(index, int) or not 0 <= index < len(nodes) or index in out:
+            return
+        node = nodes[index] if isinstance(nodes[index], dict) else {}
+        world = _mat_multiply(parent, _local_matrix(node))
+        out[index] = world
+        for child in node.get("children") or []:
+            visit(child, world)
+
+    scenes = gltf.get("scenes") or []
+    raw_scene = gltf.get("scene")
+    scene_index = raw_scene if isinstance(raw_scene, int) else 0
+    scene = scenes[scene_index] if 0 <= scene_index < len(scenes) and isinstance(scenes[scene_index], dict) else {}
+    identity = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
+    for root in scene.get("nodes") or []:
+        visit(root, identity)
+    return out
+
+
 def inspect_glb_bytes(data: bytes) -> dict[str, Any]:
-    """Validate a GLB container and extract collider bounds + mesh metrics (SPEC §40.10)."""
+    """Validate a static GLB prop and return the engine's ``ModelMetrics`` (SPEC §40.10).
+
+    Mirrors ``inspectGlb`` in ``engine/packages/asset-pipeline``: the same refusals, the
+    same default budget, and bounds taken over every scene node's world transform — so a
+    prop this accepts is one the engine's importer accepts with identical metrics.
+    ``tests/test_worlds_p5.py`` runs the engine's importer over the output to hold that.
+    """
     if len(data) > MAX_GLB_BYTES:
         raise AssetGenerationError("TOO_LARGE", f"GLB exceeds {MAX_GLB_BYTES} byte limit")
     if len(data) < 20:
@@ -514,51 +608,83 @@ def inspect_glb_bytes(data: bytes) -> dict[str, Any]:
             if isinstance(item, dict) and item.get("uri") is not None:
                 raise AssetGenerationError("EXTERNAL_RESOURCE", "GLB must embed all buffers and images")
 
+    raw_extensions = gltf.get("extensions")
+    extensions: dict[str, Any] = raw_extensions if isinstance(raw_extensions, dict) else {}
+    if extensions.get("VRM") or extensions.get("VRMC_vrm"):
+        raise AssetGenerationError("IS_VRM", "This is a VRM, so import it as a character")
+    if extensions.get("VRMC_vrm_animation"):
+        raise AssetGenerationError("IS_VRMA", "This is a VRMA, so import it as a clip")
+    if gltf.get("skins"):
+        raise AssetGenerationError("RIGGED_MODEL", "Rigged GLB models cannot be placed in a scene")
+    unsupported = [n for n in gltf.get("extensionsRequired") or [] if n not in _ALLOWED_REQUIRED_EXTENSIONS]
+    if unsupported:
+        raise AssetGenerationError("UNSUPPORTED_EXTENSION", f"Requires unsupported extensions: {', '.join(map(str, unsupported))}")
+    for image in gltf.get("images") or []:
+        mime = image.get("mimeType") if isinstance(image, dict) else None
+        if mime and mime not in _ALLOWED_GLB_IMAGE_TYPES:
+            raise AssetGenerationError("UNSUPPORTED_IMAGE", f"Image type {mime} is not supported")
+
     accessors = gltf.get("accessors") or []
     meshes = gltf.get("meshes") or []
-    triangles = 0
-    min_pt = [float("inf"), float("inf"), float("inf")]
-    max_pt = [float("-inf"), float("-inf"), float("-inf")]
+    nodes = gltf.get("nodes") or []
 
-    for mesh in meshes:
+    def accessor(index: Any) -> dict[str, Any] | None:
+        if isinstance(index, int) and 0 <= index < len(accessors) and isinstance(accessors[index], dict):
+            return accessors[index]
+        return None
+
+    triangles = 0
+    primitives = 0
+    lo = [math.inf, math.inf, math.inf]
+    hi = [-math.inf, -math.inf, -math.inf]
+    for index, world in _world_matrices(gltf).items():
+        mesh_index = nodes[index].get("mesh") if isinstance(nodes[index], dict) else None
+        mesh = meshes[mesh_index] if isinstance(mesh_index, int) and 0 <= mesh_index < len(meshes) else None
         if not isinstance(mesh, dict):
             continue
         for prim in mesh.get("primitives") or []:
-            if not isinstance(prim, dict):
-                continue
+            prim = prim if isinstance(prim, dict) else {}
+            primitives += 1
             raw_attrs = prim.get("attributes")
             attrs: dict[str, Any] = raw_attrs if isinstance(raw_attrs, dict) else {}
-            pos_idx = attrs.get("POSITION")
-            idx_idx = prim.get("indices")
-            if isinstance(idx_idx, int) and 0 <= idx_idx < len(accessors):
-                count = int((accessors[idx_idx] or {}).get("count", 0))
-                triangles += count // 3
-            elif isinstance(pos_idx, int) and 0 <= pos_idx < len(accessors):
-                count = int((accessors[pos_idx] or {}).get("count", 0))
-                triangles += count // 3
-            if isinstance(pos_idx, int) and 0 <= pos_idx < len(accessors):
-                acc = accessors[pos_idx] or {}
-                lo = acc.get("min")
-                hi = acc.get("max")
-                if isinstance(lo, list) and len(lo) == 3 and isinstance(hi, list) and len(hi) == 3:
-                    for i in range(3):
-                        min_pt[i] = min(min_pt[i], float(lo[i]))
-                        max_pt[i] = max(max_pt[i], float(hi[i]))
+            position = accessor(attrs.get("POSITION"))
+            if position is None or not isinstance(position.get("min"), list) or not isinstance(position.get("max"), list):
+                raise AssetGenerationError("NO_BOUNDS", "A primitive has no POSITION bounds, which glTF requires")
+            if prim.get("indices") is not None:
+                count = (accessor(prim.get("indices")) or {}).get("count", 0)
+            else:
+                count = position.get("count", 0)
+            triangles += int(count or 0) // 3
+            pmin = _padded(position["min"], (0.0, 0.0, 0.0))
+            pmax = _padded(position["max"], (0.0, 0.0, 0.0))
+            for x in (pmin[0], pmax[0]):
+                for y in (pmin[1], pmax[1]):
+                    for z in (pmin[2], pmax[2]):
+                        for axis in range(3):
+                            value = world[axis] * x + world[axis + 4] * y + world[axis + 8] * z + world[axis + 12]
+                            lo[axis] = min(lo[axis], value)
+                            hi[axis] = max(hi[axis], value)
+    if primitives == 0:
+        raise AssetGenerationError("NO_GEOMETRY", "GLB has no geometry in its scene")
 
-    if not all(v != float("inf") and v != float("-inf") for v in (*min_pt, *max_pt)):
-        min_pt = [-0.5, 0.0, -0.5]
-        max_pt = [0.5, 1.0, 0.5]
-
-    size = [round(max(0.01, max_pt[i] - min_pt[i]), 4) for i in range(3)]
+    largest = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    if not math.isfinite(largest) or largest > _LARGEST_MODEL_METRES or largest < _SMALLEST_MODEL_METRES:
+        raise AssetGenerationError("WRONG_SCALE", f"The model is {largest} m at its largest, so its units are probably wrong")
+    materials = len(gltf.get("materials") or [])
+    textures = len(gltf.get("textures") or [])
+    for name, value, limit in (
+        ("triangles", triangles, DEFAULT_PROP_MAX_TRIANGLES),
+        ("materials", materials, DEFAULT_PROP_MAX_MATERIALS),
+        ("textures", textures, DEFAULT_PROP_MAX_TEXTURES),
+    ):
+        if value > limit:
+            raise AssetGenerationError("OVER_BUDGET", f"The model has {value} {name}, over its budget of {limit}")
     return {
-        "triangles": int(triangles),
-        "materials": len(gltf.get("materials") or []),
-        "textures": len(gltf.get("textures") or []),
-        "bounds": {
-            "min": [round(min_pt[0], 4), round(min_pt[1], 4), round(min_pt[2], 4)],
-            "max": [round(max_pt[0], 4), round(max_pt[1], 4), round(max_pt[2], 4)],
-        },
-        "size": size,
+        "triangles": triangles,
+        "primitives": primitives,
+        "materials": materials,
+        "textures": textures,
+        "bounds": {"min": [_round4(v) for v in lo], "max": [_round4(v) for v in hi]},
     }
 
 
@@ -581,6 +707,32 @@ def available_memory_gb() -> float:
     return 16.0
 
 
+def trellis_unavailable_reason(settings: TrellisSettings) -> str | None:
+    """Why TRELLIS cannot run on this install, from configuration alone; ``None`` when it can try."""
+    if not settings.python.strip():
+        return "TRELLIS is not configured. Set TRELLIS_PYTHON in House Settings (.env)."
+    if not settings.worker.is_file():
+        return f"TRELLIS worker script missing at {settings.worker}"
+    return None
+
+
+def trellis_preflight(
+    settings: TrellisSettings,
+    *,
+    memory_gb_probe: Callable[[], float] = available_memory_gb,
+) -> None:
+    """Refuse a TRELLIS job that cannot run, before any GPU work is spent on it (SPEC §40.10)."""
+    reason = trellis_unavailable_reason(settings)
+    if reason is not None:
+        raise AssetGenerationError("GENERATOR_UNAVAILABLE", reason)
+    free_gb = float(memory_gb_probe())
+    if free_gb < settings.min_free_gb:
+        raise AssetGenerationError(
+            "GENERATOR_UNAVAILABLE",
+            f"TRELLIS needs about {settings.min_free_gb:.1f} GB free RAM ({free_gb:.1f} GB available).",
+        )
+
+
 async def run_trellis_worker(
     settings: TrellisSettings,
     image_bytes: bytes,
@@ -593,22 +745,7 @@ async def run_trellis_worker(
     memory_gb_probe: Callable[[], float] = available_memory_gb,
 ) -> GeneratedOutput:
     """Invoke the local Microsoft TRELLIS (MIT) worker subprocess into a temp dir."""
-    if not settings.python.strip():
-        raise AssetGenerationError(
-            "GENERATOR_UNAVAILABLE",
-            "TRELLIS is not configured. Set TRELLIS_PYTHON in House Settings (.env).",
-        )
-    if not settings.worker.is_file():
-        raise AssetGenerationError(
-            "GENERATOR_UNAVAILABLE",
-            f"TRELLIS worker script missing at {settings.worker}",
-        )
-    free_gb = float(memory_gb_probe())
-    if free_gb < settings.min_free_gb:
-        raise AssetGenerationError(
-            "GENERATOR_UNAVAILABLE",
-            f"TRELLIS needs about {settings.min_free_gb:.1f} GB free RAM ({free_gb:.1f} GB available).",
-        )
+    trellis_preflight(settings, memory_gb_probe=memory_gb_probe)
 
     target_faces = max(500, min(int(faces or settings.faces), 19_500))
     tex_size = max(256, min(int(texture_size or settings.texture_size), 2048))
@@ -765,6 +902,55 @@ def find_reference_bytes(
     return None
 
 
+def _sha256_hex(data: bytes | str) -> str:
+    raw = data.encode("utf-8") if isinstance(data, str) else data
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _described_by(record: dict[str, Any]) -> dict[str, Any]:
+    """The library fields a source gives its manifest entry (the engine's ``describedBy``)."""
+    out: dict[str, Any] = {}
+    if record.get("label"):
+        out["label"] = record["label"]
+    if record.get("category"):
+        out["category"] = record["category"]
+    if record.get("tags"):
+        out["tags"] = record["tags"]
+    return out
+
+
+def _read_registry_json(path: Path, *, expect: type, what: str) -> Any:
+    """Read ``sources.json`` (an array) or ``manifest.json`` (an object), refusing a broken one.
+
+    A file that is there but unreadable is never replaced: overwriting it would drop
+    every asset it listed, so the job fails instead and the project is left as it was.
+    """
+    if not path.is_file():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AssetGenerationError("BAD_REGISTRY", f"{what} could not be read ({exc}); nothing was changed") from exc
+    if not isinstance(value, expect):
+        raise AssetGenerationError("BAD_REGISTRY", f"{what} is not in the engine's format; nothing was changed")
+    return value
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    fd, tmp_file = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_file, path)
+    finally:
+        try:
+            os.unlink(tmp_file)
+        except FileNotFoundError:
+            pass
+
+
 def register_generated_asset(
     project_dir: Path,
     *,
@@ -774,120 +960,150 @@ def register_generated_asset(
     output: GeneratedOutput,
     references: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Validate and atomically register a generated asset into ``sources.json`` and ``manifest.json``.
+    """Validate and register a generated asset into ``assets/sources.json`` and ``assets/manifest.json``.
 
-    Never touches any project file until the payload validates cleanly (SPEC §40.10).
+    Writes exactly what ``engine/packages/asset-pipeline``'s job service writes (SPEC §40.10):
+    ``sources.json`` is the engine's array of ``AssetSource``, the file is named by its
+    content under ``assets/runtime/generated/<id>/`` so it never replaces an earlier one,
+    the replaced source is kept in ``revisions``, and the manifest entry is the one the
+    engine's importer would build from that source. Nothing is touched until the payload
+    validates, and a failed write puts back whatever had been written.
     """
     clean_id = validate_asset_id(asset_id)
+    metrics: dict[str, Any] | None
     if category == "prop":
         metrics = inspect_glb_bytes(output.data)
-        kind = "glb"
-        file_name = "model.glb"
-        shelf_category = "Furniture/Generated"
+        kind, ext, shelf = "glb", "glb", "Furniture/Generated"
+        image_info: dict[str, int] | None = None
     else:
-        metrics = inspect_image_bytes(output.data)
-        kind = "image"
-        file_name = "texture.png" if category == "texture" else "reference.png"
-        shelf_category = "Textures/Generated" if category == "texture" else "References/Generated"
+        image_info = inspect_image_bytes(output.data)
+        metrics = None
+        kind, ext = "image", image_extension(output.data)
+        shelf = "Textures/Generated" if category == "texture" else "References/Generated"
 
-    digest = hashlib.sha256(output.data).hexdigest()
-    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    rel_uri = f"assets/runtime/generated/{clean_id}/{file_name}"
-    target_file = project_dir / rel_uri
-    target_file.parent.mkdir(parents=True, exist_ok=True)
+    assets_dir = project_dir / "assets"
+    sources_path = assets_dir / "sources.json"
+    manifest_path = assets_dir / "manifest.json"
+    sources: list[Any] = _read_registry_json(sources_path, expect=list, what="assets/sources.json") or []
+    manifest: dict[str, Any] = _read_registry_json(manifest_path, expect=dict, what="assets/manifest.json") or {
+        "schemaVersion": 1,
+        "assets": [],
+    }
+    if not isinstance(manifest.get("assets"), list):
+        raise AssetGenerationError("BAD_REGISTRY", "assets/manifest.json has no assets list; nothing was changed")
 
-    # Atomic binary write for the asset itself.
-    fd, tmp_file = tempfile.mkstemp(dir=target_file.parent, prefix=f".{file_name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(output.data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(tmp_file, target_file)
-    finally:
-        try:
-            os.unlink(tmp_file)
-        except FileNotFoundError:
-            pass
+    digest = _sha256_hex(output.data)
+    index = next((i for i, s in enumerate(sources) if isinstance(s, dict) and s.get("id") == clean_id), -1)
+    existing: dict[str, Any] | None = sources[index] if index >= 0 else None
+    if existing is not None and existing.get("kind") != kind:
+        raise AssetGenerationError(
+            "WRONG_KIND", f"{clean_id} is a {existing.get('kind')}, so a {category} cannot replace it",
+        )
 
+    provider_version = str(output.version)
+    identity: dict[str, Any] = {"assetId": clean_id, "category": category, "prompt": prompt, "seed": int(output.seed)}
+    if references:
+        identity["references"] = list(references)
     provenance: dict[str, Any] = {
         "provider": output.provider,
-        "version": output.version,
-        "prompt": prompt,
+        "providerVersion": provider_version,
+        "requestHash": _sha256_hex(json.dumps(
+            {"identity": identity, "provider": output.provider, "version": provider_version},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        )),
         "seed": int(output.seed),
-        "model": output.model,
-        "workflow": output.workflow,
-        "createdAt": now_iso,
     }
+    if prompt:
+        provenance["promptHash"] = _sha256_hex(prompt)
     if references:
-        provenance["references"] = list(references)
+        provenance["referenceHashes"] = list(references)
+    if output.model:
+        provenance["model"] = output.model
+    if output.workflow:
+        provenance["workflow"] = output.workflow
 
-    label = clean_id.split(".", 1)[-1].replace("-", " ").replace("_", " ").strip().title() or clean_id
-    entry: dict[str, Any] = {
+    def result(file: str, *, reused: bool) -> dict[str, Any]:
+        return {
+            "assetId": clean_id,
+            "kind": kind,
+            "file": file,
+            "sha256": digest,
+            "uri": f"assets/{file}",
+            "bytes": len(output.data),
+            "provider": output.provider,
+            "license": dict(output.license),
+            "provenance": provenance,
+            "reusedOutput": reused,
+            **({"model": metrics} if metrics is not None else {"image": image_info}),
+        }
+
+    if existing is not None and existing.get("sha256") == digest:
+        return result(str(existing.get("file")), reused=True)
+
+    file_rel = f"runtime/generated/{clean_id}/{digest[:16]}.{ext}"
+    generated_root = (assets_dir / "runtime" / "generated").resolve()
+    target = (assets_dir / file_rel).resolve()
+    if target.parent.parent != generated_root:
+        raise AssetGenerationError("BAD_ASSET_ID", f"{clean_id} cannot be used in a path")
+
+    label = (clean_id.split(".", 1)[-1].replace("-", " ").replace("_", " ").strip().title() or clean_id)[:80]
+    previous = {k: v for k, v in (existing or {}).items() if k != "revisions"}
+    revisions = [*((existing or {}).get("revisions") or []), previous] if existing is not None else []
+    source_entry: dict[str, Any] = {
         "id": clean_id,
         "kind": kind,
-        "uri": rel_uri,
+        "file": file_rel,
         "sha256": digest,
-        "bytes": len(output.data),
-        "source": f"Generated by {output.provider}",
-        "label": label,
-        "category": shelf_category,
+        "source": f"Generated by {output.provider} {provider_version}",
+        **(_described_by(existing) if existing is not None else {"label": label, "category": shelf}),
         "license": dict(output.license),
         "provenance": provenance,
+        **({"revisions": revisions} if revisions else {}),
     }
-    if kind == "glb":
-        entry["model"] = metrics
+    manifest_entry: dict[str, Any] = {
+        "id": clean_id,
+        "kind": kind,
+        "uri": f"assets/{file_rel}",
+        "sha256": digest,
+        "bytes": len(output.data),
+        "source": source_entry["source"],
+        **_described_by(source_entry),
+        "license": dict(output.license),
+        **({"model": metrics} if metrics is not None else {}),
+        "provenance": provenance,
+    }
+
+    next_sources = list(sources)
+    if index >= 0:
+        next_sources[index] = source_entry
     else:
-        entry["image"] = metrics
+        next_sources.append(source_entry)
+    next_assets = list(manifest["assets"])
+    at = next((i for i, a in enumerate(next_assets) if isinstance(a, dict) and a.get("id") == clean_id), -1)
+    if at >= 0:
+        next_assets[at] = manifest_entry
+    else:
+        next_assets.append(manifest_entry)
+    next_manifest = {**manifest, "assets": next_assets}
 
-    # Update assets/sources.json atomically.
-    sources_path = project_dir / "assets" / "sources.json"
-    sources_data: dict[str, Any] = {"schemaVersion": 1, "sources": []}
-    if sources_path.is_file():
-        try:
-            loaded = json.loads(sources_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("sources"), list):
-                sources_data = loaded
-        except (OSError, json.JSONDecodeError):
-            pass
-    source_record: dict[str, Any] = {
-        "id": clean_id,
-        "kind": kind,
-        "file": rel_uri,
-        "source": entry["source"],
-        "label": label,
-        "category": shelf_category,
-        "license": dict(output.license),
-        "provenance": provenance,
-    }
-    existing_sources = [s for s in sources_data["sources"] if not (isinstance(s, dict) and s.get("id") == clean_id)]
-    existing_sources.append(source_record)
-    sources_data["sources"] = existing_sources
-    _atomic_write_json(sources_path, sources_data)
-
-    # Update assets/manifest.json atomically.
-    manifest_path = project_dir / "assets" / "manifest.json"
-    manifest_data: dict[str, Any] = {"schemaVersion": 1, "assets": []}
-    if manifest_path.is_file():
-        try:
-            loaded_m = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(loaded_m, dict) and isinstance(loaded_m.get("assets"), list):
-                manifest_data = loaded_m
-        except (OSError, json.JSONDecodeError):
-            pass
-    existing_assets = [a for a in manifest_data["assets"] if not (isinstance(a, dict) and a.get("id") == clean_id)]
-    existing_assets.append(entry)
-    manifest_data["assets"] = existing_assets
-    _atomic_write_json(manifest_path, manifest_data)
-
-    return {
-        "assetId": clean_id,
-        "kind": kind,
-        "sha256": digest,
-        "uri": rel_uri,
-        "bytes": len(output.data),
-        "provider": output.provider,
-        "license": dict(output.license),
-        "provenance": provenance,
-        **({"model": metrics} if kind == "glb" else {"image": metrics}),
-    }
+    before = {path: (path.read_bytes() if path.is_file() else None) for path in (sources_path, manifest_path)}
+    wrote_file = not target.is_file()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if wrote_file:
+            _atomic_write_bytes(target, output.data)
+        _atomic_write_json(sources_path, next_sources)
+        _atomic_write_json(manifest_path, next_manifest)
+    except BaseException:
+        for path, old in before.items():
+            try:
+                if old is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _atomic_write_bytes(path, old)
+            except OSError:
+                pass
+        if wrote_file:
+            target.unlink(missing_ok=True)
+        raise
+    return result(file_rel, reused=False)

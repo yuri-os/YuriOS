@@ -202,15 +202,19 @@ export function initWorldsBoard({ toast }) {
       .map((p) => element("option", { attrs: { value: p.id } }, `${p.label} — ${p.description}`)));
   }
 
+  // Only the House Tower is built to a layout (SPEC §40.10); the other cities are fixed scenes.
+  const towerPreset = () => form.elements.city_preset?.value === "house-tower";
+
   function syncWizardKind() {
     const kind = form.elements.kind?.value || "city";
     for (const group of form.querySelectorAll("[data-wizard-kind]")) {
-      group.hidden = group.dataset.wizardKind !== kind;
+      group.hidden = group.dataset.wizardKind !== kind
+        || ("towerOpts" in group.dataset && !towerPreset());
     }
   }
 
   form.addEventListener("change", (event) => {
-    if (event.target.name === "kind") syncWizardKind();
+    if (event.target.name === "kind" || event.target.name === "city_preset") syncWizardKind();
   });
 
   createBtn?.addEventListener("click", () => {
@@ -270,11 +274,12 @@ export function initWorldsBoard({ toast }) {
           clock_mode: clockMode,
           start: startNow,
         };
-        if (kind === "city") {
-          const floors = Number(form.elements.floors?.value);
-          const unitsPerFloor = Number(form.elements.units_per_floor?.value);
-          if (Number.isFinite(floors) && floors >= 1) payload.floors = Math.round(floors);
-          if (Number.isFinite(unitsPerFloor) && unitsPerFloor >= 1) payload.units_per_floor = Math.round(unitsPerFloor);
+        if (kind === "city" && towerPreset()) {
+          // Sent as typed: the host builds exactly this layout or refuses it with a reason.
+          const floors = form.elements.floors?.value.trim();
+          const unitsPerFloor = form.elements.units_per_floor?.value.trim();
+          if (floors) payload.floors = Number(floors);
+          if (unitsPerFloor) payload.units_per_floor = Number(unitsPerFloor);
         }
         const res = await worldsApi.create(payload);
         if (res?.world) state.worlds.set(res.world.id, res.world);

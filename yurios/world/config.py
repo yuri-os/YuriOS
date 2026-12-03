@@ -451,8 +451,15 @@ class Config(VoiceConfig):
     yurios_node_bin: str = ""
     # Rate limit (calls/min) for embodied world tools (SPEC §40.8).
     tool_rate_world: int = 12
+    # Set by CharacterHost, which runs worlds: her tool server registers the world
+    # hands and her Guards hold their buckets whether or not she lives in a World
+    # yet, so a residence given while she runs needs no restart (SPEC §40.8).
+    world_hands: bool = False
     # Set by CharacterHost when this character has a `residence.world` binding.
     world_resident: bool = False
+    # Live, flipped by the WorldBridge: her body is in a running World right now.
+    # The one gate on whether her world hands are offered (SPEC §40.8).
+    world_embodied: bool = False
     # P5 world authoring & asset generation (SPEC §40.10): primary ComfyUI
     # server + built-in YuriOS `forge/` fallback + local Microsoft TRELLIS (MIT).
     comfyui_url: str = ""

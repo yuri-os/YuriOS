@@ -270,6 +270,9 @@ async def test_world_tools_end_to_end_dispatch_hydration_and_handwork(
     """SPEC §7.5, §40.8: ToolBrain + mind/handwork hydrate world_look_around in-process and dispatch intents over host-v1."""
     resident_cfg = cfg.model_copy(update={
         "world_resident": True,
+        # Her body is in a running World — what `Runtime.attach_world_hands` says
+        # when the bridge wires her; this rig wires the brain directly.
+        "world_embodied": True,
         "mind_tools_enabled": True,
         "mind_tool_allowlist": "world_look_around,world_go_to,world_approach,world_use",
     })

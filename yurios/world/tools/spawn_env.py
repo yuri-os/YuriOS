@@ -99,7 +99,9 @@ class ToolServerEnv:
     #: Standing goals (§22) belong to the mind's GoalStore. The server validates
     #: the request; the host performs the read-modify-write after the call.
     goals: bool = False
-    #: Embodied 3D world tools (§40.8): advertised only when she is a resident.
+    #: Embodied 3D world tools (§40.8): registered whenever the house runs worlds,
+    #: so a residence given while she runs needs no respawn; the host offers them
+    #: only while her body is in a running World (`world_embodied`, read per call).
     #: No host URL or OWNER_TOKEN ever crosses into this subprocess (§7.5, §40.11).
     world: bool = False
 
@@ -129,7 +131,7 @@ class ToolServerEnv:
             skills=bool(cfg.skills_enabled),
             selfedit=bool(cfg.mind_enabled),
             goals=bool(cfg.mind_enabled),
-            world=bool(cfg.world_resident),
+            world=bool(cfg.world_hands or cfg.world_resident),
         )
 
     @classmethod

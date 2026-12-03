@@ -364,6 +364,9 @@ def register(
             if rec.residence.world == wid:
                 rec.residence = ResidenceBinding()
                 host.registry.upsert(rec)
+        if bridge is not None:
+            # Running or not, her runtime forgets the residence and its hands (§40.8).
+            await bridge.sync_world_residents(wid)
         await worlds.remove_world(wid)
         return {"deleted": wid}
 
@@ -448,8 +451,12 @@ def register(
             cid = item["id"]
             require(cid)
             wanted[cid] = str(item.get("unit") or "").strip()
+        # A resident moved in from another World leaves that one too (§40.7).
+        left: set[str] = set()
         for rec in host.registry.list():
             if rec.id in wanted:
+                if rec.residence.world and rec.residence.world != wid:
+                    left.add(rec.residence.world)
                 unit = wanted[rec.id]
                 if not unit and bridge is not None:
                     unit = await asyncio.to_thread(bridge.assign_unit_for, wid, rec.id, "")
@@ -459,6 +466,9 @@ def register(
                 rec.residence = ResidenceBinding()
                 host.registry.upsert(rec)
         if bridge is not None:
+            for other in sorted(left):
+                if worlds.registry.get(other) is not None:
+                    await bridge.sync_world_residents(other)
             await bridge.sync_world_residents(wid)
         worlds.hub.publish(
             "world",
@@ -486,8 +496,8 @@ def register(
                 unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, "")
         record.residence = ResidenceBinding(world=world_id, unit=unit if world_id else "")
         host.registry.upsert(record)
-        for affected in {prev_world, world_id}:
-            if affected and worlds.registry.get(affected) is not None:
+        for affected in dict.fromkeys(w for w in (prev_world, world_id) if w):
+            if worlds.registry.get(affected) is not None:
                 if bridge is not None:
                     await bridge.sync_world_residents(affected)
                 worlds.hub.publish(

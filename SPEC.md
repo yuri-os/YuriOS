@@ -4963,6 +4963,16 @@ Two boundary rules are invariant across every phase:
   - **No pause from the mind's view:** stopping a World removes her body from simulation and
     delivers a `world_closing` signal to her mind; her mind, text room, and channels remain
     independently reachable.
+    - The signal **MUST** reach each resident exactly once per World session, whichever way the
+      session ends — a stop, a crash, or a crash the supervisor is already restarting — and
+      whether or not the engine sent `lifecycle.world_closing` first. A crashed engine sends
+      nothing, so the host posts it on any state change out of `RUNNING` and lets the engine's
+      own notice, when it comes first, stand for both.
+    - A runner stopping a World **MUST** signal the child before it closes `/host`, so the
+      engine's `world_closing` (sent on SIGTERM) reaches a connection that is still open.
+    - Once closed, her world hands are no longer offered (§40.8); an intent already sent toward
+      it **MUST** come back as `intent_outcome {status: "unreachable"}` rather than vanish; and
+      engine heartbeats or perceptions trailing the close **MUST NOT** put her body back in it.
   - **House-synced clock:** `clock_mode` defaults to `"realtime"`, synced from YuriOS's injected
     `Clock` via `clock.sync` so her situation block and world day/night agree and `VirtualClock`
     tests stay deterministic. `clock_mode: "fixed"` **MAY** lock visual sun/sky lighting (e.g.
@@ -5027,6 +5037,12 @@ Two boundary rules are invariant across every phase:
     `VrmBody.setAudioLevelSource(...)` (§5.1).
   - `VrmController` keeps publishing `avatar` events to `rt.hub` (keeping desktop pet and Live2D
     working); a host bridge subscribes to `rt.hub` and forwards them to `host-v1` `presentation`.
+  - **Her runtime restarting under a running World.** A character restart is a new runtime
+    with a new hub. `CharacterHost` **MUST** tell the bridge when a runtime starts or stops,
+    and the bridge **MUST** wire a resident whose runtime starts while her World runs —
+    residence, world hands, driver, and a presentation relay on the *new* hub — whichever of
+    the two started first. While her runtime is down her body stays in the World under the
+    schedule driver.
 - **Voice-stack sharing.** Before scaling to multiple conversing residents, user-mic STT/VAD
   **MUST** be separated from per-character TTS and identical TTS/STT model weights shared across
   characters on the same backend so focusing or hearing multiple residents does not multiply the
@@ -5085,10 +5101,17 @@ Two boundary rules are invariant across every phase:
 - **World hands (native MCP split, §7.5).** Four new Guard-governed, rate-limited tools are added:
   `world_go_to(place)`, `world_approach(person)`, `world_use(object, verb)`, and
   `world_look_around()`.
-  - `ToolServerEnv` (`yurios/world/tools/spawn_env.py`) adds one boolean `world: bool = False`
-    (advertised only when she is a resident). Tools **MUST NOT** call Node directly and **MUST
-    NOT** use an HTTP back-channel into FastAPI (no host URL or `OWNER_TOKEN` crosses into the
-    tool subprocess).
+  - `ToolServerEnv` (`yurios/world/tools/spawn_env.py`) adds one boolean `world: bool = False`.
+    Tools **MUST NOT** call Node directly and **MUST NOT** use an HTTP back-channel into FastAPI
+    (no host URL or `OWNER_TOKEN` crosses into the tool subprocess).
+  - **Offered live, not at build.** Giving, moving or taking away a residence **MUST** reach a
+    running character without a restart. So in a house that runs worlds every character's tool
+    server registers the world tools and both her Guards (§7.3, §26) hold their buckets
+    (`world_hands`); whether they are *offered* is read per call from `world_embodied`, which
+    the host's `WorldBridge` sets while her body is in a running World and clears when that
+    World closes or she moves out. The `WORLD_RESIDENT` need of these hands (§26.1) is that
+    flag. Moving out also clears her residence; a World closing does not, because she still
+    lives there.
   - `yurios/world/tools/server.py` validates arguments and returns the structured contract.
   - `yurios/world/brain.py` executes the host side in-process: `_realise` dispatches action
     intents over `yurios/sim/connector.py` (start-don't-await, with results returning as

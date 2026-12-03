@@ -276,7 +276,7 @@ CURATED: list[dict] = [
 # connection profile's endpoint — a value in `.env` for any of the four would be
 # ignored at best and confusing at worst.
 HIDDEN = {"character_id", "telegram_bot_token_env", "telegram_chat_id_env",
-          "connection_api_key", "world_resident"}
+          "connection_api_key", "world_resident", "world_hands", "world_embodied"}
 
 # Anything whose name ends one of these is rendered write-only: reported as
 # configured-or-not, never sent back to the browser, blank means keep.

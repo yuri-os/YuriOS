@@ -479,6 +479,11 @@ class Runtime:
             return "schedule"
         return self.mind.desired_world_driver()
 
+    @property
+    def world_residence(self) -> tuple[str, str, str] | None:
+        """`(world_id, world_name, unit_id)` the WorldBridge last wired, or None."""
+        return self._world_residence
+
     def set_world_residence(self, world_id: str, world_name: str, unit_id: str) -> None:
         """Record this character's simulated World residence on her WorldModelStore (SPEC §40.8)."""
         self._world_residence = (world_id, world_name, unit_id) if world_id else None
@@ -502,7 +507,14 @@ class Runtime:
         on_peer_reply: Callable[[dict, str], Any] | None = None,
     ) -> None:
         """Wire in-process world intent dispatch, perception hydration, driver sync,
-        and P4 earshot speech hooks (SPEC §40.8–§40.9)."""
+        and P4 earshot speech hooks (SPEC §40.8–§40.9).
+
+        Wired means her body is in a running World, and that is the whole of what
+        offers her world hands (`world_embodied`, read per call by `hands_permit`
+        and her mind's `Hands`); `None` takes them away again, mid-run, with no
+        restart — a World closing, a move out, a residence given while she runs.
+        """
+        self.cfg.world_embodied = dispatch is not None
         self._world_driver_cb = driver_cb
         self._world_on_spoken = on_spoken
         self._world_peer_reply = on_peer_reply

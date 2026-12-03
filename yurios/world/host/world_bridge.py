@@ -89,14 +89,26 @@ class WorldBridge:
         self._near_by_world: dict[str, set[str]] = {}
         self._active_views_by_world: dict[str, int] = {}
         self._freecam_by_world: dict[str, bool] = {}
-        # character_id -> (world_id, relay_task, hub_queue)
-        self._relays: dict[str, tuple[str, asyncio.Task[None], asyncio.Queue[dict[str, Any]]]] = {}
+        # character_id -> (world_id, relay_task, hub_queue, runtime). The runtime is
+        # kept so a restarted character (a new Runtime, a new hub) gets a new relay
+        # instead of the dead one's (SPEC §40.7).
+        self._relays: dict[
+            str, tuple[str, asyncio.Task[None], asyncio.Queue[dict[str, Any]], Any]
+        ] = {}
+        # Worlds her minds have been told are open, since their last RUNNING. A
+        # world leaving RUNNING by any road (stop, crash, crash-restart) tells
+        # them it closed exactly once, whether or not the engine got to say so.
+        self._open: set[str] = set()
+        # Worlds closed and not yet RUNNING again. The engine's last heartbeats
+        # and perceptions can trail its closing notice down the socket; they are
+        # not allowed to put her body back in a World that has gone (§40.5).
+        self._closed: set[str] = set()
         # P3 embodied-mind state (SPEC §40.8)
         self._perceptions: dict[str, dict[str, Any]] = {}
         self._last_place: dict[str, str] = {}
         self._user_nearby: dict[str, bool] = {}
-        # intent_id -> (character_id, kind, target)
-        self._pending_intents: dict[str, tuple[str, str, str]] = {}
+        # intent_id -> (character_id, kind, target, world_id)
+        self._pending_intents: dict[str, tuple[str, str, str, str]] = {}
         # P4 social speech & earshot state (SPEC §40.9)
         self._arbiters: dict[str, TurnArbiter] = {}
         # world_id -> {actor_id -> set of nearby resident ids within earshot}
@@ -106,6 +118,10 @@ class WorldBridge:
         self._audio_hub: Any = None
         self._unsub_msg = worlds.add_message_listener(self._on_engine_message)
         self._unsub_state = worlds.add_state_listener(self._on_world_state)
+        # A character (re)started or stopped under a World that is running.
+        add_rt = getattr(host, "add_runtime_listener", None)
+        if callable(add_rt):
+            add_rt(self._on_runtime)
         self._pending_tasks: set[asyncio.Task[None]] = set()
         self._sync_locks: dict[str, asyncio.Lock] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -218,7 +234,7 @@ class WorldBridge:
                 target_label = str(target)
             verb_raw = data.get("verb")
             verb = str(verb_raw).strip() if isinstance(verb_raw, str) and verb_raw.strip() else None
-            self._pending_intents[intent_id] = (character_id, kind, target_label)
+            self._pending_intents[intent_id] = (character_id, kind, target_label, world_id)
             if len(self._pending_intents) > 256:
                 oldest = next(iter(self._pending_intents))
                 self._pending_intents.pop(oldest, None)
@@ -229,9 +245,12 @@ class WorldBridge:
                 target=target,
                 verb=verb,
             )
-            self._schedule(self.worlds.send_to_world(world_id, msg))
+            self._schedule(self._send_intent(world_id, character_id, intent_id, msg))
 
         def _look_around() -> dict[str, Any]:
+            if self.worlds.status(world_id).state != "RUNNING":
+                return {"status": "unavailable",
+                        "reason": "your world is not running right now"}
             if rt.mind is not None:
                 return rt.mind.world.perception_snapshot()
             perc = self._perceptions.get(character_id) or {}
@@ -328,6 +347,123 @@ class WorldBridge:
 
         rt.attach_world_hands(_dispatch, _look_around, _on_driver, _on_spoken, _on_peer_reply)
 
+    async def _send_intent(
+        self, world_id: str, character_id: str, intent_id: str, msg: dict[str, Any]
+    ) -> None:
+        """Send one intent; when it cannot reach her World, say so (SPEC §40.8).
+
+        The tool already told her `queued`. Without this, an intent sent to a
+        World that had closed vanished, and nothing ever came back to tell her.
+        """
+        try:
+            sent = await self.worlds.send_to_world(world_id, msg)
+        except Exception:
+            log.warning("world %s: intent send failed for %s", world_id, character_id, exc_info=True)
+            sent = False
+        if sent:
+            return
+        meta = self._pending_intents.pop(intent_id, None)
+        if meta is None:
+            return  # already failed by `_close_world` while send was in flight
+        rt = self.host.runtime(character_id)
+        if rt is not None:
+            rt.signals.post(
+                "intent_outcome",
+                {
+                    "intent_id": intent_id,
+                    "status": "unreachable",
+                    "reason": "your world is not running",
+                    "kind": meta[1],
+                    "target": meta[2],
+                    "world": world_id,
+                },
+                source="world",
+            )
+
+    def _fail_pending_intents(self, world_id: str, *, reason: str) -> None:
+        """Report every in-flight intent for `world_id` as `unreachable` (SPEC §40.5)."""
+        for iid in [i for i, meta in self._pending_intents.items() if meta[3] == world_id]:
+            meta = self._pending_intents.pop(iid, None)
+            if meta is None:
+                continue
+            cid, kind, target, _ = meta
+            rt = self.host.runtime(cid)
+            if rt is not None:
+                rt.signals.post(
+                    "intent_outcome",
+                    {
+                        "intent_id": iid,
+                        "status": "unreachable",
+                        "reason": reason,
+                        "kind": kind,
+                        "target": target,
+                        "world": world_id,
+                    },
+                    source="world",
+                )
+
+    def _unwire(self, character_id: str, world_id: str, *, moved_out: bool) -> None:
+        """Take her world hands and seams away, if they are wired to `world_id`.
+
+        `moved_out` also forgets the residence; a World closing keeps it, because
+        she still lives there. A runtime wired to another World is left alone, so
+        the order in which two worlds sync after a move does not matter.
+        """
+        rt = self.host.runtime(character_id)
+        if rt is None:
+            return
+        wired = rt.world_residence
+        if wired is None or wired[0] != world_id:
+            return
+        rt.attach_world_hands(None, None, None, None, None)
+        if moved_out:
+            rt.set_world_residence("", "", "")
+
+    def _wired_to_other(self, character_id: str, world_id: str) -> bool:
+        """True when `character_id` is currently wired to a World other than `world_id`."""
+        rt = self.host.runtime(character_id)
+        wired = rt.world_residence if rt is not None else None
+        if wired is not None and wired[0] != world_id:
+            return True
+        relay = self._relays.get(character_id)
+        return relay is not None and relay[0] != world_id
+
+    def _forget_body(self, character_id: str, *, world_id: str | None = None) -> None:
+        """Drop what the bridge knew of her body in a World: relay, place, perception.
+
+        When `world_id` is given and she has already moved into another World, that
+        other World's relay and perception state are left untouched.
+        """
+        self._stop_relay(character_id, world_id=world_id)
+        for iid in [
+            i for i, meta in self._pending_intents.items()
+            if meta[0] == character_id and (world_id is None or meta[3] == world_id)
+        ]:
+            self._pending_intents.pop(iid, None)
+        if world_id is not None and self._wired_to_other(character_id, world_id):
+            return
+        self._perceptions.pop(character_id, None)
+        self._last_place.pop(character_id, None)
+        self._user_nearby.pop(character_id, None)
+
+    def _release_former_residents(self, world_id: str) -> None:
+        """Unwire live runtimes still wired to `world_id` whose record moved them out.
+
+        Runs whatever state the World is in: a move out of a World that is not
+        running must still take its residence and hands away (SPEC §40.8).
+        """
+        candidates = set(getattr(self.host, "apps", {}) or {})
+        candidates.update(rec.id for rec in self.host.registry.list())
+        for cid in sorted(candidates):
+            rec = self.host.registry.get(cid)
+            if rec is not None and rec.residence.world == world_id:
+                continue
+            rt = self.host.runtime(cid)
+            if rt is not None and rt.world_residence is not None \
+                    and rt.world_residence[0] == world_id:
+                self._unwire(cid, world_id, moved_out=True)
+                self._forget_body(cid, world_id=world_id)
+
     async def sync_world_residents(self, world_id: str) -> None:
         """Synchronise spawned resident bodies, relays, and embodied mind seams for one running World."""
         self._loop = asyncio.get_running_loop()
@@ -336,9 +472,11 @@ class WorldBridge:
             await self._sync_world_residents_locked(world_id)
 
     async def _sync_world_residents_locked(self, world_id: str) -> None:
+        self._release_former_residents(world_id)
         st = self.worlds.status(world_id)
-        if st.state != "RUNNING":
+        if st.state != "RUNNING" or world_id in self._closed:
             return
+        self._open.add(world_id)
         active_ids, dormant_ids = self.active_and_dormant(world_id)
         self._dormant[world_id] = dormant_ids
         wanted = set(active_ids)
@@ -347,14 +485,11 @@ class WorldBridge:
         # Despawn residents who moved out or became dormant.
         for gone in list(current - wanted):
             current.discard(gone)
-            self._stop_relay(gone)
-            self._clear_spatial_presence(gone)
-            self._perceptions.pop(gone, None)
-            self._last_place.pop(gone, None)
-            self._user_nearby.pop(gone, None)
-            rt_gone = self.host.runtime(gone)
-            if rt_gone is not None:
-                rt_gone.attach_world_hands(None, None, None, None, None)
+            self._clear_spatial_presence(gone, world_id=world_id)
+            self._forget_body(gone, world_id=world_id)
+            rec_gone = self.host.registry.get(gone)
+            self._unwire(gone, world_id,
+                         moved_out=rec_gone is None or rec_gone.residence.world != world_id)
             try:
                 await self.worlds.send_to_world(world_id, make_resident_remove(gone))
             except Exception:
@@ -397,7 +532,8 @@ class WorldBridge:
         if rt is None:
             return
         existing = self._relays.get(character_id)
-        if existing is not None and existing[0] == world_id and not existing[1].done():
+        if (existing is not None and existing[0] == world_id and existing[3] is rt
+                and not existing[1].done()):
             return
         self._stop_relay(character_id)
         # viewer=False, body=False: the bridge never counts as human presence (SPEC §40.7).
@@ -426,13 +562,16 @@ class WorldBridge:
                 rt.hub.unsubscribe(queue)
 
         task = asyncio.create_task(_pump(), name=f"world-pres-{character_id}")
-        self._relays[character_id] = (world_id, task, queue)
+        self._relays[character_id] = (world_id, task, queue, rt)
 
-    def _stop_relay(self, character_id: str) -> None:
-        entry = self._relays.pop(character_id, None)
+    def _stop_relay(self, character_id: str, *, world_id: str | None = None) -> None:
+        entry = self._relays.get(character_id)
         if entry is None:
             return
-        _, task, _ = entry
+        if world_id is not None and entry[0] != world_id:
+            return
+        self._relays.pop(character_id, None)
+        task = entry[1]
         if not task.done():
             task.cancel()
 
@@ -475,7 +614,9 @@ class WorldBridge:
         """Residents currently within spatial earshot/unit of the user in `world_id`."""
         return sorted(self._near_by_world.get(world_id, set()))
 
-    def _clear_spatial_presence(self, character_id: str) -> None:
+    def _clear_spatial_presence(self, character_id: str, *, world_id: str | None = None) -> None:
+        if world_id is not None and self._wired_to_other(character_id, world_id):
+            return
         rt = self.host.runtime(character_id)
         if rt is not None:
             rt.set_spatial_presence(False, source="world")
@@ -488,7 +629,7 @@ class WorldBridge:
         self._last_user_target.pop(world_id, None)
         for rec in self.host.registry.list():
             if rec.residence.world == world_id:
-                self._clear_spatial_presence(rec.id)
+                self._clear_spatial_presence(rec.id, world_id=world_id)
                 self._user_nearby.pop(rec.id, None)
 
     def _propagate_weather(self, world_id: str, weather: object) -> None:
@@ -503,14 +644,62 @@ class WorldBridge:
 
     def _on_world_state(self, world_id: str, state: WorldState) -> None:
         if state == "RUNNING":
+            self._open.add(world_id)
+            self._closed.discard(world_id)
             self._schedule(self.sync_world_residents(world_id))
-        elif state in ("STOPPED", "CRASHED"):
-            for cid in list(self._spawned.pop(world_id, set())):
-                self._stop_relay(cid)
-            self._clear_world_presence(world_id)
+        else:
+            # STOPPED, CRASHED, or STARTING again after a crash: the World is not
+            # there any more, and a crashed engine never got to say so (§40.5).
+            self._close_world(world_id, "stopped" if state == "STOPPED" else "crashed")
+
+    def _close_world(self, world_id: str, detail: str) -> None:
+        """Her World went away: tell her once, take her world hands, forget her body.
+
+        Called from the engine's own `lifecycle.world_closing` and from every
+        state change out of RUNNING; whichever comes first tells her minds, and
+        the other finds nothing left to do (SPEC §40.5, §40.8).
+        """
+        was_open = world_id in self._open
+        self._open.discard(world_id)
+        self._closed.add(world_id)
+        spawned = self._spawned.pop(world_id, set())
+        self._fail_pending_intents(world_id, reason=f"your world {detail}")
+        self._clear_world_presence(world_id)
+        residents = {rec.id for rec in self.host.registry.list() if rec.residence.world == world_id}
+        for cid in sorted(spawned | residents):
+            self._forget_body(cid, world_id=world_id)
+            self._unwire(cid, world_id, moved_out=cid not in residents)
+            rt = self.host.runtime(cid)
+            if was_open and rt is not None and cid in residents:
+                rt.signals.post(
+                    "world_closing",
+                    {"world": world_id, "detail": detail},
+                    source="world",
+                )
+
+    def _on_runtime(self, character_id: str, event: str) -> None:
+        """A character's runtime started or stopped under the host (SPEC §40.7, §40.8).
+
+        A restart is a new Runtime with a new hub and no world seams: without
+        this, a resident restarted while her World ran stayed disconnected from
+        it — her relay pumping the dead runtime's hub — until the World restarted.
+        """
+        rec = self.host.registry.get(character_id)
+        world_id = rec.residence.world if rec is not None else ""
+        if event == "stopped":
+            self._forget_body(character_id)
+            if world_id and character_id in self._spawned.get(world_id, set()):
+                # Her body stays in the World on its schedule until she is back.
+                self._schedule(self.worlds.send_to_world(
+                    world_id, make_resident_driver(character_id, "schedule")))
+        elif event == "started" and world_id:
+            if self.worlds.status(world_id).state == "RUNNING":
+                self._schedule(self.sync_world_residents(world_id))
 
     def _on_engine_message(self, world_id: str, msg: dict[str, Any]) -> None:
         msg_type = msg.get("type")
+        if world_id in self._closed and msg_type in ("user", "perception", "outcome"):
+            return
         if msg_type == "welcome":
             self._propagate_weather(world_id, msg.get("weather"))
         elif msg_type == "user":
@@ -648,18 +837,7 @@ class WorldBridge:
         elif msg_type == "lifecycle":
             kind = str(msg.get("kind") or "")
             if kind == "world_closing":
-                detail = str(msg.get("detail") or "shutdown")
-                self._clear_world_presence(world_id)
-                for rec in self.host.registry.list():
-                    if rec.residence.world != world_id:
-                        continue
-                    rt = self.host.runtime(rec.id)
-                    if rt is not None:
-                        rt.signals.post(
-                            "world_closing",
-                            {"world": world_id, "detail": detail},
-                            source="world",
-                        )
+                self._close_world(world_id, str(msg.get("detail") or "shutdown"))
             elif kind in ("engaged", "disengaged"):
                 # The conversation hold (SPEC §40.7): the engine stopped her and turned her to
                 # face the user, or let her go again. Observational data for her mind.
@@ -711,6 +889,9 @@ class WorldBridge:
         """Tear down relays and listeners cleanly on host shutdown."""
         self._unsub_msg()
         self._unsub_state()
+        remove_rt = getattr(self.host, "remove_runtime_listener", None)
+        if callable(remove_rt):
+            remove_rt(self._on_runtime)
         for cid in list(self._relays):
             self._stop_relay(cid)
         for task in list(self._pending_tasks):

@@ -254,8 +254,9 @@ class NodeWorldRunner:
                 await self._connector.save_now(timeout_s=3.0)
             except Exception:
                 pass
-            await self._connector.close()
-            self._connector = None
+        # Signal first, hang up after (SPEC §40.5): on SIGTERM the world-host sends
+        # `lifecycle.world_closing` down `/host` before it exits, and a connector
+        # already closed would drop the one notice that tells her minds it went.
         if self._proc is not None and self._proc.returncode is None:
             try:
                 self._proc.terminate()
@@ -265,6 +266,9 @@ class NodeWorldRunner:
                 await self._proc.wait()
             except ProcessLookupError:
                 pass
+        if self._connector is not None:
+            await self._connector.close()
+            self._connector = None
         if self._stderr_task is not None and not self._stderr_task.done():
             self._stderr_task.cancel()
             try:

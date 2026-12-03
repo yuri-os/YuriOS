@@ -43,7 +43,8 @@ from .tools.search import build_provider
 
 log = logging.getLogger("world.runtime")
 
-#: Embodied 3D world hands (SPEC §7.1, §40.8). Admitted only when `cfg.world_resident`.
+#: Embodied 3D world hands (SPEC §7.1, §40.8). Held by the Guard whenever the house runs
+#: worlds; offered only while `cfg.world_embodied`.
 WORLD_TOOLS = ("world_go_to", "world_approach", "world_use", "world_look_around")
 
 
@@ -87,7 +88,8 @@ def tool_rates(cfg: Config) -> dict[str, int]:
         # Soul reads belong to the self-edit door even with the desk off (§23.3).
         rates["read_note"] = cfg.tool_rate_desk
         rates["propose_edit"] = cfg.tool_rate_selfedit
-    if cfg.world_resident:
+    # Whether they are offered is `cfg.world_embodied`, read per call (§40.8).
+    if cfg.world_hands or cfg.world_resident:
         for tool in WORLD_TOOLS:
             rates[tool] = cfg.tool_rate_world
     return rates

@@ -138,6 +138,7 @@ const json = (data, ok = true) => ({ ok, status: ok ? 200 : 409, json: async () 
 async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_not: '' } } = {}) {
   posted = [];
   calls = [];
+  let skillText = null;
   vi.stubGlobal('fetch', vi.fn(async (url, init) => {
     const path = String(url);
     const method = init?.method || 'GET';
@@ -146,6 +147,10 @@ async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_
       const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
       posted.push({ path, method, body });
       if (path === '/api/house/restart') return json({ restarting: true });
+      if (path === '/api/characters/mia/skills/tea-timer') {
+        skillText = method === 'DELETE' ? null : body.text;
+        return json({ folder: 'tea-timer' });
+      }
       return json({ ok: true, written: Object.keys(body), restart_required: true, applied: [] });
     }
     if (path === '/api/characters') return json({ characters: CAST });
@@ -154,6 +159,10 @@ async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_
     if (path.endsWith('/brain')) return json(BRAIN);
     if (path === '/api/connections') return json({ profiles: [{ name: 'default', backend: 'local' }] });
     if (path.endsWith('/mia/settings')) return json({ groups: [] });
+    if (path === '/api/characters/mia/skills') return json({
+      skills: skillText ? [{ folder: 'tea-timer', description: 'When making tea', enabled: true }] : [],
+    });
+    if (path === '/api/characters/mia/skills/tea-timer') return json({ text: skillText });
     if (path === '/api/house/mcp-servers')
       return json({ path: '/x/mcp-servers.json', configured: true, servers: {
         fetch: { command: 'uvx', args: ['mcp-server-fetch'], env: {} } } });
@@ -276,6 +285,39 @@ describe('the page', () => {
     document.getElementById('save').click();
     await vi.waitFor(() => expect(posted).toContainEqual(
       { path: '/api/characters/mia/brain', method: 'PATCH', body: { temperature: '0.6' } }));
+  });
+
+  it('creates, edits and deletes a skill on the selected character', async () => {
+    await open('#/character/mia/skills');
+    const controls = await vi.waitFor(() => {
+      const fieldset = document.querySelector('.skill-controls');
+      expect(fieldset?.disabled).toBe(false);
+      return fieldset;
+    });
+    const action = (name) => [...controls.querySelectorAll('button')]
+      .find((button) => button.textContent === name);
+    controls.querySelector('input').value = 'tea-timer';
+    action('New skill').click();
+    const box = controls.querySelector('textarea');
+    const text = box.value.replace('description: ""', 'description: When making tea') + 'Time a steep.\n';
+    box.value = text;
+    action('Create skill').click();
+    await vi.waitFor(() => expect(action('Save skill')).toBeTruthy());
+    expect(posted[0]).toEqual({
+      path: '/api/characters/mia/skills/tea-timer', method: 'PUT', body: { text, create: true },
+    });
+
+    const changed = text.replace('true', 'false');
+    controls.querySelector('textarea').value = changed;
+    action('Save skill').click();
+    await vi.waitFor(() => expect(controls.disabled).toBe(false));
+    expect(posted[1].body).toEqual({ text: changed, create: false });
+
+    action('Delete skill').click();
+    expect(posted).toHaveLength(2);
+    action('Delete folder and files?').click();
+    await vi.waitFor(() => expect(controls.textContent).toContain('No skills yet.'));
+    expect(posted[2]).toMatchObject({ path: '/api/characters/mia/skills/tea-timer', method: 'DELETE' });
   });
 
   it('draws the MCP servers file as editable cards', async () => {

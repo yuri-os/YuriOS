@@ -130,6 +130,19 @@ actually changed something wired at construction — her name, voice, body, or t
 utility/dream loops — so posting the whole form with one new model value keeps
 her conversation alive. `mind` and `hands` are applied live rather than rebuilding her.
 
+The drawer links to the selected character's Settings, Night jobs, Selfie scenes
+and Skills in House settings (SPEC §11.4).
+
+- `GET /api/characters/{id}/skills` returns `{ "skills": [...] }` with the
+  folder, name, description, author, enabled state, path and supporting filenames.
+- `GET /api/characters/{id}/skills/{folder}` returns `{ "folder", "text" }`
+  with the whole `SKILL.md`.
+- `PUT /api/characters/{id}/skills/{folder}` takes `{ "text", "create" }`.
+  Pass `"create": true` to make a new skill. A duplicate create returns 409,
+  and editing a missing skill returns 404.
+- `DELETE /api/characters/{id}/skills/{folder}` removes the skill folder and
+  its supporting files.
+
 ## Connection profiles
 
 `GET /api/connections` lists `{ name, backend, endpoint, api_key_env,

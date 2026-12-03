@@ -2,6 +2,7 @@ import { $, $$, element, errorMessage, setBusy, showToast } from "../shared/dom.
 import { backupsApi, charactersApi, worldsApi } from "./api.js";
 import { startDownloadBanner } from "./downloads.js";
 import { initWorldsBoard } from "./worlds.js";
+import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
 import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
 import {
@@ -375,6 +376,8 @@ function syncDrawer() {
   $("#drawer-text").href = where.text;
   $("#drawer-mind").href = where.mind;
   $("#drawer-studio").href = studio;
+  $("#drawer-settings").replaceChildren(...CHARACTER_TABS.map(({ id, title }) =>
+    element("a", { text: title, attrs: { href: `/settings/${characterSettingsHash(character.id, id)}` } })));
   // Her rooms open either way — they are worth a look before you decide — but
   // while she is parked they open onto nothing, and this says why (SPEC §28).
   elements.review.hidden = !character.reviewRequired;

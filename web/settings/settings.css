@@ -296,7 +296,7 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .char-who { display: flex; flex-direction: column; gap: 3px; margin-right: auto; }
 .char-who strong { font-size: 15px; }
 .char-state { font: 10px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
-.char-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); }
+.char-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--rule); }
 .char-tab { padding: 9px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--soft); font-size: 13px; }
 .char-tab:hover { color: var(--ink); }
 .char-tab.on { color: var(--acid); border-bottom-color: var(--acid); }
@@ -318,6 +318,8 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .job-editor-head h3 { margin: 0; font: 13px var(--font-mono); }
 .job-box, .yaml-box { min-height: 360px; }
 .job-editor > .job-box { width: calc(100% - 36px); margin: 12px 18px 0; }
+.skill-controls { margin: 0; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+.skill-controls .inline-input { width: 12em; }
 .scene-summary .tiles { margin-top: 14px; border-top: 1px solid var(--rule); }
 .scene-pending {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 18px 0;

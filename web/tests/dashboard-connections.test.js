@@ -81,6 +81,16 @@ const choose = (value) => {
 };
 
 describe('her connection, beside the picker', () => {
+  it('links to each settings tab for the character in the drawer', () => {
+    expect([...document.querySelectorAll('#drawer-settings a')].map((link) =>
+      [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Settings', '/settings/#/character/yuri/settings'],
+      ['Night jobs', '/settings/#/character/yuri/jobs'],
+      ['Selfie scenes', '/settings/#/character/yuri/scenes'],
+      ['Skills', '/settings/#/character/yuri/skills'],
+    ]);
+  });
+
   it('says where she points and that no key goes with it', () => {
     expect(document.getElementById('connection-summary').textContent)
       .toBe('http://localhost:1234/v1 · no API key (LMSTUDIO_API_KEY is not set)');

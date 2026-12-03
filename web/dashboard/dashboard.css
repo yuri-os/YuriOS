@@ -331,6 +331,9 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
    settings sit under it in pairs */
 .drawer-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .drawer-actions .button-primary { grid-column: 1 / -1; }
+.drawer-settings { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 16px; }
+.drawer-settings a { color: var(--acid); font-size: 12px; padding: 4px 0; }
+.drawer-settings a:hover { text-decoration: underline; }
 /* The parked-card gate (SPEC §28). Amber, like the notice bar: this is not an
    error, it is a character waiting on a decision only the user can make. */
 .review-gate { margin-bottom: 26px; padding: 16px 18px; border: 1px solid var(--rule); border-left: 2px solid var(--amber); background: rgb(244 189 98 / .05); }

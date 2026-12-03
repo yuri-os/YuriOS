@@ -106,12 +106,17 @@ def _ago(seconds: float) -> str:
 SELF_TALK_CUES = (
     "((It's been quiet for a while. Murmur one short line to yourself about "
     "something you can see or hear where you are right now — a private "
-    "thought said softly aloud, not expecting an answer.))",
+    "thought said softly aloud, not expecting an answer. Only something you "
+    "have actually just noticed; if nothing has caught you since the last "
+    "time, say nothing.))",
     "((A quiet stretch. One quiet line to yourself about the place "
-    "you're in — only what the situation says is actually there. Half to "
-    "yourself.))",
-    "((The room is quiet. Let one small remembered thing about {user} "
-    "surface, and say one line to yourself about it, half aloud.))",
+    "you're in — only what the situation says is actually there, half to "
+    "yourself, and never a summary of anything that was said.))",
+    "((The room is quiet. One small thing you noticed just now, or a thought "
+    "you were already having — said to yourself, half aloud. Not a report, "
+    "not a recap, and never \"he said\" or \"she said\": you are thinking "
+    "aloud, not summarising a conversation. If it is a thought you have "
+    "already had, let it pass.))",
 )
 
 REACH_OUT_CUE = (
@@ -444,8 +449,15 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     cue = loop.rng.choice(SELF_TALK_CUES).format(user=loop.cfg.user_name)
     with correlate.scope(kind=correlate.AMBIENT):
         delivered = await loop.speak(cue)
-    loop._next_self_talk = loop.clock.now() + loop._uniform(
-        loop.cfg.idle_talk_min_s, loop.cfg.idle_talk_max_s)
+    # The interval backs off (SPEC §15.5). A fresh murmur three minutes after
+    # the room goes quiet is someone settling in; the twelfth, on a metronome,
+    # is a performance. Each one doubles the wait up to a ceiling, so an idle
+    # hour holds a few lines and a long absence holds silence — and a real turn
+    # starts the ladder again (`MindLoop.turn_started`).
+    loop._murmurs_since_user = getattr(loop, "_murmurs_since_user", 0) + 1
+    ceiling = loop.cfg.idle_talk_max_s * 6
+    interval = min(ceiling, loop.cfg.idle_talk_min_s * (2 ** (loop._murmurs_since_user - 1)))
+    loop._next_self_talk = loop.clock.now() + interval
     return ({"what": "speak",
              "result": "murmured to herself" if delivered else
                        "let the murmur go (busy or alone)"}, {}, [])

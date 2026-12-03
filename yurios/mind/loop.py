@@ -275,6 +275,7 @@ class MindLoop:
         self._session: str | None = None       # lazy brain session for her own words
         self._pending_announce: list = []      # timer promises awaiting delivery
         self._turns_in_flight = 0
+        self._murmurs_since_user = 0      # murmurs since the last real turn
         self._user_turns_in_flight = 0
         self._turn_was_proactive: list[bool] = []
         self._last_turn_end = clock.now()
@@ -386,6 +387,7 @@ class MindLoop:
         self._turn_was_proactive.append(bool(proactive))
         if not proactive:
             self._user_turns_in_flight += 1
+            self._murmurs_since_user = 0        # the ladder starts over
             self.activity.preempt_engaged()     # only a real user turn forces ENGAGED
             self._yield_model()
             # Every character on this host shares the same local GPU/inference

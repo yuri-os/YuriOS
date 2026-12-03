@@ -163,7 +163,8 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
 
     async def run(agen, proactive: bool = False, user_text: str = "",
                   commit_text: str | None = None,
-                  client_id: str | None = None) -> None:
+                  client_id: str | None = None,
+                  ambient: bool = False) -> None:
         """Pump one turn's OutEvents to the client until it ends or the client goes.
 
         Spoken sentences accumulate into a `draft` on the hub and commit as a
@@ -215,7 +216,8 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                             committed_message = rt.post_message(
                                 "assistant", commit_text or " ".join(spoken),
                                 proactive=proactive, channel="voice",
-                                session_id=session_id)
+                                session_id=session_id,
+                                origin="murmur" if ambient else None)
                         if user_text:                  # the SignalBus tee
                             rt.signals.post("turn_committed",
                                             {"text": user_text,
@@ -306,7 +308,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
         turn_task = rt.start_live_task(run(
             controller.run_turn(session_id, "", persist=False,
                                 tokens=brain.stream_ambient(session_id, cue)),
-            proactive=True), name="voice-ambient")  # she reached out
+            proactive=True, ambient=True), name="voice-ambient")  # she reached out
         return True
 
     rt.attach_ambient(session_id, inject)

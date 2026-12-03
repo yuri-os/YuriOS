@@ -325,6 +325,9 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 }
 .msg.her .who{ color:var(--soft); }
 .msg .who em{ font-style:normal; color:var(--amber); }
+/* A murmur is said to herself (SPEC §15.5) — quieter than "she spoke first",
+   which is a line meant for you. */
+.msg .who em.murmur{ color:var(--dim); font-style:italic; }
 .msg.you .receipt{ color:var(--mint); }
 /* A hand she used (SPEC §7.3) — one chip per call, above the reply it was
    made for. Quieter still when she used it working on her own; dimmed, with

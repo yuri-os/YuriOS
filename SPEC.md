@@ -2313,7 +2313,15 @@ surface between turns.
   and dropped, never queued, when nobody can hear. Its cue **MUST NOT** name a place: where she
   is comes from the situation block (§2.5) the ambient prompt already carries, so a cue that names
   the shipped companion's lamp and window seat tells every other character to murmur about
-  furniture she does not have. The **body reflexes** (gaze drift, expression
+  furniture she does not have. The interval **MUST** back off as the quiet goes on, doubling to a
+  ceiling and starting over at a real turn, so an idle hour holds a few lines and a long absence
+  holds silence — a metronome is a performance, not company. And a murmur **MUST NOT** be told to avoid repeating herself by way of a list: nothing in her
+  prompt may hand her back her own recent lines with an instruction not to say them again — that is
+  a reminiscence card, and it is exactly how a companion comes to sound like she is reading her own
+  notes. The guidance stays in her register instead ("only something you have actually just
+  noticed; if nothing has caught you since the last time, say nothing"), and any stricter
+  de-duplication would have to happen where the line is *made*: the murmur streams, so buffering it
+  to compare would trade a barge-in for a filter. The **body reflexes** (gaze drift, expression
   pulse, posture, rain-gazing at the scene's canonical window target) survive as REGULATE-owned
   reflexes: no model, no journal, seeded RNG, silent while engaged, while the room is empty, and
   in DORMANT/DREAM.

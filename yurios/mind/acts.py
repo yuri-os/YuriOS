@@ -103,20 +103,26 @@ def _ago(seconds: float) -> str:
 #: shipped companion's room — the rain, the lamp, the window seat — so every
 #: imported character was told to murmur about furniture she doesn't own, in a
 #: prompt whose situation block had just said where she really is (§2.5).
+#: One short line said to herself, and the four kinds of thing it can be about.
+#: The old cues all said "something you can see or hear where you are" — so the
+#: room's one plant and one window became the whole of her inner life, five
+#: times a night, every one of them a note about being alone. Rotating the
+#: *kind* fixes that without banning a subject: the same room can still be
+#: noticed, just not as the only thing there is.
+_MURMUR_VOICE = (" Twelve words at most, speech only, no narration; speak to them as "
+                 "you, never he or she, and never a note about them being away.")
+
 SELF_TALK_CUES = (
-    "((It's been quiet for a while. Murmur one short line to yourself about "
-    "something you can see or hear where you are right now — a private "
-    "thought said softly aloud, not expecting an answer. Only something you "
-    "have actually just noticed; if nothing has caught you since the last "
-    "time, say nothing.))",
-    "((A quiet stretch. One quiet line to yourself about the place "
-    "you're in — only what the situation says is actually there, half to "
-    "yourself, and never a summary of anything that was said.))",
-    "((The room is quiet. One small thing you noticed just now, or a thought "
-    "you were already having — said to yourself, half aloud. Not a report, "
-    "not a recap, and never \"he said\" or \"she said\": you are thinking "
-    "aloud, not summarising a conversation. If it is a thought you have "
-    "already had, let it pass.))",
+    "((It's been quiet a while. Say one short line to yourself about the thing you are in the "
+    "middle of — a note, a question you are still chewing on, a small decision you have not "
+    "made yet." + _MURMUR_VOICE + "))",
+    "((A quiet stretch. One quiet line to yourself about something that happened today and has "
+    "nothing to do with them — something you read, or heard, or thought about on your own."
+    + _MURMUR_VOICE + "))",
+    "((The quiet is long. One short line to yourself about something you want, or are looking "
+    "forward to, or would like to ask them." + _MURMUR_VOICE + "))",
+    "((A lull. One short line to yourself about a small physical detail where you are — "
+    "something you have only just noticed." + _MURMUR_VOICE + "))",
 )
 
 REACH_OUT_CUE = (
@@ -446,7 +452,14 @@ def _complete_timer_promises(loop, timer: dict) -> None:
 async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     """The Ukagaka murmur, now decided rather than diced — ambient, never
     persisted, dropped if she can't be heard (SPEC §15.5)."""
-    cue = loop.rng.choice(SELF_TALK_CUES).format(user=loop.cfg.user_name)
+    # Never the same kind twice running: a murmur about the work she is doing
+    # and then one about the room reads as someone thinking; four about the same
+    # sill reads as a loop.
+    kind = loop.rng.randrange(len(SELF_TALK_CUES))
+    if kind == getattr(loop, "_last_murmur_kind", None):
+        kind = (kind + 1) % len(SELF_TALK_CUES)
+    loop._last_murmur_kind = kind
+    cue = SELF_TALK_CUES[kind].format(user=loop.cfg.user_name)
     with correlate.scope(kind=correlate.AMBIENT):
         delivered = await loop.speak(cue)
     # The interval backs off (SPEC §15.5). A fresh murmur three minutes after

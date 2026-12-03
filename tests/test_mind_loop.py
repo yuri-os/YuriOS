@@ -153,6 +153,23 @@ def test_a_murmur_does_not_name_the_house_room():
             assert fixture not in cue.lower(), f"{fixture!r} in {cue!r}"
 
 
+def test_every_murmur_cue_pins_the_voice_and_the_length():
+    """The murmurs were a prop inventory — the plant, the window, the plant —
+    every one of them a note about being alone, two of them in the third person
+    ("for him"). Each cue now fixes what a murmur may be: one short line, no
+    narration, second person, and nothing about them being away (SPEC §15.5)."""
+    from yurios.mind.acts import SELF_TALK_CUES
+    for cue in SELF_TALK_CUES:
+        low = cue.lower()
+        assert "twelve words at most" in low
+        assert "no narration" in low
+        assert "never he or she" in low
+        assert "never a note about them being away" in low
+    # and they are different kinds of thing, not four phrasings of one
+    stems = {cue.split(" Twelve words")[0].lower() for cue in SELF_TALK_CUES}
+    assert len(stems) == len(SELF_TALK_CUES)
+
+
 def test_no_unprompted_cue_prescribes_a_temperament():
     """Every greeting, announcement and reach-out said "short, warm", and the
     cue is what the model obeys over the card — so a reserved or a blunt

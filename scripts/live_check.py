@@ -160,12 +160,14 @@ class Rig:
         self.quiet = quiet
         self.rt: Runtime | None = None
         self.record = None
+        self.registry: CharacterRegistry | None = None
 
     # ---- lifecycle -----------------------------------------------------------
 
     async def start(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         registry = CharacterRegistry(self.root)
+        self.registry = registry
         draft = template_draft()
         draft.name = "Livecheck"
         self.record = create_character(registry, draft, character_id="livecheck")
@@ -1740,6 +1742,318 @@ async def scenario_yield(rig: Rig) -> str:
             f"goal held while ENGAGED, worked after: {back['acted']['result'][:80]!r}")
 
 
+class _ScratchWorldHost:
+    """Minimal CharacterHost view for WorldBridge over scratch live-check characters."""
+
+    def __init__(self, registry: CharacterRegistry, runtimes: dict[str, Runtime]) -> None:
+        self.registry = registry
+        self._runtimes = runtimes
+
+    def runtime(self, character_id: str) -> Runtime | None:
+        return self._runtimes.get(character_id)
+
+
+async def _wait_until(predicate, *, timeout: float = 30.0, step: float = 0.1) -> bool:
+    end = time.time() + timeout
+    while time.time() < end:
+        if predicate():
+            return True
+        await asyncio.sleep(step)
+    return bool(predicate())
+
+
+def _read_signals_jsonl(log_path: Path | None) -> list[dict]:
+    if log_path is None or not log_path.is_file():
+        return []
+    out: list[dict] = []
+    for line in log_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        with contextlib.suppress(json.JSONDecodeError):
+            row = json.loads(line)
+            if isinstance(row, dict):
+                out.append(row)
+    return out
+
+
+async def scenario_world(rig: Rig) -> str:
+    """Real supervised Node world-host: spawn, perceive, move, reload, save (SPEC §40.13)."""
+    from yurios.characters.bodylib import BodyLibrary
+    from yurios.sim import WorldRegistry, WorldSupervisor, resolve_node_bin
+    from yurios.world.host.world_bridge import WorldBridge
+    from yurios.world.main import WEB_DIR
+
+    repo_root = Path(__file__).resolve().parent.parent
+    engine_dir = repo_root / "engine"
+    node_bin = resolve_node_bin(rig.rt.cfg.yurios_node_bin or None)
+    want(node_bin is not None, "Node.js >=22.18 not found; run ./install.sh or set YURIOS_NODE_BIN")
+    want((engine_dir / "node_modules").is_dir(), f"{engine_dir / 'node_modules'} missing; run npm ci in engine/")
+
+    scratch_worlds_root = rig.root / "world-check"
+    wreg = WorldRegistry(scratch_worlds_root)
+    worlds = WorldSupervisor(
+        wreg,
+        engine_dir=engine_dir,
+        library_dir=engine_dir / "examples" / "m0-fixture",
+        node_bin=node_bin,
+        clock=rig.clock,
+    )
+    wrec = worlds.create_world_from_preset(
+        name="Livecheck Tower",
+        preset="house-tower",
+        world_id="livecheck-tower",
+        clock_mode="fixed",
+        fixed_hour=18.0,
+    )
+
+    # Build a scratch resident under rig.root so her real MCP server spawns with world hands enabled.
+    res_draft = template_draft()
+    res_draft.name = "Liveworld"
+    res_rec = rig.registry.get("liveworld")
+    if res_rec is None:
+        res_rec = create_character(rig.registry, res_draft, character_id="liveworld")
+    res_rec.residence.world = wrec.id
+    res_rec.residence.unit = "penthouse"
+    rig.registry.upsert(res_rec)
+
+    house = Config()
+    world_overrides = {
+        **OVERRIDES,
+        "world_resident": True,
+        "mind_tool_allowlist": (
+            OVERRIDES["mind_tool_allowlist"]
+            + ",world_go_to,world_approach,world_use,world_look_around"
+        ),
+    }
+    res_cfg = config_for_character(house, res_rec).model_copy(update=world_overrides)
+    res_rt = Runtime(res_cfg, clock=rig.clock)
+    await res_rt.start_async()
+    if res_rt._mind_task is not None:
+        res_rt._mind_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await res_rt._mind_task
+    await _wait_until(lambda: res_rt.tools_status != "loading", timeout=30.0)
+
+    bodies = BodyLibrary(
+        rig.root / "bodies",
+        live2d_vendor_dir=WEB_DIR / "live2d",
+        vrm_bundled=WEB_DIR / "models" / "avatar.vrm",
+    )
+    host = _ScratchWorldHost(rig.registry, {res_rec.id: res_rt})
+    bridge = WorldBridge(host, worlds, bodies, clock=rig.clock)  # type: ignore[arg-type]
+
+    try:
+        worlds.start_world(wrec.id)
+        running = await _wait_until(
+            lambda: worlds.status(wrec.id).state == "RUNNING",
+            timeout=30.0,
+        )
+        st = worlds.status(wrec.id)
+        want(running, f"real Node world failed to reach RUNNING (state={st.state}, error={st.error!r})")
+
+        perceived = await _wait_until(
+            lambda: bool(res_rt.mind.world.perception_snapshot().get("location")),
+            timeout=15.0,
+        )
+        snap = res_rt.mind.world.perception_snapshot()
+        want(perceived, f"no perception packet arrived from Node world-host: {snap!r}")
+        want(snap.get("residence", {}).get("home_unit") == "penthouse",
+             f"expected residence unit 'penthouse', got {snap.get('residence')!r}")
+        situation = res_rt.mind.world.situation()
+        want("Livecheck Tower" in situation and "penthouse" in situation,
+             f"situation() did not carry real world embodiment truth: {situation!r}")
+
+        # Exercise the real MCP world hands end-to-end through Brain -> WorldBridge -> Node.
+        runner = res_rt.brain.runner
+        want(runner is not None, f"MCP tool server not running ({res_rt.tools_status})")
+        look_raw = await runner.call("world_look_around", {})
+        look_res = res_rt.brain.hydrate_world_look_around(look_raw)
+        look_data = json.loads(look_res)
+        want(look_data.get("status") == "ok" and look_data.get("residence", {}).get("home_unit") == "penthouse",
+             f"world_look_around failed: {look_res!r}")
+
+        sig_log = res_rt.signals.log_path
+        before_outcomes = len([
+            s for s in _read_signals_jsonl(sig_log)
+            if s.get("type") == "intent_outcome"
+        ])
+        go_raw = await runner.call("world_go_to", {"place": "window"})
+        go_res = json.loads(go_raw)
+        want(go_res.get("status") == "queued" and go_res.get("kind") == "moveTo",
+             f"world_go_to did not queue moveTo intent: {go_res!r}")
+        res_rt.brain.realise("world_go_to", go_raw)
+
+        got_outcome = await _wait_until(
+            lambda: len([
+                s for s in _read_signals_jsonl(sig_log)
+                if s.get("type") == "intent_outcome"
+            ]) > before_outcomes,
+            timeout=20.0,
+        )
+        want(got_outcome, "no intent_outcome returned from real Node world-host after world_go_to('window')")
+
+        # P5 live safe-tick reload + disk autosave flush.
+        reloaded = await worlds.reload_manifest(wrec.id)
+        want(reloaded, "manifest.reload did not send to running Node world-host")
+        await asyncio.sleep(0.3)
+        want(worlds.status(wrec.id).state == "RUNNING",
+             f"world dropped out of RUNNING after manifest.reload: {worlds.status(wrec.id)}")
+
+        slot = worlds._slots[wrec.id]
+        want(slot.runner is not None and await slot.runner.save_now(timeout_s=10.0),
+             "save_now() did not flush autosave from real Node world-host")
+        autosave = wreg.autosave_path(wrec.id)
+        want(autosave.is_file(), f"autosave missing on disk at {autosave}")
+        saved_json = json.loads(autosave.read_text(encoding="utf-8"))
+        want(isinstance(saved_json, dict) and bool(saved_json),
+             f"autosave is not valid non-empty JSON: {autosave}")
+
+        return (f"Node world-host RUNNING on :{slot.runner.port} · perceived at {snap['location']} · "
+                f"world_go_to('window') -> intent_outcome · manifest.reload ok · "
+                f"autosave {autosave.stat().st_size}B")
+    finally:
+        await bridge.close()
+        await worlds.stop_all()
+        with contextlib.suppress(Exception):
+            await res_rt.stop_async()
+        res_rec.residence.world = ""
+        res_rec.residence.unit = ""
+        rig.registry.upsert(res_rec)
+
+
+async def scenario_world_social(rig: Rig) -> str:
+    """Two scratch residents in one real Node world: earshot heard_speech & USER.md isolation (SPEC §40.9, §40.13)."""
+    from yurios.characters.bodylib import BodyLibrary
+    from yurios.sim import WorldRegistry, WorldSupervisor, make_speech, resolve_node_bin
+    from yurios.world.host.world_bridge import WorldBridge
+
+    repo_root = Path(__file__).resolve().parent.parent
+    engine_dir = repo_root / "engine"
+    node_bin = resolve_node_bin(rig.rt.cfg.yurios_node_bin or None)
+    want(node_bin is not None, "Node.js >=22.18 not found; run ./install.sh or set YURIOS_NODE_BIN")
+    want((engine_dir / "node_modules").is_dir(), f"{engine_dir / 'node_modules'} missing; run npm ci in engine/")
+
+    # Build a second scratch character under rig.root (never touching real vaults).
+    peer_draft = template_draft()
+    peer_draft.name = "Livepeer"
+    peer_rec = rig.registry.get("livepeer")
+    if peer_rec is None:
+        peer_rec = create_character(rig.registry, peer_draft, character_id="livepeer")
+    house = Config()
+    peer_cfg = config_for_character(house, peer_rec).model_copy(update=OVERRIDES)
+    peer_rt = Runtime(peer_cfg, clock=rig.clock)
+    await peer_rt.start_async()
+    if peer_rt._mind_task is not None:
+        peer_rt._mind_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await peer_rt._mind_task
+
+    scratch_worlds_root = rig.root / "world-social-check"
+    wreg = WorldRegistry(scratch_worlds_root)
+    worlds = WorldSupervisor(
+        wreg,
+        engine_dir=engine_dir,
+        library_dir=engine_dir / "examples" / "m0-fixture",
+        node_bin=node_bin,
+        clock=rig.clock,
+    )
+    from yurios.world.main import WEB_DIR
+    bodies = BodyLibrary(
+        rig.root / "bodies",
+        live2d_vendor_dir=WEB_DIR / "live2d",
+        vrm_bundled=WEB_DIR / "models" / "avatar.vrm",
+    )
+    host = _ScratchWorldHost(rig.registry, {rig.record.id: rig.rt, peer_rec.id: peer_rt})
+    bridge = WorldBridge(host, worlds, bodies, clock=rig.clock)  # type: ignore[arg-type]
+
+    wrec = worlds.create_world_from_preset(
+        name="Social Tower",
+        preset="house-tower",
+        world_id="livecheck-social",
+        clock_mode="fixed",
+        fixed_hour=18.0,
+    )
+    rig.record.residence.world = wrec.id
+    rig.record.residence.unit = "penthouse"
+    rig.registry.upsert(rig.record)
+    peer_rec.residence.world = wrec.id
+    peer_rec.residence.unit = "penthouse"
+    rig.registry.upsert(peer_rec)
+
+    peer_line = "Peer-only marker: my favourite rare tea is silver needle."
+    user_md = rig.rt.cfg.vault_dir / "soul" / "USER.md"
+    user_md_before = user_md.read_text(encoding="utf-8") if user_md.is_file() else ""
+
+    try:
+        worlds.start_world(wrec.id)
+        running = await _wait_until(
+            lambda: worlds.status(wrec.id).state == "RUNNING",
+            timeout=30.0,
+        )
+        want(running, f"real Node social world failed to start: {worlds.status(wrec.id)}")
+
+        both_perceived = await _wait_until(
+            lambda: (
+                bool(rig.rt.mind.world.perception_snapshot().get("location"))
+                and bool(peer_rt.mind.world.perception_snapshot().get("location"))
+            ),
+            timeout=15.0,
+        )
+        want(both_perceived, "both scratch residents did not receive perception packets from Node")
+
+        sig_log = rig.rt.signals.log_path
+        before_heard = len([
+            s for s in _read_signals_jsonl(sig_log)
+            if s.get("type") == "heard_speech"
+        ])
+        sent = await worlds.send_to_world(
+            wrec.id,
+            make_speech(peer_rec.id, active=True, text=peer_line, target=rig.record.id),
+        )
+        want(sent, "failed to send peer speech over host-v1")
+
+        heard_ok = await _wait_until(
+            lambda: len([
+                s for s in _read_signals_jsonl(sig_log)
+                if s.get("type") == "heard_speech"
+            ]) > before_heard,
+            timeout=15.0,
+        )
+        heard_rows = [
+            s for s in _read_signals_jsonl(sig_log)
+            if s.get("type") == "heard_speech"
+        ]
+        want(heard_ok and bool(heard_rows),
+             "listener did not receive heard_speech from real Node earshot routing")
+        latest = heard_rows[-1]
+        payload = latest.get("payload") or {}
+        speaker = payload.get("speaker") or {}
+        want(speaker.get("id") == peer_rec.id and speaker.get("is_user") is False,
+             f"heard_speech speaker attribution wrong: {payload!r}")
+        want(peer_line in str(payload.get("text") or ""),
+             f"heard_speech text did not match peer utterance: {payload!r}")
+
+        user_md_after = user_md.read_text(encoding="utf-8") if user_md.is_file() else ""
+        want("silver needle" not in user_md_after and user_md_after == user_md_before,
+             "peer speech polluted USER.md")
+
+        return (f"2 scratch residents in Node world · earshot routed heard_speech from "
+                f"{speaker.get('id')} (is_user={speaker.get('is_user')}) · USER.md clean")
+    finally:
+        await bridge.close()
+        await worlds.stop_all()
+        with contextlib.suppress(Exception):
+            await peer_rt.stop_async()
+        rig.record.residence.world = ""
+        rig.record.residence.unit = ""
+        rig.registry.upsert(rig.record)
+        peer_rec.residence.world = ""
+        peer_rec.residence.unit = ""
+        rig.registry.upsert(peer_rec)
+        rig.rt.set_world_residence("", "", "")
+        rig.rt.attach_world_hands(None, None)
+
+
 SCENARIOS = {
     "waiting": scenario_waiting,
     "told": scenario_told,
@@ -1762,6 +2076,8 @@ SCENARIOS = {
     "toolround": scenario_tool_round,
     "selfedit": scenario_selfedit,
     "yield": scenario_yield,
+    "world": scenario_world,
+    "worldsocial": scenario_world_social,
 }
 
 

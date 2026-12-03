@@ -862,6 +862,8 @@ chat column; the composer moves to the hover bar.
 
 ## §3 — The body: the VRM stage
 
+*(Amended by §40.7: for residents of a simulated World, 3D body rendering moves to `VrmBody` inside the world view, narrowing `VrmStage` to desktop pet mode (`?desktop=1`), studio preview, and legacy non-resident rooms.)*
+
 - §3.1 **The frontend build.** three.js + `@pixiv/three-vrm` (+ `-animation`) are `npm`
   dependencies pinned in `web/package-lock.json` and bundled by **Vite** into `web/dist`
   (`web/vite.config.js`), so they receive upstream security updates via `npm audit` /
@@ -942,6 +944,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 
 ## §6 — The sanctuary scene
 
+*(Amended by §40.7: for residents of a simulated World, §6.1–§6.4 are superseded by the 3D World view at `/worlds/{wid}/` (§40.6–§40.7), with the cat ported as a procedural actor inside the World; §6.5–§6.8 remain normative, and the legacy sanctuary assets stay on disk until the §40.7 retirement gate is approved.)*
+
 - §6.1 The room is canonical and its elements are normative: a **small room** — one unit high in
   a stacked block over the Sprawl — with **low warm light** (a lamp), a **window with rain**, a
   **window seat** under it, and a **single plant** on the sill. The window is the room's hero and
@@ -954,7 +958,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   rest of §6.2. It is unnamed on purpose — naming it is {{user}}'s, and §27's promise scenario
   already assumes she has cat names to sleep on.
 - §6.2 The set **MUST** be procedural three.js geometry and shader work — no binary scene assets
-  in git: surfaces are canvases drawn at boot, the city is a baked canvas plus a small animated
+  in git under `web/` (world-engine assets under `engine/` are governed by §40.3): surfaces are canvases drawn at boot, the city is a baked canvas plus a small animated
   overlay, and the weather is a shader. Rain **MUST** respond to the `rain` command (§4): a
   glass streak-and-bead shader, falling drops outside, the far rain over the city, and a
   synthesized rain-noise bed (client-side) whose gain follows intensity. The rain **MUST** be
@@ -2334,7 +2338,7 @@ what they mean — no producer may call into the mind.
 - §16.2 The type enum is open: `user_message`, `turn_committed`, `user_present`, `user_absent`,
   `timer`, `task_completion`, `selfedit_decision`, `wakeup`, `fs_event`, `suspend_gap`, `handed`,
   and the embodied 3D world perception signals `world_arrived`, `world_left`, `intent_outcome`,
-  `user_nearby`, `world_event`, and `world_closing` (§40.8).
+  `user_nearby`, `world_event`, `world_closing` (§40.8), and `heard_speech` (§40.9).
   Producers in this build: the world voice route (the tee), the `/api/events` route (presence), the
   timer board, the self-edit API, the desk inbox route (§34.6), and `WorldBridge` (§40.8). Unknown types are legal and appraise low. `user_present`/`user_absent`
   are bookkeeping — observed by the world model, never chosen as intentions (the greeting is the
@@ -2852,7 +2856,9 @@ turn** — separate files, separate indexes, separate `inspect()`.
   is how "kept memory" became a desk folder she then tried to list.
 - After the journal pass, DREAM **MUST** compact `USER.md` (`evolve_partner`): one
   bullet per topic, empty Who/What-helps slots filled, the phase line
-  advanced from evidence, leftover contradictions collapsed. A quiet night with
+  advanced from evidence, leftover contradictions collapsed. Partner extraction **MUST** ignore
+  non-user speakers (such as peer residents in a simulated World, §40.9) so another companion's
+  words never pollute `USER.md`. A quiet night with
   no new journal still runs this rewrite, because a frozen partner model is not
   "nothing to do". Refiling a bullet into another section is **one utility call**
   (`classify_bullets`) — DREAM's to spend, never the turn's — which labels each
@@ -3986,7 +3992,8 @@ of which a shelf of a hundred is a quarter of a gigabyte. Adopting a selfie stil
 Parts I and II specify **one** companion. YuriOS 0.2 runs a house of them: the process that
 starts is a **host** which owns the registry, the storage tree and the ports, and starts one
 isolated **runtime** — the whole of Parts I and II — per character. Nothing in Parts I or II
-changes; a runtime does not know it has neighbours.
+changes; a runtime knows its neighbours only through simulated world perception (§40.9), and
+Vaults remain isolated.
 
 ## §29 — The host and the character registry
 
@@ -4766,8 +4773,9 @@ kept, and the corpus learns which one that was.
 
 ## §40 — Worlds: the simulated place she lives
 
-*Status: planned (phases P0–P5; see `docs/world-engine.md` for design detail, protocol fixtures,
-and exit evidence).*
+*Status: implemented (phases P0–P5; sanctuary retirement in §40.7 remains gated on human approval of
+side-by-side captures; see `docs/world-engine.md` for design detail, protocol fixtures, and exit
+evidence).*
 
 The sanctuary room (§6.1) puts each companion in one fixed, procedural room of her own with no
 position, no neighbours, and no place to walk to. This section specifies the 3D world engine and
@@ -4776,10 +4784,8 @@ YuriOS (`engine/`), where companions live as embodied residents — for instance
 apartment in a shared house tower — perceive their surroundings, act through validated intents,
 and converse with the user and each other.
 
-Each subsection below states the phase (`P0`–`P5`) in which its normative requirements take effect.
-Existing sections amended by this work are not rewritten until their landing phase; §40.14 records
-every pending amendment so the rest of this specification stays authoritative over shipped code at
-every commit.
+Each subsection below states the phase (`P0`–`P5`) in which its normative requirements landed.
+§40.14 records the cross-section amendments applied across earlier sections as each phase landed.
 
 ### §40.1 Vocabulary
 
@@ -4822,7 +4828,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.3 Repository layout and JS packaging
 
-*Status: implemented (phases P0–P1; `@yuri3d/editor` lands in P5).*
+*Status: implemented (phases P0–P1, P5).*
 
 - **`engine/`** holds a first-party snapshot of the TypeScript monorepo (`packages/`,
   `apps/preview`, `tools/`, `tests/`, `templates/`, `examples/m0-fixture/`, `engine/docs/`, and
@@ -4965,7 +4971,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.6 Switchboard "Worlds" section and pages
 
-*Status: implemented (phases P1–P2; edit mode in P5).*
+*Status: implemented (phases P1–P2, P5).*
 
 - **Switchboard UI.** The board (`web/dashboard/`) gains a second `section.board` reusing
   `board-head` and the existing card classes. Each world card shows name, scene/preset, live state
@@ -5162,7 +5168,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.11 Safety
 
-*Status: planned (phases P0–P5).*
+*Status: implemented (phases P0–P5).*
 
 - Agent playtests and engine previews **MUST** default to fake drivers or explicit scratch
   characters and **MUST NEVER** touch a real character's Vault, spend her budget, or send messages
@@ -5176,7 +5182,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.12 Licences and attribution
 
-*Status: planned (phase P0).*
+*Status: implemented (phase P0).*
 
 - `THIRD_PARTY_NOTICES.md` **MUST** document: Rapier (Apache-2.0), TypeBox (MIT), `ws` (MIT),
   each imported VRM's licence terms, Quaternius CC0 motion clips and bundled CC0 3D furniture
@@ -5191,7 +5197,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.13 Gate, installer, container, doctor, and tests
 
-*Status: planned (phase P0 onward).*
+*Status: implemented (phase P0 onward).*
 
 - `./scripts/check.sh` gains an `engine` stage running `(cd engine && npm run check)` (typecheck,
   architecture rules, vitest, and build including `@yuri3d/view`), executing even when earlier
@@ -5218,7 +5224,7 @@ Two boundary rules are invariant across every phase:
 
 ### §40.14 Amends on landing
 
-Existing sections are updated in the same commit that lands each phase:
+Amendments landed across the earlier sections (phases P0–P5):
 
 | Section | Amendment | Phase |
 |---|---|---|

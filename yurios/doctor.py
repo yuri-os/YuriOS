@@ -385,11 +385,14 @@ def engine_lines(root: Path | None = None) -> list[str]:
         else "MISSING — run `cd engine && npm ci && npm run build`"))
     sample_vrm = engine_dir / "examples" / "m0-fixture" / "assets" / "runtime" / "victoria.vrm"
     if sample_vrm.is_file():
-        head = sample_vrm.read_bytes()[:40]
-        if head.startswith(b"version https://git-lfs.github.com/spec"):
-            lines.append("   engine assets     LFS POINTERS ONLY — run `git lfs pull`")
+        # A VRM is a binary glTF; anything else (a truncated copy, an old Git LFS pointer) is not.
+        with sample_vrm.open("rb") as fh:
+            magic = fh.read(4)
+        if magic == b"glTF":
+            lines.append("   engine assets     ok (sample VRM present)")
         else:
-            lines.append("   engine assets     ok (LFS assets present)")
+            lines.append("   engine assets     NOT A VRM — restore it with "
+                         "`git checkout -- engine/examples/m0-fixture/assets/runtime/victoria.vrm`")
     return lines
 
 

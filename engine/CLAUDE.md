@@ -38,6 +38,6 @@ Node runs the TypeScript directly (`erasableSyntaxOnly`: no enums, no parameter 
 
 ## Conventions
 
-- Third-party assets keep their terms in `examples/m0-fixture/assets/CREDITS.md`, and a VRM's author and licence metadata stay in the file. `*.vrm` and `*.vrma` are stored with git-lfs.
+- Third-party assets keep their terms in `examples/m0-fixture/assets/CREDITS.md`, and a VRM's author and licence metadata stay in the file. Binary assets (`*.vrm`, `*.vrma`, `*.glb`, world `.bin`) are ordinary git objects — there is no git-lfs.
 - `.yuri3d/` is machine-local (settings, backups, deleted assets and characters) and not committed.
 - Rendering cannot be checked headless. Say what was and was not seen in a browser when reporting.

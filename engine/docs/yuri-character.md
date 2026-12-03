@@ -46,7 +46,7 @@ Model conventions the scripts rely on: the model faces -Y in Blender with +X her
 
 ## How she came into the engine
 
-1. The built file was copied to `examples/m0-fixture/assets/runtime/yuri-r20.vrm`, with an entry in `assets/sources.json` giving its hash and source, and `npm run assets:import -- examples/m0-fixture` rebuilt the manifest. VRM files are stored with git-lfs.
+1. The built file was copied to `examples/m0-fixture/assets/runtime/yuri-r20.vrm`, with an entry in `assets/sources.json` giving its hash and source, and `npm run assets:import -- examples/m0-fixture` rebuilt the manifest.
 2. Her terms were recorded in `assets/CREDITS.md`.
 3. The viewer code of YuriCharacterGeneration (`walk.js`, `gestures.js`, `face.js`, `lipsync.js`, `companion.js`, `outfit.js`, `look.js`, `mockai.js`) was copied to `packages/adapters/companion/src/` and made general: the face rig takes a map for models that are not VRoid, the wardrobe takes its pieces from the character, and the look works without a stage. **The engine's copy is now the one to develop.** The generation project keeps its viewer because its build fits clothes against the poses that copy produces.
 4. `examples/m0-fixture/characters/yuri/character.json` was written: the outfit pieces by mesh name, the "Recommended" look, the `playful` personality, two sample animations and the provenance. Version 1 was saved.

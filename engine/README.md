@@ -9,7 +9,6 @@ Since M6 the engine draws scenes on more than a flat floor: rooms built from dat
 You need:
 
 - Node.js 22.18 or newer. It runs the TypeScript directly, with no build step.
-- [git-lfs](https://git-lfs.com), for the character models (`*.vrm`) and animations (`*.vrma`). Run `git lfs install` once before cloning, or `git lfs pull` in a clone made without it. Without them, characters show as placeholders and `validate` reports the files as changed.
 - A browser with WebGL 2. Chrome on Linux with an NVIDIA GPU is what has been measured.
 
 ```sh
@@ -82,7 +81,7 @@ The textures and furniture are already in the repository. Making them again need
 npm run yuri3d -- map examples/m0-fixture --id hong-kong --lat 22.2875 --lon 114.165 --radius 2500 --name "Hong Kong, Victoria Harbour"
 ```
 
-The world is plain JSON and binary files in `examples/m0-fixture/worlds/hong-kong`, not git-lfs. [docs/worlds.md](docs/worlds.md#a-high-rise) describes the tower, its lift and what limits its frame rate.
+The world is plain JSON and binary files in `examples/m0-fixture/worlds/hong-kong`. [docs/worlds.md](docs/worlds.md#a-high-rise) describes the tower, its lift and what limits its frame rate.
 
 The apartment (`--scene apartment`) is the high-rise's smaller sibling: one room over a painted city, with the same kind of generated furniture, made by `node tools/make-apartment.ts examples/m0-fixture`.
 

@@ -626,7 +626,7 @@ install_system_packages() {
         fi
         log "Installing macOS system packages"
         # shellcheck disable=SC2086  # word-splitting is the point: empty = omit
-        brew install git git-lfs $ESPEAK $SNDFILE
+        brew install git $ESPEAK $SNDFILE
         return
     fi
 
@@ -635,7 +635,7 @@ install_system_packages() {
         # asking for the Windows user's sudo password again when there is no work to do.
         if [ "$PLATFORM" = "wsl" ]; then
             local pkg all_installed=true
-            for pkg in git git-lfs curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} $DESKTOP_APT; do
+            for pkg in git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} $DESKTOP_APT; do
                 if ! dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null \
                     | grep -q '^install ok installed$'; then
                     all_installed=false
@@ -650,19 +650,19 @@ install_system_packages() {
         log "Installing Debian/Ubuntu system packages"
         run_root apt-get update
         # shellcheck disable=SC2086
-        run_root apt-get install -y git git-lfs curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} $DESKTOP_APT
+        run_root apt-get install -y git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} $DESKTOP_APT
     elif command -v dnf >/dev/null 2>&1; then
         log "Installing Fedora/RHEL system packages"
         # shellcheck disable=SC2086
-        run_root dnf install -y git git-lfs curl ca-certificates $ESPEAK $SNDFILE
+        run_root dnf install -y git curl ca-certificates $ESPEAK $SNDFILE
     elif command -v pacman >/dev/null 2>&1; then
         log "Installing Arch system packages"
         # shellcheck disable=SC2086
-        run_root pacman -Sy --needed --noconfirm git git-lfs curl ca-certificates $ESPEAK $SNDFILE
+        run_root pacman -Sy --needed --noconfirm git curl ca-certificates $ESPEAK $SNDFILE
     elif command -v zypper >/dev/null 2>&1; then
         log "Installing openSUSE system packages"
         # shellcheck disable=SC2086
-        run_root zypper --non-interactive install git git-lfs curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1}
+        run_root zypper --non-interactive install git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1}
     else
         fail "unsupported Linux package manager; install git, curl, espeak-ng, and libsndfile, then rerun with --skip-system"
     fi
@@ -837,19 +837,6 @@ install_node() {
     NODE_BIN="$(command -v node)"
 }
 
-pull_lfs_assets() {
-    if [ ! -d "$ROOT_DIR/.git" ]; then
-        return
-    fi
-    if command -v git-lfs >/dev/null 2>&1 || git lfs version >/dev/null 2>&1; then
-        log "Fetching Git LFS world-engine assets"
-        git lfs install --local >/dev/null 2>&1 || true
-        git lfs pull || log "Warning: git lfs pull did not complete — rerun 'git lfs pull' if engine assets show as pointers"
-    else
-        log "Warning: git-lfs is not installed; engine VRM/world binary assets may remain LFS pointers until you install git-lfs and run 'git lfs pull'"
-    fi
-}
-
 install_uv() {
     if command -v uv >/dev/null 2>&1; then
         return
@@ -987,7 +974,6 @@ else
     log "Keeping existing Vault (already seeded)"
 fi
 
-pull_lfs_assets
 if [ -n "${NODE_BIN:-}" ] && [ -f "$ROOT_DIR/.env" ] && ! grep -q '^YURIOS_NODE_BIN=' "$ROOT_DIR/.env" 2>/dev/null; then
     printf '\n# Resolved Node >=22.18 binary for non-interactive daemon world spawns (SPEC §40.13)\nYURIOS_NODE_BIN=%s\n' "$NODE_BIN" >> "$ROOT_DIR/.env"
 fi

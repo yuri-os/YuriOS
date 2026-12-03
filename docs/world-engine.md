@@ -70,19 +70,11 @@ At P0:
 3. **Bundle curated CC0 3D furniture packs** (Quaternius / Poly Haven / Kenney, CC0 1.0) into the starter library alongside the TRELLIS-regenerated furnishings.
 4. Prune stale asset revisions, rebuild `assets/manifest.json` (`npm run assets:import -- examples/m0-fixture`), re-run `tools/make-apartment.ts`, `tools/make-highrise.ts`, and `tools/make-location.ts --preset new-york --tower` so `furnish.ts` recalculates bounds and tabletop heights against the new meshes, and verify every scene and vitest test passes.
 
-### 3.3 Git LFS rules
+### 3.3 Binary assets in git
 
-`.gitattributes` scopes Git LFS strictly to `engine/**`:
+The engine's binaries — VRM characters, `.vrma` animations, `.glb` props, generated PNGs (~38 MB) and world `.bin` grids, about 180 MB in all — are ordinary git objects. There is no Git LFS: a plain `git clone` is complete, and nothing in the installer or the doctor depends on a second tool. The largest file is a ~22 MB VRM, well under GitHub's 100 MB push limit.
 
-```gitattributes
-engine/**/*.vrm filter=lfs diff=lfs merge=lfs -text
-engine/**/*.vrma filter=lfs diff=lfs merge=lfs -text
-engine/**/*.glb filter=lfs diff=lfs merge=lfs -text
-engine/**/generated/**/*.png filter=lfs diff=lfs merge=lfs -text
-engine/**/worlds/**/*.bin filter=lfs diff=lfs merge=lfs -text
-```
-
-Covering generated PNGs (~38 MB) and world `.bin` grids keeps them out of regular `.git` objects. (See Section 12 for GitHub LFS bandwidth considerations.)
+The cost is that every revision of a binary stays in every clone. That is cheap today because the committed set barely moves: assets generated at runtime (P5) are written to `DATA_DIR/worlds/<id>/project`, not the repository, so history grows only when the `m0-fixture` library is regenerated on purpose. If that churn ever makes clones heavy, move the binaries to Git LFS then (see Section 12).
 
 ### 3.4 `web/` ↔ `engine/` build linkage
 
@@ -320,7 +312,7 @@ Effective presence is `(non_world_viewers > 0) OR spatial_near`. `user_present` 
 
 | Phase | Delivers | Exit evidence |
 |---|---|---|
-| **P0 Import** | `engine/` snapshot (Hunyuan3D-2 props dropped; `@yuri3d/adapter-generator-trellis` added and all 21 apartment/highrise props regenerated with TRELLIS [MIT] + CC0 starter furniture packs bundled; `new-york` registered & credited), LFS (`.vrm`/`.vrma`/`.glb`/generated `.png`/world `.bin`), `THIRD_PARTY_NOTICES.md`, `PROVENANCE.md`, `pyproject.toml` ruff exclude, `install.sh` (Node ≥22.18 + `nvm` path resolution), `Dockerfile`, `yurios doctor`, `scripts/security_audit.py`, `check.sh` engine stage | `./scripts/check.sh` green including the `engine` stage. Inside YuriOS, `(cd engine && npm run preview -- --scene new-york)` and `--scene highrise` render cleanly with TRELLIS + CC0 furnishings and zero Hunyuan3D assets, verified in a browser by a person. `./scripts/smoke_install.sh` passes. |
+| **P0 Import** | `engine/` snapshot (Hunyuan3D-2 props dropped; `@yuri3d/adapter-generator-trellis` added and all 21 apartment/highrise props regenerated with TRELLIS [MIT] + CC0 starter furniture packs bundled; `new-york` registered & credited), binary assets (`.vrm`/`.vrma`/`.glb`/generated `.png`/world `.bin`) as ordinary git objects, `THIRD_PARTY_NOTICES.md`, `PROVENANCE.md`, `pyproject.toml` ruff exclude, `install.sh` (Node ≥22.18 + `nvm` path resolution), `Dockerfile`, `yurios doctor`, `scripts/security_audit.py`, `check.sh` engine stage | `./scripts/check.sh` green including the `engine` stage. Inside YuriOS, `(cd engine && npm run preview -- --scene new-york)` and `--scene highrise` render cleanly with TRELLIS + CC0 furnishings and zero Hunyuan3D assets, verified in a browser by a person. `./scripts/smoke_install.sh` passes. |
 | **P1 Worlds service** | `yurios/sim` (`registry`, `supervisor` with `MAX_RUNNING_WORLDS`, `connector`, `FakeWorld`), `world-host` additions (pipe tokens, `/host`, atomic disk autosave + SIGTERM flush, `--library`, `clock.sync`, persona-bound lockouts), `/api/worlds*`, house hub `/api/worlds/events`, HTTP `/world/*` proxy (`chunks.bundle.json` + gzip), bounded/coalescing `/ws/worlds/{wid}/view` proxy + single-avatar input lease, `web/world/`, `@yuri3d/view` ESM library bundle, switchboard Worlds section with create-from-preset | Create "New York" from the switchboard, start it, enter it, and walk; open a second tab and confirm single-avatar input lease prevents fighting. Close every tab and verify the world keeps ticking. Kill the Node process and verify restart from autosave. `test_host.py` heartbeat test holds while the proxy streams. Module worker and Rapier WASM run cleanly under existing CSP. |
 | **P2 Residents** | Multi-unit auto-expanding tower, default house tower, `residence` binding, `vrmbody.py` capsule metrics + host-supplied VRM URLs, dynamic `resident.add`/`remove`, `VrmBody` extended with §4 presentation (no `Performer` layering), async VRM load, low/mobile quality preset, Yuri's cat ported, shared/deduped voice-stack groundwork, combined spatial + non-world presence, switchboard arrival fast-travel, sanctuary redirect (+ Start & Enter gate when stopped), then sanctuary deletion | Three characters in three units (plus >8 auto-expansion test). Walk to one (or enter from switchboard) and talk by voice, with lip sync on the right body while others idle. Desktop pet, Live2D, text room, and Yuri's cat all work. Low/mobile preset verified. A person approves side-by-side captures before `SanctuaryScene.js` is removed. |
 | **P3 Embodied minds** | Perception signals, location beliefs in `WorldModelStore` + `situation()`, native MCP world tools (`server.py` + `brain.py._realise` / cached perception, no HTTP back-channel), outcomes, hierarchical multi-level navigation (stairs + lifts), schedule fallback, semantic anchor REGULATE reflexes, world weather | Asked to, a character takes the lift to another unit. A blocked action reaches her mind as a failure. With her budget exhausted she follows her schedule. In-memory MCP contract tests pass with no HTTP server. |
@@ -342,7 +334,7 @@ Effective presence is `(non_world_viewers > 0) OR spatial_near`. `user_present` 
 | **Multi-speaker voice memory (P2/P4)** | Per-character `VoiceStack` is ~2.2 GB RSS | Separate user-mic STT/VAD from TTS and share model weights across characters on the same backend. |
 | **Peer speech contaminating `USER.md` (P4)** | Other residents' utterances misattributed to human user | Thread `speaker` through `MemoryStore`/`ConversationLog` and explicitly exclude non-user speakers from `mind/dream.py`'s `USER.md` pass. |
 | **Forward-axis mismatch** | Engine faces +Z, YuriOS −Z | Semantic `{entity}`/`{anchor}` gaze targets on `host-v1`; VRM load normalization handles bone orientation. |
-| **Git LFS bandwidth quotas** | ~140–170 MB in LFS hits GitHub's free 1 GB/mo quota in ~6–7 public clones | Prune stale revisions; track bandwidth and consider a GitHub Releases asset fetch script (like `scripts/fetch_live2d.py`) if public clone volume outgrows free LFS. |
+| **Binary history growth** | ~180 MB of engine binaries are ordinary git objects; every regenerated revision of the `m0-fixture` library stays in every clone for good | Runtime-generated assets live under `DATA_DIR`, never in the repo; regenerate the fixture library sparingly and prune stale revisions before committing. If clones grow heavy, move the binaries to Git LFS or a GitHub Releases asset fetch script (like `scripts/fetch_live2d.py`). |
 | **ODbL share-alike on map data** | Kept OSM worlds (`new-york`, `hong-kong`, `hallstatt`) require attribution and share-alike on derived map databases | Credit in `THIRD_PARTY_NOTICES.md` and `CREDITS.md`; display live attribution in the world page. |
 | **GPU contention in P5** | Generation OOMs against resident LLM | Route ComfyUI, built-in `forge/`, and TRELLIS through `world/vram.py`'s shared `ParkGate` and card-claim. |
 | **Vault vs. world save asymmetry** | Vaults cannot rewind with a world save | Continuous autosave only on persona-bound worlds; single-character snapshot restore re-seats only that character without rewinding neighbours. |

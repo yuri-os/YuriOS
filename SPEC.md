@@ -4849,8 +4849,12 @@ Two boundary rules are invariant across every phase:
     images, supplemented with curated **CC0 3D furniture packs** (Quaternius / Poly Haven /
     Kenney). Stale asset revisions **MUST** be pruned, `assets/manifest.json` rebuilt via
     `assets:import`, and scene layouts regenerated so `furnish.ts` recalculates placement bounds.
-  - **Git LFS** (`.gitattributes`, scoped to `engine/**`) **MUST** track `*.vrm`, `*.vrma`,
-    `*.glb`, `engine/**/generated/**/*.png`, and `engine/**/worlds/**/*.bin`.
+  - **Binary assets** (`*.vrm`, `*.vrma`, `*.glb`, generated `.png`, world `.bin`) are committed
+    as ordinary git objects — the repository does not use Git LFS, so a plain `git clone` is
+    complete and needs no extra tool. A committed file **MUST** stay under GitHub's 100 MB push
+    limit. Assets generated at runtime (§40.10) are written under `DATA_DIR/worlds/<id>/project`,
+    never into the repository, so the committed set grows only when the `m0-fixture` library is
+    deliberately regenerated; if that churn makes the history heavy, Git LFS is the fallback.
 - **`yurios/sim/`** holds `registry.py`, `supervisor.py`, `connector.py`, `arbiter.py` (P4), and
   `fake.py` (`FakeWorld`, speaking `host-v1` in-process so pytest never requires Node).
 - **`web/world/`** is a Vite entry mounting the engine view beside YuriOS's shared chrome
@@ -5214,11 +5218,12 @@ Two boundary rules are invariant across every phase:
 - `scripts/live_check.py` gains real-Node world scenarios using scratch characters under
   `.yurios/live-check/`.
 - **`install.sh`** **MUST** enforce Node **≥22.18** (`(major === 22 && minor >= 18) || major > 22`),
-  record or discover the resolved `nvm` Node binary path for the daemon, run `git lfs install &&
-  git lfs pull`, and build `engine` before `web`.
+  record or discover the resolved `nvm` Node binary path for the daemon, and build `engine`
+  before `web`.
 - **`Dockerfile`** **MUST** include `engine/` in the frontend build stage and install Node ≥22.18
   plus built `engine/` in the runtime stage.
-- **`yurios doctor`** **MUST** check Node ≥22.18, `engine/node_modules`, and LFS/library assets.
+- **`yurios doctor`** **MUST** check Node ≥22.18, `engine/node_modules`, and that the library's
+  sample VRM is a real glTF binary.
 - **`scripts/security_audit.py`** **MUST** scan `engine/package-lock.json` alongside `web` and
   `desktop-shell`.
 

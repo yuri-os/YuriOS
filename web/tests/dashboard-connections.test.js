@@ -88,6 +88,7 @@ describe('her connection, beside the picker', () => {
       ['Night jobs', '/settings/#/character/yuri/jobs'],
       ['Selfie scenes', '/settings/#/character/yuri/scenes'],
       ['Skills', '/settings/#/character/yuri/skills'],
+      ['Blocks', '/settings/#/character/yuri/blocks'],
     ]);
   });
 

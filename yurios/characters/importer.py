@@ -172,6 +172,85 @@ def _soul_payload(block: Mapping[str, Any]) -> dict[str, str] | None:
     return files
 
 
+#: How many blocks one card may carry. A design with more stages than this is
+#: one block, not many.
+MAX_CARD_BLOCKS = 12
+
+
+def _blocks_payload(block: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """The blocks a YuriOS card carries (SPEC §41.8), each validated whole.
+
+    Adversarial input, like the soul payload: names must be block names,
+    paths must be `BLOCK.md` or `overlays/<value>.md`, sizes share the soul
+    payload's caps, digests must match when given, and the block must parse.
+    One that fails is dropped alone — a card with one bad block is still a
+    card with the others."""
+    from yurios.blocks.spec import NAME_RE, BlockError, valid_rel, validate_files
+    raw = block.get("blocks")
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    total = 0
+    for name, entry in list(raw.items())[:MAX_CARD_BLOCKS]:
+        if not isinstance(name, str) or not NAME_RE.match(name):
+            continue
+        files = entry.get("files") if isinstance(entry, Mapping) else None
+        if not isinstance(files, Mapping) or not files:
+            continue
+        clean: dict[str, str] = {}
+        for rel, text in files.items():
+            if not isinstance(rel, str) or not isinstance(text, str) or not valid_rel(rel):
+                clean = {}
+                break
+            size = len(text.encode("utf-8"))
+            if size > MAX_SOUL_FILE_BYTES:
+                clean = {}
+                break
+            clean[rel] = text
+        if not clean:
+            log.warning("import: block %s dropped (paths or size)", name)
+            continue
+        digests = entry.get("sha256")
+        if isinstance(digests, Mapping) and any(
+                not isinstance(d, str) or rel not in clean
+                or hashlib.sha256(clean[rel].encode("utf-8")).hexdigest() != d
+                for rel, d in digests.items()):
+            log.warning("import: block %s dropped (digest mismatch)", name)
+            continue
+        size = sum(len(t.encode("utf-8")) for t in clean.values())
+        if total + size > MAX_SOUL_TOTAL_BYTES:
+            log.warning("import: block %s dropped (card budget)", name)
+            continue
+        try:
+            validate_files(name, clean)
+        except BlockError as exc:
+            log.warning("import: block %s dropped: %s", name, str(exc).split("\n")[0])
+            continue
+        total += size
+        out[name] = clean
+    return out
+
+
+def _install_blocks(vault: Path, carried: Mapping[str, Mapping[str, str]]) -> None:
+    """Install a card's blocks, stamped `author: card`. One that changes who
+    she is (overlays, phase, soul proposals) lands switched off: the card
+    asks, and switching it on at review is the owner's answer (§41.5)."""
+    import time
+
+    from yurios import blocks as blockstore
+    from yurios.blocks.spec import BlockError
+    for name, files in carried.items():
+        files = dict(files)
+        try:
+            spec, _ = blockstore.validate_files(name, files)
+            if spec.identity and spec.enabled:
+                files["BLOCK.md"] = blockstore.set_enabled(files["BLOCK.md"], False)
+            blockstore.install(vault, name, files, author="card", now=time.time())
+        except BlockError as exc:
+            log.warning("import: block %s dropped at install: %s",
+                        name, str(exc).split("\n")[0])
+
+
 def _world_markdown(book: object, name: str) -> str:
     entries: object = book
     if isinstance(book, Mapping):
@@ -502,7 +581,8 @@ personality: {_yaml_string(personality)}
 
 def _create_vault(vault: Path, fields: Mapping[str, Any], name: str,
                   soul_files: Mapping[str, str] | None = None,
-                  warnings: tuple[str, ...] = ()) -> None:
+                  warnings: tuple[str, ...] = (),
+                  carried_blocks: Mapping[str, Mapping[str, str]] | None = None) -> None:
     soul = vault / "soul"
     for directory in (
         vault / "knowledge" / "reference",
@@ -562,6 +642,8 @@ def _create_vault(vault: Path, fields: Mapping[str, Any], name: str,
     ):
         _write(vault / "state" / filename, "{}")
     _write(vault / "state" / "sessions.json", '{"sessions": {}}')
+    if carried_blocks:
+        _install_blocks(vault, carried_blocks)
 
 
 def _sanitize_portrait(png: bytes, limits: CardLimits) -> bytes:
@@ -681,6 +763,10 @@ class CharacterImporter:
         native = _is_yurios_card(parsed.data, fields)
         block = _yurios_block(parsed.data, fields) if native else {}
         soul_files = _soul_payload(block) if native else None
+        # Blocks ride with the soul they were written against: an arc's overlays
+        # replace sections of *that* PERSONA, and onto a flattened one they
+        # would land beside prose they were never meant to meet.
+        carried_blocks = _blocks_payload(block) if soul_files else {}
         # A marker inside an imported payload cannot attest to that payload. Every
         # card lands parked; the native marker is used only to restore its richer
         # SOUL representation without flattening it.
@@ -725,7 +811,8 @@ class CharacterImporter:
             # not leave her borrowing whoever is shipped in the repo.
             write_appearance(staged.appearance, name,
                              mechanical_identity(name, _text(fields.get("description"))))
-            _create_vault(staged.vault, fields, name, soul_files, parsed.warnings)
+            _create_vault(staged.vault, fields, name, soul_files, parsed.warnings,
+                          carried_blocks)
             for directory in (staged.corpus, staged.traces, staged.tool_logs, staged.selfies):
                 directory.mkdir(parents=True, exist_ok=True)
             if self.initialize_git:

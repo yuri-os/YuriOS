@@ -961,6 +961,15 @@ class ToolBrain(BrainAdapter):
                                           patch=data.get("patch"))
                 except Exception:
                     log.exception("propose_edit: couldn't queue the proposal")
+        elif call.tool == "propose_block" and data.get("status") == "proposed":
+            # Her block (§41.6): the server validated the folder and said
+            # whether it waits; installing it or queueing it is the host's.
+            if self.selfedit is not None and isinstance(data.get("files"), dict):
+                try:
+                    self.selfedit.propose_block(str(data.get("name")), data["files"],
+                                                reason=str(data.get("reason") or ""))
+                except Exception:
+                    log.exception("propose_block: couldn't place the block")
         elif call.tool == "read_page" and data.get("text"):
             # The page she just read, onto the shelf (§7.7). This is the branch
             # the whole read_page contract is shaped around: `data` here is the

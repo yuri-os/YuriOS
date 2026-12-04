@@ -95,6 +95,11 @@ was found on it is also the complete one — and then says so, in `NOTES.md` and
 > this PNG carried more than one chara payload. Read the first one in the file and ignored 1
 > later one that disagrees with it — check the imported fields against the card you expected.
 
+A card can carry [blocks](blocks.md) — arcs like slow-burn that change who she is over time.
+Reviewing the import lists every one that would touch her soul, unticked: tick one to let it run,
+or leave it and it arrives switched off. The import dialog also offers the presets that ship a
+soul of their own, as **Create from preset**.
+
 No imported file starts on its own, even if it declares itself a YuriOS card. That marker still
 allows its richer SOUL payload to be reconstructed byte-for-byte; it does not attest that the
 file is trusted. More than eight payloads is still a refusal.
@@ -186,7 +191,7 @@ against the ch. 07 guidance, and what stays on this machine.
 
 ![The card studio: editing Yuri's identity, with her face, prompt budget and what stays local.](img/card-studio.png)
 
-Nine sections down the left, in the order a character gets written:
+Eleven sections down the left, in the order a character gets written:
 
 | Section | What's in it |
 |---|---|
@@ -195,8 +200,10 @@ Nine sections down the left, in the order a character gets written:
 | **Scenario** | where she is, her setting, the cold open she greets a stranger with, and the return greetings for someone she has met |
 | **Examples** | example exchanges — the difference between a model that has heard her speak and one guessing from adjectives |
 | **Lore** | lorebook entries, each firing on its own keys |
+| **Growth** | how she changes over time: the [blocks](blocks.md) she carries, each stage's gate and the overlay that replaces her manner there, with the preview and the audit. A field an overlay replaces says so beside it |
 | **Notes** | `creator_notes`, for whoever imports her next |
 | **Face** | her portrait, or any selfie she has taken, or an upload |
+| **Body** | which of the house's VRM models and Live2D rigs she wears — not a card field: a body stays on this machine |
 | **Selfies** | her own [selfie library](selfies.md#a-library-of-her-own) — the scenes, framings, lighting, moods and wardrobe her camera may compose, and the `tool_hint` the `take_selfie` description carries verbatim |
 | **Export** | the options below, and the button |
 
@@ -323,7 +330,8 @@ open, plus a `yurios` block so it re-imports here with full fidelity — see
 [the card format](card-format.md).
 
 **What travels:** her portrait or a selfie you pick, her identity, persona, scenario, greetings,
-examples, lore and creator notes — including everything she has grown into since you met.
+examples, lore and creator notes — including everything she has grown into since you met — and
+the design of every [block](blocks.md) she carries, never where she stands in one.
 **What never travels:** `USER.md`, relationship memory, the episodic journal, consolidated facts,
 her goals, her world model, the corpus, traces, the tool audit, and every credential.
 

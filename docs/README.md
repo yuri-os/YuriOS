@@ -80,6 +80,7 @@ as well. For the first few days, watch the numbers on the inner-life tab.
 | [Selfies](selfies.md) | Her camera: OpenRouter, local SDXL, Krea 2, Anima, choosing and downloading a checkpoint from Civitai, the template library, provenance |
 | [Tools](tools.md) | Every built-in and third-party MCP call, the guard, the audit log |
 | [The mind](mind.md) | The tick loop, activity states, the two gates, goals, DREAM, her hands in the loop, the shelf, self-edits, the debug page |
+| [Blocks](blocks.md) | How she changes over time: authored arcs like slow-burn, overlays by stage, gates, who decides, the library |
 | [Channels](channels.md) | The web page, the terminal client, Telegram, and what's planned |
 
 ## Reference

@@ -6,6 +6,8 @@ import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
 import {
   changedFields,
+  collectBoardBlocks,
+  collectBoardTags,
   contextEntries,
   describeBackup,
   filterCharacters,
@@ -20,11 +22,14 @@ import {
   normalizeJournalDay,
   normalizeJournalDays,
   normalizeSnapshots,
+  normalizeTags,
   normalizeUserName,
 } from "./model.js";
 
 const elements = {
   grid: $("#character-grid"),
+  tagBar: $("#tag-bar"),
+  tagSuggestions: $("#board-tag-suggestions"),
   empty: $("#empty-state"),
   notice: $("#notice"),
   search: $("#character-search"),
@@ -37,6 +42,7 @@ const elements = {
   shade: $("#drawer-shade"),
   drawerName: $("#drawer-name"),
   drawerIdentity: $("#drawer-identity"),
+  drawerMetaChips: $("#drawer-meta-chips"),
   drawerEnter: $("#drawer-enter"),
   detailContent: $("#detail-content"),
   review: $("#drawer-review"),
@@ -76,6 +82,10 @@ const state = {
   // the diary's own place in the book: which day list page, or which day's
   // page is open — reset whenever a different character's drawer opens
   journal: { view: "days", page: 0, day: null },
+  // active switchboard filters: SillyTavern-style tag pills (AND) + running block
+  activeTags: [],
+  activeBlock: "",
+  savingTags: false,
 };
 
 function readView() {
@@ -166,6 +176,115 @@ function unreadBadge(character) {
   return badge;
 }
 
+const CARD_TAG_CAP = 4;
+
+function isTagActive(tag) {
+  const key = String(tag || "").toLocaleLowerCase();
+  return state.activeTags.some((item) => item.toLocaleLowerCase() === key);
+}
+
+function isBlockActive(name) {
+  return Boolean(state.activeBlock)
+    && state.activeBlock.toLocaleLowerCase() === String(name || "").toLocaleLowerCase();
+}
+
+function toggleTagFilter(tag) {
+  const clean = String(tag || "").trim();
+  if (!clean) return;
+  const key = clean.toLocaleLowerCase();
+  const exists = state.activeTags.some((item) => item.toLocaleLowerCase() === key);
+  state.activeTags = exists
+    ? state.activeTags.filter((item) => item.toLocaleLowerCase() !== key)
+    : [...state.activeTags, clean];
+  renderCharacters();
+}
+
+function toggleBlockFilter(name) {
+  const clean = String(name || "").trim();
+  if (!clean) return;
+  state.activeBlock = isBlockActive(clean) ? "" : clean;
+  renderCharacters();
+}
+
+function clearFilters() {
+  state.activeTags = [];
+  state.activeBlock = "";
+  elements.search.value = "";
+  renderCharacters();
+}
+
+function blockBadges(character) {
+  const shown = (character.blocks || []).filter((item) =>
+    item.active || (character.reviewRequired && !item.error));
+  if (!shown.length) return null;
+  return element("div", { className: "card-blocks", attrs: { "aria-label": "Blocks" } },
+    ...shown.map((block) => {
+      const active = isBlockActive(block.name);
+      const cls = `block-pill${block.active ? "" : " is-off"}${active ? " is-selected" : ""}`;
+      const stagePart = block.stage ? ` · ${block.stage}` : (!block.active ? " · off" : "");
+      const titleText = block.active
+        ? `Running block: ${block.title} (${block.name})${block.stage ? ` — stage: ${block.stage}` : ""}. Click to filter.`
+        : `Block (off until reviewed): ${block.title} (${block.name})`;
+      const pill = element("button", {
+        className: cls,
+        attrs: {
+          type: "button",
+          "data-action": block.active ? "filter-block" : "details",
+          "data-block": block.name,
+          "aria-pressed": block.active ? String(active) : undefined,
+          title: titleText,
+        },
+      },
+        element("span", { className: "block-mark", text: block.active ? "◆" : "◇", attrs: { "aria-hidden": "true" } }),
+        element("span", { className: "block-name", text: block.name.toUpperCase() }),
+        ...(stagePart ? [element("span", { className: "block-stage", text: stagePart })] : []));
+      return pill;
+    }));
+}
+
+function tagBadges(character) {
+  const tags = character.tags || [];
+  const cap = state.view === "list" ? tags.length : CARD_TAG_CAP;
+  const visible = tags.slice(0, cap);
+  const overflow = tags.length - visible.length;
+  const children = visible.map((tag) => {
+    const active = isTagActive(tag);
+    return element("button", {
+      className: `tag-pill${active ? " is-selected" : ""}`,
+      text: tag,
+      attrs: {
+        type: "button",
+        "data-action": "filter-tag",
+        "data-tag": tag,
+        "aria-pressed": String(active),
+        title: `Filter by tag: ${tag}`,
+      },
+    });
+  });
+  if (overflow > 0) {
+    children.push(element("button", {
+      className: "tag-pill tag-pill-more",
+      text: `+${overflow}`,
+      attrs: {
+        type: "button",
+        "data-action": "edit-tags",
+        title: `${overflow} more tag${overflow === 1 ? "" : "s"} — click to view or edit tags`,
+      },
+    }));
+  }
+  children.push(element("button", {
+    className: "tag-pill tag-pill-add",
+    text: tags.length ? "+" : "+ tag",
+    attrs: {
+      type: "button",
+      "data-action": "edit-tags",
+      "aria-label": `Edit tags for ${character.name}`,
+      title: `Add or edit tags for ${character.name}`,
+    },
+  }));
+  return element("div", { className: "card-tags", attrs: { "aria-label": "Tags" } }, ...children);
+}
+
 function characterCard(character) {
   const card = element("article", { className: "character-card", attrs: { "data-character-id": character.id } });
   card.style.setProperty("--character-accent", character.accent);
@@ -177,10 +296,13 @@ function characterCard(character) {
   const top = element("div", { className: "card-top" }, portrait(character),
     ...(waiting ? [waiting] : []), statusChip(character));
   if (waiting) card.classList.add("has-unread");
+  const blocksRow = blockBadges(character);
   const body = element("div", { className: "card-body" },
     element("h2", { text: character.name }),
     element("span", { className: "card-id", text: `ID / ${character.id}` }),
-    element("p", { className: "card-description", text: character.description }));
+    ...(blocksRow ? [blocksRow] : []),
+    element("p", { className: "card-description", text: character.description }),
+    tagBadges(character));
 
   const switchLabel = (key, label, checked, { disabled = false, title = "" } = {}) => {
     const attrs = { type: "checkbox", "data-action": "control", "data-control": key,
@@ -263,14 +385,100 @@ function renderSkeletons() {
       element("i"), element("i"), element("i"))));
 }
 
+function renderTagBar() {
+  const blocks = collectBoardBlocks(state.characters);
+  const tags = collectBoardTags(state.characters);
+  if (elements.tagSuggestions) {
+    elements.tagSuggestions.replaceChildren(...tags.map((item) =>
+      element("option", { attrs: { value: item.tag } })));
+  }
+  if (!elements.tagBar) return;
+  const hasFilters = Boolean(state.activeBlock) || state.activeTags.length > 0;
+  if (!blocks.length && !tags.length && !hasFilters) {
+    elements.tagBar.hidden = true;
+    elements.tagBar.replaceChildren();
+    return;
+  }
+  const nodes = [];
+  if (blocks.length || state.activeBlock) {
+    const blockList = [...blocks];
+    if (state.activeBlock && !blockList.some((b) => isBlockActive(b.name))) {
+      blockList.unshift({ name: state.activeBlock, title: state.activeBlock, count: 0 });
+    }
+    nodes.push(element("span", { className: "tag-bar-label", text: "Blocks" }));
+    for (const item of blockList) {
+      const active = isBlockActive(item.name);
+      nodes.push(element("button", {
+        className: `block-pill${active ? " is-selected" : ""}`,
+        attrs: {
+          type: "button",
+          "data-filter-block": item.name,
+          "aria-pressed": String(active),
+          title: `Show characters running ${item.title} (${item.name})`,
+        },
+      },
+        element("span", { className: "block-mark", text: "◆", attrs: { "aria-hidden": "true" } }),
+        element("span", { className: "block-name", text: item.name.toUpperCase() }),
+        element("span", { className: "pill-count", text: String(item.count) })));
+    }
+  }
+  if ((blocks.length || state.activeBlock) && (tags.length || state.activeTags.length)) {
+    nodes.push(element("span", { className: "tag-bar-sep", attrs: { "aria-hidden": "true" } }));
+  }
+  if (tags.length || state.activeTags.length) {
+    const tagList = [...tags];
+    for (const activeTag of state.activeTags) {
+      if (!tagList.some((t) => t.key === activeTag.toLocaleLowerCase())) {
+        tagList.unshift({ tag: activeTag, key: activeTag.toLocaleLowerCase(), count: 0 });
+      }
+    }
+    nodes.push(element("span", { className: "tag-bar-label", text: "Tags" }));
+    for (const item of tagList) {
+      const active = isTagActive(item.tag);
+      nodes.push(element("button", {
+        className: `tag-pill${active ? " is-selected" : ""}`,
+        attrs: {
+          type: "button",
+          "data-filter-tag": item.tag,
+          "aria-pressed": String(active),
+        },
+      },
+        document.createTextNode(item.tag),
+        element("span", { className: "pill-count", text: String(item.count) })));
+    }
+  }
+  if (hasFilters) {
+    nodes.push(element("button", {
+      className: "tag-bar-clear",
+      text: "Clear filters",
+      attrs: { type: "button", "data-clear-filters": "" },
+    }));
+  }
+  elements.tagBar.replaceChildren(...nodes);
+  elements.tagBar.hidden = false;
+}
+
 function renderCharacters() {
-  const shown = filterCharacters(state.characters, elements.search.value);
+  renderTagBar();
+  const hasFilter = Boolean(elements.search.value.trim()) || Boolean(state.activeBlock) || state.activeTags.length > 0;
+  const shown = filterCharacters(state.characters, elements.search.value, {
+    tags: state.activeTags,
+    block: state.activeBlock,
+  });
   elements.grid.classList.toggle("list", state.view === "list");
   elements.grid.replaceChildren(...shown.map(characterCard));
-  elements.empty.hidden = state.characters.length > 0 || Boolean(elements.search.value.trim());
+  elements.empty.hidden = state.characters.length > 0 || hasFilter;
 
   if (!shown.length && state.characters.length) {
-    elements.grid.append(element("div", { className: "detail-placeholder", text: "No characters match this filter." }));
+    const clearButton = element("button", {
+      className: "detail-retry",
+      text: "Clear filters",
+      attrs: { type: "button", "data-clear-filters": "" },
+    });
+    clearButton.addEventListener("click", clearFilters);
+    elements.grid.append(element("div", { className: "detail-placeholder" },
+      document.createTextNode("No characters match this filter."),
+      clearButton));
   }
   const active = state.characters.filter((character) => character.loopEnabled).length;
   elements.summary.textContent = `${state.characters.length} registered / ${active} loops active`;
@@ -361,6 +569,124 @@ function selectedCharacter() {
   return state.characters.find((character) => character.id === state.selectedId);
 }
 
+function renderDrawerMetaChips(character) {
+  const slot = elements.drawerMetaChips;
+  if (!slot) return;
+  const sections = [];
+
+  if (character.blocks.length) {
+    const manageHref = `/settings/${characterSettingsHash(character.id, "blocks")}`;
+    const blockList = element("div", { className: "drawer-chip-list" },
+      ...character.blocks.map((block) => {
+        const cls = `block-pill${block.error ? " is-error" : !block.active ? " is-off" : ""}`;
+        const suffix = block.error ? " · error"
+          : !block.active ? " · off"
+          : block.stage ? ` · ${block.stage}` : "";
+        return element("a", {
+          className: cls,
+          attrs: {
+            href: manageHref,
+            title: `${block.title} (${block.name})${suffix} — open block settings`,
+          },
+        },
+          element("span", { className: "block-mark", text: block.active ? "◆" : "◇", attrs: { "aria-hidden": "true" } }),
+          element("span", { className: "block-name", text: block.name.toUpperCase() }),
+          ...(suffix ? [element("span", { className: "block-stage", text: suffix })] : []));
+      }));
+    sections.push(element("div", { className: "drawer-chip-group" },
+      element("div", { className: "drawer-chip-head" },
+        element("span", { text: "Blocks" }),
+        element("a", { text: "Manage", attrs: { href: manageHref } })),
+      blockList));
+  }
+
+  const tagChips = character.tags.map((tag) =>
+    element("span", { className: "tag-chip" },
+      element("span", { text: tag }),
+      element("button", {
+        className: "tag-chip-remove",
+        text: "×",
+        attrs: {
+          type: "button",
+          "data-remove-tag": tag,
+          "aria-label": `Remove tag ${tag}`,
+          title: `Remove ${tag}`,
+          disabled: state.savingTags ? "" : undefined,
+        },
+      })));
+
+  const tagInput = element("input", {
+    className: "drawer-tag-input",
+    attrs: {
+      id: "drawer-tag-input",
+      type: "text",
+      maxlength: "120",
+      list: "board-tag-suggestions",
+      placeholder: character.tags.length ? "Add tag…" : "Add tags (slowburn, fantasy, female…)",
+      autocomplete: "off",
+      disabled: state.savingTags ? "" : undefined,
+    },
+  });
+  const addButton = element("button", {
+    className: "button button-quiet drawer-tag-add",
+    text: "Add",
+    attrs: { type: "submit", disabled: state.savingTags ? "" : undefined },
+  });
+  const tagForm = element("form", {
+    className: "drawer-tag-form",
+    attrs: { "data-tag-form": "" },
+  }, tagInput, addButton);
+
+  sections.push(element("div", { className: "drawer-chip-group" },
+    element("div", { className: "drawer-chip-head" },
+      element("span", { text: "Tags" }),
+      element("small", { text: "Enter or comma to add" })),
+    element("div", { className: "drawer-chip-list" },
+      ...(tagChips.length ? tagChips : [element("span", { className: "drawer-chip-empty", text: "No tags yet" })])),
+    tagForm));
+
+  slot.replaceChildren(...sections);
+}
+
+async function updateCharacterTags(id, nextTags, { focusInput = false } = {}) {
+  const character = state.characters.find((item) => item.id === id);
+  if (!character || state.savingTags) return;
+  const cleaned = normalizeTags(nextTags);
+  const previous = [...character.tags];
+  if (cleaned.length === previous.length && cleaned.every((t, i) => t === previous[i])) return;
+  state.savingTags = true;
+  character.tags = cleaned;
+  renderCharacters();
+  if (state.selectedId === id) renderDrawerMetaChips(character);
+  try {
+    const response = await charactersApi.setTags(id, cleaned);
+    const updated = normalizeCharacter(response?.character ?? { ...character.raw, tags: cleaned, id });
+    if (updated?.id === id) Object.assign(character, updated);
+  } catch (error) {
+    character.tags = previous;
+    toast(`Could not save tags: ${errorMessage(error)}`, "error");
+  } finally {
+    state.savingTags = false;
+    renderCharacters();
+    if (state.selectedId === id) {
+      renderDrawerMetaChips(character);
+      if (focusInput) $("#drawer-tag-input")?.focus();
+    }
+  }
+}
+
+function addTagsFromInput(input) {
+  const character = selectedCharacter();
+  if (!character || !input) return;
+  const additions = normalizeTags(input.value);
+  if (!additions.length) {
+    input.value = "";
+    return;
+  }
+  input.value = "";
+  void updateCharacterTags(character.id, [...character.tags, ...additions], { focusInput: true });
+}
+
 function syncDrawer() {
   const character = selectedCharacter();
   if (!character) {
@@ -381,6 +707,13 @@ function syncDrawer() {
   // while she is parked they open onto nothing, and this says why (SPEC §28).
   elements.review.hidden = !character.reviewRequired;
   $("#review-studio").href = studio;
+  const reviewBlocks = $("#review-blocks");
+  if (character.reviewRequired) showCardBlocks(character.id, reviewBlocks);
+  else if (reviewBlocks) {
+    reviewBlocks.dataset.forCharacter = "";
+    reviewBlocks.replaceChildren();
+    reviewBlocks.hidden = true;
+  }
   elements.drawerIdentity.style.setProperty("--character-accent", character.accent);
   // formatRelativeTime says "no recent activity" for a missing date, which
   // does not take an "updated" in front of it.
@@ -391,9 +724,10 @@ function syncDrawer() {
     element("div", { className: "drawer-meta" },
       statusChip(character),
       element("small", { text: `${seen} / ${character.model}` })));
+  renderDrawerMetaChips(character);
 }
 
-function openDrawer(id) {
+function openDrawer(id, { focusTags = false } = {}) {
   if (state.selectedId !== id) state.journal = { view: "days", page: 0, day: null };
   state.selectedId = id;
   elements.approveError.textContent = "";      // last character's start failure
@@ -404,7 +738,7 @@ function openDrawer(id) {
   elements.shade.hidden = false;
   document.body.style.overflow = "hidden";
   loadDetail(state.tab);
-  setTimeout(() => $("#drawer-close").focus(), 50);
+  setTimeout(() => (focusTags ? ($("#drawer-tag-input") || $("#drawer-close")) : $("#drawer-close")).focus(), 50);
 }
 
 function closeDrawer() {
@@ -683,6 +1017,41 @@ function validPng(file) {
   return file && (file.type === "image/png" || file.name.toLowerCase().endsWith(".png")) && file.size <= 25 * 1024 * 1024;
 }
 
+/* Presets that ship their own soul (SPEC §41.8) — slow-burn's stranger who
+ * becomes devoted cannot be laid over a card that is devoted already, so it
+ * comes as a character. Listed in the import dialog, the other way to add one. */
+async function loadPresets() {
+  const row = $("#preset-row");
+  try {
+    const presets = ((await charactersApi.blockLibrary()).blocks || []).filter((p) => p.card && !p.error);
+    $("#preset-pick").replaceChildren(...presets.map((p) =>
+      element("option", { text: `${p.title || p.name} (${p.name})`, attrs: { value: p.name } })));
+    row.hidden = !presets.length;
+  } catch {
+    row.hidden = true;
+  }
+}
+
+async function createFromPreset() {
+  const preset = $("#preset-pick").value;
+  const error = $("#import-error");
+  const button = $("#preset-create");
+  if (!preset) return;
+  error.textContent = "";
+  setBusy(button, true, "Creating...");
+  try {
+    const made = await charactersApi.fromPreset(preset);
+    closeModal(elements.importDialog);
+    // the toast says she is on the board, so it waits until she is
+    await loadCharacters({ quiet: true });
+    toast(`${made?.character?.name || preset} is on the board.`);
+  } catch (apiError) {
+    error.textContent = errorMessage(apiError);
+  } finally {
+    setBusy(button, false, "Creating...");
+  }
+}
+
 async function submitImport(event) {
   event.preventDefault();
   const file = $("#png-file").files[0];
@@ -782,6 +1151,7 @@ async function openProfile() {
   form.elements.voice.value = character.voice === "default" ? "" : character.voice;
   form.elements.model.value = character.model === "node default" ? "" : character.model;
   form.elements.description.value = character.description === "No profile note has been set." ? "" : character.description;
+  form.elements.tags.value = (character.tags || []).join(", ");
   form.elements.connection_profile.value = character.connectionProfile;
   form.elements.utility_model.value = "";
   for (const name of ["personality", "scenario", "first_mes"]) form.elements[name].value = "";
@@ -806,6 +1176,9 @@ async function openProfile() {
     for (const name of ["name", "voice", "model", "utility_model", "description",
       "connection_profile", "personality", "scenario", "first_mes"]) {
       if (settings[name] != null) form.elements[name].value = settings[name];
+    }
+    if (Array.isArray(settings.tags)) {
+      form.elements.tags.value = settings.tags.join(", ");
     }
     for (const key of ["mind", "utility", "dream", "hands", "notify"]) {
       if (settings[key] != null) form.elements[key].checked = Boolean(settings[key]);
@@ -832,6 +1205,7 @@ async function submitProfile(event) {
   // section nobody touched — and for a character with no card.json the form
   // was shown blanks.
   const payload = changedFields(profileValues(), profileBaseline);
+  if ("tags" in payload) payload.tags = normalizeTags(payload.tags);
   const error = $("#profile-error");
   error.textContent = "";
   if (!Object.keys(payload).length) {
@@ -1218,12 +1592,47 @@ function leaveForBrain() {
   openBrain();
 }
 
-async function approveCharacter(id, { button, errorSlot, goTo = null } = {}) {
+/* A card's blocks that change who she is arrive switched off (SPEC §41.8),
+ * so the review is where that is decided — beside the approval it belongs to,
+ * one box per block, unticked. A block that only keeps notes needs no answer
+ * and is not listed. */
+async function showCardBlocks(id, slot) {
+  if (!slot) return;
+  slot.dataset.forCharacter = id;
+  slot.replaceChildren();
+  slot.hidden = true;
+  let rows = [];
+  try {
+    rows = (await charactersApi.blocks(id)).blocks || [];
+  } catch {
+    return;                       // an older host: nothing to decide here
+  }
+  if (slot.dataset.forCharacter !== id) return;
+  const asks = rows.filter((row) => row.ok && row.identity && row.author === "card" && !row.enabled);
+  if (!asks.length) return;
+  slot.hidden = false;
+  slot.append(
+    element("p", { className: "form-note", text: "This card changes who she is over time. "
+      + "Each block arrives switched off — tick one to allow it; leave it to import it disabled." }),
+    ...asks.map((row) => {
+      const box = element("input", { attrs: { type: "checkbox", "data-block": row.name } });
+      return element("label", { className: "review-block" }, box,
+        element("span", { text: `${row.name} — ${row.spec?.title || ""} `
+          + `(${(row.writes_words || []).join(", ")})` }));
+    }));
+}
+
+async function approveCharacter(id, { button, errorSlot, goTo = null, blocksSlot = null } = {}) {
   const character = state.characters.find((item) => item.id === id);
   if (!character) return;
   errorSlot.textContent = "";
   setBusy(button, true, "Starting...");
   try {
+    // the blocks you allowed, before she starts: switched on first, so her
+    // first prompt already carries them
+    for (const box of blocksSlot?.querySelectorAll("input[data-block]:checked") || []) {
+      await charactersApi.enableBlock(id, box.dataset.block, true);
+    }
     const response = await charactersApi.approve(character.id);
     const updated = normalizeCharacter(response?.character ?? response);
     if (updated?.id === character.id) Object.assign(character, updated);
@@ -1282,6 +1691,7 @@ function guardRoom(event, character, href) {
   elements.reviewDialogName.textContent = character.name;
   elements.reviewDialogStudio.href = `/studio/?character=${encodeURIComponent(character.id)}`;
   elements.reviewDialogError.textContent = "";
+  showCardBlocks(character.id, $("#review-dialog-blocks"));
   openModal(elements.reviewDialog);
   return true;
 }
@@ -1712,6 +2122,11 @@ function wireEvents() {
     const card = event.target.closest("[data-character-id]");
     const id = card?.dataset.characterId;
     if (!id) return;
+    const tagButton = event.target.closest('[data-action="filter-tag"]');
+    if (tagButton) return toggleTagFilter(tagButton.dataset.tag);
+    const blockButton = event.target.closest('[data-action="filter-block"]');
+    if (blockButton) return toggleBlockFilter(blockButton.dataset.block);
+    if (event.target.closest('[data-action="edit-tags"]')) return openDrawer(id, { focusTags: true });
     if (event.target.closest('[data-action="details"]')) return openDrawer(id);
     const floatButton = event.target.closest('[data-action="desktop"]');
     if (floatButton) {
@@ -1721,6 +2136,45 @@ function wireEvents() {
     // drawer's. The mind link rides along but opts out of the gate.
     const link = event.target.closest("a[href]");
     if (link) guardRoom(event, state.characters.find((item) => item.id === id), link.href);
+  });
+  elements.tagBar?.addEventListener("click", (event) => {
+    const tagBtn = event.target.closest("[data-filter-tag]");
+    if (tagBtn) return toggleTagFilter(tagBtn.dataset.filterTag);
+    const blockBtn = event.target.closest("[data-filter-block]");
+    if (blockBtn) return toggleBlockFilter(blockBtn.dataset.filterBlock);
+    if (event.target.closest("[data-clear-filters]")) return clearFilters();
+  });
+  elements.drawerMetaChips?.addEventListener("click", (event) => {
+    const removeBtn = event.target.closest("[data-remove-tag]");
+    if (!removeBtn) return;
+    const character = selectedCharacter();
+    if (!character) return;
+    const target = removeBtn.dataset.removeTag.toLocaleLowerCase();
+    void updateCharacterTags(
+      character.id,
+      character.tags.filter((t) => t.toLocaleLowerCase() !== target),
+      { focusInput: true },
+    );
+  });
+  elements.drawerMetaChips?.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-tag-form]");
+    if (!form) return;
+    event.preventDefault();
+    addTagsFromInput($("#drawer-tag-input", form));
+  });
+  elements.drawerMetaChips?.addEventListener("keydown", (event) => {
+    const input = event.target.closest("#drawer-tag-input");
+    if (!input) return;
+    if (event.key === ",") {
+      event.preventDefault();
+      addTagsFromInput(input);
+    } else if (event.key === "Backspace" && !input.value) {
+      const character = selectedCharacter();
+      if (character?.tags.length) {
+        event.preventDefault();
+        void updateCharacterTags(character.id, character.tags.slice(0, -1), { focusInput: true });
+      }
+    }
   });
   elements.search.addEventListener("input", renderCharacters);
   elements.gridView.addEventListener("click", () => setView("grid"));
@@ -1777,6 +2231,7 @@ function wireEvents() {
   wireDropZone($("#restore-drop"), $("#backup-file"), $("#backup-file-name"));
   $$(".import-open").forEach((button) => button.addEventListener("click", () => {
     $("#import-error").textContent = "";
+    loadPresets();
     openModal(elements.importDialog);
   }));
   $$(".modal-close").forEach((button) => button.addEventListener("click", () => closeModal(button.closest("dialog"))));
@@ -1794,10 +2249,11 @@ function wireEvents() {
   drawerDesktop.addEventListener("click", (event) =>
     floatOnDesktop(event, selectedCharacter(), drawerDesktop));
   elements.approve.addEventListener("click", () => approveCharacter(state.selectedId, {
-    button: elements.approve, errorSlot: elements.approveError }));
+    button: elements.approve, errorSlot: elements.approveError, blocksSlot: $("#review-blocks") }));
   elements.reviewDialogApprove.addEventListener("click", () => approveCharacter(state.reviewId, {
     button: elements.reviewDialogApprove, errorSlot: elements.reviewDialogError,
-    goTo: state.pendingRoom }));
+    goTo: state.pendingRoom, blocksSlot: $("#review-dialog-blocks") }));
+  $("#preset-create").addEventListener("click", createFromPreset);
   $("#profile-open").addEventListener("click", openProfile);
   $("#profile-form").addEventListener("submit", submitProfile);
   $("#brain-open").addEventListener("click", leaveForBrain);

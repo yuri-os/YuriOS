@@ -1,0 +1,74 @@
+/* What is waiting on you, in the chat column (SPEC §41.7, §23.2, → web/js/chat.js).
+ *
+ * A block stage parked for your OK, or an edit to who she is that she queued.
+ * The inner-life panel lists them too; a question in a tab you have to open is
+ * one you never see, so it is a card in the column as well, with the same two
+ * answers. Not a bubble — she did not say it — and never a chip either: it
+ * waits for you, so it reads as a question until you have answered it, and
+ * goes quiet after.
+ *
+ * ONE stylesheet, served raw at /shared/chat-ask.css and linked by all three
+ * rooms, leaning only on the palette every room defines (--panel, --bg, --ink,
+ * --soft, --dim, --rule, --amber, --acid, --mint, --font-mono). Every button
+ * states its background and its colour: the user agent's grey is white on
+ * white in a dark room (see .msg-report in the rooms' own sheets). */
+
+.msg.ask{
+  align-self:stretch; max-width:min(100%, 62ch); padding:0; border:0;
+  background:transparent; white-space:normal;
+}
+.msg.ask .ask-card{
+  padding:11px 14px 12px; border:1px solid var(--rule);
+  border-left:2px solid var(--acid, var(--amber)); border-radius:2px;
+  background:var(--panel); color:var(--ink); font-size:13px; line-height:1.6;
+}
+.msg.ask .ask-head{
+  margin:0 0 6px; color:var(--amber);
+  font:10px/1.6 var(--font-mono); letter-spacing:.08em; text-transform:uppercase;
+}
+.msg.ask .ask-head .when{
+  margin-left:9px; color:var(--dim); text-transform:none; letter-spacing:.04em;
+}
+.msg.ask p{ margin:0; }
+.msg.ask b{ color:var(--ink); font-weight:600; }
+.msg.ask .ask-quotes{
+  margin:7px 0 0; padding:0 0 0 12px; border-left:1px solid var(--rule);
+  list-style:none; color:var(--soft); font-style:italic;
+}
+.msg.ask .ask-quotes li + li{ margin-top:3px; }
+
+.msg.ask .ask-diff{ margin-top:7px; }
+.msg.ask .ask-diff summary{
+  cursor:pointer; color:var(--soft); font:11px var(--font-mono);
+}
+.msg.ask .ask-diff pre{
+  max-height:16em; overflow:auto; margin:6px 0 0; padding:7px 9px;
+  border:1px solid var(--rule); border-radius:2px; background:var(--bg);
+  color:var(--soft); font:11px/1.55 var(--font-mono); white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+.msg.ask .ask-diff .add{ color:var(--mint); }
+.msg.ask .ask-diff .del{ color:var(--amber); }
+
+.msg.ask .ask-actions{
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px;
+}
+.msg.ask .ask-actions button{
+  padding:5px 12px; cursor:pointer;
+  border:1px solid var(--rule); border-radius:2px;
+  background:var(--bg); color:var(--ink); font:11px var(--font-mono);
+  letter-spacing:.04em;
+}
+.msg.ask .ask-actions .ask-yes{ border-color:var(--acid, var(--amber)); }
+.msg.ask .ask-actions button:hover:not(:disabled),
+.msg.ask .ask-actions button:focus-visible{ border-color:var(--ink); outline:none; }
+.msg.ask .ask-actions button:disabled{ color:var(--dim); cursor:progress; }
+.msg.ask .ask-note{ color:var(--soft); font:11px var(--font-mono); }
+.msg.ask .ask-note.error{ color:var(--amber); }
+
+/* Answered: still there to scroll back to, no longer asking. */
+.msg.ask.settled .ask-card{ border-left-color:var(--rule); opacity:.72; }
+.msg.ask.settled .ask-head{ color:var(--dim); }
+.msg.ask .ask-answer{
+  margin-top:8px; color:var(--soft); font:11px var(--font-mono);
+}

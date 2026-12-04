@@ -444,7 +444,45 @@ def _yurios_block(record: CharacterRecord, snapshot: SoulSnapshot,
             block["soul"] = payload
         else:
             block["soul_omitted"] = "size"
+        carried = _blocks_payload(record, warnings)
+        if carried:
+            block["blocks"] = carried
     return block
+
+
+def _blocks_payload(record: CharacterRecord,
+                    warnings: list[ExportWarning]) -> dict[str, Any]:
+    """The blocks she runs, as their definitions (SPEC §41.8): `BLOCK.md`
+    and the overlays, under the same per-file and total caps as the soul
+    payload. Never the state file, never the notes — where she is in a block
+    is hers and yours, and a new owner starts at its first stage."""
+    from yurios import blocks as blockstore
+    vault = Path(record.paths.vault)
+    out: dict[str, Any] = {}
+    total = 0
+    for block in blockstore.load(vault):
+        if block.spec is None:
+            warnings.append(ExportWarning(
+                code="block_dropped", field=f"blocks/{block.name}",
+                message=f"the block {block.name} does not load ({block.error}) "
+                        "and is not carried on the card."))
+            continue
+        files = blockstore.read_files(vault, block.name)
+        size = sum(len(t.encode("utf-8")) for t in files.values())
+        if (any(len(t.encode("utf-8")) > MAX_SOUL_FILE_BYTES for t in files.values())
+                or total + size > MAX_SOUL_TOTAL_BYTES):
+            warnings.append(ExportWarning(
+                code="block_dropped", field=f"blocks/{block.name}",
+                message=f"the block {block.name} is over the card's size budget "
+                        "and is not carried."))
+            continue
+        total += size
+        out[block.name] = {
+            "files": files,
+            "writes": sorted(block.spec.writes),
+            "sha256": {rel: hashlib.sha256(t.encode("utf-8")).hexdigest()
+                       for rel, t in files.items()}}
+    return out
 
 
 def _runtime_version() -> str:

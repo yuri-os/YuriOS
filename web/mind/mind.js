@@ -1,6 +1,7 @@
 /* The mind debug page (SPEC §24.3).
  *
- * Fourteen sections over one read-only API. Six of them — Map, Timeline,
+ * Sixteen sections over one read-only API, of which Dreams and Blocks are the
+ * two that act. Six of them — Map, Timeline,
  * Space, Stories, Goals, Ledger — are views of one joined graph and share a
  * workspace (graph/workspace.js): one window, one range, one selection, one
  * inspector. The rest each read one log. Three rules hold throughout:
@@ -17,6 +18,7 @@
  */
 import { element, errorMessage, showToast } from "../shared/dom.js";
 import { budgetApi, debugApi, dreamApi } from "./api.js";
+import { blocksIdle, renderBlocks } from "./blocks.js";
 import { tickSections } from "./graph/inspector.js";
 import {
   GRAPH_SECTIONS, graphAttached, invalidateGraph, markStale, mountGraph, unmountGraph,
@@ -271,12 +273,20 @@ const SECTIONS = {
     [name, { title: meta.title, note: meta.note, render: renderGraph, graph: true }])),
   ticks: { title: "Tick traces", note: "One record per tick: what she sensed, how she appraised it, what she chose, and what it did.", render: renderTicks },
   dreams: { title: "Dreams", note: "The jobs that run at night, what each still owes, and a way to try one now.", render: renderDreams },
+  blocks: { title: "Blocks", note: "What changes her over time: each block's state, why each gate is shut, when it runs next, and a way to try one now.", render: () => renderBlocks(blockKit) },
   context: { title: "Context windows", note: "Every prompt she was given — conversation, self-talk, goal work, dreams. Pick a day, then a call.", render: renderContext },
   tools: { title: "Tool calls", note: "Every call her hands made, allowed or denied, with the photo it produced.", render: renderTools },
   vault: { title: "Vault", note: "The files that are her mind, and the commit history of how they changed.", render: renderVault },
   memory: { title: "Memory", note: "What she remembers, what she was told to forget, and what is in the recall index.", render: renderMemory },
   signals: { title: "Signals & edits", note: "Her inbox, the edits waiting on your ruling, and the history of changes to who she is. Her goals have their own section.", render: renderSignals },
   economics: { title: "What it costs", note: "Context pressure, the daily budget, and what the small model did with its answers.", render: renderEconomics },
+};
+
+/* What blocks.js draws with: this page's own pieces, handed over rather than
+ * exported, because importing mind.js would boot the page a second time. */
+const blockKit = {
+  chip, tile, panel, rows, fold, placeholder, relative, meter, toast, nodes,
+  rerender: () => render(),
 };
 
 // --- overview
@@ -959,7 +969,7 @@ async function renderContext(ctx) {
 
   const kinds = element("select", { attrs: { "aria-label": "Filter by call kind" } },
     element("option", { text: "every kind", attrs: { value: "" } }),
-    ...["chat_turn", "ambient", "greeting", "compose", "utility", "dream", "goal_work", "muse", "handed", "knowledge"]
+    ...["chat_turn", "ambient", "greeting", "compose", "utility", "dream", "block", "goal_work", "muse", "handed", "knowledge"]
       .map((k) => element("option", { text: k, attrs: { value: k } })));
   kinds.value = ctx.kind || "";
   kinds.addEventListener("change", () =>
@@ -1624,6 +1634,9 @@ function subscribe() {
       if (changed || (payload.intention && payload.intention !== "REST")) markStale();
     }
     if (payload?.type === "journal" || payload?.type === "message") markStale();
+    // A block moved, or a person changed one in another tab: redraw the
+    // roster, unless you are in the middle of something on it.
+    if (payload?.type === "block" && state.route?.section === "blocks" && blocksIdle()) render();
     if (payload?.type === "journal" && state.route?.section === "context"
         && !state.route?.page && !state.route?.id) render();
   });

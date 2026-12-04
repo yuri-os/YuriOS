@@ -9,7 +9,8 @@ import pytest
 
 from yurios.app import vaultgit
 from yurios.mind.selfedit import SelfEdit, SoulShapeError
-from yurios.mind.vaultio import ConstitutionReadOnly, MindVault
+from yurios.mind.util import write_json
+from yurios.mind.vaultio import ConstitutionReadOnly, MindVault, NotProposable
 from yurios.kernel.clock import VirtualClock
 
 from .conftest import SIM_START
@@ -76,6 +77,42 @@ def test_approve_applies_and_commits_reject_leaves_no_change(rig):
     res2 = selfedit.decide(e2.id, approve=False)
     assert res2.outcome == "rejected"
     assert vault.read("soul/SCENARIO.md") == ""    # never written
+    assert selfedit.pending() == []
+
+
+@pytest.mark.parametrize("surface", [
+    "soul/USER.md", "soul/MEMORY.md", "soul/BOOTSTRAP.md", "soul/soul.yaml",
+    "soul/lore/x.md", "memory/../soul/USER.md"])
+@pytest.mark.parametrize("apply", [False, True])
+def test_a_proposal_changes_only_the_soul_files_propose_edit_names(rig, surface, apply):
+    """§23.2: one list whoever proposes — her hands, a block, housekeeping.
+    A block's proposal once skipped `propose_edit`'s, and with *apply without
+    asking* rewrote USER.md (the partner model's file) or soul.yaml (which no
+    shape check covers, and whose break stops her loading). The last one is
+    a working-surface prefix that resolves into soul/: judged as where it lands."""
+    selfedit, vault = rig
+    with pytest.raises(NotProposable):
+        selfedit.propose(surface, "replaced: [\n", reason="tidying", apply=apply)
+    assert selfedit.pending() == []
+    assert not (vault.vault / "soul" / "USER.md").exists()
+    assert not (vault.vault / "soul" / "soul.yaml").exists()
+
+
+def test_the_tool_and_the_queue_name_the_same_soul_files():
+    from yurios.world.tools.server import PROPOSABLE
+    assert set(PROPOSABLE) == MindVault.PROPOSABLE_SOUL
+    assert not MindVault.PROPOSABLE_SOUL & {
+        "USER.md", "MEMORY.md", "BOOTSTRAP.md", "CONSTITUTION.md", "soul.yaml"}
+
+
+def test_an_entry_queued_before_the_rule_is_rejected_never_applied(rig):
+    selfedit, vault = rig
+    write_json(selfedit.pending_path, [{"id": "e-old", "surface": "soul/soul.yaml",
+                                        "content": "broken: [\n", "reason": "r",
+                                        "base": ""}])
+    assert selfedit.decide("e-old", True) is None        # stays queued, unwritten
+    assert not (vault.vault / "soul" / "soul.yaml").exists()
+    assert selfedit.decide("e-old", False).outcome == "rejected"
     assert selfedit.pending() == []
 
 

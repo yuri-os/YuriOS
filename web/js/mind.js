@@ -2,7 +2,9 @@
  * as a page, not a vibe.
  *
  * Second tab of the chat column. Reads /api/mind (activity state, budget,
- * goals, queued self-edits), /api/timers, and /api/mind/journal (her [she]
+ * goals, queued self-edits), /api/timers, /api/mind/blocks/panel (where you
+ * two are, and a block stage parked for your answer — §41.7) and
+ * /api/mind/journal (her [she]
  * lines out of the shared episodic journal), and refreshes live off the same
  * one bus chat.js already subscribes to: every event is re-dispatched as a
  * `world-ev` CustomEvent, and this panel reacts to the relevant state events. The
@@ -50,6 +52,11 @@ import { detailMessage } from '../shared/http.js';
   const editErrors = new Map();   // id -> why the server refused your version
   const wholeOpen = new Set();    // ids whose "whole file" fold is open
   const pendingById = new Map();  // id -> the entry as last fetched
+  // A parked block stage you answered: name -> in-flight status while the
+  // request runs, and name -> last error (kept beside the buttons so you can
+  // retry or read a 409 replacement reason).
+  const answeringBlocks = new Map();
+  const blockErrors = new Map();
   let lastHtml = '';
   // The shelf is the one list here that grows without bound — every page she
   // reads is filed on it — so it is fetched a page at a time, newest first.
@@ -440,7 +447,7 @@ import { detailMessage } from '../shared/http.js';
 
   async function render() {
     await runtimeReady;
-    let state, journal, timerState, read = null;
+    let state, journal, timerState, read = null, blockRows = [];
     try {
       // Timers live even when the mind is off and have their own runtime route.
       // Treat an older/degraded host without that route as an empty board rather
@@ -452,9 +459,17 @@ import { detailMessage } from '../shared/http.js';
       // every two seconds while she reads should not re-list the whole shelf
       // behind a view you are not looking at.
       const shelfRequest = activeView === 'plans' || !shelf ? loadShelf() : null;
-      const [a, b, c, d] = await Promise.all([
+      // Blocks (SPEC §41.7): only what the panel may show — a stage the block
+      // and you both let it, and every stage parked for your answer. A host
+      // without the route is a host without blocks, not a broken panel.
+      const blockRequest = Promise.resolve()
+        .then(() => fetch(apiPath('/api/mind/blocks/panel')))
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+      const [a, b, c, d, , blocks] = await Promise.all([
         fetch(apiPath('/api/mind')), fetch(apiPath('/api/mind/journal?days=3')),
-        fetch(apiPath('/api/mind/reading')), timerRequest, shelfRequest]);
+        fetch(apiPath('/api/mind/reading')), timerRequest, shelfRequest, blockRequest]);
+      blockRows = blocks?.rows || [];
       if (!a.ok) throw new Error(await a.text());
       state = await a.json();
       journal = b.ok ? await b.json() : { days: [] };
@@ -469,6 +484,11 @@ import { detailMessage } from '../shared/http.js';
     }
 
     const stateLabel = STATE_META[canonicalState(state.state)].label;
+    // "Where you two are: friend" — inside right now, under the state, because
+    // it is the same kind of fact: where she is, not something she is doing.
+    const whereHtml = blockRows.filter(r => r.value != null).map(row =>
+      `<p class="il-block"><b>${esc(row.label)}:</b> ${esc(row.value)}` +
+      (row.line ? `<span class="il-prov"> — ${esc(row.line)}</span>` : '') + '</p>').join('');
     // "by": a signal wakes her early, nothing wakes her late. Two different
     // counts on purpose — every line the chat tags "she spoke first" (a
     // greeting among them), and the Gate 2 reach-outs spent against the cap.
@@ -481,7 +501,7 @@ import { detailMessage } from '../shared/http.js';
       'reach-outs today' +
       (state.dream_backlog.length
         ? ` · ${state.dream_backlog.length} day(s) to dream on` : '') +
-      `</p><p class="il-budget">budget: ${state.budget.spent_tokens} / ` +
+      `</p>${whereHtml}<p class="il-budget">budget: ${state.budget.spent_tokens} / ` +
       `${state.budget.daily_tokens} tokens today</p>`);
 
     const timers = timerSection(timerState);
@@ -498,8 +518,14 @@ import { detailMessage } from '../shared/http.js';
     for (const id of [...editDrafts.keys()]) {
       if (!pendingById.has(id)) { editDrafts.delete(id); editErrors.delete(id); }
     }
-    if (edits.length) {
-      nowHtml += section('she asks — edits waiting on you', edits.map(editBlock).join(''));
+    const parked = blockRows.filter(r => r.pending);
+    const parkedNames = new Set(parked.map(r => r.name));
+    for (const name of [...blockErrors.keys()]) {
+      if (!parkedNames.has(name)) blockErrors.delete(name);
+    }
+    if (edits.length || parked.length) {
+      nowHtml += section('she asks — edits waiting on you',
+        parked.map(blockAsk).join('') + edits.map(editBlock).join(''));
     }
 
     const finished = finishedLately(state.goals || []);
@@ -552,7 +578,8 @@ import { detailMessage } from '../shared/http.js';
         'alone with her thoughts long enough</p>');
 
     const openGoals = goals.filter(g => g.state !== 'abandoned').length;
-    const needsAttention = timers.count + reading.live + reading.held + edits.length;
+    const needsAttention = timers.count + reading.live + reading.held + edits.length +
+      parked.length;
     const html = navigation({
       now: needsAttention,
       plans: openGoals + unread + untold,
@@ -628,6 +655,30 @@ import { detailMessage } from '../shared/http.js';
       const cls = line[0] === '+' ? 'il-add' : line[0] === '-' ? 'il-del' : 'il-ctx';
       return `<span class="${cls}">${esc(line.slice(1))}</span>`;
     }).join('') + '</div>';
+  }
+
+  // A stage a block parked for you (§41.3 approve): she thinks she is there,
+  // here is why, and the two answers. The evidence is the quotes the run moved
+  // on — your own words, shown back to you, never anyone else's.
+  function blockAsk(row) {
+    const p = row.pending || {};
+    const name = esc(row.name);
+    const answering = answeringBlocks.get(row.name);
+    const err = blockErrors.get(row.name);
+    const quotes = (p.evidence || []).slice(0, 3)
+      .map(q => `<li>“${esc(q)}”</li>`).join('');
+    return `<div class="il-edit il-block-ask"><p><b>${esc(row.title || row.label)}</b>: ` +
+      `she thinks she has reached <b>${esc(p.to)}</b>` +
+      (p.from ? ` (from ${esc(p.from)})` : '') + '. Here’s why.</p>' +
+      (quotes ? `<ul class="il-quotes">${quotes}</ul>` : '') +
+      (answering
+        ? `<p class="il-off">${esc(answering)}</p>`
+        : `<div class="il-actions"><button type="button" class="il-ok" ` +
+          `data-block-answer="yes" data-block="${name}" data-ref="${esc(p.id)}">approve</button>` +
+          `<button type="button" class="il-no" data-block-answer="no" ` +
+          `data-block="${name}" data-ref="${esc(p.id)}">not yet</button></div>` +
+          (err ? `<p class="il-off">${esc(err)}</p>` : '')) +
+      '</div>';
   }
 
   function editBlock(e) {
@@ -912,6 +963,35 @@ import { detailMessage } from '../shared/http.js';
     setTimeout(render, goal !== undefined ? 1500 : 300);
   });
 
+  // Your answer to a parked block stage (§41.3). The route applies it at once
+  // and says so on the bus; the `block` event re-renders every open room.
+  panel.addEventListener('click', async (ev) => {
+    const el = ev.target.closest?.('button[data-block-answer]');
+    const name = el?.dataset.block;
+    if (!name || el.disabled) return;
+    const approve = el.dataset.blockAnswer === 'yes';
+    blockErrors.delete(name);
+    answeringBlocks.set(name, approve ? 'saying yes…' : 'saying not yet…');
+    render();
+    try {
+      await runtimeReady;
+      // the question shown, by its id: a stage parked since is not this one
+      const res = await fetch(apiPath(`/api/mind/blocks/${encodeURIComponent(name)}/pending`), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve, ref: el.dataset.ref || '' }),
+      });
+      answeringBlocks.delete(name);
+      if (!res.ok) {
+        blockErrors.set(name, detailMessage(await res.json().catch(() => null),
+          res.status === 409 ? 'that question was already answered or replaced' : 'that didn’t take'));
+      }
+    } catch {
+      answeringBlocks.delete(name);
+      blockErrors.set(name, 'no answer from her');
+    }
+    render();
+  });
+
   // Cancelling a countdown (SPEC §7.5). The board's own write, so it is gone
   // the moment the route answers; the `timers` event that follows is what
   // takes the row away, in this room and every other one open.
@@ -1039,7 +1119,7 @@ import { detailMessage } from '../shared/http.js';
       for (const id of openDesks) loadDesk(id, deskPaths.get(id));
     }
     if (open && (t === 'journal' || t === 'mind' || t === 'research_status' ||
-                 t === 'timers' || t === 'shelf')) {
+                 t === 'timers' || t === 'shelf' || t === 'block')) {
       render().then(pace);
     } else if (!open && !filesPanel.hidden && t === 'workspace') {
       window.dispatchEvent(new Event('files-refresh'));

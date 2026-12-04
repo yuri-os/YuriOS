@@ -272,3 +272,18 @@ table.grid-table td.num { text-align: right; font-family: var(--font-mono); font
 .toast.error { border-color: var(--red); color: var(--red); }
 
 .notice { padding: 9px 13px; border: 1px solid var(--amber); border-radius: 9px; color: var(--amber); font-size: 12px; }
+
+/* --- blocks (§41.7) */
+.block-var { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; font-size: 12.5px; }
+.block-var .mono { min-width: 9ch; color: var(--dim); }
+.block-var .meter { width: 140px; }
+.block-gate { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.block-gate .mono { min-width: 9ch; color: var(--dim); }
+.gate-part { margin-right: 10px; font-family: var(--font-mono); font-size: 11px; }
+.gate-part.ok { color: var(--mint); }
+.gate-part.no { color: var(--soft); }
+.block-pending { display: grid; gap: 6px; margin-top: 6px; }
+.block-diff { display: grid; gap: 4px; margin: 8px 0; }
+.block-flags { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12.5px; }
+.error-text { color: var(--red); }
+.passage { max-height: 22em; overflow: auto; }

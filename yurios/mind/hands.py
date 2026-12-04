@@ -148,6 +148,16 @@ HANDS: dict[str, Hand] = {
         "first read it with read_note using a path like soul/PERSONA.md",
         '{"surface": "PERSONA.md", "find": "exact text from the file", '
         '"replace": "what it becomes", "reason": "..."}'),
+    "list_blocks": Hand(
+        "cheap", "see the standing jobs she runs on herself, and where each stands",
+        "{}"),
+    "read_block": Hand(
+        "cheap", "read one of her blocks before changing it", '{"name": "a-block"}'),
+    "propose_block": Hand(
+        "cheap", "start a standing job of her own — a block that looks at something "
+        "on a schedule and keeps notes; one that changes who she is waits for review",
+        '{"name": "a-block", "content": "---\\ntitle: ...\\ntrigger: {every: 7d}\\n'
+        'writes: [notes]\\n---\\nthe prompt", "reason": "..."}'),
     "research": Hand(
         "expensive", "read several pages on a topic and write up what she found",
         '{"topic": "...", "depth": 3}', needs="SEARCH_BACKEND"),

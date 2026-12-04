@@ -667,6 +667,16 @@ def render_user_md(front: dict, sections: dict[str, str]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def set_phase_line(user_md: str, line: str) -> str:
+    """USER.md with its "Current relationship phase" line replaced — the one
+    slot a phase-owning block writes (§41.4). Everything else is untouched."""
+    front, sections = parse_user_md(user_md)
+    sections[PHASE] = " ".join((line or "").split())
+    fm = dict(front or {})
+    fm.pop("phase", None)          # early/mid/late only; a block's stage is not one
+    return render_user_md(fm, sections)
+
+
 def phase_of(text: str) -> str:
     match = _PHASE_WORD.search(text or "")
     return match.group(1).lower() if match else ""
@@ -777,7 +787,8 @@ def _who_line(sections: dict[str, str]) -> str:
 
 # --- merging ops into USER.md ------------------------------------------------
 
-def apply_ops(user_md: str, ops: list[Op], names=()) -> str:
+def apply_ops(user_md: str, ops: list[Op], names=(), *,
+              phase_owned: bool = False) -> str:
     """Merge, don't blindly append (§2.1): same-slot add becomes update,
     a contradiction replaces, `remove` drops the slot. After the ops, reconcile
     so leftover paraphrases and a frozen early-phase cannot survive the turn."""
@@ -787,6 +798,9 @@ def apply_ops(user_md: str, ops: list[Op], names=()) -> str:
         text = scrub(op.text)
         if not text and op.op != "remove":
             continue
+        if heading == PHASE and phase_owned:
+            continue        # a block keeps that line (§41.4); the extractor's
+                            # early/mid/late would overwrite its stage
         if heading == WHO and _who_add_is_a_fact(op, sections.get(WHO, ""), text):
             heading = "Stable"
         if heading in PROSE_SECTIONS:
@@ -815,7 +829,8 @@ def apply_ops(user_md: str, ops: list[Op], names=()) -> str:
         else:  # add, no slot yet
             bullets.append(text)
         sections[heading] = "\n".join(f"- {b}" for b in _collapse(bullets, names))
-    return render_user_md(front, _reconcile(sections, names=names))
+    return render_user_md(front, _reconcile(sections, names=names,
+                                            phase_owned=phase_owned))
 
 
 def all_bullets(sections: dict[str, str]) -> list[str]:
@@ -838,7 +853,7 @@ def _home_for(heading: str, label: str | None) -> str | None:
 def _reconcile(sections: dict[str, str], *, days_together: int = 0,
                rewrite_who: bool = False,
                classified: dict[str, str] | None = None,
-               names=()) -> dict[str, str]:
+               names=(), phase_owned: bool = False) -> dict[str, str]:
     """Collapse leftover soup, move bullets to the section they belong in,
     and let the phase catch up with the evidence.
 
@@ -867,6 +882,10 @@ def _reconcile(sections: dict[str, str], *, days_together: int = 0,
         if who:
             sections["Who {{user}} seems to be"] = who
 
+    if phase_owned:
+        # An enabled block declares `writes: [phase]` (§41.4): the line is its
+        # stage, which `infer_phase`'s early/mid/late regex cannot even read.
+        return sections
     inferred = infer_phase(sections, days_together=days_together)
     current = phase_of(sections.get("Current relationship phase", "")) or "early"
     if PHASE_RANK[inferred] >= PHASE_RANK[current]:
@@ -875,7 +894,8 @@ def _reconcile(sections: dict[str, str], *, days_together: int = 0,
 
 
 def compact_user_md(user_md: str, *, days_together: int = 0,
-                    classified: dict[str, str] | None = None, names=()
+                    classified: dict[str, str] | None = None, names=(),
+                    phase_owned: bool = False
                     ) -> tuple[str, PersonaDelta | None]:
     """DREAM rewrite: one bullet per topic, phase from evidence, Who filled
     if it was still an empty slot. `classified` is `classify_bullets()`'s answer
@@ -883,7 +903,8 @@ def compact_user_md(user_md: str, *, days_together: int = 0,
     Returns (new markdown, persona delta or None)."""
     front, sections = parse_user_md(user_md)
     sections = _reconcile(sections, days_together=days_together,
-                          rewrite_who=True, classified=classified, names=names)
+                          rewrite_who=True, classified=classified, names=names,
+                          phase_owned=phase_owned)
     new_md = render_user_md(front, sections)
     delta = persona_delta_from(sections, classified=classified, names=names)
     return new_md, delta

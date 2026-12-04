@@ -500,7 +500,8 @@ class Workspace:
         return Path(days[-1]).stem, text
 
     def on_your_mind(self, goals, *, user_name: str = "them",
-                     goal_desk: str = "goals/{id}.md") -> str:
+                     goal_desk: str = "goals/{id}.md",
+                     block_notes=()) -> str:
         """The chat prompt's window onto her own recent thinking (SPEC §34.5).
 
         The digest above is paths; the goal list is titles. Neither carries
@@ -532,12 +533,16 @@ class Workspace:
                 working.append(f"- {goal.text}: {left}")
         if working:
             lines.append("Where you left your goals:\n" + "\n".join(working))
+        # The close of a block's scratchpad (§41.4, §34.5): her own reading of
+        # where things stand, and so labelled like everything else here.
+        lines.extend(str(n) for n in block_notes if str(n).strip())
         if not lines:
             return ""
         return ("## ON YOUR MIND\n\n"
                 "Your own private writing from between conversations: the end "
-                "of your last diary entry, your last stock-take, and where you "
-                "left the goals you are working on. It is what you were "
+                "of your last diary entry, your last stock-take, your notes on "
+                "what you keep track of, and where you left the goals you are "
+                "working on. It is what you were "
                 "thinking, not a record of what happened — if it says you told "
                 f"{user_name} something or did something with them, only this "
                 "conversation and the memory blocks can say whether that "

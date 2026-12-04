@@ -21,11 +21,14 @@ repo imports them from this module; there is one implementation, next door.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+from yurios import blocks as _blocks
 
 from yurios.characters.soulfiles import (  # noqa: F401 (re-exported)
     FRONTMATTER_RE,
@@ -34,6 +37,8 @@ from yurios.characters.soulfiles import (  # noqa: F401 (re-exported)
     parse_md,
     split_sections,
 )
+
+log = logging.getLogger("app.soul")
 
 
 def apply_macros(text: str, char_name: str, user_name: str) -> str:
@@ -68,6 +73,11 @@ class Soul:
     drives: list[str] = field(default_factory=list)  # durable motives, not tasks
     lorebook: list[LoreEntry] = field(default_factory=list)
     bootstrap: str | None = None  # BOOTSTRAP.md#Cold open, if the file is present (§5.4)
+    #: Block 5a (§41.4): (label, text) per block with an inject, already
+    #: capped — "where you two are", rendered from state with no model.
+    standing: list[tuple[str, str]] = field(default_factory=list)
+    #: The overlays this soul was resolved through, `["slow-burn:friend"]`.
+    overlays: list[str] = field(default_factory=list)
 
     def lorebook_hits(self, message: str) -> list[LoreEntry]:
         """Entries whose keys appear in the user message (case-insensitive
@@ -122,14 +132,45 @@ class SoulLoader:
     """Loads the SOUL from `vault/soul/` — called on every turn (§5), so the
     persona is always whatever the files say *right now*."""
 
-    def __init__(self, soul_dir: Path, user_name: str = "you"):
+    def __init__(self, soul_dir: Path, user_name: str = "you", *,
+                 blocks: bool = True,
+                 inject_chars: int = _blocks.DEFAULT_INJECT_CHARS):
         self.soul_dir = Path(soul_dir)
         self.user_name = user_name
+        #: Whether blocks reach this soul (§41.4, `BLOCKS_ENABLED`). The vault
+        #: is the soul folder's parent; a soul folder outside a vault (a card
+        #: being previewed) has no `blocks/` beside it and reads as the base.
+        self.blocks = blocks
+        self.inject_chars = inject_chars
 
-    def load(self) -> Soul:
+    def _block_reader(self, override: dict | None = None
+                      ) -> tuple[_Reader, list[tuple[str, str]], list[str]]:
+        """The reader overlays apply through, the inject blocks, and which
+        overlays are in force. Never raises: a broken block costs its overlay,
+        never the turn (§41.4) — the base persona is always a valid answer."""
+        vault = self.soul_dir.parent
+        if not self.blocks or not (vault / _blocks.BLOCKS_DIR).is_dir():
+            return _Reader(self.soul_dir), [], []
+        try:
+            overlays, targets = _blocks.overlay_set(vault, override)
+            standing = _blocks.injects(vault, cap=self.inject_chars,
+                                       override=override)
+        except Exception:  # noqa: BLE001 — a block is never the reason she can't answer
+            log.warning("blocks unreadable; using the base persona", exc_info=True)
+            return _Reader(self.soul_dir), [], []
+        active = [f"{a.block}:{a.value}" for a in overlays.active]
+        if not overlays:
+            return _Reader(self.soul_dir), standing, active
+        return (_blocks.OverlayReader(self.soul_dir, overlays, targets=targets),
+                standing, active)
+
+    def load(self, *, block_values: dict | None = None) -> Soul:
+        """The soul as the files say right now. `block_values` resolves it as
+        if blocks held other values — `{"slow-burn": {"stage": "friend"}}` —
+        for a preview; nothing is written (§41.7)."""
         manifest_path = self.soul_dir / "soul.yaml"
         manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-        reader = _Reader(self.soul_dir)
+        reader, standing, active = self._block_reader(block_values)
         fields = manifest["fields"]
 
         name = str(manifest["name"])
@@ -168,4 +209,6 @@ class SoulLoader:
             drives=drives,
             lorebook=lorebook,
             bootstrap=bootstrap,
+            standing=[(label, mac(text)) for label, text in standing],
+            overlays=active,
         )

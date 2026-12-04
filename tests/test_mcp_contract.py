@@ -763,6 +763,9 @@ UNSHOWN_TO_THE_MIND = {
     "read_note": {"end_line"},                    # `next_start_line` pages without it
     "edit_note": {"start_line", "end_line"},      # a repeat is refused with what to add
     "propose_edit": {"content"},                  # find/replace is the reliable path
+    # a new block is written whole; patching and stage files are for one she
+    # has already read with read_block, whose description names them
+    "propose_block": {"find", "replace", "overlays"},
 }
 
 
@@ -770,9 +773,12 @@ async def test_the_minds_example_of_every_hand_matches_the_tool(tmp_path):
     from yurios.mind.hands import HANDS
     from yurios.mind.workspace import SkillStore, Workspace
 
+    from yurios.world.tools.spawn_env import ToolServerEnv
+
     srv = server(search=FakeSearch(), fetcher=FakeFetcher(), max_pages=5,
                  workspace=Workspace(tmp_path / "workspace"),
-                 skills=SkillStore(tmp_path / "skills"), selfedit=True, goals=True)
+                 skills=SkillStore(tmp_path / "skills"), selfedit=True, goals=True,
+                 blocks=True, settings=ToolServerEnv(vault_dir=str(tmp_path)))
     async with create_connected_server_and_client_session(srv._mcp_server) as s:
         schemas = {t.name: set((t.inputSchema.get("properties") or {}))
                    for t in (await s.list_tools()).tools}

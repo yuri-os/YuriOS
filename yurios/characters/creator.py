@@ -42,6 +42,7 @@ from .models import (
     DisplayMetadata,
     LifecycleFlags,
     LoopSwitches,
+    _validate_id,
     new_character_id,
 )
 from .registry import CharacterRegistry
@@ -254,3 +255,97 @@ def create_character(registry: CharacterRegistry, draft: Draft, *,
 def create_from_dict(registry: CharacterRegistry, value: Mapping[str, Any],
                      **kwargs: Any) -> CharacterRecord:
     return create_character(registry, Draft.from_dict(value), **kwargs)
+
+
+def create_from_preset(registry: CharacterRegistry, preset: str, *,
+                       character_id: str | None = None,
+                       initialize_git: bool = True,
+                       loops: LoopSwitches | None = None) -> CharacterRecord:
+    """A character from a block preset that ships its own soul (SPEC §41.8):
+    `yurios/blocks/library/<preset>/card/` as her soul, verbatim, and the
+    preset itself installed by the house and switched on — you picked it, so
+    there is nothing to review. Her runtime-only files are written fresh, as
+    on every other path: she starts knowing nothing about you."""
+    import time
+
+    import yaml
+
+    from yurios import blocks as blockstore
+
+    from .importer import _create_vault
+    from .privacy import PRIVATE_SOUL_FILES
+    from .soulfiles import SoulReader
+
+    card_dir = blockstore.LIBRARY / preset / "card"
+    try:
+        block_files = blockstore.library_files(preset)
+    except (KeyError, ValueError):
+        block_files = {}
+    if not card_dir.is_dir() or not block_files:
+        raise CharacterImportError(f"no preset with its own soul called {preset}")
+    soul_files = {p.name: p.read_text(encoding="utf-8") for p in sorted(card_dir.iterdir())
+                  if p.is_file() and p.name not in PRIVATE_SOUL_FILES}
+    manifest = yaml.safe_load(soul_files["soul.yaml"]) or {}
+    reader = SoulReader(card_dir)
+    refs = manifest.get("fields") or {}
+    fields: dict[str, Any] = {"name": str(manifest.get("name") or preset)}
+    for key in ("description", "personality", "scenario", "first_mes"):
+        if key in refs:
+            fields[key] = reader.resolve_field(refs[key])
+    fields["creator"] = str(manifest.get("creator") or "")
+    fields["tags"] = list(manifest.get("tags") or [])
+    name = fields["name"]
+
+    characters_dir = registry.data_root / "characters"
+    if character_id is None:
+        unavailable = {record.id for record in registry}
+        if characters_dir.is_dir():
+            unavailable.update(path.name for path in characters_dir.iterdir())
+        character_id = new_character_id(f"{name} {preset}", unavailable)
+    else:
+        try:
+            _validate_id(character_id)
+        except ValueError as exc:
+            raise CharacterImportError(str(exc)) from None
+    if registry.get(character_id) is not None:
+        raise CharacterImportError(f"character already exists: {character_id}")
+    final_root = characters_dir / character_id
+    if final_root.exists():
+        raise CharacterImportError(f"character root already exists: {final_root}")
+    card = {"spec": "chara_card_v3", "spec_version": "3.0",
+            "data": {**fields, "extensions": {"yurios": {"schema_version": 1}}}}
+    summary = str(manifest.get("summary") or fields.get("description", ""))[:400]
+    record = CharacterRecord(
+        id=character_id,
+        display=DisplayMetadata(name=name, creator=fields["creator"],
+                                description=summary,
+                                tags=fields["tags"]),
+        paths=CharacterPaths.under(final_root),
+        lifecycle=LifecycleFlags(enabled=True, autostart=True, review_required=False),
+        loops=loops or LoopSwitches(),
+    )
+    characters_dir.mkdir(parents=True, exist_ok=True)
+    temporary = Path(tempfile.mkdtemp(prefix=f".{character_id}.", dir=characters_dir))
+    staged = CharacterPaths.under(temporary)
+    moved = False
+    try:
+        staged.card_json.write_text(
+            json.dumps(card, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8")
+        install_default_portrait(staged, name)
+        _create_vault(staged.vault, fields, name, soul_files)
+        vault = staged.vault
+        spec = blockstore.install(vault, preset, block_files, author="house",
+                                  now=time.time())
+        blockstore.sync_phase(vault, spec, now=time.time())
+        for directory in (staged.corpus, staged.traces, staged.tool_logs, staged.selfies):
+            directory.mkdir(parents=True, exist_ok=True)
+        if initialize_git:
+            _initialize_git(vault, message=f"vault: create character from {preset}")
+        os.replace(temporary, final_root)
+        moved = True
+        registry.add(record)
+        return record
+    except Exception:
+        shutil.rmtree(final_root if moved else temporary, ignore_errors=True)
+        raise

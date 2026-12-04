@@ -3,6 +3,7 @@ export const CHARACTER_TABS = Object.freeze([
   { id: "jobs", title: "Night jobs" },
   { id: "scenes", title: "Selfie scenes" },
   { id: "skills", title: "Skills" },
+  { id: "blocks", title: "Blocks" },
 ]);
 
 export function characterSettingsHash(characterId, tab = "settings") {

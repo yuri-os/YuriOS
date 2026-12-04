@@ -486,3 +486,6 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .yuricore-choice .button { align-self: flex-start; margin-top: 4px; }
 .button-primary { border-color: var(--acid-dark); color: var(--acid); }
 .sec-yuricore .sec-status { padding: 0; }
+
+/* blocks (§11.4.5): the owner-only switches under a block's head */
+.block-owner { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; }

@@ -84,6 +84,11 @@ def tool_rates(cfg: Config) -> dict[str, int]:
         # Soul reads belong to the self-edit door even with the desk off (§23.3).
         rates["read_note"] = cfg.tool_rate_desk
         rates["propose_edit"] = cfg.tool_rate_selfedit
+        # …and her blocks (§41.6), which share the door's reason for living
+        # only where the mind runs: a proposal that waits is read there.
+        if getattr(cfg, "blocks_enabled", True):
+            for tool in ("list_blocks", "read_block", "propose_block"):
+                rates[tool] = cfg.tool_rate_blocks
     return rates
 
 

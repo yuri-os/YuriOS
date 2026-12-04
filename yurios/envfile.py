@@ -782,6 +782,10 @@ PAGES: list[dict] = [
              ("WORKSPACE_DIGEST_FILES", "Desk files named in the prompt"),
              ("SKILLS_ENABLED", "Skills"),
          ]},
+         {"title": "Blocks", "fields": [
+             ("BLOCKS_ENABLED", "Blocks"),
+             ("BLOCKS_INJECT_CHARS", "Block line ceiling (chars)"),
+         ]},
          {"title": "Prompt budgets", "advanced": True, "fields": [
              ("SYSTEM_BUDGET_TOKENS", "System block ceiling"),
              ("SUMMARY_BUDGET_TOKENS", "Summary budget"),
@@ -814,6 +818,7 @@ PAGES: list[dict] = [
          ]},
          {"title": "Budget", "fields": [
              ("MIND_DAILY_TOKENS", "Daily token budget"),
+             ("MIND_BLOCK_RUNS_PER_DAY", "Block runs a day"),
              ("MIND_DREAM_TICK_TOKENS", "Night tick budget"),
              ("MIND_DREAM_RESEARCH_TOKENS", "Night research budget"),
          ]},
@@ -870,6 +875,7 @@ PAGES: list[dict] = [
              ("TOOL_RATE_TIMER", "Timer"),
              ("TOOL_RATE_GOAL", "Goal creation"),
              ("TOOL_RATE_SELFEDIT", "Self-edit proposals"),
+             ("TOOL_RATE_BLOCKS", "Blocks"),
              ("TOOL_RATE_EXTERNAL", "Third-party tools"),
          ]},
          {"title": "Rate limits on her own — calls per minute", "advanced": True,

@@ -94,8 +94,14 @@ MAX_ENTRIES = 2000
 SLACK = 500
 
 #: The roles a line of conversation has. The column holds other rows too (a
-#: tool notice, §7.3); a prompt built from it takes only these (`said`).
+#: tool notice, §7.3; an ask waiting on you, §41.7); a prompt built from it
+#: takes only these (`said`).
 SPOKEN_ROLES = ("user", "assistant")
+
+#: The rows on the page that are records, not lines: a chip for a hand she
+#: used (§7.3) and a question waiting on you (§41.7). Nobody said them, so a
+#: reply of hers with one drawn beneath it is still the last word (§39.1).
+RECORD_ROLES = ("tool", "ask")
 
 #: Fields that belong to the model's side of a line and never to the page's.
 _WINDOW_ONLY = ("raw", "turn_id")
@@ -390,6 +396,12 @@ class ConversationLog:
         if message_id:
             self._append({"pick_for": message_id, "swipe": int(index)})
 
+    def settle(self, message_id: str, answer: dict) -> None:
+        """What you answered to an ask in the column (§41.7, §23.2), folded into
+        its row — so a reload draws the answer, not the buttons again."""
+        if message_id:
+            self._append({"settle_for": message_id, "answer": dict(answer)})
+
     def _append(self, record: dict) -> None:
         path = self.path
         if path is None:
@@ -607,12 +619,16 @@ def fold(path: Path) -> tuple[list[dict], int | None]:
                 records += 1
                 target = (rec.get("raw_for") or rec.get("drawn_for")
                           or rec.get("unwind") or rec.get("swipe_for")
-                          or rec.get("pick_for") or rec.get("discard"))
+                          or rec.get("pick_for") or rec.get("discard")
+                          or rec.get("settle_for"))
                 if target:
                     row = index.get(target)
                     if row is None:
                         continue
-                    if rec.get("discard"):
+                    if rec.get("settle_for"):
+                        if isinstance(rec.get("answer"), dict):
+                            row["answer"] = rec["answer"]
+                    elif rec.get("discard"):
                         row["discarded"] = True
                     elif rec.get("unwind"):
                         row["unwound"] = True
@@ -714,11 +730,12 @@ def last_exchange(rows: list[dict]) -> tuple[dict, dict] | None:
     her = admitted[-1]
     # …and the newest line on the page, too, not only in the window: a greeting,
     # a reach-out, a photo or a line of yours that never got its answer, drawn
-    # beneath her reply, is said after it (a chip for a hand she used is not a
-    # line). A row with neither flag is one the ring holds and the log missed —
-    # on the page all the same.
+    # beneath her reply, is said after it (a chip for a hand she used, or a
+    # question waiting on you, is not a line). A row with neither flag is one
+    # the ring holds and the log missed — on the page all the same.
     at = next(i for i in range(len(rows) - 1, -1, -1) if rows[i] is her)
-    if any(r.get("role") != "tool" and (r.get("d") or ("w" not in r and "d" not in r))
+    if any(r.get("role") not in RECORD_ROLES
+           and (r.get("d") or ("w" not in r and "d" not in r))
            for r in rows[at + 1:]):
         return None
     you = next((r for r in reversed(admitted[:-1])

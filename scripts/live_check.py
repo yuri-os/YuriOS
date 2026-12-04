@@ -54,7 +54,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from yurios.app.conversation import ConversationLog          # noqa: E402
+from yurios.app.conversation import RECORD_ROLES, ConversationLog  # noqa: E402
 from yurios.characters.creator import create_character, template_draft  # noqa: E402
 from yurios.characters.registry import CharacterRegistry      # noqa: E402
 from yurios.kernel.clock import Clock                         # noqa: E402
@@ -122,10 +122,12 @@ OVERRIDES: dict = {
     # (§26.1), and without it a stranded picture is a list she cannot act on;
     # `propose_edit` because the self-edit door is only proven by walking
     # through it (§23.2) — the mind's guard is built from this list at start,
-    # so a scenario cannot add a hand afterwards
+    # so a scenario cannot add a hand afterwards; the three block hands for the
+    # same reason (§41.6): her proposal crosses the spawned server's wire
     "mind_tools_enabled": True,
     "mind_tool_allowlist": ("take_selfie,write_note,append_note,read_note,"
-                            "list_notes,create_goal,show_held_picture,propose_edit"),
+                            "list_notes,create_goal,show_held_picture,propose_edit,"
+                            "list_blocks,read_block,propose_block"),
     "mind_enabled": True, "utility_enabled": True,
     # DREAM would run a night in the middle of a scenario; nights have their own
     # tests and this rig is about the waking day
@@ -189,6 +191,7 @@ class Rig:
         # the rig waits where the host doesn't: a selfie dispatched before the
         # server is up is a scenario that fails for the wrong reason.
         await self.tools_ready()
+        await self.model_ready()
 
     def _take_after(self, house: Config, cfg: Config) -> Config:
         """Her models, and a copy of her vault (`--like <id>`).
@@ -211,6 +214,28 @@ class Rig:
             ("chat_model", source.models.chat),
             ("utility_model", source.models.utility)) if value}
         return cfg.model_copy(update=models)
+
+    async def model_ready(self, timeout: float = 600.0) -> None:
+        """Wait for an in-process (`gguf/`) model to finish loading.
+
+        A room shows "her model isn't ready yet" and the person waits; a turn
+        the rig sends in that window raises `ModelNotReady`, and a scenario
+        failing on that is failing for the wrong reason. A served model
+        (LM Studio, a hosted route) has no fetch, and this returns at once."""
+        from yurios.app.providers import gguf
+        models = {m for m in (self.rt.cfg.chat_model, self.rt.cfg.utility_model)
+                  if str(m or "").startswith("gguf/")}
+        end = time.time() + timeout
+        for model in models:
+            while time.time() < end:
+                fetch = gguf.fetch_for(model, self.rt.cfg)
+                if fetch is None or not fetch.active:
+                    break
+                await asyncio.sleep(1.0)
+            fetch = gguf.fetch_for(model, self.rt.cfg)
+            want(fetch is None or fetch.state == gguf.READY or not fetch.active,
+                 f"{model} did not load in {timeout:.0f}s: "
+                 f"{fetch.line() if fetch else 'no fetch'}")
 
     async def tools_ready(self, timeout: float = 30.0) -> str:
         end = time.time() + timeout
@@ -242,6 +267,27 @@ class Rig:
         promise and the morning it goes stale.
         """
         self.clock.offset += seconds
+
+    async def conversation_over(self, hours: float = 6.0) -> None:
+        """End whatever conversation an earlier scenario left open.
+
+        SENSE stamps your line when it reads it, not when you said it (§17.2),
+        and in a rig the dial jumps between a turn and the tick that reads it —
+        so the stamp lands after every `later` a scenario takes, and she stays
+        ENGAGED into the next scenario. With a local utility model,
+        `MIND_TOOLS_DURING_CHAT=auto` stands her hands down there (§26.3):
+        right for her, and not what a scenario about her hands is asking. So
+        she hears whatever is still waiting, and then nobody speaks for `hours`.
+        """
+        from yurios.mind.policy import DORMANT
+        waiting, _ = self.mind.bus.next(self.mind.offset)
+        if waiting:
+            await self.tick()
+        self.later(hours * 3600)
+        then = self.clock.now() - hours * 3600
+        self.mind.activity.state = DORMANT
+        self.mind.activity.last_user_msg = then
+        self.mind._last_turn_end = then
 
     async def ticks(self, n: int) -> list[dict]:
         return [await self.tick() for _ in range(n)]
@@ -340,6 +386,9 @@ async def scenario_picture(rig: Rig) -> str:
          f"she has no hands this run ({rig.rt.tools_status}) — the camera is "
          "reached through the tool server, so there is nothing to check")
 
+    # The chat is one column for the whole run: an earlier scenario's reach-out
+    # may already have carried a picture, so only this one's count
+    had = len(rig.pictures())
     goal = rig.goal("send them the picture I promised", kind="task",
                     due=_in(rig, 60))
     rig.scripted_utility(
@@ -365,13 +414,13 @@ async def scenario_picture(rig: Rig) -> str:
          "product never landed — `land_dispatched` is where to look.")
     want(rig.selfie_on_disk(shot).is_file(),
          f"the goal is holding {shot!r} and there is no such file on disk")
-    want(not rig.pictures(),
+    want(not rig.pictures()[had:],
          "the lab posted the picture itself — the landing rule (§18.2a) says "
          "mind-started work posts nothing and lets Gate 2 decide")
 
     # …and now the half that had no code at all: getting it out.
-    await rig.tick_until(lambda t: bool(rig.pictures()), limit=10)
-    shown = rig.pictures()
+    await rig.tick_until(lambda t: bool(rig.pictures()[had:]), limit=10)
+    shown = rig.pictures()[had:]
     want(bool(shown),
          "she made the picture, held it, and never sent it — which is the "
          f"whole bug. Goal is {rig.rt.mind.goals.get(goal.id).state!r}; "
@@ -459,11 +508,15 @@ async def scenario_waiting(rig: Rig) -> str:
         rig.mind.interrupts = {"date": day_of(rig.clock.now()), "count": 0}
         goal = rig.goal("share one small thing you look forward to today",
                         kind="reach_out", priority=0.7)
-        before = len(rig.chat())
+        # a `tool` row is her hands working, an `ask` one a question waiting on
+        # you: on the page, never said (§7.3, §41.7)
+        said = lambda: [e for e in rig.chat()  # noqa: E731
+                        if e.get("role") not in RECORD_ROLES]
+        before, heard = len(rig.chat()), len(said())
         traces = await rig.tick_until(lambda t: bool(t.get("interrupt")))
         want(traces[-1]["interrupt"].get("outcome") == "SILENT",
              "a fresh undated goal should wait at the default threshold")
-        want(len(rig.chat()) == before, "a blocked attempt posted a message")
+        want(len(said()) == heard, "a blocked attempt posted a message")
         rig.later(48 * 3600)  # same daytime hour, enough age even after recent contact
         await rig.tick_until(lambda t: rig.mind.goals.get(goal.id).state == "done")
         entries = [e for e in rig.chat()[before:]
@@ -1005,6 +1058,7 @@ async def scenario_goal_hands(rig: Rig) -> str:
     cap, so the dropped call is proven against her real tool server and not
     left to whether the model happened to stop on its own.
     """
+    await rig.conversation_over()          # not mid-conversation (§26.3)
     from yurios.mind.handwork import goal_cap
     cap = goal_cap(rig.mind)
     want(0 < cap < rig.mind.cfg.tool_max_calls_per_turn,
@@ -1104,6 +1158,7 @@ async def scenario_stranded(rig: Rig) -> str:
          renders said whose they were — is on her list in the chat prompt, and
          asked about in a real turn she sends it with `show_held_picture`.
     """
+    await rig.conversation_over()          # not mid-conversation (§26.3)
     from yurios.kernel import correlate
     from yurios.mind import handwork
 
@@ -1271,6 +1326,7 @@ async def scenario_goal_followup(rig: Rig) -> str:
     say a goal is finished, and no goal that used a hand closes. The opening
     call is answered with a `read_note`; everything after it is the model.
     """
+    await rig.conversation_over()          # not mid-conversation (§26.3)
     for other in rig.open_goals():
         rig.mind.goals.set_state(other.id, "abandoned")
     notes = rig.rt.cfg.vault_dir / "workspace" / "notes"
@@ -1320,6 +1376,7 @@ async def scenario_night(rig: Rig) -> str:
     call is answered with a `read_note`, so the answer it files is written on a
     follow-up, by the model, from the short prompt.
     """
+    await rig.conversation_over()          # not mid-conversation (§26.3)
     from yurios.mind.dreamjobs.builtins import DIARY_TAKEAWAY, STRATEGY_OUTPUT
     mind = rig.mind
     day = datetime.date.fromtimestamp(rig.clock.now()).isoformat()
@@ -1519,6 +1576,7 @@ async def scenario_selfedit(rig: Rig) -> str:
     `propose_edit`, the host queues it, and your rulings arrive as the signal
     the route posts. The step's words are scripted; the hands are hers.
     """
+    await rig.conversation_over()          # not mid-conversation (§26.3)
     from yurios.mind.workspace import RESERVED
     soul = rig.rt.cfg.vault_dir / "soul" / "PERSONA.md"
     persona = soul.read_text(encoding="utf-8")
@@ -1581,6 +1639,20 @@ async def scenario_selfedit(rig: Rig) -> str:
          f"three patches with their base were not queued: {pending!r} / {verdicts!r}")
     first, second, third = pending
 
+    def asked() -> dict[str, dict]:
+        """The chat's questions about her edits, by edit id, as a reload reads
+        them (§41.7): the tick's end posts them through the real runtime."""
+        return {e["ask"]["ref"]: e for e in rig.chat()
+                if e.get("role") == "ask" and (e.get("ask") or {}).get("kind") == "edit"}
+
+    def answer(entry: dict) -> str | None:
+        return (asked().get(entry["id"], {}).get("answer") or {}).get("outcome")
+
+    shown = asked()
+    want(all(p["id"] in shown and "answer" not in shown[p["id"]] for p in pending),
+         f"the queued edits were not asked in the chat (§41.7): {list(shown)!r}")
+    want(len(shown) == 3, f"an edit was asked about twice: {list(shown)!r}")
+
     async def ruled() -> None:
         """One tick to land a ruling. SENSE applies it whatever DECIDE then
         picks; what it picks (a muse over the goals just abandoned, live) is
@@ -1598,6 +1670,8 @@ async def scenario_selfedit(rig: Rig) -> str:
     text = soul.read_text(encoding="utf-8")
     want("Lately, " in text and "most days." in text,
          f"approving two patches in a row did not land both:\n{text}")
+    want(answer(first) == answer(second) == "yes" and answer(third) is None,
+         f"the chat does not say the rulings: {[answer(e) for e in pending]!r}")
     stale = rig.mind.selfedit.stale(third["id"])
     want("no longer in it" in stale, f"the colliding patch is not stale: {stale!r}")
 
@@ -1607,12 +1681,15 @@ async def scenario_selfedit(rig: Rig) -> str:
     want(soul.read_text(encoding="utf-8") == text, "a stale approval changed the file")
     want(third["id"] in [p["id"] for p in rig.mind.selfedit.pending()],
          "a stale approval did not leave it queued")
+    want(answer(third) is None, "the chat settled an edit that is still waiting")
     rig.rt.signals.post("selfedit_decision", {"id": third["id"], "approve": False},
                         source="user")
     await ruled()
     want(third["id"] not in [p["id"] for p in rig.mind.selfedit.pending()],
          "rejecting the stale one did not clear it")
-    return "2 patches approved in a row both landed; the colliding third stayed queued, then rejected"
+    want(answer(third) == "no", f"the chat does not say the rejection: {answer(third)!r}")
+    return ("2 patches approved in a row both landed; the colliding third stayed queued, then "
+            "rejected — each asked in the chat and answered there")
 
 
 async def scenario_yield(rig: Rig) -> str:
@@ -1649,6 +1726,9 @@ async def scenario_yield(rig: Rig) -> str:
     def free_time() -> None:
         for goal in rig.open_goals():
             mind.goals.set_state(goal.id, "abandoned")
+        # an earlier scenario's reply can leave a promise queued for review,
+        # and that is work — free time is offered only when there is none
+        mind.promise_reviews.clear()
         mind.activity.state = IDLE
         mind.activity.last_user_msg = rig.clock.now() - 6 * 3600
         mind._last_turn_end = rig.clock.now() - 6 * 3600
@@ -1659,10 +1739,9 @@ async def scenario_yield(rig: Rig) -> str:
         free_time()
         tick = asyncio.create_task(rig.tick())
         end = time.monotonic() + 60
-        while not gate._semaphore.locked() and not tick.done() \
-                and time.monotonic() < end:
+        while not gate.active and not tick.done() and time.monotonic() < end:
             await asyncio.sleep(0.05)
-        want(gate._semaphore.locked() and not tick.done(),
+        want(gate.active > 0 and not tick.done(),
              f"[{mode}] free time never reached the model")
         await asyncio.sleep(1.5)                 # well into generating
         first_word.clear()
@@ -1740,6 +1819,165 @@ async def scenario_yield(rig: Rig) -> str:
             f"goal held while ENGAGED, worked after: {back['acted']['result'][:80]!r}")
 
 
+SLOW_BURN_FRIEND = "she teases, she laughs"      # overlays/friend.md#Manner
+ECHOES = "There were others from the ferry generation"   # friend's lore entry
+
+HER_DESK_BLOCK = """---
+title: Their running
+trigger: {every: 7d}
+writes: [notes]
+---
+Read what they said about their running this week and keep one note on how it goes.
+"""
+
+HER_STAGED_BLOCK = """---
+title: How we talk
+trigger: {turns: 20}
+writes: [state, overlays]
+state:
+  mood: {type: choice, values: [plain, warm], start: plain}
+overlays: {by: mood}
+---
+Decide whether {{char}} has become warm with {{user}}, from what they said.
+"""
+
+
+async def scenario_blocks(rig: Rig) -> str:
+    """A slow-burn arc through her real runtime: prompt, run, hands (SPEC §41).
+
+    Every block test in the battery is built with `make_mind`, so three things
+    it cannot see are proven here instead: the overlay and the 5a line reaching
+    the prompt her chat model is actually sent (and an overlay's lore firing
+    only at its stage); a run judged by her real utility model through a real
+    tick, held to the gates whatever it wanted; and `propose_block` crossing a
+    spawned tool server whose wire (`spawn_env.blocks`) had to carry it.
+    """
+    from yurios import blocks
+    from yurios.world import blockfiles
+    vault = Path(rig.rt.cfg.vault_dir)
+    user_md = vault / "soul" / "USER.md"
+    blockfiles.save(vault, "slow-burn", blocks.library_files("slow-burn"),
+                    now=rig.clock.now(), author="house", mind=rig.mind)
+    want("stranger — she does not know them yet" in user_md.read_text(encoding="utf-8"),
+         "installing slow-burn did not write her phase line")
+
+    def system(prompts: list[list[dict]]) -> str:
+        return prompts[0][0]["content"] if prompts and prompts[0] else ""
+
+    # --- stranger: the 5a line, and nothing of a later stage
+    _, _, prompts = await _turn(rig, "hi. are there others like you — echoes?")
+    sys_ = system(prompts)
+    want("WHERE YOU TWO ARE" in sys_ and "at: stranger" in sys_,
+         f"block 5a did not reach the prompt at stranger:\n{sys_[-1500:]}")
+    want(SLOW_BURN_FRIEND not in sys_, "friend's manner reached her at stranger")
+    want(ECHOES not in sys_, "friend's lore fired at stranger")
+
+    # --- friend, by a person's edit: overlay, lore and phase line follow
+    res = rig.mind.blocks.set_state("slow-burn", {"stage": "friend", "trust": 45})
+    for line in res["journal"]:
+        await rig.mind.journal.write(line)
+    want("friend — she trusts them with small truths" in user_md.read_text(encoding="utf-8"),
+         "setting the stage did not rewrite her phase line")
+    said, _, prompts = await _turn(rig, "tell me about the echoes — others like you?")
+    sys_ = system(prompts)
+    want("at: friend" in sys_, "the 5a line did not follow the stage")
+    want(SLOW_BURN_FRIEND in sys_, f"friend's manner did not reach the prompt:\n{sys_[:2000]}")
+    want(ECHOES in sys_, "friend's lore did not fire on its key at friend")
+    want(bool(said.strip()), "she said nothing at friend")
+
+    # --- a run, judged by her real utility model, through a real tick
+    before = blocks.read_state(vault, blocks.get(vault, "slow-burn").spec)["values"]
+    rig.later(13 * 3600)
+    await _turn(rig, "it's been a long day. I kept my promise and called my sister.")
+    # …and then nobody says anything for three hours: her own thinking yields
+    # to a conversation (§17.4), so the run is offered once it is over
+    await rig.conversation_over(3)
+    traces = await rig.tick_until(
+        lambda t: "block:slow-burn" in json.dumps(t.get("acted") or {}), limit=10)
+    acted = json.dumps(traces[-1].get("acted") or {})
+    want("block:slow-burn" in acted,
+         f"a due slow-burn was never run: {[t.get('decided') for t in traces]!r}")
+    want("failed" not in acted, f"the run failed: {acted}")
+    after_state = blocks.read_state(vault, blocks.get(vault, "slow-burn").spec)
+    after = after_state["values"]
+    want((after_state.get("last") or {}).get("lane") == "day",
+         f"the run left no record of itself: {after_state.get('last')!r}")
+    want(after["stage"] == "friend",
+         f"close's gate (14 days) was not held whatever the model wanted: {after!r}")
+    want(abs(float(after["trust"]) - float(before["trust"])) <= 12,
+         f"trust moved past its step: {before['trust']} → {after['trust']}")
+    rows = (Path(rig.rt.cfg.trace_dir) / "prompts.jsonl").read_text(encoding="utf-8")
+    want('"block"' in rows, "the run's model call is not in the prompt log as a block")
+
+    # --- her hands: a desk block is hers at once, one that changes her waits,
+    # and the house's arc is not hers to rewrite
+    log = rig.rt.cfg.tool_log_dir / "calls.jsonl"
+    skip = len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0
+
+    def use(tool: str, **args) -> str:
+        return f"use {tool} {json.dumps(args, ensure_ascii=False)}"
+
+    steps = [
+        [use("list_blocks"),
+         use("propose_block", name="their-running", reason="they run, and I want to keep up",
+             content=HER_DESK_BLOCK),
+         "I set myself something to keep an eye on."],
+        [use("propose_block", name="how-we-talk", reason="I'd like to be warmer when it's earned",
+             content=HER_STAGED_BLOCK, overlays={"warm": "## Manner\n\nShe is warm with them now.\n"}),
+         "I asked."],
+        [use("propose_block", name="slow-burn", reason="faster", find="stats.turns >= 25",
+             replace="stats.turns >= 1"),
+         "I tried."],
+    ]
+    for other in rig.open_goals():
+        rig.mind.goals.set_state(other.id, "abandoned")
+    original = rig.rt.mind._utility
+    try:
+        for n, replies in enumerate(steps):
+            rig.later(rig.mind.cfg.mind_consider_cooldown_s + 61)
+            goal = rig.goal(f"look after how I change, part {n + 1}")
+            rig.scripted_utility(*replies)
+            traces = await rig.tick_until(
+                lambda t: (t.get("acted") or {}).get("goal") == goal.id)
+            want((traces[-1].get("acted") or {}).get("goal") == goal.id,
+                 f"step {n + 1} never ran: {[t.get('decided') for t in traces]!r}")
+            rig.rt.mind._utility = original         # type: ignore[method-assign]
+            rig.mind.goals.set_state(goal.id, "abandoned")
+    finally:
+        rig.rt.mind._utility = original             # type: ignore[method-assign]
+
+    calls = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()[skip:] if x]
+    verdicts = [(c.get("tool"), c.get("verdict")) for c in calls]
+    want(("list_blocks", "ok") in verdicts, f"list_blocks never answered: {verdicts!r}")
+    mine = blocks.get(vault, "their-running")
+    want(mine is not None and mine.spec is not None,
+         f"her desk block was not installed: {verdicts!r}")
+    want(blocks.read_state(vault, mine.spec)["author"] == "her", "her desk block is not hers")
+    queued = [p for p in rig.mind.selfedit.pending() if p.get("kind") == "block"]
+    want([p["block"] for p in queued] == ["how-we-talk"],
+         f"her identity block did not wait for you: {queued!r} / {verdicts!r}")
+    want(blocks.get(vault, "how-we-talk") is None, "an identity block installed without you")
+    want("stats.turns >= 25" in blocks.read_files(vault, "slow-burn")["BLOCK.md"],
+         "she rewrote the house's block")
+    want(sum(1 for t, v in verdicts if t == "propose_block") == 3,
+         f"three proposals did not reach the server: {verdicts!r}")
+
+    rig.rt.signals.post("selfedit_decision", {"id": queued[0]["id"], "approve": True},
+                        source="user")
+    rig.scripted_utility(*["Nothing more for now."] * 8)
+    try:
+        await rig.tick()
+    finally:
+        rig.rt.mind._utility = original             # type: ignore[method-assign]
+    theirs = blocks.get(vault, "how-we-talk")
+    want(theirs is not None and theirs.spec is not None
+         and set(theirs.overlays) == {"warm"},
+         "your yes did not install her block with its overlay")
+    return (f"5a + overlay + lore follow the stage; a real run held friend "
+            f"(trust {before['trust']} → {after['trust']}); her desk block live, "
+            f"her identity block waited and your yes installed it")
+
+
 SCENARIOS = {
     "waiting": scenario_waiting,
     "told": scenario_told,
@@ -1762,6 +2000,7 @@ SCENARIOS = {
     "toolround": scenario_tool_round,
     "selfedit": scenario_selfedit,
     "yield": scenario_yield,
+    "blocks": scenario_blocks,
 }
 
 

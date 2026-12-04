@@ -99,6 +99,10 @@ class ToolServerEnv:
     #: Standing goals (§22) belong to the mind's GoalStore. The server validates
     #: the request; the host performs the read-modify-write after the call.
     goals: bool = False
+    #: Her blocks (§41.6): list, read and propose. Off without a mind, like the
+    #: self-edit door — a proposal that changes who she is lands in the queue
+    #: only the loop and the inner-life panel read — and off with blocks off.
+    blocks: bool = False
 
     @property
     def vault_path(self) -> Path | None:
@@ -126,6 +130,7 @@ class ToolServerEnv:
             skills=bool(cfg.skills_enabled),
             selfedit=bool(cfg.mind_enabled),
             goals=bool(cfg.mind_enabled),
+            blocks=bool(cfg.mind_enabled and getattr(cfg, "blocks_enabled", True)),
         )
 
     @classmethod
@@ -150,6 +155,7 @@ class ToolServerEnv:
             skills=_read_flag(env, "SKILLS_ENABLED", True),
             selfedit=_read_flag(env, "SELFEDIT_ENABLED", False),
             goals=_read_flag(env, "GOALS_ENABLED", False),
+            blocks=_read_flag(env, "BLOCK_HANDS_ENABLED", False),
         )
 
     def to_environ(self) -> dict[str, str]:
@@ -172,6 +178,7 @@ class ToolServerEnv:
             "SKILLS_ENABLED": _flag(self.skills),
             "SELFEDIT_ENABLED": _flag(self.selfedit),
             "GOALS_ENABLED": _flag(self.goals),
+            "BLOCK_HANDS_ENABLED": _flag(self.blocks),
         }
 
 

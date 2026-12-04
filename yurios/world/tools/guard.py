@@ -34,6 +34,8 @@ RESULT_LIMITS = {
     "read_note": 5_000,
     "list_notes": 5_000,
     "read_skill": 8_000,
+    "list_blocks": 5_000,
+    "read_block": 12_000,
 }
 
 #: Hands that only look at her own desk. Reading a note twice changes nothing
@@ -41,7 +43,7 @@ RESULT_LIMITS = {
 #: the write landed — so neither dedupe may refuse a read that follows a change
 #: (SPEC §7.3). A repeat with nothing in between is still a repeat.
 READ_ONLY = frozenset({"read_note", "list_notes", "count_note_lines",
-                       "read_skill"})
+                       "read_skill", "list_blocks", "read_block"})
 
 
 def _fingerprint(tool: str, args: dict | None) -> str:

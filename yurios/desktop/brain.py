@@ -29,6 +29,7 @@ from yurios.app.memory.store import Record
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import vaultgit
+from yurios import blocks
 from yurios.mind.util import dt_of, estimate_tokens, ts_of_iso
 from yurios.kernel import correlate
 
@@ -275,9 +276,16 @@ class BrainAdapter:
             except Exception:   # noqa: BLE001 — a mangled goals.md
                 log.warning("goal list failed; on-your-mind without goals",
                             exc_info=True)
+        notes: list[str] = []
+        if getattr(self.cfg, "blocks_enabled", False):
+            try:
+                notes = blocks.on_your_mind(self.cfg.vault_dir)
+            except Exception:   # noqa: BLE001 — a broken block costs its line
+                log.warning("block notes unreadable; on-your-mind without them",
+                            exc_info=True)
         try:
             return self.workspace.on_your_mind(
-                working, user_name=self.cfg.user_name)
+                working, user_name=self.cfg.user_name, block_notes=notes)
         except Exception:       # noqa: BLE001 — same rule as the shelf
             log.warning("on-your-mind block failed; assembling without it",
                         exc_info=True)

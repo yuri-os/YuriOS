@@ -35,6 +35,7 @@ import {
   pendingRestart, shown,
 } from "./model.js";
 import { renderSkills } from "./skills.js";
+import { renderBlocks } from "./blocks.js";
 import { api, el, icon } from "./ui.js";
 import { yuricoreSection } from "./yuricore.js";
 
@@ -414,6 +415,7 @@ async function renderCharacter() {
     if (tab === "jobs") await renderJobs(content, character, state.characters);
     else if (tab === "scenes") await renderScenes(content, character, state.characters);
     else if (tab === "skills") await renderSkills(content, character);
+    else if (tab === "blocks") await renderBlocks(content, character, state.characters);
     else {
       const panel = await characterPanel(character);
       // only if we are still on her settings when it arrives

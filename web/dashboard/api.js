@@ -43,6 +43,10 @@ export const charactersApi = Object.freeze({
     method: "PATCH",
     body: JSON.stringify(settings),
   }),
+  setTags: (id, tags) => request(characterPath(id, "/tags"), {
+    method: "PUT",
+    body: JSON.stringify({ tags }),
+  }),
   brain: (id, { signal } = {}) => request(characterPath(id, "/brain"), { signal }),
   saveBrain: (id, overrides) => request(characterPath(id, "/brain"), {
     method: "PATCH",
@@ -79,6 +83,15 @@ export const charactersApi = Object.freeze({
     body.append("file", file, file.name);
     return request(`${ROOT}/import`, { method: "POST", body });
   },
+  // Blocks (SPEC §41.8): a card's are reviewed with her, and a preset that
+  // ships its own soul makes a character of its own.
+  blocks: (id, { signal } = {}) => request(characterPath(id, "/blocks"), { signal }),
+  enableBlock: (id, name, enabled) => request(
+    characterPath(id, `/blocks/${encodeURIComponent(name)}/enabled`),
+    { method: "POST", body: JSON.stringify({ enabled }) }),
+  blockLibrary: ({ signal } = {}) => request("/api/blocks/library", { signal }),
+  fromPreset: (preset) => request(`/api/blocks/library/${encodeURIComponent(preset)}/character`,
+    { method: "POST", body: JSON.stringify({ start: true }) }),
 });
 
 /* Bringing a character back: an uploaded backup, an archived one, or a snapshot

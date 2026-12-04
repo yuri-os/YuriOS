@@ -577,3 +577,38 @@ code { font: 11px/1.5 var(--font-mono); color: var(--soft); }
   * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   html { scroll-behavior: auto; }
 }
+
+/* --- growth (§28.1, §41): the arc, a stage at a time */
+.field-growth { display: grid; gap: 12px; }
+.field-growth select { min-height: 32px; padding: 0 9px; border: 1px solid var(--rule); border-radius: 8px; background: var(--ground); color: var(--ink); font: inherit; font-size: 12.5px; }
+.field-growth textarea { font-family: var(--font-mono); font-size: 12px; }
+.growth-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.growth-col { flex-direction: column; align-items: stretch; }
+.growth-head input[type="text"] { width: 150px; }
+.growth-list { display: grid; gap: 6px; }
+.growth-card { display: grid; gap: 2px; padding: 10px 13px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.growth-card small { color: var(--dim); font-size: 11.5px; }
+.growth-card.on { border-color: var(--acid-dark); background: var(--panel-2); }
+.growth-pane { display: grid; gap: 12px; padding-top: 6px; border-top: 1px solid var(--rule); }
+.growth-stages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.growth-stage { padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--soft); font: 12px var(--font-mono); cursor: pointer; }
+.growth-stage.on { border-color: var(--acid); color: var(--acid); }
+.growth-dash { color: var(--dim); }
+.growth-stage-pane { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; }
+.growth-gate { margin: 0; font: 12px var(--font-mono); color: var(--soft); white-space: pre-wrap; }
+.growth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.growth-error, .growth-note[data-tone="error"] { color: var(--red); }
+.growth-note[data-tone="ok"] { color: var(--mint); }
+.growth-preview { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.growth-audit { display: grid; gap: 3px; margin: 0; padding-left: 16px; font-size: 12px; color: var(--soft); }
+.growth-audit li.bad { color: var(--red); }
+.growth-audit strong { margin-right: 8px; font-family: var(--font-mono); font-weight: 400; }
+.growth-passage { padding: 8px 11px; border-left: 2px solid var(--mint); background: var(--panel); }
+.growth-passage.same { border-left-color: var(--rule); }
+.growth-passage.early { border-left-color: var(--red); }
+.growth-passage small { color: var(--dim); font: 10px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
+.growth-passage.early small { color: var(--red); }
+.growth-passage pre { max-height: 16em; margin: 5px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.5 var(--font-mono); color: var(--soft); }
+.field-overlaid { color: var(--amber); }
+.export-blocks { display: grid; gap: 6px; }
+.export-blocks ul { margin: 0; padding-left: 18px; color: var(--soft); font-size: 12.5px; line-height: 1.7; }

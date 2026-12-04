@@ -41,6 +41,9 @@ class Config(VoiceConfig):
     tool_rate_selfedit: int = 1                 # `propose_edit` (§23) — the one
                                                 #   hand that reaches at who she
                                                 #   is. Deliberation, not a loop
+    tool_rate_blocks: int = 2                   # `propose_block` (§41.6): a block
+                                                #   is a standing decision, not
+                                                #   something to draft in a loop
 
     # --- the web: search, read, research (SPEC §7.7) ---
     # searxng = your own metasearch instance — keyless AND third-party-less,
@@ -275,6 +278,9 @@ class Config(VoiceConfig):
     # self-edit lands without waiting this out.
     mind_soul_cache_s: float = 300.0
     mind_daily_tokens: int = 300_000            # the budget governor's cap (§17.3)
+    # The house ceiling on block runs per day, shared across every block (§41.2).
+    # A block may also set its own lower `max_runs_per_day`.
+    mind_block_runs_per_day: int = 8
     mind_dream_tick_tokens: int = 40000         # per-DREAM-tick consolidation budget (§21)
     # A research job's own budget lane (§21.2). Separate from the tick budget
     # above because a night of reading the web is an order of magnitude past a

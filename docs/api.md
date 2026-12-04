@@ -215,7 +215,7 @@ claiming a body on a screen.
 |---|---|
 | `hello` | `{character: "<name>"}` |
 | `capabilities` | `{image_input, detail}` — whether her model can be sent a picture; sticky, and re-published when the model is swapped |
-| `message` | a chat entry — including `image_url` selfies, the originating `channel`, and `unheard` on a line she started into a room that may have been empty |
+| `message` | a chat entry — including `image_url` selfies, the originating `channel`, and `unheard` on a line she started into a room that may have been empty. Two roles are records rather than lines: `tool` (a hand she used) and `ask` (something waiting on you — a block stage parked for your OK or an edit she queued — carrying `ask: {kind: "block"|"edit", ref, …}`) |
 | `rating` | `{id, thumbs}` — one of her replies was rated (`0`: taken back), or a text reply was just filed and can now be rated |
 | `gallery` | a picture was scored (`{action: "rate", image, score, by, at}`) — so a second open room stops showing the old number |
 | `draft` / `draft_cancel` | streaming sentence drafts |
@@ -229,6 +229,8 @@ claiming a body on a screen.
 | `selfie_status` | `{id, state, client_id?}` for asynchronous camera work: `started`, `done`, `cancelled`, or `error` |
 | `workspace` | a desk file was written (`{action: "write", path, …}`) |
 | `shelf` | a document was added to her shelf (`{action: "add", name, bytes, replaced, unchanged, passages, calls, digested, chars}`) |
+| `block` | a block ran or was changed: a run's `{name, lane, values, moved}`, a person's edit `{name, change, by: "you"}` — the inner-life panel and the mind page redraw on it |
+| `ask_settled` | `{id, answer: {outcome: "yes"\|"no"\|"gone", at, …}}` — an `ask` row stopped waiting; every room redraws it as what you answered |
 
 Publishes are non-blocking (a stalled client loses events, never blocks the publisher) and
 thread-safe.
@@ -296,6 +298,29 @@ set a timer?" gets answered without reading logs.
 | `GET /api/mind/dream/jobs/{name}` | one job file, raw |
 | `PUT /api/mind/dream/jobs/{name}` | `{"text": "<the whole file>"}` — validated, committed, and the running roster rebuilt |
 | `DELETE /api/mind/dream/jobs/{name}` | remove it; a builtin reverts to its shipped prompt |
+
+Blocks ([Blocks](blocks.md), SPEC §41.7) — the runtime's half. The roster, the files, the state
+and the preview work with the mind off; a run and your answer to a parked stage need it (`503`).
+
+| Route | |
+|---|---|
+| `GET /api/mind/blocks` | `{enabled, running, runs_per_day, blocks, panel, library}` — each block's spec, state, stats, every gate's parts with what each read (`holds` is the expression's answer), and with the mind running `due`, `why`, `next`, `retry_at` |
+| `GET /api/mind/blocks/panel` | `{rows}` — only what the chat's panel may show: a stage the block (`visible: panel`) and you both let it, and every stage parked for you |
+| `POST /api/mind/blocks/{name}/run` | `{"dry_run": true}` (the default) — the exact system, input and raw completion, every guard's verdict, before and after. A real run journals and commits. `409` when blocks are off or she is talking (§17.4) |
+| `PUT /api/mind/blocks/{name}/state` | `{"values": {…}}` — a person's edit inside the schema, journaled as yours, committed now; `422` on a value the block does not have |
+| `POST /api/mind/blocks/{name}/pending` | `{"approve": bool, "ref": str}` — your answer to a parked stage, `ref` its `pending.id` (a chat ask's `ref`); `409` when nothing waits or a newer stage has replaced the one you answered, `422` without `ref` |
+| `GET /api/mind/blocks/{name}/preview?value=&probe=` | her complete first-turn messages at that value, every passage tagged `same` or `staged`, later-stage terms flagged (`{term, belongs_to}`); a switched-off block is read as on, and `enabled` says which it is |
+| `GET /api/mind/blocks/{name}/audit` | every stage × the ordinary first messages: which later-stage terms arrive early; reads a switched-off block as on, with `enabled` |
+| `GET /api/mind/blocks/files/{name}` · `PUT` · `DELETE` | the whole folder (`{"files": {"BLOCK.md": …, "overlays/<value>.md": …}}`), validated whole before a byte lands |
+| `PUT /api/mind/blocks/files/{name}/{path}` · `DELETE` | one file of it, validated as part of the whole; `BLOCK.md` alone cannot be deleted |
+
+The house's half works with her stopped: `GET /api/blocks/library`;
+`POST /api/blocks/library/{preset}/character` (a preset that ships its own soul, as a new character,
+`201`); and under `/api/characters/{id}/blocks` — list, `GET`/`PUT`/`DELETE …/{name}`,
+`POST …/{name}/enabled`, `PUT …/{name}/owner` (`auto_apply`, `panel`), `GET …/export` and
+`…/{name}/export` (zip, definitions only), `POST …/import` (multipart `files`, `overwrite`),
+`POST …/install` (`{library, name?}`), `POST …/{name}/copy` (`{to, overwrite?}`), and
+`…/{name}/preview` / `…/audit`. Every change publishes a `block` event.
 
 `/api/mind/dream` and `/api/mind/dream/jobs` answer different questions and are not
 interchangeable: the first is the roster that will run tonight, builtins and files folded

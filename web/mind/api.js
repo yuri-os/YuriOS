@@ -90,3 +90,31 @@ export const dreamApi = Object.freeze({
 export const budgetApi = Object.freeze({
   reset: ({ signal } = {}) => mind("/budget/reset", { method: "POST", signal }),
 });
+
+/* Blocks (SPEC §41.7). Two doors, on purpose: what reads files — the roster,
+ * the files, the preview and the audit — goes to the house
+ * (`/api/characters/<id>/blocks…`, which `apiPath` makes of `/api/blocks…`)
+ * and answers with her stopped; what needs her mind — a run, a state edit
+ * journaled as yours, your answer to a parked stage — goes to her runtime. */
+const house = (path, options) => request(apiPath(`/api/blocks${path}`), options);
+const enc = encodeURIComponent;
+
+export const blockApi = Object.freeze({
+  roster: ({ signal } = {}) => house("", { signal }),
+  files: (name, { signal } = {}) => house(`/${enc(name)}`, { signal }),
+  saveFiles: (name, files, { signal } = {}) =>
+    house(`/${enc(name)}`, { method: "PUT", body: JSON.stringify({ files }), signal }),
+  preview: (name, value, probe, { signal } = {}) =>
+    house(`/${enc(name)}/preview${query({ value, probe })}`, { signal }),
+  audit: (name, { signal } = {}) => house(`/${enc(name)}/audit`, { signal }),
+  run: (name, dryRun, { signal } = {}) =>
+    mind(`/blocks/${enc(name)}/run`,
+         { method: "POST", body: JSON.stringify({ dry_run: dryRun }), signal }),
+  setState: (name, values, { signal } = {}) =>
+    mind(`/blocks/${enc(name)}/state`,
+         { method: "PUT", body: JSON.stringify({ values }), signal }),
+  // `ref` is the parked stage's id — the question shown, not whatever waits now
+  pending: (name, approve, ref, { signal } = {}) =>
+    mind(`/blocks/${enc(name)}/pending`,
+         { method: "POST", body: JSON.stringify({ approve, ref }), signal }),
+});

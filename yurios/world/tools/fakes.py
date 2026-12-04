@@ -118,6 +118,18 @@ SPECS = [
                              "replace": {"type": "string"},
                              "reason": {"type": "string"}},
               "required": ["surface", "reason"]}),
+    ToolSpec("list_blocks", "List the blocks you run on yourself.", {"properties": {}}),
+    ToolSpec("read_block", "Read one block's files.",
+             {"properties": {"name": {"type": "string"}}, "required": ["name"]}),
+    ToolSpec("propose_block", "Start a block of your own, or change one you "
+             "wrote; one that changes who you are waits for approval.",
+             {"properties": {"name": {"type": "string"},
+                             "content": {"type": "string"},
+                             "find": {"type": "string"},
+                             "replace": {"type": "string"},
+                             "overlays": {"type": "object"},
+                             "reason": {"type": "string"}},
+              "required": ["name", "reason"]}),
 ]
 
 #: What the fake `read_page` returns as page text. Long enough that the guard's
@@ -227,6 +239,28 @@ class FakeToolRunner:
                 out["patch"] = {"find": find, "replace": args.get("replace") or ""}
             out["content"] = content            # last, as the real server sends it
             return json.dumps(out)
+        if tool == "list_blocks":
+            return json.dumps({"blocks": []})
+        if tool == "read_block":
+            raise RuntimeError(f"no block called {args.get('name')!r}")
+        if tool == "propose_block":
+            # the real server's contract, against the runner's own validator
+            from yurios.blocks.spec import NEEDS_OWNER, validate_files
+            name = str(args.get("name") or "")
+            files = {"BLOCK.md": str(args.get("content") or "")}
+            for value, text in dict(args.get("overlays") or {}).items():
+                files[f"overlays/{value}.md"] = str(text)
+            try:
+                spec, _ = validate_files(name, files)
+            except ValueError as e:
+                raise RuntimeError(str(e)) from None
+            if not str(args.get("reason") or "").strip():
+                raise RuntimeError("say why in `reason`")
+            asks = sorted(spec.writes & NEEDS_OWNER)
+            return json.dumps({"status": "proposed", "name": name,
+                               "queued": bool(asks), "asks_for": asks,
+                               "writes": sorted(spec.writes),
+                               "reason": args.get("reason"), "files": files})
         if tool == "take_selfie":
             return json.dumps({"id": f"fake{len(self.calls)}",
                                "look": args.get("look") or None,

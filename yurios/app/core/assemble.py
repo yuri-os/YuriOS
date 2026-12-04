@@ -8,6 +8,7 @@ window. Block ordering and budgets are normative (§7.1–7.2):
     3. SCENARIO / PLACE                — SCENARIO#Scenario
     4. LORE                            — matched WORLD.md entries (this turn)
     5. WHO YOU ARE TO HER              — vault/soul/USER.md facts (no seed chrome)
+    5a. WHERE YOU TWO ARE              — blocks' injects, capped, per block (§41.4)
     5b. WHAT YOU'RE WORKING ON         — vault/goals.md, the open ones (§22)
     6. WHAT YOU'VE TALKED ABOUT        — vault/memory/summary.md
     7. THINGS THAT MAY BE RELEVANT     — recall(user_msg, k), tagged with age
@@ -40,7 +41,7 @@ from yurios.app.memory.store import Memory
 from yurios.characters.soulfiles import H2_RE, parse_md_text, split_sections
 
 # bump whenever the assembly layout changes — stamped on every corpus record (§8.2)
-TEMPLATE_VERSION = "b1-assemble-v4"
+TEMPLATE_VERSION = "b1-assemble-v5"
 
 # §7.4 — the honesty constraint, fixed text, verified by the golden transcript test.
 # Every character's every turn carries it, so it fixes what she admits and not
@@ -356,6 +357,15 @@ OWN_VOICE = ("Say it the way you really would — tender, teasing, reserved, "
              "blunt or bright, whichever you are — not generically warm.")
 
 
+def standing_blocks(soul: Soul) -> list[str]:
+    """Block 5a (§41.4): one titled block per block's inject, in priority
+    order, already capped by `BLOCKS_INJECT_CHARS` when the soul was loaded.
+    Identity-half, like USER.md: never dropped on overflow, so the cap is what
+    bounds it."""
+    return [_block(label, text) for label, text in getattr(soul, "standing", [])
+            if text.strip()]
+
+
 def soul_preamble(soul: Soul, *, user_md: str = "", user_name: str = "you",
                   full: bool = True) -> str:
     """The identity half of §7.1, for a prompt that is not a turn.
@@ -393,6 +403,9 @@ def soul_preamble(soul: Soul, *, user_md: str = "", user_name: str = "you",
             blocks.append(_block(
                 "WHO YOU ARE TO HER",
                 apply_macros(f"{USER_NOTE}\n\n{shown}", soul.name, user_name)))
+        # 5a belongs to the identity half, so the mind's prompts carry the same
+        # "where you two are" the chat does (§41.4, §22.4)
+        blocks.extend(standing_blocks(soul))
     if not blocks:
         return ""
     blocks.append(_block("WHOSE THINKING THIS IS",
@@ -449,6 +462,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
             apply_macros(f"{USER_NOTE}\n\n"
                          + (user_md_for_prompt(user_md) or "(nothing yet)"),
                          soul.name, user_name)))
+        blocks.extend(standing_blocks(soul))
         if goals_now:
             complete = goals_complete and len(goals_now) == supplied_goal_count
             status = (

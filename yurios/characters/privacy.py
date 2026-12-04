@@ -66,7 +66,9 @@ PRIVATE_SURFACES: tuple[tuple[str, str], ...] = (
     ("vault/world", "her world model and current situation"),
     ("vault/knowledge", "documents you dropped in for her to read"),
     ("vault/goals.md", "her intentions"),
-    ("vault/state", "sessions, budget, pending edits, quarantine"),
+    ("vault/state", "sessions, budget, pending edits, quarantine, and where she "
+                    "is in each block — a new owner starts at its first stage"),
+    ("vault/workspace/blocks", "her notes on the blocks she runs"),
     ("corpus", "raw conversation — the trainable log"),
     ("traces", "tick traces and context history"),
     ("tool-logs", "what she did with her hands, and on whose behalf"),
@@ -261,6 +263,34 @@ def _json_file_strings(path: Path) -> list[str]:
     return out
 
 
+def _block_quotes(path: Path, text_vars: set[str] | None = None) -> list[str]:
+    """The private strings of one block state file: evidence, notes, and any
+    free-form `text` state variables (e.g. mood-weather's `why`)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return []
+    out: list[str] = []
+    text_vars = text_vars or set()
+
+    def walk(node: Any, key: str = "") -> None:
+        if isinstance(node, dict):
+            if text_vars and node.get("var") in text_vars:
+                for edge in ("from", "to"):
+                    val = node.get(edge)
+                    if isinstance(val, str) and val.strip():
+                        out.append(val)
+            for k, v in node.items():
+                walk(v, k)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, key)
+        elif isinstance(node, str) and (key in ("evidence", "note") or key in text_vars):
+            out.append(node)
+    walk(data)
+    return out
+
+
 def _credential_canaries() -> list[Canary]:
     """Every secret this process can see, so none of it can be shipped."""
     found: list[Canary] = []
@@ -331,6 +361,23 @@ def harvest(root: Path, *, user_name: str = "") -> list[Canary]:
     if state.is_dir():
         for path in sorted(state.glob("*.json")):
             add(_json_file_strings(path), f"vault/state/{path.name}")
+    # A block's state (§41.8) holds the quotes its runs moved on — your words —
+    # any free-form `text` variables (e.g. mood-weather's `why`), and its desk
+    # notes are hers about you. Only those: the rest of the file is verdict
+    # text and stage names that also live on the card.
+    if (state / "blocks").is_dir():
+        from yurios import blocks as blockstore
+        text_vars_by_block = {
+            b.name: {v.name for v in b.spec.state.values() if v.type == "text"}
+            for b in blockstore.load(vault) if b.spec is not None
+        }
+        for path in sorted((state / "blocks").glob("*.json")):
+            add(_block_quotes(path, text_vars_by_block.get(path.stem)),
+                f"vault/state/blocks/{path.name}")
+    desk_blocks = vault / "workspace" / "blocks"
+    if desk_blocks.is_dir():
+        for path in sorted(desk_blocks.glob("*/notes.md")):
+            add(_text_lines(path), f"vault/workspace/blocks/{path.parent.name}/notes.md")
 
     def add_log(path: Path, surface: str) -> None:
         private, prompt = _jsonl_strings(path)

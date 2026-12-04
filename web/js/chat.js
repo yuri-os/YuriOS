@@ -474,7 +474,8 @@
   }
 
   function isUnanswered(m, her) {
-    return !her && m.role !== 'tool' && Boolean(m.unanswered || (m.id && unansweredIds.has(m.id)));
+    return !her && m.role !== 'tool' && m.role !== 'ask'
+      && Boolean(m.unanswered || (m.id && unansweredIds.has(m.id)));
   }
 
   /** Put the receipt and the buttons on a line already drawn. */
@@ -1181,6 +1182,7 @@
    * `unheard` flag: a line arriving live is one you are watching arrive, and
    * captioning that "while you were away" would be a lie about the last second. */
   function paint(div, m, her, receipt = '') {
+    if (m.role === 'ask') return paintAsk(div, m);
     // A hand she used (SPEC §7.3): a chip, not a bubble. `background` is one she
     // used working on her own rather than in something she said to you.
     if (m.role === 'tool') {
@@ -1232,6 +1234,132 @@
    * they mark a place in the column, not a moment. The common case, a line newer
    * than everything drawn, still costs one comparison. `ts` is compared as a
    * string, as merge() does: the host writes one ISO format throughout. */
+  /* Something only you can answer, in the column as well as the inner-life
+   * panel (SPEC §41.7, §23.2): a block stage parked for your OK, or an edit to
+   * who she is that she queued. A row of its own (`role: "ask"`), so a reload
+   * draws it; once answered — here, in the panel, on the mind page — it says
+   * what you said instead of offering the buttons again. Never a bubble: she
+   * did not say it, and it never reaches a prompt. */
+  const asks = new Map();               // message id → the row, for its answer
+  const askNotes = new Map();           // message id → "saying yes…" / an error
+
+  function askAnswerText(ask, answer) {
+    const kind = ask.kind === 'block' ? 'stage' : 'edit';
+    if (answer.outcome === 'yes') {
+      if (ask.kind === 'block') return `you said yes — ${ask.to}`;
+      return answer.revised ? 'you approved your own version of it' : 'you approved it';
+    }
+    if (answer.outcome === 'no') {
+      return ask.kind === 'block' ? `you said not yet — still ${ask.from || 'where she was'}`
+                                  : 'you said no';
+    }
+    return `no longer waiting — this ${kind} was settled another way`;
+  }
+
+  function paintAsk(div, m) {
+    asks.set(m.id, m);
+    const ask = m.ask || {};
+    const answered = m.answer && typeof m.answer === 'object';
+    div.className = 'msg ask' + (answered ? ' settled' : '');
+    if (m.id) div.dataset.messageId = m.id;
+    if (m.ts) div.dataset.ts = m.ts;
+    let body;
+    if (ask.kind === 'block') {
+      const quotes = (ask.evidence || []).map((q) => `<li>“${esc(q)}”</li>`).join('');
+      body = `<p><b>${esc(ask.title || ask.block)}</b>: she thinks she has reached ` +
+        `<b>${esc(ask.to)}</b>${ask.from ? ` (from ${esc(ask.from)})` : ''}. Here’s why.</p>` +
+        (quotes ? `<ul class="ask-quotes">${quotes}</ul>` : '');
+    } else {
+      const what = ask.block
+        ? `a block of her own, <b>${esc(ask.block)}</b>`
+        : `a change to <b>${esc(String(ask.surface || '').split('/').pop())}</b>`;
+      const diff = (ask.diff || []).map((line) => {
+        const cls = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : '';
+        return `<span class="${cls}">${esc(line)}</span>`;
+      }).join('\n');
+      body = `<p>She’d like ${what}${ask.reason ? ` — ${esc(ask.reason)}` : ''}.</p>` +
+        (diff ? `<details class="ask-diff"><summary>what changes</summary>` +
+                `<pre>${diff}</pre></details>` : '');
+    }
+    const yes = 'approve';
+    const no = ask.kind === 'block' ? 'not yet' : 'reject';
+    const note = askNotes.get(m.id);
+    const foot = answered
+      ? `<p class="ask-answer">${esc(askAnswerText(ask, m.answer))}</p>`
+      : `<div class="ask-actions">` +
+        `<button type="button" class="ask-yes" data-ask-answer="yes"${note?.busy ? ' disabled' : ''}>${yes}</button>` +
+        `<button type="button" class="ask-no" data-ask-answer="no"${note?.busy ? ' disabled' : ''}>${no}</button>` +
+        (note ? `<span class="ask-note${note.error ? ' error' : ''}">${esc(note.text)}</span>` : '') +
+        `</div>`;
+    div.innerHTML = `<div class="ask-card"><p class="ask-head">she asks${stamp(m.ts)}</p>` +
+      `${body}${foot}</div>`;
+    return div;
+  }
+
+  function repaintAsk(id) {
+    const m = asks.get(id);
+    const div = m && messages && [...messages.querySelectorAll('.msg.ask')]
+      .find((el) => el.dataset.messageId === id);
+    if (div) paintAsk(div, m);
+  }
+
+  function settleAsk(id, answer) {
+    const m = asks.get(id);
+    if (!m || !answer) return;
+    m.answer = answer;
+    askNotes.delete(id);
+    repaintAsk(id);
+  }
+
+  // Your answer goes the way the panel's does: a parked stage to its block's
+  // route, which applies it at once; an edit to the self-edit route, which
+  // her next tick applies. Either way the row changes when `ask_settled`
+  // arrives — in this room and every other one open.
+  messages?.addEventListener('click', async (ev) => {
+    const button = ev.target.closest?.('button[data-ask-answer]');
+    const div = button?.closest('.msg.ask');
+    const m = div && asks.get(div.dataset.messageId);
+    if (!m || button.disabled || m.answer) return;
+    const ask = m.ask || {};
+    const approve = button.dataset.askAnswer === 'yes';
+    askNotes.set(m.id, { busy: true, text: approve ? 'saying yes…' : 'saying no…' });
+    repaintAsk(m.id);
+    const url = ask.kind === 'block'
+      ? `/api/mind/blocks/${encodeURIComponent(ask.block || '')}/pending`
+      : `/api/mind/edits/${encodeURIComponent(ask.ref || '')}`;
+    let why = '';
+    try {
+      await runtimeReady;
+      // A stage is named by the question you were shown, not by its block:
+      // a run may have parked another one since, and this answer is not to
+      // that one — the host refuses it (409) rather than deciding it. An
+      // edit's id is already in its URL.
+      const r = await fetch(apiPath(url), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ask.kind === 'block' ? { approve, ref: ask.ref } : { approve }),
+      });
+      if (r.ok) {
+        // an edit lands on her next tick (the ruling wakes her); until it
+        // does, say so rather than look as if nothing happened
+        if (!m.answer && ask.kind !== 'block') {
+          askNotes.set(m.id, { busy: true, text: 'sent — it lands on her next tick' });
+          repaintAsk(m.id);
+        }
+        return;
+      }
+      try { why = (await r.json()).detail || ''; } catch { /* not json */ }
+      // the routes say why (a stale edit says how to fix it); a bare 404 is
+      // an answer that landed from somewhere else first
+      if (!why && r.status === 404) why = 'already answered';
+    } catch {
+      why = 'no answer from her';
+    }
+    if (!m.answer) {
+      askNotes.set(m.id, { busy: false, error: true, text: why || "that didn't take" });
+      repaintAsk(m.id);
+    }
+  });
+
   function placeInOrder(div, ts) {
     if (ts) {
       let first = null;
@@ -1274,9 +1402,10 @@
       if (seen.has(m.id)) return;
       seen.add(m.id);
     }
-    if (m.role === 'tool') {
+    if (m.role === 'tool' || m.role === 'ask') {
       // Mid-reply, above the words still arriving: the draft is the rest of
-      // the reply this call was made for, so it stays and stays last.
+      // the reply this call was made for, so it stays and stays last. An ask
+      // is the same kind of row — on the page, never something she said.
       placeInOrder(paint(document.createElement('div'), m, true), m.ts);
       scroll();
       return;
@@ -1712,6 +1841,12 @@
         }));
       }
       missed.forEach(addMsg);
+      // …and a question this page already drew, answered while it was not
+      // listening (here, in another room, or by going stale), says so now. Left
+      // with its buttons, it would answer whatever is waiting in its place.
+      for (const m of history) {
+        if (m.role === 'ask' && m.answer && !asks.get(m.id)?.answer) settleAsk(m.id, m.answer);
+      }
     }).catch(() => {}).finally(() => {
       recovering = false;
       if (recoveryPending) {
@@ -1792,7 +1927,8 @@
         // the line is drawn, not before: the release sends the next queued line,
         // and the reply has to be in the column above it first.
         if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to);
-      } else if (m.type === 'rating') receiveRating(m);
+      } else if (m.type === 'ask_settled') settleAsk(m.id, m.answer);
+      else if (m.type === 'rating') receiveRating(m);
       else if (m.type === 'swipe') receiveSwipe(m);
       else if (m.type === 'unanswered') receiveUnanswered(m);
       else if (m.type === 'message_removed') removeLine(m.id);

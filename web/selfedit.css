@@ -80,3 +80,12 @@
 .il-aside:hover{ border-color:var(--rule); color:var(--acid); }
 .il-ok:disabled,.il-no:disabled{ opacity:.45; cursor:wait; }
 .il-ok[data-stale]:disabled{ cursor:not-allowed; }
+
+/* blocks (§41.7): "where you two are" under her state, and a parked stage's
+   evidence — the quotes it moved on — above its two answers. Here, not in a
+   room's stylesheet, because the panel renders in the sanctuary and the text
+   client alike. */
+.il-block{ margin:6px 0 0; color:var(--soft); font-size:12px; line-height:1.5; }
+.il-block b{ color:var(--ink); font-weight:400; }
+.il-quotes{ margin:0 0 12px; padding-left:16px; color:var(--soft); font-size:12px; line-height:1.55; }
+.il-quotes li{ margin:2px 0; overflow-wrap:anywhere; }

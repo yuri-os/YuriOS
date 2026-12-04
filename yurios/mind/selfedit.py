@@ -26,14 +26,17 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import posixpath
 from dataclasses import dataclass
 
+from yurios import blocks
 from yurios.app.memory import partner
+from yurios.blocks.spec import NEEDS_OWNER, BlockError
 from yurios.characters.soulfiles import shape_complaint
 from yurios.kernel.clock import Clock
 
 from .util import iso_of, new_id, read_json, write_json
-from .vaultio import ConstitutionReadOnly, MindVault
+from .vaultio import ConstitutionReadOnly, MindVault, NotProposable
 
 LOW_RISK_PREFIXES = ("memory/", "world/", "knowledge/")
 
@@ -45,6 +48,24 @@ MAX_REVISION_CHARS = 200_000
 def _fingerprint(text: str) -> str:
     """Which version of a file a proposal was built against."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def proposable(surface: str) -> bool:
+    """Whether a proposal may change this file at all (§23.2, §41.5): any
+    working surface, and of `soul/` only `MindVault.PROPOSABLE_SOUL`.
+    `surface` is normalised — `memory/../soul/USER.md` is a soul file."""
+    surface = posixpath.normpath(surface.replace("\\", "/"))
+    if surface.split("/", 1)[0] != "soul":
+        return True
+    return surface[len("soul/"):] in MindVault.PROPOSABLE_SOUL
+
+
+def _block_name(surface: str) -> str:
+    """`blocks/<name>/BLOCK.md` → name; anything else → ""."""
+    parts = surface.split("/")
+    if len(parts) == 3 and parts[0] == "blocks" and parts[2] == "BLOCK.md":
+        return parts[1]
+    return ""
 
 
 class SoulShapeError(ValueError):
@@ -85,13 +106,17 @@ class SelfEdit:
 
     def _shape_complaint(self, surface: str, content: str) -> str:
         """What this rewrite would break, or "" if it breaks nothing."""
+        name = _block_name(surface)
+        if name:
+            # a block's BLOCK.md: the runner's own validator is the shape check
+            return blocks.validate_block_file(name, content)
         if not surface.startswith("soul/") or not surface.endswith(".md"):
             return ""
         return shape_complaint(self.vault.vault / "soul",
                                surface.rsplit("/", 1)[-1], content)
 
     def propose(self, surface: str, content: str, *, reason: str,
-                patch: dict | None = None) -> EditResult:
+                patch: dict | None = None, apply: bool = False) -> EditResult:
         """Apply a low-risk edit, or queue a soul one for your ruling.
 
         `patch` is the `{find, replace}` she sent when she changed one part of
@@ -100,9 +125,16 @@ class SelfEdit:
         fingerprint of the file they were built against (`base`), because the
         queue is ruled on later — and by then another edit may have landed.
         """
-        surface = surface.replace("\\", "/")
+        # normalised first: the low-risk test below reads the prefix, and
+        # `memory/../soul/USER.md` must be judged as the soul file it is
+        surface = posixpath.normpath(surface.replace("\\", "/"))
         if surface.endswith("soul/CONSTITUTION.md"):
             raise ConstitutionReadOnly(surface)   # not even a queued proposal
+        if not proposable(surface):
+            # USER.md, soul.yaml and the rest: refused whoever asks, so no
+            # caller's own allowlist is the only thing standing in front of
+            # them (a block's proposal once skipped `propose_edit`'s)
+            raise NotProposable(surface)
         complaint = self._shape_complaint(surface, content)
         if complaint:
             # Refused at proposal, not at approval: she is still in the
@@ -110,7 +142,10 @@ class SelfEdit:
             # approval is a click hours later on a queue entry that looked fine.
             raise SoulShapeError(complaint)
         edit_id = new_id("e")
-        if self.classify(surface) == "low":
+        # `apply` is a block's owner-only "apply without asking" switch
+        # (SPEC §41.5): the owner granted it, so the queue is skipped — but the
+        # constitution refusal and the shape check above still ran.
+        if apply or self.classify(surface) == "low":
             self.vault.write(surface, content, gate=True)
             return EditResult(edit_id, "applied", surface, reason)
         entry: dict = {"id": edit_id, "surface": surface, "content": content,
@@ -127,6 +162,48 @@ class SelfEdit:
         return EditResult(edit_id, "queued", surface, reason)
 
     # ----------------------------------------------------------- what applies
+
+    def propose_block(self, name: str, files: dict[str, str], *,
+                      reason: str) -> EditResult:
+        """Her block (SPEC §41.6): live at once when it only writes her desk,
+        queued for your ruling when it changes who she is or speaks to you.
+        Never one somebody else wrote — the server refused that, and this
+        refuses it again, because the file may have changed hands since."""
+        spec, _ = blocks.validate_files(name, files)
+        vault = self.vault.vault
+        current = blocks.get(vault, name)
+        if current is not None:
+            if current.spec is not None:
+                author = blocks.read_state(vault, current.spec)["author"]
+            else:
+                raw_state = read_json(vault / "state" / "blocks" / f"{name}.json", {}) or {}
+                author = str(raw_state.get("author") or "you") if isinstance(raw_state, dict) else "you"
+            if author != "her":
+                raise BlockError(f"{name} was written by {author}, not her")
+        edit_id = new_id("e")
+        surface = f"blocks/{name}/BLOCK.md"
+        if not spec.writes & NEEDS_OWNER:
+            self._install_block(name, files)
+            return EditResult(edit_id, "applied", surface, reason)
+        entry = {"id": edit_id, "surface": surface, "kind": "block", "block": name,
+                 "content": files["BLOCK.md"], "files": dict(files),
+                 "writes": sorted(spec.writes),
+                 "asks_for": sorted(spec.writes & NEEDS_OWNER),
+                 "reason": reason, "base": _fingerprint(self.vault.read(surface)),
+                 "proposed_at": iso_of(self.clock.now())}
+        pending = [p for p in self.pending()
+                   if not (p.get("kind") == "block" and p.get("block") == name)]
+        pending.append(entry)       # a newer draft of the same block replaces the last
+        write_json(self.pending_path, pending)
+        self.vault.mark_dirty()
+        return EditResult(edit_id, "queued", surface, reason)
+
+    def _install_block(self, name: str, files: dict[str, str]) -> None:
+        now = self.clock.now()
+        spec = blocks.install(self.vault.vault, name, files, author="her", now=now,
+                              writer=lambda rel, text: self.vault.write(rel, text))
+        blocks.sync_phase(self.vault.vault, spec, now=now,
+                          writer=lambda rel, text: self.vault.write(rel, text, gate=True))
 
     def realised(self, entry: dict) -> tuple[str, str]:
         """What approving `entry` as she wrote it would write now, and why it
@@ -231,6 +308,14 @@ class SelfEdit:
         if len(content) > MAX_REVISION_CHARS:
             raise ValueError(f"that rewrite is {len(content):,} characters; "
                              f"the ceiling is {MAX_REVISION_CHARS:,}")
+        if entry.get("kind") == "block":
+            block_files = dict(entry.get("files") or {})
+            block_files["BLOCK.md"] = content
+            try:
+                blocks.validate_files(str(entry["block"]), block_files)
+            except BlockError as e:
+                raise SoulShapeError(str(e)) from None
+            return
         complaint = self._shape_complaint(entry["surface"], content)
         if complaint:
             raise SoulShapeError(complaint)
@@ -257,6 +342,8 @@ class SelfEdit:
         if entry is None:
             return None
         revised = content if approve else None
+        if approve and entry.get("kind") != "block" and not proposable(entry["surface"]):
+            return None       # queued before the rule: it can be rejected, never applied
         if revised is not None and self._shape_complaint(entry["surface"], revised):
             return None
         applied = ""
@@ -265,6 +352,16 @@ class SelfEdit:
             # you to reject or rewrite, rather than undoing what came between.
             applied, stale = self.realised(entry)
             if stale:
+                return None
+        block_files: dict[str, str] = {}
+        if approve and entry.get("kind") == "block":
+            # The whole folder must still load as one block with your rewrite
+            # in it, checked before the queue lets go of it.
+            block_files = dict(entry.get("files") or {})
+            block_files["BLOCK.md"] = revised if revised is not None else applied
+            try:
+                blocks.validate_files(str(entry["block"]), block_files)
+            except BlockError:
                 return None
         write_json(self.pending_path, [p for p in pending if p["id"] != edit_id])
         self.vault.mark_dirty()
@@ -278,6 +375,10 @@ class SelfEdit:
                 return None
         if not approve:
             return EditResult(edit_id, "rejected", entry["surface"], entry["reason"])
+        if block_files:
+            self._install_block(str(entry["block"]), block_files)
+            return EditResult(edit_id, "applied", entry["surface"], entry["reason"],
+                              revised=revised is not None)
         self.vault.write(entry["surface"],
                          revised if revised is not None else applied,
                          gate=True)

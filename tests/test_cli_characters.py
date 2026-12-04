@@ -162,6 +162,24 @@ def test_export_privacy_refusal_prints_the_overlaps(tmp_path, monkeypatch, capsy
     assert "--acknowledged" in err
 
 
+def test_export_refusal_prints_where_each_match_is(tmp_path, monkeypatch, capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"detail": {
+            "detail": "1 match(es) in the card for the user's name",
+            "code": "review_required",
+            "overlaps": [{"surface": "the user's name", "excerpt": "Grant", "hard": True,
+                          "overridable": True, "where": [{
+                              "field": "blocks/slow-burn/BLOCK.md", "line": 80,
+                              "before": "…she is theirs. This one is never yours to ",
+                              "match": "grant", "after": " alone."}]}]}})
+
+    install_host(monkeypatch, handler, tmp_path)
+    assert cli_main(["character", "export", "yuri"]) == 1
+    err = capsys.readouterr().err
+    assert "blocks/slow-burn/BLOCK.md line 80: " in err
+    assert "never yours to [grant] alone." in err
+
+
 def test_clone_posts_the_host_route(tmp_path, monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/characters/yuri/clone":

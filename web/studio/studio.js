@@ -1,4 +1,5 @@
 import { ApiError, studioApi } from "./api.js";
+import { exportReview } from "../shared/export-review.js";
 import { BUDGETS, SECTIONS, description, equal, normalise, problems, tokens } from "./draft.js";
 import { createBodyPage } from "./bodies.js";
 import { createBodyPreview } from "./bodypreview.js";
@@ -1261,6 +1262,7 @@ async function doExport() {
     } else if (error instanceof ApiError && error.code === "leak") {
       notice(error.message, "error");
       toast("Export refused — the privacy scrub found something.", "error");
+      if (error.overlaps.length) openReview(error);
     } else {
       toast(error.message || "Export failed.", "error");
     }
@@ -1269,11 +1271,16 @@ async function doExport() {
   }
 }
 
+/* One dialog for both refusals: a review shows where each match is and lets
+   you ship past it; a leak (a credential) shows where it is and does not. */
 function openReview(error) {
+  const review = exportReview(error);
+  $("#review-title").textContent = review.title;
   elements.reviewCopy.textContent = error.message;
-  elements.reviewList.replaceChildren(...error.overlaps.map((overlap) =>
-    element("li", {}, element("code", { text: overlap.surface }),
-      element("p", { text: `…${overlap.excerpt}…` }))));
+  elements.reviewList.replaceChildren(...review.items);
+  const confirm = $("#review-confirm");
+  confirm.textContent = review.confirm;
+  confirm.hidden = !review.canOverride;
   elements.reviewDialog.showModal();
 }
 

@@ -407,6 +407,11 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 #export-dialog .modal-actions { flex-wrap: wrap; }
 #export-review-list { padding-left: 20px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
 #export-review-list code { color: var(--dim); font-size: 10px; }
+#export-review-list li + li { margin-top: 10px; }
+#export-review-list .review-where { margin-top: 6px; }
+#export-review-list .review-field { color: var(--soft); font-family: var(--font-mono); font-size: 11px; }
+#export-review-list .review-context { margin: 2px 0 0; color: var(--ink); }
+#export-review-list mark { padding: 0 2px; border-radius: 2px; background: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--ink); }
 /* a way out of this panel into another, not an action on this form — it sits
    on the far side of the footer so it reads apart from cancel/save */
 /* Her connection: the picker with its two buttons beside it, and one line saying

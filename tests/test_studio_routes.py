@@ -140,6 +140,11 @@ def test_a_refusal_is_a_422_with_something_to_act_on(node):
     detail = response.json()["detail"]
     assert detail["code"] == "review_required"
     assert detail["overlaps"]
+    # Where each one is travels with it, so the dialog can point — and a USER.md
+    # line she carries in her persona is an overlap to read, not a hard hit.
+    assert any(spot["field"] == "soul/PERSONA.md" and "coffee black" in spot["match"]
+               for overlap in detail["overlaps"] for spot in overlap["where"])
+    assert not any(overlap["hard"] for overlap in detail["overlaps"])
     assert client.post("/api/characters/subject/export",
                        json={"acknowledged": True}).status_code == 200
 

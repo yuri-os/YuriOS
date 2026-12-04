@@ -341,15 +341,18 @@ Sharing her is sharing who she is, not who you are. A card starts the relationsh
 
 Two different refusals, and the studio renders them differently:
 
-- **`leak`** — content from a surface that never leaves this machine is in the card, or a
-  credential, or your own name. Not overridable. The message names the surface and quotes the
-  passage; fix the soul file and export again.
-- **`review_required`** — a passage in her soul files also appears in a private surface. For a
-  companion who has grown that is *expected*: she learned something about you, proposed it into
-  her persona, and you approved it at the gate. The machine cannot tell that apart from a fact
-  pasted into the wrong file, so it stops, shows you the passages, and asks once.
+- **`leak`** — a credential (an API key, a token) is in the card. Not overridable: the dialog
+  shows which field and line it is on, with the key itself redacted; take it out and export again.
+- **`review_required`** — something that never leaves this machine matched the card: your own
+  name, text from a private surface, or a passage in her soul files that also appears in one.
+  Each match is listed with the card field it is in (`description`, `soul/PERSONA.md`,
+  `blocks/slow-burn/BLOCK.md`, …), the line, and the words around it with the match marked.
+  A name is often an ordinary word too — `grant`, `will`, `rose` — and a grown companion
+  legitimately carries things she learned about you and you approved at the gate; the machine
+  cannot tell either from a real leak, so it stops, shows you where each one is, and asks once.
+  Confirm to export anyway, or edit that file and export again.
 
-The one-click route fails closed for both, which is deliberate: an unacknowledged overlap that
+The one-click route fails closed for both, which is deliberate: an unacknowledged match that
 merely warned would ship silently.
 
 ### Options

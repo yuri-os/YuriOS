@@ -4,6 +4,7 @@ import { startDownloadBanner } from "./downloads.js";
 import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
 import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
+import { exportReview } from "../shared/export-review.js";
 import {
   changedFields,
   collectBoardBlocks,
@@ -765,18 +766,25 @@ async function exportCharacter(id, acknowledged = false) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast(`${result.filename} — download started.`);
   } catch (error) {
-    if (error instanceof ApiError && error.code === "review_required") {
-      state.exportReviewId = id;
-      $("#export-review-copy").textContent = error.message;
-      $("#export-review-list").replaceChildren(...error.overlaps.map((overlap) =>
-        element("li", {}, element("code", { text: overlap.surface }),
-          element("p", { text: `…${overlap.excerpt}…` }))));
-      $("#export-review-studio").href = `/studio/?character=${encodeURIComponent(id)}`;
-      openModal(elements.exportDialog);
-    } else {
+    const reviewable = error instanceof ApiError && (error.code === "review_required"
+      || (error.code === "leak" && error.overlaps.length));
+    if (!(error instanceof ApiError && error.code === "review_required")) {
       const message = `Export failed: ${errorMessage(error)}`;
       if (state.selectedId === id) elements.exportError.textContent = message;
       toast(message, "error");
+    }
+    if (reviewable) {
+      // A leak opens the same dialog, to show where it is, with no way past it.
+      const review = exportReview(error);
+      state.exportReviewId = review.canOverride ? id : null;
+      $("#export-review-title").textContent = review.title;
+      $("#export-review-copy").textContent = error.message;
+      $("#export-review-list").replaceChildren(...review.items);
+      const confirm = $("#export-review-confirm");
+      confirm.textContent = review.confirm;
+      confirm.hidden = !review.canOverride;
+      $("#export-review-studio").href = `/studio/?character=${encodeURIComponent(id)}`;
+      openModal(elements.exportDialog);
     }
   } finally {
     state.exporting = false;

@@ -153,12 +153,16 @@ has to act on it — see [Characters → When the export refuses](characters.md#
 ```json
 {"detail": {"detail": "…why…", "code": "review_required",
             "surface": "vault/soul/USER.md", "field": "",
-            "overlaps": [{"surface": "…", "excerpt": "…", "hard": false}]}}
+            "overlaps": [{"surface": "…", "excerpt": "…", "hard": false, "overridable": true,
+                          "where": [{"field": "soul/PERSONA.md", "line": 12,
+                                     "before": "…", "match": "…", "after": "…"}]}]}}
 ```
 
-`code` is one of `leak` (never overridable), `review_required` (re-send with
+`code` is one of `leak` (a credential — never overridable), `review_required` (re-send with
 `{"acknowledged": true}` once a human has read the passages), `manifest`, `validation` or
-`invalid`.
+`invalid`. Each overlap's `where` lists the places it landed in the card (up to eight): the
+field, the line within it, and the card's own text either side of `match`. A credential's
+`excerpt` and `match` are `[redacted]`.
 
 ## Runtime routes
 

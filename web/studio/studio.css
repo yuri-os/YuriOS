@@ -434,6 +434,11 @@ code { font: 11px/1.5 var(--font-mono); color: var(--soft); }
 .review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 46vh; overflow-y: auto; }
 .review-list li { padding: 11px 13px; border: 1px solid var(--rule); border-left: 2px solid var(--amber); border-radius: 2px; background: var(--panel); }
 .review-list p { margin: 5px 0 0; color: var(--ink); font-size: 12.5px; line-height: 1.6; }
+.review-list li.review-hard { border-left-color: var(--red); }
+.review-list .review-where { margin-top: 7px; }
+.review-list .review-field { color: var(--soft); font-family: var(--font-mono); font-size: 11px; }
+.review-list .review-context { margin-top: 2px; overflow-wrap: anywhere; }
+.review-list mark { padding: 0 2px; border-radius: 2px; background: color-mix(in srgb, var(--amber) 35%, transparent); color: var(--ink); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 /* ------------------------------------------------------- optimize with AI */

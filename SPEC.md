@@ -3982,10 +3982,21 @@ and `privacy.py` is the only module in the export path permitted to read `os.env
 module that can see a secret cannot emit one and the module that emits cannot see. A passage
 present in both her soul and a private surface is the honest hard case (she learned it, you
 approved it at the §23 gate) and fails **closed** pending one human acknowledgement.
-The dashboard's Export PNG action **MUST** show these passages and offer explicit
-confirmation when review is required. It **MUST NOT** download an error response as a
-card or acknowledge a review automatically; other failures **MUST** remain visible
-in the drawer. Confirmation applies only to that export of that character.
+A hard block is not the last word either. A name is an ordinary word often enough ("never
+yours to grant alone", in the stock slow-burn block, for a user called Grant) that refusing
+outright made export unusable for whoever had one, with nothing in the card they could
+reasonably be asked to rewrite. So every match **MUST** carry where it landed — the card field
+as a person would look for it (`description`, `soul/PERSONA.md`, `blocks/slow-burn/BLOCK.md`),
+the line within it, and the card's own words either side — and every hard block except a
+credential is reviewed rather than refused: it fails closed under `review_required` with the
+soul overlaps, and ships once a human who has seen where it is acknowledges it. A credential
+alone stays `leak`, with no override, and its value **MUST NOT** appear in the refusal.
+The dashboard's Export PNG action and the studio **MUST** show these matches in a dialog —
+each with its field, line and context, the match marked, rendered as text — and offer
+explicit confirmation when review is required; a `leak` opens the same dialog with no
+confirmation. They **MUST NOT** download an error response as a card or acknowledge a review
+automatically; other failures **MUST** remain visible in the drawer. Confirmation applies only
+to that export of that character.
 
 A card starts the relationship at zero: `USER.md` arrives empty, `memory/`,
 `goals.md`, `corpus/` and `traces/` are empty, and the new Vault's history begins at one commit

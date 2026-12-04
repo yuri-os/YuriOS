@@ -249,7 +249,7 @@ model pass on a card is a proposal a person then accepts.
 |---|---|
 | `YuriOS is not running. Start it with yurios start.` | the daemon is down |
 | `character is disabled or still requires review` | `yurios character approve <id>` |
-| export lists overlapping passages | read them, then `--acknowledged` |
+| export lists overlapping passages | each shows its field and line, e.g. `blocks/slow-burn/BLOCK.md line 80: …yours to [grant] alone.` — read them, then `--acknowledged` |
 | `camera is off` | `yurios settings SELFIE_BACKEND` — she has no lab |
 | dream routes 404/503 | she is not running, or `DREAM_ENABLED` is off |
 | a TTY archive/delete asks `[y/N]` | pass `--yes` from scripts |

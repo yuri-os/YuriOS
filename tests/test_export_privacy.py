@@ -196,18 +196,68 @@ def test_a_credential_is_a_hard_block_at_any_length(tmp_path, monkeypatch):
         build_export(record, ExportOptions(acknowledged=True))
     assert caught.value.code == "leak"
     assert "OPENROUTER_API_KEY" in caught.value.surface
+    # It still says where, so you can go and take it out — and never the key.
+    [hit] = caught.value.overlaps
+    assert not hit.overridable
+    assert any(spot.field == "soul/NOTES.md" and spot.line == 3 for spot in hit.where)
+    assert "sk-canary-9f2b71" not in str(caught.value)
+    assert "sk-canary-9f2b71" not in json.dumps(caught.value.to_dict())
 
 
-def test_a_distinctive_user_name_is_a_hard_block(tmp_path):
+def test_a_distinctive_user_name_waits_for_a_human_who_can_see_where(tmp_path):
     record = make(tmp_path)
     scenario = record.paths.vault / "soul" / "SCENARIO.md"
     scenario.write_text(scenario.read_text().replace(
         "A rainlit library.", "A rainlit library. She calls you Sam."))
 
     with pytest.raises(CardExportError) as caught:
-        build_export(record, ExportOptions(acknowledged=True), user_name="Sam")
-    assert caught.value.code == "leak"
-    assert "name" in caught.value.surface
+        build_export(record, user_name="Sam")
+    assert caught.value.code == "review_required"
+    [hit] = [o for o in caught.value.overlaps if "name" in o.surface]
+    assert hit.hard and hit.overridable
+    spot = next(s for s in hit.where if s.field == "soul/SCENARIO.md")
+    assert (spot.before.endswith("She calls you "), spot.match) == (True, "Sam")
+    first = hit.where[0]
+    assert f"first at {first.field} line {first.line}" in str(caught.value)
+
+    result = build_export(record, ExportOptions(acknowledged=True), user_name="Sam")
+    assert result.png
+    assert [w.code for w in result.warnings].count("privacy_override") == 1
+
+
+def test_a_name_that_is_also_a_word_points_at_the_word(tmp_path):
+    """USER_NAME=Grant, and the stock slow-burn block says "never yours to grant
+    alone". A person sees the coincidence at once and the machine cannot, so the
+    refusal has to show the line — and the person has to be able to ship her."""
+    from yurios import blocks as blockstore
+
+    record = make(tmp_path)
+    blockstore.install(record.paths.vault, "slow-burn",
+                       blockstore.library_files("slow-burn"), author="library", now=0.0)
+
+    with pytest.raises(CardExportError) as caught:
+        build_export(record, user_name="Grant")
+    assert caught.value.code == "review_required"
+    [hit] = caught.value.overlaps
+    [spot] = hit.where
+    assert (spot.field, spot.match) == ("blocks/slow-burn/BLOCK.md", "grant")
+    assert spot.before.endswith("never yours to ") and spot.after.startswith(" alone.")
+    lines = blockstore.library_files("slow-burn")["BLOCK.md"].splitlines()
+    assert "yours to grant alone" in lines[spot.line - 1]
+
+    assert build_export(record, ExportOptions(acknowledged=True), user_name="Grant").png
+
+
+def test_the_preview_shows_a_name_instead_of_refusing(tmp_path):
+    record = make(tmp_path)
+    scenario = record.paths.vault / "soul" / "SCENARIO.md"
+    scenario.write_text(scenario.read_text().replace(
+        "A rainlit library.", "A rainlit library. She calls you Sam."))
+
+    result = preview_export(record, user_name="Sam")
+
+    assert any(w.code == "review_required" for w in result.warnings)
+    assert result.privacy.hits[0].where
 
 
 def test_a_generic_user_name_is_not_a_canary(tmp_path):

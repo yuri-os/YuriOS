@@ -53,11 +53,11 @@ from .privacy import (
     EXTENSION_DENY,
     PRIVATE_SOUL_FILES,
     CardExportError,
+    Overlap,
     PrivacyReport,
     assay,
     harvest,
     stays_report,
-    string_leaves,
 )
 from .soulfiles import SoulPrivacyError, SoulReader, retired_cold_open
 
@@ -119,7 +119,7 @@ class ExportOptions:
     attribution: bool = True            # the creator_notes footer — never the persona
     timestamps: bool = True             # False writes 0, per the V3 privacy allowance
     filename: str | None = None
-    acknowledged: bool = False          # the user cleared the soul-overlap review
+    acknowledged: bool = False          # the user cleared the privacy review
 
     def __post_init__(self) -> None:
         if self.spec not in ("v2", "v3"):
@@ -1003,14 +1003,16 @@ def _build(record: CharacterRecord, options: ExportOptions, *,
     _refuse_on(hits)
     # The review gate binds the thing that writes bytes, not the pane that exists
     # to show you what needs reviewing — a preview that refused to render the
-    # overlaps would leave no way to clear them.
+    # matches would leave no way to clear them. An acknowledged export records
+    # its warnings once, on the second pass, which sees everything this one did.
     if with_bytes:
-        _require_review(overlaps, acknowledged=options.acknowledged, warnings=warnings)
-    elif overlaps:
+        _require_review(hits, overlaps, acknowledged=options.acknowledged, warnings=[])
+    elif hits or overlaps:
         warnings.append(ExportWarning(
             code="review_required",
-            message=f"{len(overlaps)} passage(s) in her soul also appear in private "
-                    "surfaces. Read them below; the export asks you to confirm."))
+            message=f"{len(hits) + len(overlaps)} passage(s) in the card match something "
+                    "that stays on this machine. Read them below; the export asks you "
+                    "to confirm."))
 
     image_meta: dict[str, Any] = {}
     png = b""
@@ -1027,15 +1029,15 @@ def _build(record: CharacterRecord, options: ExportOptions, *,
         # and a raw scan of the PNG cannot see the card either — the card chunks
         # are base64. So assay what a reader would actually recover: every text
         # chunk's decoded value, with the raw bytes behind it for credentials.
-        image_text = "\n".join(png_text_chunks(png).values())
+        image_text = {f"PNG {key} chunk": value
+                      for key, value in png_text_chunks(png).items()}
         byte_hits, byte_overlaps = assay(
-            [image_text, *string_leaves(card)], canaries,
-            soul_text=snapshot.text, raw=png)
+            card, canaries, soul_text=snapshot.text, raw=png, extra=image_text)
         privacy.ran_on.append("png")
         privacy.hits = byte_hits
         privacy.soul_overlaps = byte_overlaps
         _refuse_on(byte_hits)
-        _require_review(byte_overlaps, acknowledged=options.acknowledged,
+        _require_review(byte_hits, byte_overlaps, acknowledged=options.acknowledged,
                         warnings=warnings)
         verified = verify(png, limits)
     privacy.image = image_meta
@@ -1045,43 +1047,78 @@ def _build(record: CharacterRecord, options: ExportOptions, *,
                         privacy=privacy, verified=verified)
 
 
-def _refuse_on(hits: list) -> None:
-    """A private surface reached the card. Not overridable."""
-    if not hits:
-        return
-    first = hits[0]
-    raise CardExportError(
-        f"export refused: content from {first.surface} appears in the card "
-        f"(…{first.excerpt[:100]}…). {len(hits)} passage(s) matched. This is the "
-        "privacy scrub doing its job — remove it from the soul files and export again.",
-        surface=first.surface, code="leak", overlaps=list(hits))
+def _first_place(match: Overlap) -> str:
+    if not match.where:
+        return ""
+    spot = match.where[0]
+    return f", first at {spot.field} line {spot.line}"
 
 
-def _require_review(overlaps: list, *, acknowledged: bool,
-                    warnings: list[ExportWarning]) -> None:
-    """Soul prose that echoes a private surface. Overridable, but only by a human.
+def _refuse_on(hits: list[Overlap]) -> None:
+    """A credential reached the card. The one refusal with no override.
 
-    A grown character legitimately carries things she learned about you and you
-    approved into her persona at the gate — the machine cannot tell that apart
-    from a fact pasted into the wrong file, and pretending otherwise would either
-    break every real export or wave through every real leak. So it stops, shows
-    the passages, and asks. Once. `acknowledged` is that answer, and it is never
-    the default.
+    Every other hard hit goes to the review instead (`_require_review`): a name
+    can be an ordinary word and a span can be a coincidence, and a human who can
+    see where it landed can tell. Nothing about where a secret landed makes
+    shipping it right.
     """
-    if not overlaps:
+    blocking = [hit for hit in hits if not hit.overridable]
+    if not blocking:
+        return
+    first = blocking[0]
+    raise CardExportError(
+        f"export refused: {first.surface} appears in the card{_first_place(first)}. "
+        f"{len(blocking)} match(es). A credential never leaves this machine, whatever "
+        "you confirm — remove it from that field and export again.",
+        surface=first.surface, code="leak", overlaps=list(blocking))
+
+
+def _require_review(hits: list[Overlap], overlaps: list[Overlap], *, acknowledged: bool,
+                    warnings: list[ExportWarning]) -> None:
+    """Matches a human has to read before she ships. Overridable, but only by one.
+
+    Two kinds, one review. `hits` are your name, or a private surface's text, in
+    the card: a leak until someone who can see where each one landed says it is
+    a coincidence — a name that is also an ordinary word, "never yours to grant
+    alone" for a user called Grant. `overlaps` are soul prose that echoes a
+    private surface: a grown character legitimately carries things she learned
+    about you and you approved into her persona at the gate, and the machine
+    cannot tell that apart from a fact pasted into the wrong file. Pretending
+    otherwise would either break every real export or wave through every real
+    leak. So it stops, shows each one where it is, and asks. Once.
+    `acknowledged` is that answer, and it is never the default.
+    """
+    if not hits and not overlaps:
         return
     if acknowledged:
-        warnings.append(ExportWarning(
-            code="soul_overlap_acknowledged",
-            message=f"{len(overlaps)} passage(s) in her soul also appear in private "
-                    "surfaces, and you chose to ship them."))
+        if hits:
+            surfaces = ", ".join(dict.fromkeys(hit.surface for hit in hits))
+            warnings.append(ExportWarning(
+                code="privacy_override",
+                message=f"{len(hits)} match(es) for {surfaces} were in the card, and "
+                        "you chose to ship them."))
+        if overlaps:
+            warnings.append(ExportWarning(
+                code="soul_overlap_acknowledged",
+                message=f"{len(overlaps)} passage(s) in her soul also appear in private "
+                        "surfaces, and you chose to ship them."))
         return
-    raise CardExportError(
-        f"{len(overlaps)} passage(s) in her soul files also appear in surfaces that "
-        "never leave this machine. For a character who has grown that is expected — "
-        "she learned them and you approved them — but read them before you share "
-        "her, then export again to confirm.",
-        surface=overlaps[0].surface, code="review_required", overlaps=list(overlaps))
+    said: list[str] = []
+    if hits:
+        surfaces = ", ".join(dict.fromkeys(hit.surface for hit in hits))
+        said.append(
+            f"{len(hits)} match(es) in the card for something that never leaves this "
+            f"machine — {surfaces}{_first_place(hits[0])}. It may be a coincidence, "
+            "like a name that is also an ordinary word, or a real leak.")
+    if overlaps:
+        said.append(
+            f"{len(overlaps)} passage(s) in her soul files also appear in surfaces that "
+            "never leave this machine. For a character who has grown that is expected — "
+            "she learned them and you approved them.")
+    said.append("Read where each one is before you share her, then export again to "
+                "confirm.")
+    raise CardExportError(" ".join(said), surface=(hits or overlaps)[0].surface,
+                          code="review_required", overlaps=[*hits, *overlaps])
 
 
 def build_export(record: CharacterRecord, options: ExportOptions | None = None, *,

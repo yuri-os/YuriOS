@@ -109,6 +109,43 @@ it('cancels a review without downloading or acknowledging it', async () => {
   expect(JSON.parse(exportResponse.mock.calls[1][1].body).acknowledged).toBe(false);
 });
 
+it('shows where a name matched and lets you export past it', async () => {
+  exportResponse.mockImplementationOnce(async () => json({ detail: {
+    code: 'review_required', detail: "1 match(es) in the card for the user's name",
+    overlaps: [{ surface: "the user's name", excerpt: 'Grant', hard: true, overridable: true,
+      where: [{ field: 'blocks/slow-burn/BLOCK.md', line: 80,
+        before: 'never yours to ', match: 'grant', after: ' alone.' }] }],
+  } }, 422));
+  button().click();
+  await vi.waitFor(() => expect(dialog().open).toBe(true));
+  const list = document.getElementById('export-review-list');
+  expect(list.textContent).toContain('blocks/slow-burn/BLOCK.md · line 80');
+  expect(list.querySelector('mark').textContent).toBe('grant');
+  expect(document.getElementById('export-review-title').textContent).toBe('Check these before you share her');
+  expect(confirm().hidden).toBe(false);
+  expect(document.getElementById('export-error').textContent).toBe('');
+  confirm().click();
+  await vi.waitFor(() => expect(downloads).toHaveLength(1));
+  expect(JSON.parse(exportResponse.mock.calls[1][1].body).acknowledged).toBe(true);
+});
+
+it('shows where a credential is, keeps the error, and offers no override', async () => {
+  exportResponse.mockImplementationOnce(async () => json({ detail: {
+    code: 'leak', detail: 'export refused: the OPENROUTER_API_KEY credential appears in the card',
+    overlaps: [{ surface: 'the OPENROUTER_API_KEY credential', excerpt: '[redacted]', hard: true,
+      overridable: false, where: [{ field: 'soul/NOTES.md', line: 3,
+        before: 'key ', match: '[redacted]', after: ' pasted' }] }],
+  } }, 422));
+  button().click();
+  await vi.waitFor(() => expect(dialog().open).toBe(true));
+  expect(document.getElementById('export-review-list').textContent).toContain('soul/NOTES.md · line 3');
+  expect(confirm().hidden).toBe(true);
+  expect(document.getElementById('export-error').textContent).toContain('OPENROUTER_API_KEY');
+  confirm().click();
+  expect(exportResponse).toHaveBeenCalledTimes(1);
+  expect(downloads).toEqual([]);
+});
+
 it.each(['leak', 'network'])('shows a persistent %s error without downloading a fake PNG', async (kind) => {
   exportResponse.mockImplementationOnce(async () => {
     if (kind === 'network') throw new Error('Connection lost');

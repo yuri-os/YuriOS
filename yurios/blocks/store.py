@@ -159,6 +159,10 @@ def load(vault: Path) -> list[Block]:
         except (BlockError, OSError, UnicodeDecodeError) as e:
             blocks.append(Block(name, None, error=str(e),
                                 files=tuple(r[1] for r in listing if r[0] == name)))
+        except Exception as e:  # noqa: BLE001 — one broken folder must never break the roster
+            log.warning("block %s failed to load", name, exc_info=True)
+            blocks.append(Block(name, None, error=str(e) or type(e).__name__,
+                                files=tuple(r[1] for r in listing if r[0] == name)))
     _CACHE[key] = (listing, blocks)
     return blocks
 

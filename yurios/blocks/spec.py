@@ -94,7 +94,7 @@ def parse_duration(value: Any, what: str) -> float:
             raise BlockError(f"{what}: {value!r} is not a duration — "
                              "write it like 30m, 12h, 3d or 1w")
         seconds = float(m.group(1)) * _UNITS[m.group(2)]
-    if seconds <= 0:
+    if not math.isfinite(seconds) or seconds <= 0:
         raise BlockError(f"{what}: a duration must be longer than zero")
     return seconds
 
@@ -278,7 +278,8 @@ def _unknown(keys, allowed, where: str) -> None:
 
 
 def _int(value: Any, what: str, lo: int, hi: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if (isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))):
         raise BlockError(f"{what} must be a whole number from {lo} to {hi}")
     n = int(value)
     if n != value or not lo <= n <= hi:
@@ -347,14 +348,19 @@ def _parse_var(name: str, raw: Any) -> Var:
     elif kind == "meter":
         for key in ("min", "max", "start", "step"):
             v = raw.get(key)
+            if key in raw and v is None and key != "step":
+                raise BlockError(f"{where}.{key} must be a finite number")
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
                                   or not math.isfinite(float(v))):
                 raise BlockError(f"{where}.{key} must be a finite number")
-        var.min = float(raw.get("min", 0))
-        var.max = float(raw.get("max", 100))
+        raw_min = raw.get("min")
+        raw_max = raw.get("max")
+        raw_start = raw.get("start")
+        var.min = float(0 if raw_min is None else raw_min)
+        var.max = float(100 if raw_max is None else raw_max)
         if var.max <= var.min:
             raise BlockError(f"{where}: max must be above min")
-        start = float(raw.get("start", var.min))
+        start = float(var.min if raw_start is None else raw_start)
         if not var.min <= start <= var.max:
             raise BlockError(f"{where}.start must be between min and max")
         var.start = int(start) if start == int(start) else start

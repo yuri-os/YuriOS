@@ -50,6 +50,18 @@ def _fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _folder_fingerprint(files: dict[str, str]) -> str:
+    """Which version of a whole block folder (BLOCK.md + overlays) a proposal
+    was built against."""
+    h = hashlib.sha256()
+    for rel in sorted(files):
+        h.update(rel.encode("utf-8"))
+        h.update(b"\x00")
+        h.update(files[rel].encode("utf-8"))
+        h.update(b"\x00")
+    return h.hexdigest()[:16]
+
+
 def proposable(surface: str) -> bool:
     """Whether a proposal may change this file at all (§23.2, §41.5): any
     working surface, and of `soul/` only `MindVault.PROPOSABLE_SOUL`.
@@ -185,11 +197,15 @@ class SelfEdit:
         if not spec.writes & NEEDS_OWNER:
             self._install_block(name, files)
             return EditResult(edit_id, "applied", surface, reason)
+        current_files = blocks.read_files(vault, name)
         entry = {"id": edit_id, "surface": surface, "kind": "block", "block": name,
                  "content": files["BLOCK.md"], "files": dict(files),
                  "writes": sorted(spec.writes),
                  "asks_for": sorted(spec.writes & NEEDS_OWNER),
-                 "reason": reason, "base": _fingerprint(self.vault.read(surface)),
+                 "reason": reason,
+                 "base": _folder_fingerprint(current_files),
+                 "base_files": {rel: _fingerprint(text)
+                                for rel, text in sorted(current_files.items())},
                  "proposed_at": iso_of(self.clock.now())}
         pending = [p for p in self.pending()
                    if not (p.get("kind") == "block" and p.get("block") == name)]
@@ -228,6 +244,19 @@ class SelfEdit:
         base = entry.get("base")
         if not base:
             return content, ""
+        if entry.get("kind") == "block":
+            name = str(entry.get("block") or "")
+            current_files = blocks.read_files(self.vault.vault, name) if name else {}
+            if isinstance(entry.get("base_files"), dict):
+                if _folder_fingerprint(current_files) == base:
+                    return content, ""
+                return content, ("the block has changed since she wrote this version of "
+                                 "it — approving it as written would undo that change")
+            # Legacy queued block entry (fingerprinted BLOCK.md only).
+            if _fingerprint(self.vault.read(entry["surface"])) == base:
+                return content, ""
+            return content, ("the block has changed since she wrote this version of "
+                             "it — approving it as written would undo that change")
         current = self.vault.read(entry["surface"])
         if _fingerprint(current) == base:
             return content, ""
@@ -295,6 +324,18 @@ class SelfEdit:
                                  for line in lines]})
         return out
 
+    def _block_overlays_changed(self, entry: dict) -> bool:
+        """True if any non-BLOCK.md file in the block folder changed since queued."""
+        base_files = entry.get("base_files")
+        if not isinstance(base_files, dict):
+            return False
+        name = str(entry.get("block") or "")
+        current_files = blocks.read_files(self.vault.vault, name) if name else {}
+        now_overlays = {rel: _fingerprint(text)
+                        for rel, text in current_files.items() if rel != "BLOCK.md"}
+        was_overlays = {rel: fp for rel, fp in base_files.items() if rel != "BLOCK.md"}
+        return now_overlays != was_overlays
+
     def check_revision(self, edit_id: str, content: str) -> None:
         """Would your rewrite of a queued edit be accepted? Raises KeyError for
         an edit no longer waiting, ValueError past the size ceiling, and
@@ -309,6 +350,10 @@ class SelfEdit:
             raise ValueError(f"that rewrite is {len(content):,} characters; "
                              f"the ceiling is {MAX_REVISION_CHARS:,}")
         if entry.get("kind") == "block":
+            if self._block_overlays_changed(entry):
+                raise SoulShapeError(
+                    "an overlay in this block has changed since she proposed it — "
+                    "reject this proposal so approving it does not overwrite that edit")
             block_files = dict(entry.get("files") or {})
             block_files["BLOCK.md"] = content
             try:
@@ -355,6 +400,10 @@ class SelfEdit:
                 return None
         block_files: dict[str, str] = {}
         if approve and entry.get("kind") == "block":
+            # Revising BLOCK.md alone cannot reconcile an overlay that changed
+            # on disk since she proposed the whole folder snapshot.
+            if revised is not None and self._block_overlays_changed(entry):
+                return None
             # The whole folder must still load as one block with your rewrite
             # in it, checked before the queue lets go of it.
             block_files = dict(entry.get("files") or {})

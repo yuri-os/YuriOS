@@ -592,3 +592,53 @@ def test_sync_phase_respects_priority_and_has_no_app_import(tmp_path):
     assert "stranger — careful" in user_md and "low-priority-line" not in user_md
     assert "phase:" not in user_md.split("---", 2)[1]
     assert hi.priority > lo.priority
+
+
+def test_empty_meter_min_raises_block_error_and_one_broken_block_keeps_roster_alive(
+        tmp_path, monkeypatch):
+    """Empty `min:` / `max:` / `start:` on a meter must raise BlockError (not
+    TypeError), and even an unexpected per-block parse error must never break
+    healthy blocks or drop their overlays in SoulLoader."""
+    from yurios.blocks import store as bstore
+
+    bad_min = BLOCK.replace("min: 0, max: 100", "min: , max: 100")
+    with pytest.raises(blocks.BlockError, match="min"):
+        blocks.parse_block(bad_min, "broken")
+    bad_max = BLOCK.replace("min: 0, max: 100", "min: 0, max:")
+    with pytest.raises(blocks.BlockError, match="max"):
+        blocks.parse_block(bad_max, "broken")
+    bad_start = BLOCK.replace("start: 10", "start:")
+    with pytest.raises(blocks.BlockError, match="start"):
+        blocks.parse_block(bad_start, "broken")
+
+    vault = tmp_path / "vault"
+    overlay = "---\npersonality: \"stranger overlay\"\n---\n## Manner\n\nGuarded.\n"
+    blocks.install(vault, "healthy",
+                   {"BLOCK.md": BLOCK, "overlays/stranger.md": overlay},
+                   author="you", now=0)
+    broken_dir = vault / "blocks" / "broken"
+    broken_dir.mkdir(parents=True)
+    (broken_dir / "BLOCK.md").write_text(bad_min, encoding="utf-8")
+
+    roster = {b.name: b for b in blocks.load(vault)}
+    assert roster["healthy"].spec is not None
+    assert roster["broken"].spec is None and "min" in roster["broken"].error
+    overlays, _targets = blocks.overlay_set(vault)
+    assert [a.block for a in overlays.active] == ["healthy"]
+
+    # Defense in depth: even an unexpected exception inside validate_files for
+    # one block is isolated per folder so the roster and healthy overlays survive.
+    real_validate = bstore.validate_files
+
+    def boom_for_broken(name, files):
+        if name == "broken":
+            raise RuntimeError("simulated parser bug")
+        return real_validate(name, files)
+
+    monkeypatch.setattr(bstore, "validate_files", boom_for_broken)
+    bstore._CACHE.clear()
+    roster2 = {b.name: b for b in blocks.load(vault)}
+    assert roster2["healthy"].spec is not None
+    assert roster2["broken"].spec is None and "simulated parser bug" in roster2["broken"].error
+    overlays2, _ = blocks.overlay_set(vault)
+    assert [a.block for a in overlays2.active] == ["healthy"]

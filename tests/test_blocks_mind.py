@@ -569,3 +569,52 @@ Decide if there is one short line worth reaching out with, and keep a note.
     assert not done.failed
     assert any(g.kind == "reach_out" and g.provenance == "block:ping"
                for g in r.mind.goals.open_goals())
+
+
+async def test_block_cannot_advance_stage_on_invented_gather_reasoning(cfg, seeded_vault):
+    """Preliminary `think` reasoning from `_gather` is model-generated text,
+    never evidence — quoting it must not satisfy the evidence guard."""
+    from yurios.mind.hands import build_guard
+    from yurios.world.tools.fakes import FakeToolRunner
+
+    class SelfQuotingUtility(FakeUtility):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        async def complete(self, messages, **params):
+            self.calls += 1
+            if self.calls == 1:
+                # _gather: no tool calls, only a self-invented `think` line
+                return "think They kept their promise today."
+            return json.dumps({
+                "stage": "acquaintance",
+                "evidence": ["They kept their promise today."],
+            })
+
+    block_text = """---
+title: Trust arc
+trigger: {manual: true}
+max_hands: 2
+reads: {journal: since_last_run}
+writes: [state, notes]
+state:
+  stage: {type: stage, values: [stranger, acquaintance], start: stranger, step: 1}
+---
+Judge whether the stage moved on real evidence from the journal.
+"""
+    blocks.install(seeded_vault, "arc", {"BLOCK.md": block_text}, author="you", now=0)
+    hands_cfg = cfg.model_copy(update={
+        "mind_tools_enabled": True,
+        "mind_tool_allowlist": "read_note,list_notes",
+    })
+    util = SelfQuotingUtility()
+    r = make_mind(hands_cfg, seeded_vault, utility=util, tools=FakeToolRunner())
+    r.mind.hands.guard = build_guard(r.mind.cfg, r.clock)
+    out = await r.mind.blocks.run(blocks.get(seeded_vault, "arc"), lane="manual")
+    assert not out.failed
+    assert util.calls == 2                              # _gather actually ran
+    assert "They kept their promise today." in out.gathered
+    assert out.after["stage"] == "stranger"
+    assert blocks.read_state(seeded_vault, blocks.get(seeded_vault, "arc").spec)[
+        "values"]["stage"] == "stranger"

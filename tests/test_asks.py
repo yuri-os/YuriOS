@@ -198,6 +198,42 @@ def test_a_block_switched_off_takes_its_question_back(runtime):
     assert row["answer"]["outcome"] == "gone"
 
 
+def test_withdrawn_approval_cannot_change_disabled_block_or_user_md(runtime):
+    """Submitting a previously parked approval after the block is switched off
+    must fail (409), leave stage unchanged, and never rewrite USER.md."""
+    c, rig = runtime
+    user_md = rig.vault / "soul" / "USER.md"
+    user_md.write_text(
+        "---\nsoul: user\nruntime_only: true\n---\n\n"
+        "## Current relationship phase\n\nclose — steady\n",
+        encoding="utf-8",
+    )
+    park(rig.vault, ref="bp-1", to="devoted")
+    spec = blocks.get(rig.vault, "slow-burn").spec
+    st = blocks.read_state(rig.vault, spec)
+    st["values"]["stage"] = "close"
+    blocks.write_state(rig.vault, "slow-burn", st)
+    c.app.state.rt.asks.sync()
+
+    # Disable directly on disk (so state.pending is still present) to exercise
+    # the decision guard as well as the chat withdrawal.
+    block_path = rig.vault / "blocks" / "slow-burn" / "BLOCK.md"
+    block_path.write_text(
+        blocks.set_enabled(block_path.read_text(encoding="utf-8"), False),
+        encoding="utf-8",
+    )
+    c.app.state.rt.asks.sync()
+    [row] = asked(c)
+    assert row["answer"]["outcome"] == "gone"
+
+    res = c.post("/api/mind/blocks/slow-burn/pending",
+                 json={"approve": True, "ref": "bp-1"})
+    assert res.status_code == 409
+    spec = blocks.get(rig.vault, "slow-burn").spec
+    assert blocks.read_state(rig.vault, spec)["values"]["stage"] == "close"
+    assert "devoted" not in user_md.read_text(encoding="utf-8")
+
+
 # ------------------------------------------------------------- her edits
 
 

@@ -372,25 +372,34 @@ def _write_lorebook(path: Path, lorebook: Mapping[str, Any], name: str) -> None:
     path.write_text(f"---\n{rendered}\n---\n\n# World\n\n{body}\n", encoding="utf-8")
 
 
+#: A YAML block-sequence item at column 0 (`- foo`, `-\n`, `-`), which is valid
+#: under a top-level mapping key without leading indentation — never `---`.
+_SEQ_ITEM = re.compile(r"-(?:\s|$)")
+
+
 def _block_end(text: str, start: int) -> int:
     """Where a top-level key stops owning the file. *start* begins the line
     after its `key:` line.
 
-    A key's value is not always on that line: `tags:` may be followed by an
-    indented block sequence, and a credit by a folded scalar. Replacing only the
-    `key:` line then strands those continuation lines under a scalar, which is
-    not a cosmetic problem — it is invalid YAML, and `read_soul` refuses the
-    character from then on. So a rewrite consumes the whole block: every
-    following line that is blank or indented, minus the blank lines at the tail,
-    which are the separator before whatever comes next and stay put.
+    A key's value is not always on that line: `tags:` may be followed by a
+    block sequence (indented OR column-0 `- item` entries, both valid YAML),
+    and a credit by a folded scalar. Replacing only the `key:` line then strands
+    those continuation lines under a scalar, which is not a cosmetic problem —
+    it is invalid YAML, and `read_soul` refuses the character from then on. So
+    a rewrite consumes the whole block: every following line that is indented
+    or a column-0 sequence item, minus trailing blank/comment lines before the
+    next top-level key, which stay put.
     """
     end = trailing = start
     for line in text[start:].splitlines(keepends=True):
-        if line.strip() and not line[:1].isspace():
-            break                              # a new top-level key or comment
+        stripped = line.strip()
+        if not stripped or line.startswith("#"):
+            end += len(line)
+            continue                           # keep if followed by next key
+        if not line[:1].isspace() and not _SEQ_ITEM.match(line):
+            break                              # a new top-level key or separator
         end += len(line)
-        if line.strip():
-            trailing = end                     # the last line that is really ours
+        trailing = end                         # the last line that is really ours
     return trailing
 
 

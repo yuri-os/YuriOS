@@ -620,3 +620,78 @@ def test_put_tags_does_not_auto_approve_parked_character(board):
     after = board.registry.get("yuri")
     assert after.lifecycle.review_required is True
     assert after.display.tags == ["fantasy", "female"]
+
+
+def test_put_tags_handles_unindented_yaml_sequence_in_soul_yaml(board):
+    import yaml
+    from yurios.app.core.soul import SoulLoader
+
+    hc = board.client
+    created = hc.post("/api/blocks/library/slow-burn/character", json={"start": False})
+    assert created.status_code == 201
+    cid = created.json()["character"]["id"]
+    rec = board.registry.get(cid)
+    manifest_path = rec.paths.vault / "soul" / "soul.yaml"
+    original = manifest_path.read_text(encoding="utf-8")
+    # Valid YAML block sequence with column-0 `-` entries (and a comment before fields)
+    from yurios.characters.studio import _set_manifest
+    _set_manifest(manifest_path, {"tags": []})
+    original = manifest_path.read_text(encoding="utf-8")
+    replaced = original.replace(
+        "tags: []\n",
+        "tags:\n- legacy-one\n# mid-list comment\n- legacy-two\n\n# fields follow\n",
+        1,
+    )
+    manifest_path.write_text(replaced, encoding="utf-8")
+    assert yaml.safe_load(manifest_path.read_text(encoding="utf-8"))["tags"] == [
+        "legacy-one", "legacy-two"
+    ]
+
+    res = hc.put(f"/api/characters/{cid}/tags", json={"tags": ["fresh", "clean"]})
+    assert res.status_code == 200
+    loaded = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    assert loaded["tags"] == ["fresh", "clean"]
+    # And the character's soul still loads cleanly with no ParserError
+    assert SoulLoader(rec.paths.vault / "soul").load().name
+
+
+def test_propose_block_stale_check_catches_newer_overlay_edits(cfg, seeded_vault):
+    from yurios.mind.selfedit import SoulShapeError
+
+    two_stage = STAGED.replace("[plain, warm]", "[friend, close]").replace(
+        "start: plain", "start: friend")
+    friend_v1 = "---\npersonality: \"friendly v1\"\n---\n## Manner\n\nFriendly v1.\n"
+    friend_v2 = "---\npersonality: \"friendly v2\"\n---\n## Manner\n\nFriendly v2.\n"
+    close_v1 = "---\npersonality: \"close v1\"\n---\n## Manner\n\nClose v1.\n"
+    close_human = "---\npersonality: \"close human edit\"\n---\n## Manner\n\nHuman edited close.\n"
+
+    rig = make_mind(cfg, seeded_vault)
+    se = selfedit(rig)
+    blocks.install(
+        seeded_vault, "how-we-talk",
+        {"BLOCK.md": two_stage, "overlays/friend.md": friend_v1, "overlays/close.md": close_v1},
+        author="her", now=0,
+    )
+    # Queue a proposal changing overlays/friend.md (carrying the old close_v1 snapshot)
+    queued = se.propose_block(
+        "how-we-talk",
+        {"BLOCK.md": two_stage, "overlays/friend.md": friend_v2, "overlays/close.md": close_v1},
+        reason="tune friend voice",
+    )
+    assert queued.outcome == "queued"
+
+    # A human edits overlays/close.md separately without touching BLOCK.md
+    (seeded_vault / "blocks" / "how-we-talk" / "overlays" / "close.md").write_text(
+        close_human, encoding="utf-8")
+
+    assert se.stale(queued.id)
+    assert se.decide(queued.id, True) is None
+    assert (seeded_vault / "blocks" / "how-we-talk" / "overlays" / "close.md").read_text(
+        encoding="utf-8") == close_human
+
+    # Even revising BLOCK.md alone must not overwrite the newer close overlay
+    with pytest.raises(SoulShapeError, match="overlay"):
+        se.check_revision(queued.id, two_stage)
+    assert se.decide(queued.id, True, content=two_stage) is None
+    assert (seeded_vault / "blocks" / "how-we-talk" / "overlays" / "close.md").read_text(
+        encoding="utf-8") == close_human

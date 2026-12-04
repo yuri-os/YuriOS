@@ -21,7 +21,7 @@ from yurios import blocks
 from yurios.blocks.spec import (BLOCK_FILE, MAX_FILE_CHARS, MAX_OVERLAYS,
                                 NAME_RE, BlockError, valid_rel)
 from yurios.blocks.state import set_values
-from yurios.blocks.store import read_files, state_text
+from yurios.blocks.store import read_files, state_path, state_text
 
 log = logging.getLogger("world.blocks")
 
@@ -63,6 +63,11 @@ def save(vault: Path, name: str, files: dict[str, str], *, now: float,
                               writer=_writer(mind))
     else:
         spec = blocks.write_block(vault, name, files, writer=_writer(mind))
+        if not spec.enabled and state_path(vault, name).is_file():
+            state = blocks.read_state(vault, spec, now=now)
+            if state.get("pending") is not None:
+                state["pending"] = None
+                _write_state(vault, name, state, mind)
     sync_phase(vault, spec, mind=mind, now=now)
     return spec, created
 

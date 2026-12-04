@@ -45,20 +45,22 @@ from yurios.kernel import correlate
 from . import handwork, prompts
 from .dreamjobs.builtins import DreamJob
 from .dreamjobs.context import Exchange, JobReport, relabel
-from .hands import Hands, Offer
+from .hands import READ_ONLY, Hands, Offer
 from .policy import Appraisal
 from .util import day_of, iso_of
 from .vaultio import MindVault
 
+
 class Replaced(LookupError):
     """An answer to a parked stage that is no longer the one waiting."""
 
-    def __init__(self, name: str, waiting: dict | None):
+    def __init__(self, name: str, waiting: dict | None, message: str = ""):
         self.waiting = waiting
         super().__init__(
-            f"that question was replaced — {name} now asks about "
-            f"{waiting.get('to')}; answer that one" if waiting
-            else f"{name} has nothing waiting for you any more")
+            message or (
+                f"that question was replaced — {name} now asks about "
+                f"{waiting.get('to')}; answer that one" if waiting
+                else f"{name} has nothing waiting for you any more"))
 
 
 log = logging.getLogger("mind.blocks")
@@ -358,10 +360,11 @@ class BlockEngine:
         material, journal = self.material(spec, state, stats, now)
         system = self.system(spec, state)
         if spec.max_hands and not out.dry_run:
-            out.gathered = await self._gather(spec, material)
+            out.gathered, tool_evidence = await self._gather(spec, material)
             if out.gathered:
                 material += "\n\nWHAT YOUR HANDS FOUND JUST NOW\n\n" + out.gathered
-                journal += "\n" + out.gathered
+            if tool_evidence:
+                journal += "\n" + tool_evidence
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": material}]
         if spec.soul != "off":
@@ -579,10 +582,15 @@ class BlockEngine:
             text = "…" + text[-limit:].split("\n", 1)[-1]
         return text
 
-    async def _gather(self, spec, material: str) -> str:
+    async def _gather(self, spec, material: str) -> tuple[str, str]:
         """Her hands, before the judgement (§41.6): up to `max_hands` calls,
         then the evaluation reads what they found. Only hands that serve a
-        declared write are offered."""
+        declared write are offered.
+
+        Returns `(gathered, tool_evidence)`: `gathered` is shown to the model
+        (including its own closing `think` summary), while `tool_evidence`
+        carries only actual successful read-only tool outputs — never the
+        model's own reasoning — so it cannot invent a quote and cite itself."""
         loop = self.loop
         allowed = set(READ_ALWAYS)
         for write, tools in HAND_WRITES.items():
@@ -593,7 +601,7 @@ class BlockEngine:
                                  user_present=bool(loop.world.snapshot().get("user_present")))
         tools = tuple(t for t in offer.tools if t in allowed)
         if not tools:
-            return ""
+            return "", ""
         system = ("Before you decide, you may use your hands to look things up "
                   "or keep your notes — at most "
                   f"{handwork.capped(loop, spec.max_hands)} calls. Answer one "
@@ -612,7 +620,9 @@ class BlockEngine:
         found = [f"- {r.tool}: {str(r.result)[:600]}" for r in worked.reaches]
         if worked.answer is not None and worked.answer.text:
             found.append(worked.answer.text)
-        return "\n".join(found)
+        evidence = [str(r.result)[:600] for r in worked.reaches
+                    if r.verdict == "ok" and r.tool in READ_ONLY and r.result]
+        return "\n".join(found), "\n".join(evidence)
 
     async def _apply(self, spec, j: bstate.Judgement, new: dict, now: float) -> list[str]:
         """Everything past the state file. Each write is its own failure: a
@@ -672,6 +682,8 @@ class BlockEngine:
         return lines
 
     def write_phase(self, spec, state: dict) -> None:
+        if not (getattr(self.loop.cfg, "blocks_enabled", True) and spec.enabled):
+            return
         line = blocks.phase_line(self.vault) or render(spec.phase_line, spec, state["values"])
         if not line:
             return
@@ -730,6 +742,9 @@ class BlockEngine:
         if block is None or block.spec is None:
             raise KeyError(name)
         spec = block.spec
+        if not getattr(self.loop.cfg, "blocks_enabled", True) or not spec.enabled:
+            raise Replaced(name, None,
+                           f"{name} is disabled — its parked question is no longer active")
         now = self.loop.clock.now()
         state = read_state(self.vault, spec, now=now)
         asked = state.get("pending")

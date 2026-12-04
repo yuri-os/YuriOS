@@ -30,6 +30,7 @@ from typing import Protocol
 
 import numpy as np
 
+from yurios import blocks
 from yurios.app import vaultgit
 from yurios.app.memory import partner
 from yurios.app.memory.index import Chunk, ChunkIndex
@@ -125,6 +126,8 @@ class FileMemoryStore:
                  utility_log=None):
         self.vault = Path(vault)
         self.embedder = embedder
+        #: Whether blocks may own a USER.md slot (§41.4, `BLOCKS_ENABLED`).
+        self.blocks_enabled = True
         self.utility = utility  # None ⇒ partner-model updates are skipped (tests)
         self.utility_log = utility_log  # None ⇒ no transparency sidecar (tests)
         self.char_name = char_name
@@ -139,6 +142,17 @@ class FileMemoryStore:
                                 dim=embed_dim)
         self.quarantine = partner.Quarantine(
             self.vault / "state" / "quarantine.json", self.names)
+
+    def phase_owned(self) -> bool:
+        """Whether an enabled block keeps USER.md's phase line (§41.4)."""
+        if not self.blocks_enabled:
+            return False
+        try:
+            return "phase" in blocks.owned_slots(self.vault)
+        except Exception:  # noqa: BLE001 — a broken block is not a lost turn
+            log.warning("blocks unreadable; the partner model keeps the phase",
+                        exc_info=True)
+            return False
 
     # -- paths --
     @property
@@ -326,7 +340,8 @@ class FileMemoryStore:
                 apply_now, quarantined = self.quarantine.triage(ops)
                 if apply_now:
                     new_md = partner.apply_ops(
-                        self.read_user_md(), apply_now, self.names)
+                        self.read_user_md(), apply_now, self.names,
+                        phase_owned=self.phase_owned())
                     vaultgit.atomic_write(self.user_md_path, new_md)
                     self._record_persona_delta(new_md, apply_now)
                 applied, held = len(apply_now), len(quarantined)
@@ -447,7 +462,7 @@ class FileMemoryStore:
                       if b in classified}
         new_md, delta = partner.compact_user_md(
             current, days_together=days_together, classified=classified,
-            names=self.names)
+            names=self.names, phase_owned=self.phase_owned())
         changed = new_md != current
         if changed:
             vaultgit.atomic_write(self.user_md_path, new_md)

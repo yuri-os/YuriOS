@@ -1,8 +1,10 @@
 import { ApiError, studioApi } from "./api.js";
+import { exportReview } from "../shared/export-review.js";
 import { BUDGETS, SECTIONS, description, equal, normalise, problems, tokens } from "./draft.js";
 import { createBodyPage } from "./bodies.js";
 import { createBodyPreview } from "./bodypreview.js";
 import { createOptimizer } from "./optimize.js";
+import { carried, growthControl, loadGrowth, overlaidNote } from "./growth.js";
 import { EVERY_MODEL, archTarget, assemble, cellOf, inherited, modelTarget,
          parseTarget, resolve, usedTargets, withField } from "./wording.js";
 
@@ -164,6 +166,11 @@ function fieldControl(field) {
   }
   wrap.append(head);
   if (field.hint) wrap.append(element("small", { className: "field-hint", text: field.hint }));
+  // A block that overlays this field changes it at later stages (§41.4): the
+  // text here is her first stage, and an author should know that before
+  // writing the devoted version of it into the base.
+  const overlaid = overlaidNote(field.key);
+  if (overlaid) wrap.append(element("small", { className: "field-hint field-overlaid", text: overlaid }));
 
   let control;
   if (field.type === "textarea") {
@@ -847,6 +854,22 @@ function exportControl() {
     toggle("timestamps", "Include dates",
       "A modification date says when you were last active"),
   );
+  // The blocks the card carries (§41.8): designs only, and only beside her
+  // soul files — an overlay is written against the PERSONA it replaces.
+  const blocks = carried();
+  if (blocks.length) {
+    wrap.append(element("div", { className: "export-blocks" },
+      element("span", { className: "field-label", text: "Blocks on the card" }),
+      element("small", { className: "field-hint", text: state.options.include_soul
+        ? "Carried as designs. Her progress through them stays here; a new owner starts each "
+          + "at its first stage. Each arrives switched on or off as it is here, and the importer's "
+          + "review can switch off any that changes who she is."
+        : "Not carried: blocks travel only with her soul files." }),
+      element("ul", {}, ...blocks.map((b) => element("li", {},
+        element("strong", { text: b.name }),
+        element("span", { text: ` — writes ${b.writes.join(", ")}`
+          + (b.identity ? " (changes who she is)" : "") }))))));
+  }
   return wrap;
 }
 
@@ -918,6 +941,7 @@ function renderForm() {
     else if (field.type === "selfiewording") grid.append(selfieWordingControl());
     else if (field.type === "setting") grid.append(settingControl());
     else if (field.type === "export") grid.append(exportControl());
+    else if (field.type === "growth") grid.append(growthControl({ id: state.id, element, toast }));
     else grid.append(fieldControl(field));
   }
   block.append(grid);
@@ -1239,6 +1263,7 @@ async function doExport() {
     } else if (error instanceof ApiError && error.code === "leak") {
       notice(error.message, "error");
       toast("Export refused — the privacy scrub found something.", "error");
+      if (error.overlaps.length) openReview(error);
     } else {
       toast(error.message || "Export failed.", "error");
     }
@@ -1247,11 +1272,16 @@ async function doExport() {
   }
 }
 
+/* One dialog for both refusals: a review shows where each match is and lets
+   you ship past it; a leak (a credential) shows where it is and does not. */
 function openReview(error) {
+  const review = exportReview(error);
+  $("#review-title").textContent = review.title;
   elements.reviewCopy.textContent = error.message;
-  elements.reviewList.replaceChildren(...error.overlaps.map((overlap) =>
-    element("li", {}, element("code", { text: overlap.surface }),
-      element("p", { text: `…${overlap.excerpt}…` }))));
+  elements.reviewList.replaceChildren(...review.items);
+  const confirm = $("#review-confirm");
+  confirm.textContent = review.confirm;
+  confirm.hidden = !review.canOverride;
   elements.reviewDialog.showModal();
 }
 
@@ -1342,6 +1372,11 @@ async function boot() {
       elements.primary.querySelector("span").textContent = "Export PNG";
       elements.primary.addEventListener("click", doExport);
       setSaveState("saved");
+      // Off the critical path too: the Manner marker and the export list read
+      // it, so the section in view is drawn again once it lands.
+      loadGrowth(state.id).then(() => {
+        if (state.draft && ["manner", "export"].includes(state.section)) renderForm();
+      });
       loadSelfieBook();                  // off the critical path — the form
                                          // renders without it and fills in
       loadSelfieWording();

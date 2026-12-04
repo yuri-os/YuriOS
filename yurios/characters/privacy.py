@@ -35,8 +35,16 @@ characters it exists for. So the assay's authority is scoped:
     goals, world, state, USER.md, MEMORY.md) is a **hard block**;
   * prose that came out of `vault/soul/` and merely overlaps one of those is a
     **warning with the overlap quoted**, for the human review pane to resolve;
-  * credentials and a distinctive user name are hard blocks everywhere, no
-    override, at any length.
+  * a distinctive user name is a hard block at any length, everywhere;
+  * a credential is a hard block at any length, everywhere, and the only one
+    with **no override**.
+
+A hard block still fails closed, but it is not the last word: a name is also
+an English word often enough ("never yours to grant alone", for a Grant) that
+refusing outright made the export unusable for whoever had one. So every match
+carries *where* it landed — card field, line, the words around it — and a
+human who has seen that may override it (`Overlap.overridable`). A credential
+never: no reading of the context makes shipping a secret the right call.
 
 Machine-enforce the file boundary; human-review the prose.
 """
@@ -66,7 +74,9 @@ PRIVATE_SURFACES: tuple[tuple[str, str], ...] = (
     ("vault/world", "her world model and current situation"),
     ("vault/knowledge", "documents you dropped in for her to read"),
     ("vault/goals.md", "her intentions"),
-    ("vault/state", "sessions, budget, pending edits, quarantine"),
+    ("vault/state", "sessions, budget, pending edits, quarantine, and where she "
+                    "is in each block — a new owner starts at its first stage"),
+    ("vault/workspace/blocks", "her notes on the blocks she runs"),
     ("corpus", "raw conversation — the trainable log"),
     ("traces", "tick traces and context history"),
     ("tool-logs", "what she did with her hands, and on whose behalf"),
@@ -110,14 +120,15 @@ class CardExportError(ValueError):
     """The export was refused. Carries what to blame, and whether it is fixable.
 
     `code` separates the two refusals the studio must render differently:
-    `"leak"` is the machine saying no (private content in the card, fix the soul
-    files), while `"review_required"` is the machine saying *not yet* — prose
-    that overlaps a private surface, which a grown character legitimately has,
-    and which ships once a human has read it and re-submitted with
+    `"leak"` is the machine saying no (a credential in the card — remove it),
+    while `"review_required"` is the machine saying *not yet* — your name or a
+    private surface's text in the card, or soul prose that overlaps one, which
+    ships once a human has read where each one is and re-submitted with
     `acknowledged=True`. Failing closed on the second one is deliberate: an
-    unacknowledged overlap that merely warned would ship silently from the
+    unacknowledged match that merely warned would ship silently from the
     one-click route, which is the exact shape of the accident this whole module
-    exists to prevent.
+    exists to prevent. `overlaps` carries every match with its `where`, for
+    both codes, so the refusal can always point.
     """
 
     def __init__(self, message: str, *, surface: str = "", field_name: str = "",
@@ -261,6 +272,34 @@ def _json_file_strings(path: Path) -> list[str]:
     return out
 
 
+def _block_quotes(path: Path, text_vars: set[str] | None = None) -> list[str]:
+    """The private strings of one block state file: evidence, notes, and any
+    free-form `text` state variables (e.g. mood-weather's `why`)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return []
+    out: list[str] = []
+    text_vars = text_vars or set()
+
+    def walk(node: Any, key: str = "") -> None:
+        if isinstance(node, dict):
+            if text_vars and node.get("var") in text_vars:
+                for edge in ("from", "to"):
+                    val = node.get(edge)
+                    if isinstance(val, str) and val.strip():
+                        out.append(val)
+            for k, v in node.items():
+                walk(v, k)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, key)
+        elif isinstance(node, str) and (key in ("evidence", "note") or key in text_vars):
+            out.append(node)
+    walk(data)
+    return out
+
+
 def _credential_canaries() -> list[Canary]:
     """Every secret this process can see, so none of it can be shipped."""
     found: list[Canary] = []
@@ -331,6 +370,23 @@ def harvest(root: Path, *, user_name: str = "") -> list[Canary]:
     if state.is_dir():
         for path in sorted(state.glob("*.json")):
             add(_json_file_strings(path), f"vault/state/{path.name}")
+    # A block's state (§41.8) holds the quotes its runs moved on — your words —
+    # any free-form `text` variables (e.g. mood-weather's `why`), and its desk
+    # notes are hers about you. Only those: the rest of the file is verdict
+    # text and stage names that also live on the card.
+    if (state / "blocks").is_dir():
+        from yurios import blocks as blockstore
+        text_vars_by_block = {
+            b.name: {v.name for v in b.spec.state.values() if v.type == "text"}
+            for b in blockstore.load(vault) if b.spec is not None
+        }
+        for path in sorted((state / "blocks").glob("*.json")):
+            add(_block_quotes(path, text_vars_by_block.get(path.stem)),
+                f"vault/state/blocks/{path.name}")
+    desk_blocks = vault / "workspace" / "blocks"
+    if desk_blocks.is_dir():
+        for path in sorted(desk_blocks.glob("*/notes.md")):
+            add(_text_lines(path), f"vault/workspace/blocks/{path.parent.name}/notes.md")
 
     def add_log(path: Path, surface: str) -> None:
         private, prompt = _jsonl_strings(path)
@@ -356,11 +412,44 @@ def harvest(root: Path, *, user_name: str = "") -> list[Canary]:
 
 # --------------------------------------------------------------------- assay
 
+#: What a credential's text is shown as, anywhere a refusal is rendered. The
+#: surface already names the key; repeating the secret would be the leak.
+REDACTED = "[redacted]"
+
+#: Characters of the card's own text kept either side of a match.
+_CONTEXT_CHARS = 60
+#: Places reported per match — enough to find them all in a normal card,
+#: bounded for a name that turns up in every greeting.
+_MAX_LOCATIONS = 8
+
+
+@dataclass(frozen=True, slots=True)
+class Location:
+    """Where in the card a match landed — what the review dialog points at.
+
+    `field` names the card field the way a person goes looking for it
+    (`description`, `soul/PERSONA.md`, `blocks/slow-burn/BLOCK.md`), `line`
+    counts within that field's text, and `before` / `match` / `after` are the
+    card's own words around it, so a hit that is only a name by coincidence —
+    "never yours to grant alone" for a user called Grant — is obvious at a
+    glance. Three strings rather than markup, so no client renders card text
+    as HTML.
+    """
+    field: str
+    line: int
+    before: str
+    match: str
+    after: str
+
+
 @dataclass(frozen=True, slots=True)
 class Overlap:
     surface: str
     excerpt: str
     hard: bool
+    # False only for a credential: overriding one could only ever ship it.
+    overridable: bool = True
+    where: tuple[Location, ...] = ()
 
     def summary(self) -> str:
         return f"{self.surface}: …{self.excerpt[:120]}…"
@@ -400,39 +489,113 @@ def _matches(canary: Canary, haystack: str, raw_haystack: str) -> bool:
     return canary.text in haystack
 
 
-def string_leaves(value: Any, out: list[str] | None = None, depth: int = 0) -> list[str]:
-    """Every string a card carries, as the reader will see it.
+def labelled_leaves(value: Any, path: tuple[str | int, ...] = (),
+                    depth: int = 0) -> list[tuple[tuple[str | int, ...], str]]:
+    """Every string a card carries, as the reader will see it, with its path.
 
     Assaying `json.dumps(card)` instead looks equivalent and is not: `dumps`
     escapes a real newline to the two characters `\\` and `n`, which `\\s+`
     cannot collapse, so a leaked passage that was merely re-wrapped on its way
     into a soul file normalises differently on the two sides and slips through.
-    Compare decoded values, always.
+    Compare decoded values, always. The path is what lets a refusal say *where*
+    (`field_label`).
     """
-    out = [] if out is None else out
+    out: list[tuple[tuple[str | int, ...], str]] = []
     if depth > 12:
         return out
     if isinstance(value, str):
         if value.strip():
-            out.append(value)
+            out.append((path, value))
     elif isinstance(value, Mapping):
-        for item in value.values():
-            string_leaves(item, out, depth + 1)
+        for key, item in value.items():
+            out.extend(labelled_leaves(item, (*path, str(key)), depth + 1))
     elif isinstance(value, (list, tuple)):
-        for item in value:
-            string_leaves(item, out, depth + 1)
+        for index, item in enumerate(value):
+            out.extend(labelled_leaves(item, (*path, index), depth + 1))
     return out
 
 
+def field_label(path: tuple[str | int, ...]) -> str:
+    """A card path as the field a person goes looking for.
+
+    `data.extensions.yurios.blocks.slow-burn.files.BLOCK.md` is the file
+    `blocks/slow-burn/BLOCK.md`; `data.alternate_greetings.1` is
+    `alternate_greetings[1]`. The `data` wrapper and the `yurios` envelope say
+    nothing a reader needs.
+    """
+    parts = list(path)
+    if parts[:1] == ["data"]:
+        parts = parts[1:]
+    if parts[:2] == ["extensions", "yurios"]:
+        parts = parts[2:]
+        if len(parts) == 3 and parts[:2] == ["soul", "files"]:
+            return f"soul/{parts[2]}"
+        if len(parts) == 4 and parts[0] == "blocks" and parts[2] == "files":
+            return f"blocks/{parts[1]}/{parts[3]}"
+        parts = ["yurios", *parts]
+    label = ""
+    for part in parts:
+        if isinstance(part, int):
+            label += f"[{part}]"
+        else:
+            label += f"/{part}" if label else part
+    return label or "card"
+
+
+def _pattern(canary: Canary) -> re.Pattern[str]:
+    """`_matches` again, as a regex over the card's own (un-normalised) text."""
+    if canary.exact:
+        return re.compile(re.escape(canary.text))
+    body = r"\s+".join(re.escape(word) for word in normalise(canary.text).split(" "))
+    if canary.word_bounded:
+        body = rf"\b{body}\b"
+    return re.compile(body, re.IGNORECASE)
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
+
+
+def _location(label: str, text: str, start: int, end: int, *, secret: bool) -> Location:
+    before = _flat(text[max(0, start - _CONTEXT_CHARS):start]).lstrip()
+    after = _flat(text[end:end + _CONTEXT_CHARS]).rstrip()
+    # Cut at a word rather than mid-word, and mark that the text goes on.
+    if start > _CONTEXT_CHARS and " " in before:
+        before = "…" + before.split(" ", 1)[1]
+    if end + _CONTEXT_CHARS < len(text) and " " in after:
+        after = after.rsplit(" ", 1)[0] + "…"
+    return Location(field=label, line=text.count("\n", 0, start) + 1, before=before,
+                    match=REDACTED if secret else _flat(text[start:end]), after=after)
+
+
+def locate(canary: Canary, fields: Iterable[tuple[str, str]]) -> tuple[Location, ...]:
+    """Every place in *fields* (`(label, text)` pairs) where *canary* matches.
+
+    Empty when the match only exists across two fields (the haystack joins
+    them) or only in the raw bytes — the refusal still names the surface and
+    the excerpt; it just cannot point.
+    """
+    pattern = _pattern(canary)
+    found: list[Location] = []
+    for label, text in fields:
+        for hit in pattern.finditer(text):
+            found.append(_location(label, text, hit.start(), hit.end(), secret=canary.exact))
+            if len(found) >= _MAX_LOCATIONS:
+                return tuple(found)
+    return tuple(found)
+
+
 def assay(payload: Any, canaries: Iterable[Canary], *, soul_text: str = "",
-          raw: str | bytes = "") -> tuple[list[Overlap], list[Overlap]]:
+          raw: str | bytes = "", extra: Mapping[str, str] | None = None,
+          ) -> tuple[list[Overlap], list[Overlap]]:
     """Check *payload* against the canaries. Returns (hard hits, soul overlaps).
 
     `payload` may be a card dict, a string, or bytes; a dict is flattened to its
-    decoded string leaves (see `string_leaves`). `raw` is the literal artefact —
-    the PNG, or the serialized JSON — scanned verbatim for the canaries that
-    match at any length, so a credential hidden in binary metadata is still
-    found even though it never appears as a card value.
+    decoded string leaves (see `labelled_leaves`). `extra` is more text to check
+    under a label of its own — the PNG's other text chunks. `raw` is the literal
+    artefact — the PNG, or the serialized JSON — scanned verbatim for the
+    canaries that match at any length, so a credential hidden in binary
+    metadata is still found even though it never appears as a card value.
 
     `soul_text` is everything the exportable soul files contain. A canary that
     also appears there is prose the user authored or approved into the persona,
@@ -441,13 +604,20 @@ def assay(payload: Any, canaries: Iterable[Canary], *, soul_text: str = "",
     downgraded the same way for the same reason: it came off a copy of the
     prompt, where her own card and her private files are already mixed together
     (`_jsonl_strings`). Credentials and names are never downgraded.
+
+    Every match carries where it landed (`Location`), and every match but a
+    credential is `overridable`: the exporter refuses either way, but a hard
+    hit that is a coincidence — a user name that is also an English word —
+    is a human's call to make once they can see it, and a credential never is.
     """
     if isinstance(payload, (dict, list, tuple)):
-        text = "\n".join(string_leaves(payload))
+        fields = [(field_label(path), text) for path, text in labelled_leaves(payload)]
     elif isinstance(payload, bytes):
-        text = payload.decode("utf-8", errors="replace")
+        fields = [("card", payload.decode("utf-8", errors="replace"))]
     else:
-        text = str(payload)
+        fields = [("card", str(payload))]
+    fields += [(label, text) for label, text in (extra or {}).items() if text.strip()]
+    text = "\n".join(value for _, value in fields)
     raw_text = raw.decode("latin-1", errors="replace") if isinstance(raw, bytes) else str(raw)
     haystack = normalise(text)
     soul = normalise(soul_text)
@@ -464,11 +634,15 @@ def assay(payload: Any, canaries: Iterable[Canary], *, soul_text: str = "",
             # carries no information for a human to weigh — and 450 of them
             # would bury the handful that do.
             continue
-        overlap = Overlap(surface=canary.surface, excerpt=canary.text, hard=canary.hard)
-        if in_soul or not canary.hard:
-            soft.append(overlap)
-        else:
-            hard.append(overlap)
+        # `hard` is the verdict, not the canary's origin: a USER.md line that is
+        # also in her persona is a soul overlap, and a dialog that shows both
+        # kinds side by side has to be able to tell them apart.
+        is_hard = canary.hard and not in_soul
+        overlap = Overlap(surface=canary.surface,
+                          excerpt=REDACTED if canary.exact else canary.text,
+                          hard=is_hard, overridable=not canary.exact,
+                          where=locate(canary, fields))
+        (hard if is_hard else soft).append(overlap)
     return hard, soft
 
 

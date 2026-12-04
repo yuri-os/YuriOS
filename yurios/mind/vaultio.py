@@ -43,11 +43,27 @@ class ConstitutionReadOnly(PermissionError):
         super().__init__(f"the constitution is read-only, even to her: {rel}")
 
 
+class NotProposable(PermissionError):
+    """A proposal against a `soul/` file no proposal may change (§23.2)."""
+
+    def __init__(self, rel: str):
+        super().__init__(
+            f"{rel} is not a soul file a proposal may change — one of "
+            + ", ".join(sorted(MindVault.PROPOSABLE_SOUL)))
+
+
 class MindVault:
     """All the mind's Vault mutations; identity writes carry a gate token."""
 
     EDITABLE_SOUL = {"PERSONA.md", "SCENARIO.md", "EXAMPLES.md", "WORLD.md",
                      "NOTES.md", "USER.md", "MEMORY.md", "BOOTSTRAP.md"}
+    #: The soul files a proposal may change (§23.2, §41.5) — whoever proposes
+    #: it: her `propose_edit`, a block's `soul_proposals`, housekeeping. The
+    #: editable ones minus the three the runtime writes for her (USER.md is the
+    #: partner model's, MEMORY.md and BOOTSTRAP.md are seeded and kept), and
+    #: never `soul.yaml`, which no shape check covers and whose break stops
+    #: her loading at all.
+    PROPOSABLE_SOUL = frozenset(EDITABLE_SOUL - {"USER.md", "MEMORY.md", "BOOTSTRAP.md"})
 
     def __init__(self, vault: Path):
         self.vault = Path(vault)

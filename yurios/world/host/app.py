@@ -29,7 +29,9 @@ from yurios.sim import WorldRegistry, WorldSupervisor
 from ..config import Config
 from ..desktop_windows import DesktopWindows
 from ..main import DIST_DIR, WEB_DIR, _RawAssetNoCache
-from . import backups, bodies, brains, checkpoints, house, modules, pages, studio, switchboard
+from . import (backups, bodies, brains, checkpoints, house, modules, pages, studio,
+               switchboard)
+from . import blocks as block_routes
 from . import debug as debug_routes
 from . import worlds as worlds_routes
 from .hosting import CharacterBusy, CharacterHost, _RuntimeDispatcher, _turn_away
@@ -159,6 +161,9 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
         app, host, worlds, require,
         bridge=world_bridge, audio_hub=world_audio, asset_service=world_assets,
     )
+    # …and the blocks she runs on herself (SPEC §41.7), beside the night jobs
+    # they mirror: editable with her stopped, as the night is.
+    block_routes.register(app, host, require)
     pages.register(app, host, require)
 
 

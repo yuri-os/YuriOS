@@ -347,6 +347,10 @@ packages = { find = { include = ["yurios*"] } }
 "yurios.forge" = ["characters/*.yaml", "templates/*.yaml"]
 # the portrait a migrated/first-run Yuri starts with, until the forge renders her one
 "yurios.characters" = ["assets/*.png"]
+# the block presets (§41.7) and the souls the "start from a preset" ones carry
+# (§41.8) — without them a wheel install lists no presets and creates none.
+# tests/test_package_data.py fails on a data file under yurios/ no entry covers.
+"yurios.blocks" = ["library/**/*.md", "library/**/*.yaml"]
 
 # --- coverage -------------------------------------------------------------------
 # Only `scripts/test_map.py` uses this; the gate never runs coverage. `test_function`

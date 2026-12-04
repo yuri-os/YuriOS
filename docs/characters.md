@@ -95,6 +95,15 @@ was found on it is also the complete one — and then says so, in `NOTES.md` and
 > this PNG carried more than one chara payload. Read the first one in the file and ignored 1
 > later one that disagrees with it — check the imported fields against the card you expected.
 
+A card can carry [blocks](blocks.md) — arcs like slow-burn that change who she is over time.
+They arrive switched on, as the card ships them, and nothing runs until you approve her. Reviewing
+the import lists every one that would touch her soul, ticked: leave it to let it run, or untick it
+to switch it off.
+
+The import dialog also lists the cards that ship in the install's `cards/` folder, ten to a page:
+the canonical Yuri, the slow-burn Yuri that carries her arc, and anything else you put there. Each
+one's **Import** is the same import as dropping that PNG, so she arrives under review too.
+
 No imported file starts on its own, even if it declares itself a YuriOS card. That marker still
 allows its richer SOUL payload to be reconstructed byte-for-byte; it does not attest that the
 file is trusted. More than eight payloads is still a refusal.
@@ -186,7 +195,7 @@ against the ch. 07 guidance, and what stays on this machine.
 
 ![The card studio: editing Yuri's identity, with her face, prompt budget and what stays local.](img/card-studio.png)
 
-Nine sections down the left, in the order a character gets written:
+Eleven sections down the left, in the order a character gets written:
 
 | Section | What's in it |
 |---|---|
@@ -195,8 +204,10 @@ Nine sections down the left, in the order a character gets written:
 | **Scenario** | where she is, her setting, the cold open she greets a stranger with, and the return greetings for someone she has met |
 | **Examples** | example exchanges — the difference between a model that has heard her speak and one guessing from adjectives |
 | **Lore** | lorebook entries, each firing on its own keys |
+| **Growth** | how she changes over time: the [blocks](blocks.md) she carries, each stage's gate and the overlay that replaces her manner there, with the preview and the audit. A field an overlay replaces says so beside it |
 | **Notes** | `creator_notes`, for whoever imports her next |
 | **Face** | her portrait, or any selfie she has taken, or an upload |
+| **Body** | which of the house's VRM models and Live2D rigs she wears — not a card field: a body stays on this machine |
 | **Selfies** | her own [selfie library](selfies.md#a-library-of-her-own) — the scenes, framings, lighting, moods and wardrobe her camera may compose, and the `tool_hint` the `take_selfie` description carries verbatim |
 | **Export** | the options below, and the button |
 
@@ -323,7 +334,8 @@ open, plus a `yurios` block so it re-imports here with full fidelity — see
 [the card format](card-format.md).
 
 **What travels:** her portrait or a selfie you pick, her identity, persona, scenario, greetings,
-examples, lore and creator notes — including everything she has grown into since you met.
+examples, lore and creator notes — including everything she has grown into since you met — and
+the design of every [block](blocks.md) she carries, never where she stands in one.
 **What never travels:** `USER.md`, relationship memory, the episodic journal, consolidated facts,
 her goals, her world model, the corpus, traces, the tool audit, and every credential.
 
@@ -333,15 +345,18 @@ Sharing her is sharing who she is, not who you are. A card starts the relationsh
 
 Two different refusals, and the studio renders them differently:
 
-- **`leak`** — content from a surface that never leaves this machine is in the card, or a
-  credential, or your own name. Not overridable. The message names the surface and quotes the
-  passage; fix the soul file and export again.
-- **`review_required`** — a passage in her soul files also appears in a private surface. For a
-  companion who has grown that is *expected*: she learned something about you, proposed it into
-  her persona, and you approved it at the gate. The machine cannot tell that apart from a fact
-  pasted into the wrong file, so it stops, shows you the passages, and asks once.
+- **`leak`** — a credential (an API key, a token) is in the card. Not overridable: the dialog
+  shows which field and line it is on, with the key itself redacted; take it out and export again.
+- **`review_required`** — something that never leaves this machine matched the card: your own
+  name, text from a private surface, or a passage in her soul files that also appears in one.
+  Each match is listed with the card field it is in (`description`, `soul/PERSONA.md`,
+  `blocks/slow-burn/BLOCK.md`, …), the line, and the words around it with the match marked.
+  A name is often an ordinary word too — `grant`, `will`, `rose` — and a grown companion
+  legitimately carries things she learned about you and you approved at the gate; the machine
+  cannot tell either from a real leak, so it stops, shows you where each one is, and asks once.
+  Confirm to export anyway, or edit that file and export again.
 
-The one-click route fails closed for both, which is deliberate: an unacknowledged overlap that
+The one-click route fails closed for both, which is deliberate: an unacknowledged match that
 merely warned would ship silently.
 
 ### Options

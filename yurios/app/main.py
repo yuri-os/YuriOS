@@ -297,7 +297,9 @@ def create_app(cfg: Config | None = None, *, chat_model=None, utility_model=None
     if cfg.utility_enabled and utility_model is None:
         utility_model = build_utility_model(cfg)
 
-    loader = SoulLoader(soul_dir, user_name=cfg.user_name)
+    loader = SoulLoader(soul_dir, user_name=cfg.user_name,
+                        blocks=cfg.blocks_enabled,
+                        inject_chars=cfg.blocks_inject_chars)
     soul_name = loader.load().name
     utility_log = UtilityLogger(cfg.corpus_dir)
     store = FileMemoryStore(
@@ -307,6 +309,7 @@ def create_app(cfg: Config | None = None, *, chat_model=None, utility_model=None
         retrieval_min_sim=cfg.retrieval_min_sim,
         half_life_days=cfg.half_life_days,
         utility_log=utility_log)
+    store.blocks_enabled = cfg.blocks_enabled
     # rebuild the recall cache if the embedder changed since it was last built (§4.3)
     _ensure_index_matches_embedder(store, cfg)
 

@@ -45,6 +45,39 @@ function normalizeUnread(raw) {
   };
 }
 
+export function normalizeTags(raw) {
+  const items = typeof raw === "string" ? raw.split(",") : Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of items) {
+    const tag = text(item).trim().replace(/\s+/g, " ");
+    if (!tag) continue;
+    const key = tag.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+  }
+  return out;
+}
+
+export function normalizeBlocks(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item && typeof item === "object" && text(item.name).trim())
+    .map((item) => {
+      const name = text(item.name).trim();
+      const enabled = boolean(item.enabled);
+      return {
+        name,
+        title: text(item.title, name).trim() || name,
+        enabled,
+        active: item.active !== undefined ? boolean(item.active) : enabled,
+        stage: item.stage ? text(item.stage).trim() : null,
+        error: boolean(item.error),
+      };
+    });
+}
+
 export function normalizeCharacter(raw, index = 0) {
   const source = raw && typeof raw === "object" ? raw : {};
   const runtime = source.runtime && typeof source.runtime === "object" ? source.runtime : {};
@@ -97,6 +130,9 @@ export function normalizeCharacter(raw, index = 0) {
     // `count` is what the tile badges; `selfies` lets it say *picture* rather
     // than *message*, because those are not the same thing to walk in on.
     unread: normalizeUnread(source.unread),
+    tags: normalizeTags(source.tags),
+    blocks: normalizeBlocks(source.blocks),
+    blocksAvailable: source.blocks_available !== undefined ? boolean(source.blocks_available) : true,
     description: text(source.description ?? source.tagline ?? source.summary, "No profile note has been set."),
     avatarUrl: text(source.avatar_url ?? source.portrait_url ?? source.image_url),
     accent: text(source.accent, ACCENTS[index % ACCENTS.length]),
@@ -129,12 +165,64 @@ export function changedFields(now, baseline) {
     ([name, value]) => String(value) !== String(baseline[name] ?? "")));
 }
 
-export function filterCharacters(characters, query) {
+export function collectBoardTags(characters) {
+  const counts = new Map();
+  for (const character of characters || []) {
+    const seenOnCard = new Set();
+    for (const tag of character.tags || []) {
+      const key = tag.toLocaleLowerCase();
+      if (seenOnCard.has(key)) continue;
+      seenOnCard.add(key);
+      const entry = counts.get(key) || { tag, key, count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+  }
+  return [...counts.values()].sort((a, b) =>
+    b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+export function collectBoardBlocks(characters) {
+  const counts = new Map();
+  for (const character of characters || []) {
+    const seenOnCard = new Set();
+    for (const block of character.blocks || []) {
+      if (!block.active) continue;
+      const key = block.name.toLocaleLowerCase();
+      if (seenOnCard.has(key)) continue;
+      seenOnCard.add(key);
+      const entry = counts.get(key) || { name: block.name, title: block.title, count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+  }
+  return [...counts.values()].sort((a, b) =>
+    b.count - a.count || a.name.localeCompare(b.name));
+}
+
+export function filterCharacters(characters, query, { tags = [], block = "" } = {}) {
   const needle = text(query).trim().toLocaleLowerCase();
-  if (!needle) return characters;
-  return characters.filter((character) =>
-    [character.name, character.id, character.state, character.description, character.model]
-      .some((value) => text(value).toLocaleLowerCase().includes(needle)));
+  const wantTags = normalizeTags(tags).map((t) => t.toLocaleLowerCase());
+  const wantBlock = text(block).trim().toLocaleLowerCase();
+  if (!needle && !wantTags.length && !wantBlock) return characters;
+  return characters.filter((character) => {
+    if (wantBlock) {
+      const hasBlock = (character.blocks || []).some(
+        (item) => item.name.toLocaleLowerCase() === wantBlock && item.active);
+      if (!hasBlock) return false;
+    }
+    if (wantTags.length) {
+      const cardTags = new Set((character.tags || []).map((t) => t.toLocaleLowerCase()));
+      if (!wantTags.every((wanted) => cardTags.has(wanted))) return false;
+    }
+    if (!needle) return true;
+    const fields = [
+      character.name, character.id, character.state, character.description, character.model,
+      ...(character.tags || []),
+      ...(character.blocks || []).flatMap((item) => [item.name, item.title, item.stage]),
+    ];
+    return fields.some((value) => text(value).toLocaleLowerCase().includes(needle));
+  });
 }
 
 export function formatRelativeTime(value, now = Date.now()) {

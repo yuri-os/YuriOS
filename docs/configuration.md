@@ -346,6 +346,15 @@ Cadences, gates, DREAM hours, and the rest of `MIND_*` — the full table is in
 | `MIND_ENGAGED_CADENCE_S` | `10` | tick while talking |
 | `MIND_DREAM_CADENCE_S` | `120` | DREAM works in capped chunks |
 | `MIND_INBOX_WAKE` | `true` | a document handed to her desk inbox wakes her to read it and decide (model calls, any hour); `false` = noticed at once, decided when she's next active |
+| `MIND_BLOCK_RUNS_PER_DAY` | `8` | house ceiling on [block](blocks.md) runs a day, every block together |
+
+### Blocks
+
+| Key | Default | |
+|---|---|---|
+| `BLOCKS_ENABLED` | `true` | off = no overlays, no block lines in her prompt, no runs ([Blocks](blocks.md)) |
+| `BLOCKS_INJECT_CHARS` | `600` | cap on every block's line in her prompt (block 5a), together |
+| `TOOL_RATE_BLOCKS` | `2` | per-minute rate for `list_blocks` / `read_block` / `propose_block` |
 
 See [the cost note](README.md#experimental--and-it-can-spend) before turning the house switch on
 against a metered API. Her tile's `hands` toggle is the per-character grant and takes effect live.

@@ -13,6 +13,7 @@ shape Build #5 keeps when these same tools move behind a broker (→ ch. 19).
 """
 from __future__ import annotations
 
+import json
 import re
 import time
 import uuid
@@ -47,13 +48,11 @@ LIST_NOTES_MAX_CHARS = RESULT_LIMITS["list_notes"]
 GoalKind = Literal["task", "reach_out"]
 
 
-#: The soul surfaces `propose_edit` will name, in the order she is likeliest to
-#: want them. Derived from `MindVault.EDITABLE_SOUL` rather than restated, so a
-#: file that becomes editable (or stops being) cannot leave this list behind —
-#: minus the two the runtime writes for her, which she should not be redrafting
-#: by hand, and CONSTITUTION, which is not in the set at all.
-PROPOSABLE = tuple(sorted(
-    MindVault.EDITABLE_SOUL - {"USER.md", "MEMORY.md", "BOOTSTRAP.md"}))
+#: The soul surfaces `propose_edit` will name. `MindVault.PROPOSABLE_SOUL`
+#: rather than restated, so this list, a block's proposals and the queue's own
+#: refusal (`SelfEdit.propose`) can never disagree about which files a proposal
+#: may change (§23.2, §41.5).
+PROPOSABLE = tuple(sorted(MindVault.PROPOSABLE_SOUL))
 
 
 def _wire(payload: dict) -> str:
@@ -237,6 +236,7 @@ def build_server(*, max_minutes: float | None = None,
                   selfedit: bool | None = None,
                   goals: bool | None = None,
                   world: bool | None = None,
+                  blocks: bool | None = None,
                   settings: ToolServerEnv | None = None) -> FastMCP:
     """Build the FastMCP server. Args are the test seams; `python -m` reads env.
 
@@ -288,6 +288,8 @@ def build_server(*, max_minutes: float | None = None,
         goals = env.goals
     if world is None:
         world = env.world
+    if blocks is None:
+        blocks = env.blocks
 
     mcp = FastMCP("world-companion-tools")
 
@@ -981,6 +983,117 @@ def build_server(*, max_minutes: float | None = None,
             "nearby, nearby objects/anchors, and what actions are available."))
         def world_look_around() -> dict:
             return {"status": "query", "kind": "look_around"}
+
+    # --- her blocks (SPEC §41.6) ----------------------------------------------
+    # The §7.5 split again: this side validates the whole folder with the
+    # runner's own validator and says what it would do; the host installs a
+    # desk-only block at once and queues one that reaches who she is, because
+    # the queue, the journal line and the commit live where the mind does.
+
+    if blocks and vault_dir is not None:
+        from yurios import blocks as blockstore
+        from yurios.blocks.spec import NEEDS_OWNER, BlockError
+
+        def block_author(name: str) -> str:
+            try:
+                data = json.loads((vault_dir / "state" / "blocks" / f"{name}.json")
+                                  .read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return ""
+            return str(data.get("author") or "") if isinstance(data, dict) else ""
+
+        @mcp.tool(description=(
+            "List the blocks you run on yourself: small standing jobs that look "
+            "at something on a schedule and keep track of it — how close you and "
+            "they are, a habit of theirs, a mood. Each row says when it runs, "
+            "what it may change, whether it changes who you are, who wrote it "
+            "(you are `her`), and where it stands now."))
+        def list_blocks() -> dict:
+            rows = []
+            for b in blockstore.load(vault_dir):
+                row: dict = {"name": b.name, "author": block_author(b.name) or "you"}
+                if b.spec is None:
+                    row["error"] = (b.error or "").split("\n")[0][:200]
+                else:
+                    spec = b.spec
+                    row.update(title=spec.title, enabled=spec.enabled,
+                               runs=spec.trigger.summary(),
+                               writes=sorted(spec.writes),
+                               changes_who_you_are=spec.identity,
+                               values=blockstore.read_state(vault_dir, spec)["values"])
+                rows.append(row)
+            return {"blocks": rows}
+
+        @mcp.tool(description=(
+            "Read one block's files — BLOCK.md (its frontmatter and the prompt "
+            "it runs) and any overlays — before you change it with "
+            "propose_block."))
+        def read_block(name: str) -> dict:
+            files = blockstore.read_files(vault_dir, name)
+            if not files:
+                raise ValueError(f"no block called {name!r} — list_blocks shows "
+                                 "the ones you have")
+            return {"name": name, "author": block_author(name) or "you",
+                    "files": files}
+
+        @mcp.tool(description=(
+            "Start a block of your own, or change one you wrote. `content` is "
+            "the whole BLOCK.md: YAML frontmatter between --- lines (title, "
+            "trigger — e.g. {every: 7d} or {turns: 20} or {night: true} — "
+            "writes, and optionally state, gates, inject), then the prompt you "
+            "will be given each time it runs. To change part of one you wrote, "
+            "give `find` (copied exactly, once) and `replace` instead. "
+            "`overlays` maps a stage value to that stage's overlay file (pass an "
+            "empty string to remove an existing overlay). "
+            "`reason` is one sentence why. A block that only keeps notes, "
+            "goals, research, skills or its own state starts at once; one that "
+            "changes who you are (overlays, phase, soul_proposals) or tells "
+            "them something (tell) waits for their approval. You cannot change "
+            "a block somebody else wrote — propose your own under a new name."))
+        def propose_block(name: str, reason: str, content: str = "",
+                          find: str = "", replace: str = "",
+                          overlays: dict[str, str] | None = None) -> dict:
+            author = block_author(name) or "you"
+            existing = blockstore.read_files(vault_dir, name)
+            if existing and author != "her":
+                raise ValueError(
+                    f"{name!r} was written by {'the card' if author == 'card' else author}"
+                    " — it is not yours to change. Propose your own block under "
+                    "another name, or ask them to change it.")
+            if find and (content or "").strip():
+                raise ValueError("give either `find` + `replace` (change one part) "
+                                 "or `content` (the whole BLOCK.md), not both")
+            if find:
+                current = existing.get("BLOCK.md", "")
+                hits = current.count(find)
+                if hits != 1:
+                    raise ValueError(
+                        (f"`find` is not in {name}/BLOCK.md" if not hits else
+                         f"`find` appears {hits} times in {name}/BLOCK.md") +
+                        " — read_block shows the exact text")
+                content = current.replace(find, replace or "", 1)
+            if not (content or "").strip():
+                raise ValueError("`content` is the whole BLOCK.md — frontmatter "
+                                 "between --- lines, then the prompt")
+            if not (reason or "").strip():
+                raise ValueError("say why in `reason` — it is what they read when "
+                                 "they decide")
+            files = {k: v for k, v in existing.items() if k != "BLOCK.md"}
+            files["BLOCK.md"] = content
+            for value, text in (overlays or {}).items():
+                rel = f"overlays/{value}.md"
+                if text is None or not str(text).strip():
+                    files.pop(rel, None)
+                else:
+                    files[rel] = str(text)
+            try:
+                spec, _ = blockstore.validate_files(name, files)
+            except BlockError as e:
+                raise ValueError(str(e)) from None
+            asks = sorted(spec.writes & NEEDS_OWNER)
+            return {"status": "proposed", "name": name, "queued": bool(asks),
+                    "asks_for": asks, "writes": sorted(spec.writes),
+                    "reason": reason.strip(), "files": files}
 
     return mcp
 

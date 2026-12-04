@@ -622,7 +622,9 @@ Everything else is risk-gated:
 - **Low risk** (memory, world, knowledge, goals — her working products) applies immediately and
   commits.
 - **High risk** (any `soul/` surface, and every *unknown* surface — fail safe) is **queued** with
-  its full content and reason, and rendered in the inner-life tab with approve/reject.
+  its full content and reason, and rendered in the inner-life tab with approve/reject. It is
+  asked in the chat too — a card with her reason, the lines it changes, and approve/reject — that
+  says *you approved it* or *you said no* once her next tick has applied your ruling.
 
 Your decision comes back as a signal the loop consumes on its next tick. Applied edits are git
 commits, so drift is never silent and `git revert` undoes any of it. Your ruling is journaled too
@@ -658,7 +660,9 @@ queries over this file, and the answer to "why did she…" is always in it.
 The chat column's second tab, refreshed live off the same event bus and divided into three views:
 
 - **Now** — her activity state and heartbeat, today's token budget, pending timers, reading in
-  progress or held, and edits waiting on your approval.
+  progress or held, and edits waiting on your approval — a [block](blocks.md) stage parked for
+  your OK among them, with the quotes it moved on. Under her state, a block's stage, when the
+  block and you both let it show.
 - **Plans** — the goals on her mind, where each came from, controls for the desk files she has
   been writing against, what she finished lately and the files it made (marked **new** until
   she has told you, and counted on the tab), system upkeep, and the shelf.
@@ -683,7 +687,7 @@ way back.
 
 ![The mind debug page: the tool-call audit, each call shown with the photo it produced.](img/mind-debug.png)
 
-Fourteen sections down the left, in two groups, and two chips in the header that mean
+Sixteen sections down the left, in two groups, and two chips in the header that mean
 different things: the rung she is on, and whether this page's own event stream is `live` or
 `offline`. The second one going offline changes nothing about what you can read; the files are
 still there. The stream is a drain (`/api/events?presence=0`): watching this page is not being
@@ -731,6 +735,9 @@ It reads each log's rolled `.1` generation too, which the sections below do not.
   links straight to it;
 - the **dream jobs** — what ran last night, what each still owes, and a way to run one now rather
   than waiting for 2 a.m. to come round again;
+- the **[blocks](blocks.md)** — each one's state, every gate explained part by part, when it runs
+  next, a dry run and a real run as two separate buttons, a way to set her state by hand and talk
+  to her there, its history, its files, and the preview of her prompt at any stage;
 - the **Vault's own history** — the commit list, any file now or at a revision, and every edit to
   one file (`soul/USER.md` is the usual reason you came);
 - **signals and edits** — the inbox, the self-edits waiting on your ruling, and the history of

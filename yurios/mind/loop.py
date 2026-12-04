@@ -36,6 +36,7 @@ import random
 import weakref
 from typing import Any, Awaitable, Callable
 
+from yurios import blocks as blocks_pkg
 from yurios.app.conversation import drawn
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
@@ -57,11 +58,13 @@ from .hands import (Hands, build_guard, stands_down_while_talking,
 from .journal import Journal
 from .knowledge import KnowledgeStore
 from .promptlog import PromptLog
-from . import acts, goalwork, handed, handwork, housekeeping, muse, prompts
+from . import (acts, blockwork, goalwork, handed, handwork, housekeeping,
+               muse, prompts)
 from .policy import (DORMANT, DREAM, ENGAGED, IDLE, ActivityController, Appraisal,
                      appraise_goal, appraise_signal)
 from .selfedit import SelfEdit
 from .signals import Signal, SignalBus, failure_of
+from .topics import TopicHeat
 from .trace import TickTrace
 from .util import day_of, new_id, read_json, ts_of_iso, write_json
 from .vaultio import MindVault
@@ -102,9 +105,10 @@ class MindLoop:
                  controller: VrmController,
                  timers: TimerBoard,
                  hub: EventHub,
-                 speak: Callable[[str], Awaitable[bool]],  # Runtime.speak_ambient
+                 speak: Callable[..., Awaitable[bool]],  # Runtime.speak_ambient
                  post_message,                             # Runtime.post_message
                  park_gate=None,                           # Runtime.park_gate
+                 asks=None,                                # Runtime.asks
                  rng: random.Random | None = None):
         self.cfg = cfg
         self.clock = clock
@@ -115,6 +119,10 @@ class MindLoop:
         self.hub = hub
         self.speak = speak
         self.post_message = post_message
+        # What is waiting on you, kept in step with the chat (world/asks.py,
+        # §41.7): synced at the end of every tick, told your ruling where it
+        # lands. None in a mind built without a host.
+        self.asks = asks
         # The camera's VRAM door (§7.6, world/vram.py). Her turns already wait
         # at it; so must everything down here, because a dream job asking the
         # utility model is exactly as good at loading a parked chat model back
@@ -163,6 +171,20 @@ class MindLoop:
         # semantic facts told her *what* is true of you, and nothing told her
         # when any of it happened.
         self.store = state.store
+        # Blocks (§41): standing evaluations, due-checked in APPRAISE, run in
+        # ACT by day and on the DREAM roster by night. The folder is written on
+        # first sight, like `dreams/`, so it can be found to be edited.
+        self.blocks = blockwork.BlockEngine(self)
+        if getattr(cfg, "blocks_enabled", True):
+            try:
+                blocks_pkg.ensure_dir(cfg.vault_dir)
+            except OSError:
+                log.warning("could not seed vault/blocks", exc_info=True)
+        # What she has already been over lately (SPEC §15.5) — a two-day window
+        # of lines, similarity, and heat that cools. The murmur consults it
+        # before saying the same thing again.
+        self.topics = TopicHeat(clock, getattr(state.store, "embedder", None),
+                                self.vault.vault / "state" / "topics.jsonl")
         self.dream = DreamConsolidator(self.vault, state.store, clock,
                                        utility=self._utility
                                        if state.utility else None)
@@ -190,6 +212,7 @@ class MindLoop:
             drives=self._soul_drives,
             # Her hands, for the jobs written in her own voice (§26.1).
             hands=handwork.LoopHands(self),
+            extra_jobs=self.blocks.night_jobs,
             audit=(brain.guard.audit
                    if getattr(brain, "guard", None) is not None else None))
         state_dir = cfg.vault_dir / "state"
@@ -275,6 +298,7 @@ class MindLoop:
         self._session: str | None = None       # lazy brain session for her own words
         self._pending_announce: list = []      # timer promises awaiting delivery
         self._turns_in_flight = 0
+        self._murmurs_since_user = 0      # murmurs since the last real turn
         self._user_turns_in_flight = 0
         self._turn_was_proactive: list[bool] = []
         self._last_turn_end = clock.now()
@@ -420,6 +444,7 @@ class MindLoop:
         self._turn_was_proactive.append(bool(proactive))
         if not proactive:
             self._user_turns_in_flight += 1
+            self._murmurs_since_user = 0        # the ladder starts over
             self.activity.preempt_engaged()     # only a real user turn forces ENGAGED
             self._yield_model()
             # Every character on this host shares the same local GPU/inference
@@ -539,6 +564,7 @@ class MindLoop:
         for sig in batch:
             upd = self.world.observe(sig)
             surprise += 0.5 * len(upd.surprises)
+            self.blocks.saw(sig.type)          # a block's on_signal (§41.2)
 
         # bookkeeping signals fold into state during SENSE — they are internal
         # updates, never intentions, so they can't starve behind anything
@@ -608,6 +634,10 @@ class MindLoop:
                     reflect_notes.append(
                         f"you {res.outcome} my edit to {res.surface}"
                         + (", in your own words" if res.revised else ""))
+                    if self.asks is not None:
+                        self.asks.settle("edit", res.id,
+                                         "yes" if res.outcome == "applied" else "no",
+                                         revised=bool(res.revised))
             elif sig.type == "goal_decision":
                 goal = self.goals.get(str(sig.payload.get("id", "")))
                 if (goal is not None and sig.payload.get("abandon")
@@ -733,6 +763,8 @@ class MindLoop:
         if self.knowledge.pending_docs() and not self.knowledge.busy:
             appraisals.append(Appraisal("ingest", "impulse", 0.55,
                                         "new document on the shelf"))
+        # Blocks that are due (§41.2) — ledger and stats, no model.
+        appraisals.extend(self.blocks.appraise())
         sitting = handed.appraise(self)        # a document you handed her (§34.6)
         if sitting is not None:
             appraisals.append(sitting)
@@ -855,6 +887,14 @@ class MindLoop:
         await asyncio.to_thread(
             self.vault.commit_if_dirty,
             f"tick {self._tick_id}: {decided['intention'][:60]}")
+        if self.asks is not None:
+            # a stage a run parked, an edit a step queued, one you ruled on:
+            # the chat says what is waiting on you as the panel does (§41.7)
+            try:
+                await asyncio.to_thread(self.asks.sync)
+            except Exception:                         # noqa: BLE001
+                log.warning("couldn't bring the chat's asks up to date",
+                            exc_info=True)
         self.hub.publish("mind", {"state": self.activity.state,
                                   "tick": self._tick_id,
                                   "intention": decided["intention"]})
@@ -866,7 +906,7 @@ class MindLoop:
 
     def _thinks(self, a: Appraisal) -> bool:
         """Whether acting on this appraisal means a model call of her own."""
-        if a.kind == "goal":
+        if a.kind in ("goal", "block"):
             return True
         if a.kind == "tool_step":
             return isinstance(a.subject, Goal)      # not the 0.0 blocked line
@@ -906,6 +946,8 @@ class MindLoop:
             return await acts.promise_review(self, offer)
         if chosen.subject == "muse":
             return await muse.muse(self, offer)
+        if chosen.kind == "block":
+            return await self.blocks.act(str(chosen.subject).split(":", 1)[1])
         if chosen.kind == "signal":
             sig: Signal = chosen.subject
             if sig.type == "task_completion":

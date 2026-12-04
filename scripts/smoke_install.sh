@@ -127,9 +127,10 @@ printf '    %s\n' "$("$VENV_PY" --version)"
 # --- 2. what is inside the wheel --------------------------------------------------
 # Package data is declared in [tool.setuptools.package-data] and read off the working
 # tree by every test, so a file dropped from that list is invisible until an
-# installed copy goes looking for it. These four have no fallback: her voice's
-# cloning clip, her look, the selfie templates, and the portrait a first-run
-# character starts with. (Read with Python's zipfile, not unzip, which is not
+# installed copy goes looking for it. These have no fallback: her voice's
+# cloning clip, her look, the selfie templates, the portrait a first-run
+# character starts with, and the block presets with the soul one of them carries
+# (missing, the library is silently empty and a preset character cannot be made). (Read with Python's zipfile, not unzip, which is not
 # installed everywhere this has to run.)
 log "Reading the wheel"
 "$VENV_PY" - "$WHEEL" <<'PY' || fail "the wheel is not shaped like an install"
@@ -142,6 +143,9 @@ missing = [n for n in [
     "yurios/forge/templates/selfie.yaml",
     "yurios/characters/assets/default-portrait.png",
     "yurios/sim/supervisor.py",
+    "yurios/blocks/library/slow-burn/BLOCK.md",
+    "yurios/blocks/library/slow-burn/overlays/devoted.md",
+    "yurios/blocks/library/slow-burn/card/soul.yaml",
 ] if n not in names]
 if missing:
     sys.exit("missing from the wheel (check [tool.setuptools.package-data]): "
@@ -172,7 +176,7 @@ import yurios
 assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "True", "litellm would fetch its price map on import"
 assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1", "Hugging Face downloads would carry telemetry"
 
-# The same four files, this time on disk where an installed copy will look for them.
+# The same files, this time on disk where an installed copy will look for them.
 # Walked as paths rather than through importlib.resources, which would have to import
 # yurios.forge and yurios.desktop — and those pull yaml, httpx, fastapi, none of which
 # are installed here. This stage is about the wheel's contents, not its dependencies.
@@ -180,7 +184,10 @@ installed = Path(yurios.__file__).parent
 for rel in ["desktop/voice/assets/designed.wav",
             "forge/characters/yuri.yaml",
             "forge/templates/selfie.yaml",
-            "characters/assets/default-portrait.png"]:
+            "characters/assets/default-portrait.png",
+            "blocks/library/slow-burn/BLOCK.md",
+            "blocks/library/slow-burn/overlays/devoted.md",
+            "blocks/library/slow-burn/card/soul.yaml"]:
     if not (installed / rel).is_file():
         raise SystemExit(f"yurios/{rel} did not survive the install")
 

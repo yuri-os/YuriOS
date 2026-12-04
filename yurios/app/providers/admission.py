@@ -49,6 +49,11 @@ class InferenceAdmission:
     def waiting(self) -> int:
         return self._waiting
 
+    @property
+    def active(self) -> int:
+        """Calls holding a slot right now — whether the model is in use."""
+        return self._active
+
     def _prune_waiters(self) -> None:
         while self._waiters and self._waiters[0][2].done():
             heapq.heappop(self._waiters)

@@ -166,6 +166,7 @@ reactive body (Part II gates who may edit it, §23).
 3. SCENARIO / PLACE       (SCENARIO#Scenario)
 4. LORE (if fired)        (matched WORLD.md entries, keyword-triggered)
 5. WHO YOU ARE TO HER     (vault/soul/USER.md facts — not YAML, seed headings, or empty `_(…)_` slots)
+5a. <each block's label>  (enabled blocks' `inject` lines, rendered from state, capped by BLOCKS_INJECT_CHARS — §41.4)
 5b. WHAT YOU'RE WORKING ON (the open entries in vault/goals.md — §22.6)
 6. WHAT YOU'VE TALKED ABOUT (vault/memory/summary.md)
 7. THINGS THAT MAY BE RELEVANT (recall(user_msg, k), each tagged with age)
@@ -315,9 +316,14 @@ rebuild it.
 append-only JSONL log (`corpus/turns.jsonl`) — the only place raw, trainable conversation
 data is kept, the seed of a future distillation corpus. `corpus/` is **personal data, not
 code**: gitignored, outside `vault/`, never committed, no phone-home. Each record carries
-the full prompt as sent, the completion, the model, and a `collection_scope` that **MUST**
+the full prompt as sent, the completion — as generated, a reasoning model's `<think>` pass included,
+since that is part of what it did — the model, and a `collection_scope` that **MUST**
 be one of `self` or `consented_hosted` (asserted in code) — a shipped card never logs a
 stranger's conversation home. Ratings arrive later in a sidecar and merge at export (§37).
+The corpus is the only place the pass is kept: the journal line, the memory index, the partner
+extraction and the summary all take what she *said*, with the pass removed. From 1 to 3 Dec 2026
+they took it whole, and her reasoning was journalled, recalled and filed as facts about you as if
+she had said it.
 
 ### §2.2 — The world voice route
 
@@ -486,9 +492,17 @@ parsing its JSON, and **MUST** budget enough tokens (`UTILITY_MAX_TOKENS`) that 
 pass does not truncate the answer to an empty string and silently lose the fact.
 A template that opens the `<think>` block in the generation prompt (Qwen3.5's, so YuriCore's) leaves
 the completion with only the closing tag; the direct GGUF route **MUST** give the block its opening
-tag back — before the first chunk of a thinking reply, and on a utility answer that closed one — so
+tag back — before the first chunk of a thinking reply, and on a utility completion that closed one or
+that a thinking call was cut off inside by its token ceiling (that text is all reasoning) — so
 every reader downstream sees the whole block, as an inline server sends it. On 1 Dec 2026, with
 `CHAT_THINKING=true`, YuriCore's reasoning went out as her reply.
+A utility model's `complete()` — what every utility caller reads — **MUST** return the answer alone,
+on every route: a leading `<think>…</think>` is removed, and a block that never closed is all
+reasoning and leaves the answer empty, which is what a server that splits the pass out returns for
+the same call. `complete_detailed()` keeps the pass, for the caller that has to tell a thought from
+an answer (the format rules below). Stripped only where JSON was parsed, the pass stayed in every
+answer that was written down instead: from 1 to 3 Dec 2026 YuriCore's opened her dream selfie's look
+(and so the `take_selfie` line in the chat), `summary.md`, lines of `facts.md` and a research page.
 When reply reasoning is enabled, `CHAT_REASONING_EFFORT` **MAY** request a provider effort
 (`low`, `medium`, or `high`); an empty value leaves the provider default intact. The effort
 **MUST** ride in the raw request body, and `CHAT_THINKING=false` **MUST** override it.
@@ -820,7 +834,11 @@ file — is what a turn depends on.
 **It is the same file the §7.1 window is built from, and there **MUST NOT** be a second.** A line
 is one append-only row carrying both of its versions: `text`, the sentences the page drew, and
 `raw`, what the model actually produced — tags and `*narration*` intact — because those differ and
-both are needed. Either half may be written first (a reply is drawn before it is admitted; a
+both are needed. `raw` is what she *said*, not every token: a reasoning pass at the head of each
+of a turn's passes **MUST** be taken out (its calls and their results stay), and only the corpus
+keeps it (§2.1). Left in, YuriCore's template — which drops a past reply's reasoning by keeping
+what follows its *last* `</think>` — dropped every pass but the final one, so a turn that read a
+note came back the next turn with no read in it. Either half may be written first (a reply is drawn before it is admitted; a
 greeting the other way round), so each patches the row the other made. A row reaches the window
 only when `SessionStore.append_message` admits it: far more is drawn than is prompted with, and
 inferring membership from "has a session" would silently widen the next prompt. The §4.4 rollback
@@ -2176,6 +2194,12 @@ Below the house pages the rail lists every character on the node. Her page has f
   overwrite an existing one. Deleting a skill requires confirmation and removes its
   folder, including supporting files. Writes and deletions **MUST** be committed as
   a person's edit (`now=True`). The next skill catalog read uses the saved files.
+- §11.4.5 **Blocks.** Her `vault/blocks/` (§41), mirroring night jobs one for one: list, add from
+  the library, edit, delete, switch on and off, export one or all as a zip, import, copy to
+  another character, and the owner-only switches (§41.5), through host routes under
+  `/api/characters/<id>/blocks` that work while she is stopped. A block is validated whole before
+  any byte lands; an import refuses one block at a time and is bounded by the bytes it actually
+  reads. Every change is a person's edit, committed `now=True`.
 
 ### §11.5 — Checkpoints from Civitai, for her local camera
 
@@ -2321,7 +2345,22 @@ surface between turns.
   and dropped, never queued, when nobody can hear. Its cue **MUST NOT** name a place: where she
   is comes from the situation block (§2.5) the ambient prompt already carries, so a cue that names
   the shipped companion's lamp and window seat tells every other character to murmur about
-  furniture she does not have. The **body reflexes** (gaze drift, expression
+  furniture she does not have. The interval **MUST** back off as the quiet goes on, doubling to a
+  ceiling and starting over at a real turn, so an idle hour holds a few lines and a long absence
+  holds silence — a metronome is a performance, not company. And a murmur **MUST NOT** be told to avoid repeating herself by way of a list: nothing in her
+  prompt may hand her back her own recent lines with an instruction not to say them again — that is
+  a reminiscence card, and it is exactly how a companion comes to sound like she is reading her own
+  notes. The guidance stays in her register instead ("only something you have actually just
+  noticed; if nothing has caught you since the last time, say nothing"), and any stricter
+  de-duplication would have to happen where the line is *made*: the murmur streams, so buffering it
+  to compare would trade a barge-in for a filter. What she is about to murmur **SHOULD** be checked against what she
+  has already been over lately: the lines of the last two days, a similarity test, and a heat that decays
+  with a day's half-life — not a ban, and not a topic model, so a subject said twice tonight is warm
+  and the same subject tomorrow is cold again. A warm subject means she says nothing, which is what
+  someone who notices they are repeating themselves does. The heat **MUST** be fed by what was actually
+  said (text and time; embedding only when something asks), and one line posted twice — a regenerate, the
+  tagged and stripped halves of one post — **MUST** count once, or merely storing a line would make its
+  subject look twice as warm. The **body reflexes** (gaze drift, expression
   pulse, posture, rain-gazing at the scene's canonical window target) survive as REGULATE-owned
   reflexes: no model, no journal, seeded RNG, silent while engaged, while the room is empty, and
   in DORMANT/DREAM.
@@ -2392,7 +2431,7 @@ as a design driver: an always-on mind is affordable only because it is almost al
 - §17.4 **Her own thinking gives the model back to the conversation.** When
   `MIND_TOOLS_DURING_CHAT` says her hands stand down while she is talking (§26.3), her own model
   calls do too. Her own thinking means a goal step, free time, a promise review, a sitting with a
-  handed document, a shelf reading and a DREAM job. Three rules follow:
+  handed document, a shelf reading, a DREAM job and a block run (§41.2). Three rules follow:
   1. While she is ENGAGED, or a user turn is under way, APPRAISE **MUST** score that work 0.0. It
      stays in the trace with the reason it waits.
   2. A user turn **MUST** cancel the tick's model call in flight, and a step **MUST NOT** start
@@ -2902,7 +2941,9 @@ that set and a poor place to stop.
   `kind:` **MUST** fall back to `prompt` with a warning rather than dropping the job, because a
   file written against a newer build silently losing a night is the §21.2 failure this section
   already refuses for mangled frontmatter. `kind` is **not** in `JOB_FILE_KEYS`: a file may retune
-  a builtin and never re-implement one, and `kind` selects the `work`.
+  a builtin and never re-implement one, and `kind` selects the `work`. `kind: block` is not a file
+  kind: a block with `night: true` joins the roster as `block-<name>` from its own folder (§41.2),
+  and its night is the block's run.
 - **`standing: true` takes the day from the calendar, not from the journal.** `finished_days()`
   reads `memory/episodic/`, so a day nobody spoke to her is not a day — right for a diary, wrong
   for every job whose subject is the world. A standing job owes **yesterday**, once, and **MUST
@@ -3495,7 +3536,13 @@ reviewably.
 - §23.2 **Risk-gated proposals.** `propose(surface, content, reason)`: low risk (memory, world,
   knowledge, goals — working products) applies immediately and commits; high risk (any `soul/`
   surface, and every unknown surface — fail safe) is **queued** in `state/pending_edits.json` with
-  its full content and reason, rendered by the inner-life panel with approve/reject. The decision
+  its full content and reason, rendered by the inner-life panel with approve/reject — and asked in
+  the chat column too, as a row that says your ruling once it lands (§41.7). Of `soul/`, a proposal
+  may change only `MindVault.PROPOSABLE_SOUL` — the editable files minus `USER.md`, `MEMORY.md` and
+  `BOOTSTRAP.md`, which the runtime writes for her — and `propose()` **MUST** refuse any other
+  whoever proposes it (a surface normalised first, so a working-surface prefix that resolves into
+  `soul/` is judged as the soul file it is); an entry queued before that rule can be rejected but
+  never applied. The decision
   returns as a `selfedit_decision` signal the loop consumes (§16.2) — applied edits are git commits,
   so drift is never silent and `git revert` undoes any of it; the ruling itself is journaled ("you
   applied/rejected my edit to …"). An approval **MAY** carry your own rewrite of the proposal
@@ -3514,6 +3561,11 @@ reviewably.
   stale entry **MUST NOT** be applied as written — the route answers that approval with 409 and
   the reason, and the loop leaves the entry queued — while rejecting it, or approving your own
   rewrite of it, works as ever. An entry queued before `base` was recorded is taken as written.
+
+  A block she proposes that reaches who she is (§41.6) is a queue entry too: `kind: block`, surface
+  `blocks/<name>/BLOCK.md`, the whole folder in `files`, its declared `writes` and the ones that
+  needed you (`asks_for`). Its shape check is the block validator, and approving it installs the
+  folder as hers. A newer draft of the same block replaces the one waiting.
 - §23.3 **The door has a caller: `propose_edit`.** A conversational MCP tool (`surface`, `reason`, and
   `find`/`replace` or `content`), advertised only where the mind runs — the queue it writes into is only ever read there
   — and rationed by `TOOL_RATE_SELFEDIT`, because a proposal a minute is not deliberation, it is a
@@ -3569,7 +3621,10 @@ The product half of autonomy: what converts an always-on process from creepy to 
   (`web/js/mind.js`) — organized into three stable views rather than one growing feed: **Now**
   carries right-now state and budget, the §7.5 pending timers, work currently reading or held,
   and edits waiting on you (what each changes, the whole file folded under it, one-click
-  approve/reject, and an edit control that lets you rewrite it before approving); **Plans** carries
+  approve/reject, and an edit control that lets you rewrite it before approving) — a block stage
+  parked for you among them, with the quotes it moved on (§41.7, `GET /api/mind/blocks/panel`);
+  each of them is asked in the chat column as well (§41.7), and either answer settles both —
+  and under her state a block's stage when the block and you both let it show; **Plans** carries
   goals with provenance and a one-click control that opens the matching desk file
   (`workspace/goals/<id>.md`, §22.3) through `GET /api/mind/workspace/file`, finished work with the
   files it made (§22.8), system upkeep and the shelf; **History** carries completed research and
@@ -3619,7 +3674,12 @@ The product half of autonomy: what converts an always-on process from creepy to 
   generation, because the graph links into it. The Context section's day index and per-day lists
   (`…/debug/prompts/days`, `…/debug/prompts`) **MUST** read both generations as one newest-first
   log: the prompt log rolls whole, and its live file is recreated only by her next model call, so an
-  index that read the live file alone would go blank on every quiet day after a roll. A tick's detail **MUST** describe the tick in the
+  index that read the live file alone would go blank on every quiet day after a roll. Its call-kind
+  filter includes `block`, a block run's model call (§41.3). The Blocks section sits beside Dreams
+  and is built the same way (§41.7): each block's state, every gate's parts with what each read,
+  due and next, Dry run and Run for real as two buttons, Set state, History, the files, and the
+  preview with every passage tagged. Its reads go to the house and work with her stopped; a run, a
+  state edit and an answer to a parked stage go to her runtime. A tick's detail **MUST** describe the tick in the
   same shape and sentence the graph does. The six views share one loaded window, one range, one set
   of kind filters, one search and one selection, all carried in the hash. The loaded window **MUST**
   default to one week; an explicit window in the hash or chosen by the reader is preserved. A selected
@@ -3662,7 +3722,9 @@ every call she makes, in a reply or on her own: `MIND_TOOLS_ENABLED` (**true**),
 (**auto**), `MIND_TOOL_CALLS_PER_DAY` (**64**), `MIND_TOOL_PRESSURE_CEILING`,
 `MIND_TOOL_COOLDOWN_{CHEAP,EXPENSIVE}_S` plus the per-tool `MIND_TOOL_COOLDOWN_S` override, and the
 mind guard's own buckets `TOOL_RATE_MIND_{DESK,WEB,CAMERA,OTHER}`. The self-edit door (§23) is
-rationed by `TOOL_RATE_SELFEDIT`. The DREAM pipeline's per-job switch is not a knob but a file:
+rationed by `TOOL_RATE_SELFEDIT`. Blocks (§41): `BLOCKS_ENABLED` (**true**; off = no overlays,
+no block lines and no runs), `BLOCKS_INJECT_CHARS` (**600**), `MIND_BLOCK_RUNS_PER_DAY` (**8**, the
+house ceiling over every block) and `TOOL_RATE_BLOCKS` (**2**). The DREAM pipeline's per-job switch is not a knob but a file:
 `vault/dreams/<name>.md` sets `enabled`, `priority`, `per_day`, `soul` and the prompt itself
 (§21.2), and a job whose prerequisite is absent (the camera, for `selfie`) still takes itself out
 of the night through `DreamJob.enabled` regardless of what the file says. The soul in her private
@@ -3955,10 +4017,21 @@ and `privacy.py` is the only module in the export path permitted to read `os.env
 module that can see a secret cannot emit one and the module that emits cannot see. A passage
 present in both her soul and a private surface is the honest hard case (she learned it, you
 approved it at the §23 gate) and fails **closed** pending one human acknowledgement.
-The dashboard's Export PNG action **MUST** show these passages and offer explicit
-confirmation when review is required. It **MUST NOT** download an error response as a
-card or acknowledge a review automatically; other failures **MUST** remain visible
-in the drawer. Confirmation applies only to that export of that character.
+A hard block is not the last word either. A name is an ordinary word often enough ("never
+yours to grant alone", in the stock slow-burn block, for a user called Grant) that refusing
+outright made export unusable for whoever had one, with nothing in the card they could
+reasonably be asked to rewrite. So every match **MUST** carry where it landed — the card field
+as a person would look for it (`description`, `soul/PERSONA.md`, `blocks/slow-burn/BLOCK.md`),
+the line within it, and the card's own words either side — and every hard block except a
+credential is reviewed rather than refused: it fails closed under `review_required` with the
+soul overlaps, and ships once a human who has seen where it is acknowledges it. A credential
+alone stays `leak`, with no override, and its value **MUST NOT** appear in the refusal.
+The dashboard's Export PNG action and the studio **MUST** show these matches in a dialog —
+each with its field, line and context, the match marked, rendered as text — and offer
+explicit confirmation when review is required; a `leak` opens the same dialog with no
+confirmation. They **MUST NOT** download an error response as a card or acknowledge a review
+automatically; other failures **MUST** remain visible in the drawer. Confirmation applies only
+to that export of that character.
 
 A card starts the relationship at zero: `USER.md` arrives empty, `memory/`,
 `goals.md`, `corpus/` and `traces/` are empty, and the new Vault's history begins at one commit
@@ -4134,7 +4207,8 @@ Vaults remain isolated.
 - §30.5 **Export is identity, never intimacy.** An exported PNG carries her portrait with both a
   `chara` (V2) and a `ccv3` (V3) chunk built from `card.json` — identity, persona, scenario, lore.
   It **MUST NOT** carry `USER.md`, relationship memory, the corpus, traces, tool audit, selfies
-  or any credential. Sharing her is sharing who she is, not who you are.
+  or any credential. Sharing her is sharing who she is, not who you are. Her blocks travel as
+  designs and never as progress (§41.8): a new owner starts each one at its first stage.
   Export framing **MUST** default to the selected image's original dimensions and pixels
   (after orientation), without adding borders, resizing or cropping. The studio and API
   **MAY** offer explicit padding or cropping to a 512 × 768 canvas.
@@ -4180,6 +4254,21 @@ Vaults remain isolated.
   reporting **MUST** be decoration: a listener that fails, or a client that hangs up, **MUST NOT**
   change the result of an optimisation, and the endpoint **MUST** still answer with a single
   object for a caller that did not ask to watch.
+- §30.8 **The cards that ship are one click away, and still under review.** The install's
+  `cards/` folder (`characters/shipped.py`) is listed by the switchboard's import dialog a page at a
+  time — ten, with a pager only once there is an eleventh — in file-name order, each card with its
+  name, version, creator, an excerpt of its creator notes and the blocks it carries (§41.8), which
+  is what tells two cards of one name apart. `GET /api/cards?offset=&limit=` parses only the
+  page it returns, through the strict parser (§30.1); a file the parser refuses **MUST** still be
+  listed, with its reason and nothing to import, so a card dropped in the folder never just fails
+  to appear. `GET /api/cards/<file>/thumb` serves a small WebP of it, trimmed of a flat letterbox (a card
+  padded out to 512 × 768 is otherwise mostly bars at that size); the listing's `thumb_v` is
+  its URL's `?v=`, a string that **MUST** change with the file and with the kind of thumbnail. `POST
+  /api/cards/<file>/import` **MUST** go through the same importer as an upload, so a shipped card
+  arrives disabled and under review like any other (§30.3) — shipped is where it came from, not
+  an attestation. Both resolve `<file>` against the listing, never by joining it onto a path, and
+  answer 404 for a name the listing does not hold. A wheel install has no `cards/`, and the dialog
+  then lists nothing rather than an error.
 
 ## §31 — Connections and per-character bindings
 
@@ -4361,7 +4450,9 @@ Vaults remain isolated.
   Skills tabs (§11.4). Quick profile opens the drawer's runtime profile editor.
 - §32.4 **The API is same-origin JSON** (`web/dashboard/API.md`): `GET /api/characters`,
   `GET /api/connections`, `PUT|DELETE /api/connections/<name>`,
-  `GET /api/connections/<name>/check` (§31.1), `POST /api/characters/import`, `GET|PATCH /api/characters/<id>/profile`,
+  `GET /api/connections/<name>/check` (§31.1), `POST /api/characters/import`,
+  `GET /api/cards`, `GET /api/cards/<file>/thumb`, `POST /api/cards/<file>/import` (§30.8),
+  `GET|PATCH /api/characters/<id>/profile`,
   `GET|PATCH /api/characters/<id>/brain` (§31.4 — also unprefixed, for the primary),
   `PATCH /api/characters/<id>/loop`, `PATCH /api/characters/<id>/controls`,
   `GET /api/characters/<id>/{portrait,export,journal,log,context-history}`,
@@ -4512,7 +4603,8 @@ the things she *is* and the wrong shape for the things she is *doing*.
   the conversation and the memory blocks can confirm that something happened — the desk has held a
   diary entry describing a conversation that never took place (§18.2b), and shown unlabelled she
   would have spoken as though it had. Building it never raises: a failure costs the block, not the
-  turn.
+  turn. An enabled block that sets `notes_to_on_your_mind` adds its newest note here, dated and
+  bounded by that number (§41.4).
 - §34.6 **A document you hand her is hers to decide about.** The shelf (§20) is what she looks
   things up in; this is the other thing a person does with a document, which is give it to
   somebody. `POST /api/mind/workspace/inbox` (the files tab's desk, `yurios desk add`, §36.6)
@@ -4718,7 +4810,7 @@ kept, and the corpus learns which one that was.
   history row (§2.6); a frontend **MUST NOT** infer it. Any line drawn after it ends it, for good:
   your next line by any medium (even one whose turn then fails — it is still on the page under
   hers), and a greeting, reach-out or photo of hers. A chip for a hand she used (§7.3) is not a
-  line and does not.
+  line and does not, and neither is a question waiting on you (§41.7).
 - §39.2 **The same turn again.** `POST /api/regenerate {id}` runs her through the turn that line
   answered: the same window, your same line last, assembled now (recall, situation and desk are
   today's) — and with her memory of the exchange being replaced left out of recall, because the
@@ -5312,3 +5404,150 @@ Amendments landed across the earlier sections (phases P0–P5):
 | §27 | Engine gate stage in `check.sh`. | P0 |
 | §29 intro | "A runtime does not know its neighbours" becomes: it knows them only through world perception; Vaults remain isolated. | P4 |
 | §32 | Switchboard "Worlds" section. | P1 |
+
+## §41 — Blocks: authored change over time
+
+A **block** is a small, rule-bound job she runs on herself: it looks at something on a trigger,
+keeps state about it, and may change a declared set of things because of it — how close she and
+the user are, the weather between them, a habit worth a skill. It is the one place change over
+time is *authored* rather than drifted into: the arc is written down by someone, the model only
+judges where things stand against it, and the code applies that judgement inside limits the
+model cannot argue past. World blocks (§41.9) use the same format and are the world engine's.
+
+- §41.1 **One folder, two kinds of file.** A block is `vault/blocks/<name>/`: `BLOCK.md` (YAML
+  frontmatter, then the evaluation prompt) and optional `overlays/<value>.md`, one per value of
+  the variable that selects them. Nothing else may live in the folder, and the folder name is the
+  name (`[a-z0-9][a-z0-9_-]*`). The frontmatter declares `title`, `trigger`, `writes`, and
+  optionally `state` (typed variables: `stage`, `meter`, `flags`, `choice`, `text`), `gates` (one
+  expression per stage value), `overlays: {by, target}`, `phase: {line}`, `inject: {label,
+  template, notes_to_on_your_mind}`, `reads`, `soul`, `priority`, `max_tokens`, `max_hands`,
+  `max_runs_per_day`, `visible` and `stage_terms`. An unknown key, an unknown write, a gate naming
+  a value or a statistic that does not exist, or an overlay for a value that does not exist
+  **MUST** be refused at write time with a sentence that teaches the fix (`blocks/spec.py`); one
+  block that fails to load **MUST** cost only itself. The validator is the runner's and the soul
+  reader's: no second opinion anywhere. `vault/blocks/` is seeded with a README when first seen,
+  and is versioned. Presets ship in `yurios/blocks/library/` (`GET /api/blocks/library`).
+  - **Gates are a language, not code.** `stats.days_together >= 14 and trust >= 65 and
+    count(needs) >= 3`: `and`/`or`/`not`, comparisons, numbers, strings, dotted names, `count()`
+    and `has()`, parsed by `blocks/rules.py` and **never** `eval`. A name missing at evaluation
+    is an error, not a quiet false. Statistics (`blocks/stats.py`) are computed from the journal
+    and `USER.md` with no model: turns, days together, days since talk, streak, longest gap, the
+    partner model's evidence count, hour and weekday.
+- §41.2 **Triggers are deterministic; runs are never inside a turn.** `turns`, `every`
+  (at least 10m), `night`, `once`, `after`, `on_signal`, with `min_gap` (default 15m) between
+  runs, a per-block `max_runs_per_day` and the house ceiling `MIND_BLOCK_RUNS_PER_DAY` — one
+  allowance shared by every block, counted from every block's state file (a block switched off
+  since still made its runs that day), so **MUST NOT** be compared with one block's ledger alone.
+  A run you start by hand is counted against it but never refused by it. A block is
+  due or not by arithmetic in APPRAISE (`block:<name>`, §16.2/§18.1), which **MUST NOT** call a
+  model; a due block scores above gate 1 and below a landed timer or a handed document. The day
+  lane runs in ACT; `night: true` adds a `kind: block` job to the DREAM roster (§21.2) that runs
+  once a night. An `every` interval that has passed with nothing said since waits. A failing run
+  backs off (10m doubling to 6h); a run that yields (§17.4) leaves the ledger untouched.
+- §41.3 **The model judges; the code applies.** A run assembles the block's prompt, the material
+  it declares (the journal since it last looked, relabelled ME/THEM; `USER.md`; its state; its
+  notes; the statistics) and an answer contract, calls the utility model once (correlate kind
+  `block`, so the prompt log, the trace and the Context view join it), and parses one JSON object.
+  Six guards apply in order, each recorded as a verdict: **schema** (a value of the wrong type or
+  outside the variable is dropped), **step** (a meter moves at most `step`; a stage at most one
+  value), **regress** (no stage moves back unless the variable allows it), **gates** (each stage on
+  the way *up* — the target's expression, evaluated on the values after this patch; going back asks
+  none, since a gate is what a stage requires before she may reach it and asking it on the way
+  down would hold her above a stage whose requirements she no longer meets), **evidence** (a stage
+  move or a new flag needs a quote of at least eight characters that is really in what was read),
+  and **approve** (a stage listed under `approve:` is parked as `pending` and entered only by a
+  person — whichever way she comes to it: going back walks one stage at a time and parks at the
+  first that waits, as going up does). Then the state file, the history, the journal line for a
+  stage move, and the declared writes. A dry run stops before any write. A run whose state changed
+  while it thought (a person's edit) **MUST NOT** apply — the edit wins — and nor may one whose
+  block changed: switched off, removed, or rewritten (its `writes` narrowed, its stages renamed).
+  Its answer was given under a definition that no longer stands. A failed run leaves no trace.
+- §41.4 **Overlays, not rewrites, and the prompt reads state.** An enabled block's current value
+  selects its overlay, and `SoulLoader` merges it over the base files on every load: frontmatter
+  keys replace keys, a `## Heading` replaces that section of the target file (`## FILE.md#Heading`
+  reaches another of PERSONA, SCENARIO, EXAMPLES, WORLD), example sections replace the examples
+  whole, and a lore entry adds or replaces by name. `CONSTITUTION.md`, `USER.md` and PERSONA's
+  `## Learned` **MUST NOT** be overlaid. A block's `inject` renders from its state with no model
+  into block 5a of the prompt (§2.1), after WHO YOU ARE TO HER, capped together by
+  `BLOCKS_INJECT_CHARS`; `notes_to_on_your_mind` puts its newest note in ON YOUR MIND (§34.5). A
+  block that writes `phase` owns `USER.md`'s phase line: the partner model **MUST** leave that
+  line alone while it does (`owned_slots`), and the line is written when a stage moves, when the
+  block is added, edited or switched on, and at install a phase-owning block starts at the stage
+  the line already names when that is one of its values. Because all of this reads files, it
+  keeps working with the mind off (§15's contract). A card with stages **MUST** be stage-neutral
+  everywhere no overlay reaches — which is why `slow-burn` ships its own soul rather than
+  overlaying the shipped Yuri, whose constitution is devoted: the check is her **complete**
+  first-turn prompt at every stage under ordinary first messages, with every later stage's
+  `stage_terms` absent (`app/core/stage_preview.py`, `audit`).
+- §41.5 **Consent at install, enforced by declared writes.** `notes`, `state`, `goals`,
+  `research` and `skills` are the desk tier: nobody agrees per run. `overlays` and `phase` change
+  who she is: you agree once, by installing it (the library, a card's review, approving her
+  proposal), and a stage under `approve:` still waits for you every time. `soul_proposals` are
+  queued in §23.2 every time unless you switch on that block's *apply without asking*, and reach
+  only the soul files `propose_edit` may name (`MindVault.PROPOSABLE_SOUL`): the model names the
+  file, so a proposal against any other — `USER.md`, `soul.yaml` — is dropped with a schema verdict
+  before a dry run shows it, and the queue refuses it anyway (§23.2). The
+  installer stamps `author` (`house`, `card`, `you`, `her`) in the state file; the block file's
+  own claim is never read. The owner switches (`auto_apply`, `panel`) live in the state file too,
+  which no card carries, no block file can set and her hands cannot write — so the rule that the
+  file asks and the owner grants holds without a second store. Never reachable: the constitution,
+  the partner model's `USER.md` bullets, `memory/`, another block's state, another character.
+- §41.6 **Her hands.** `list_blocks`, `read_block` and `propose_block(name, reason, content |
+  find+replace, overlays?)` are advertised where the mind runs and blocks are on (`spawn_env`
+  `blocks`, rate `TOOL_RATE_BLOCKS`). The server validates the whole folder with the runner's
+  validator and refuses a block somebody else wrote; the host (`SelfEdit.propose_block`) installs
+  a desk-tier block at once as `author: her`, and queues one that writes `overlays`, `phase`,
+  `soul_proposals` or `tell` as a §23.2 entry whose approval installs the whole folder — your
+  rewrite included, checked whole before the queue lets go of it.
+- §41.7 **Surfaces.** The runtime's `/api/mind/blocks` (roster with every gate explained, due,
+  next and why; `POST …/{name}/run {dry_run}` inline with the exact system, input, completion and
+  verdicts; `PUT …/{name}/state`, a person's edit inside the schema, journaled and committed
+  `now=True`; `POST …/{name}/pending`; `GET …/{name}/preview?value=&probe=`, her complete
+  first-turn message array with every passage tagged `same` or `staged` and early terms flagged;
+  `…/audit`; and the files) and the host's `/api/characters/<id>/blocks` (list, write, delete,
+  enable, owner switches, export a zip, import, copy to another character, install from the
+  library, preview, audit) work with her stopped as well as running, except a run. The preview
+  and the audit **MUST** read the block they ask about as switched on whether it is or not — a
+  block its owner unticked at review, or switched off since, is still one they may want to read
+  before switching it back on — and say which it is (`enabled`); no other switched-off block is read, and
+  nothing is written. Every change
+  publishes a `block` event on the one bus. The chat's inner-life panel shows a block's stage only
+  when the block says `visible: panel` **and** the owner switched it on, and always shows a parked
+  stage waiting for you. **What waits on you MUST also be asked in the chat column itself**, not
+  only in a tab you have to open: every stage parked for your OK and every edit she queued for
+  your ruling (§23.2, her identity blocks included) is one `role: "ask"` row in the conversation
+  log (§2.6), published on the `message` event and redrawn by a reload, carrying `ask` — for a
+  stage `{kind: "block", ref, block, title, var, from, to, evidence}` (the same three quotes the
+  panel shows), for an edit `{kind: "edit", ref, surface, reason, diff}` (its changed lines, the
+  panel's `diff`; an identity block adds `block` and `asks_for`). Each room **MUST** draw it with
+  the panel's two answers, sent to the same routes (`POST …/blocks/{name}/pending`, `POST
+  /api/mind/edits/{id}`). An answer to a stage **MUST** name the one it answers (`ref`, the
+  stage's `pending.id`), and the route **MUST** refuse it with 409 when a newer stage has been
+  parked in its place — a run may replace one while you read it, and an answer to the old target
+  and quotes is not an answer to the new. A room whose stream reconnects settles every ask it drew
+  that was answered while it was not listening. Like a tool notice (§7.3) it is a record on the page and never a line:
+  it **MUST NOT** enter a prompt's window, the inbox or a channel's outbound stream, and does not
+  end her last reply's chance to be asked again (§39.1). The host reconciles the column with what
+  is waiting — at the end of every tick, on every person's block edit, and when her mind starts —
+  posting one row per thing newly waiting and never a second for the same one, a restart
+  included. When it stops waiting the row is **settled**: a `settle_for` record folded into it as
+  `answer` (`{outcome: yes|no|gone, at, …}`) and an `ask_settled` event `{id, answer}`, so every
+  room open on her redraws it as what you answered — `yes` and `no` where your ruling landed (the
+  block route at once; an edit on the tick that applies it, which your ruling wakes), `gone` when
+  it went another way (withdrawn, superseded by a newer stage, a stage you set by hand, the block
+  switched off). A settled row keeps its question and loses its buttons.
+- §41.8 **Cards carry the design, never the progress.** Export puts each loading block's files in
+  `extensions.yurios.blocks` (`{name: {files, writes, sha256}}`) under the soul payload's caps;
+  never its state or notes, which the privacy harvest reads as private (evidence quotes and notes
+  only). Import validates each block alone, drops one that fails, installs the rest as `author:
+  card`, switched on or off as the card carries each — an arc is what such a card is for, so it
+  **MUST** arrive running, and a phase-owning one writes the phase line at install (§41.4). She
+  is parked under review regardless (§30.3): the review lists each block that changes who she is,
+  ticked when on, and approving her is the yes that §41.5 asks for; unticking one there switches
+  it off before she starts, and approval changes only the boxes that were changed. Blocks ride
+  only with a verbatim soul: an arc's overlays replace sections of the PERSONA they were written
+  against. A preset that ships a soul (`slow-burn`) creates a character of its own
+  (`POST /api/blocks/library/<preset>/character`), installed by the house and switched on.
+- §41.9 **Subjects.** `subject: character` is the only subject on this build. A block naming a
+  world, scene or entity subject **MUST** be refused with a sentence pointing at the world engine
+  (§40 on that build), which runs world blocks in its own simulation.

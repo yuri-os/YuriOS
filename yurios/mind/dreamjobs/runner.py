@@ -228,7 +228,8 @@ class DreamRunner:
                  audit: Callable[..., None] | None = None,
                  soul_text: Callable[[], str] | None = None,
                  drives: Callable[[], list[str]] | None = None,
-                 hands: DreamHands | None = None):
+                 hands: DreamHands | None = None,
+                 extra_jobs: Callable[[], list[DreamJob]] | None = None):
         self.vault = vault
         self.store = store
         self.clock = clock
@@ -244,6 +245,10 @@ class DreamRunner:
         self.soul_text = soul_text
         self.drives = drives
         self.hands = hands
+        #: Jobs that are not files in `dreams/`: a block's night lane (§41.2).
+        #: Asked for on every roster read rather than at `reload`, because a
+        #: block's file and its due-ness change without this runner hearing.
+        self.extra_jobs = extra_jobs
         self.ledger = JobLedger(vault.vault / "state" / "dream_jobs.json")
         #: Kept because `reload()` has to build a fresh `ConsolidateJob`, and a
         #: consolidator is the one thing here the runner cannot construct.
@@ -351,11 +356,22 @@ class DreamRunner:
 
     # ------------------------------------------------------------------ roster
 
+    def roster(self) -> list[DreamJob]:
+        """The files' jobs and the blocks' night lanes, priority order."""
+        jobs = list(self.jobs)
+        if self.extra_jobs is not None:
+            try:
+                jobs += list(self.extra_jobs())
+            except Exception:  # noqa: BLE001 — a broken block is not a lost night
+                log.exception("block night jobs could not be listed")
+            jobs.sort(key=lambda j: j.priority, reverse=True)
+        return jobs
+
     def enabled_jobs(self) -> list[DreamJob]:
-        return [j for j in self.jobs if j.enabled(self.cfg)]
+        return [j for j in self.roster() if j.enabled(self.cfg)]
 
     def get(self, name: str) -> DreamJob | None:
-        return next((j for j in self.jobs if j.name == name), None)
+        return next((j for j in self.roster() if j.name == name), None)
 
     def _context(self, **kw) -> DreamContext:
         return DreamContext(
@@ -404,7 +420,7 @@ class DreamRunner:
         """Per-job state for the debug page: enabled, backlog, last run."""
         ctx = self._context()
         out = []
-        for job in self.jobs:
+        for job in self.roster():
             enabled = job.enabled(self.cfg)
             try:
                 pending = job.backlog(ctx, self.ledger) if enabled else []

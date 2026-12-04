@@ -26,7 +26,7 @@ from yurios.characters import (
     CharacterImporter,
     CharacterRecord,
 )
-from yurios.characters import selfiebook, thumbs
+from yurios.characters import selfiebook, shipped, thumbs
 from yurios.characters import studio as studio_model
 from yurios.characters import setting as setting_model
 from yurios.characters.creator import create_character, template_draft
@@ -61,6 +61,42 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         payload = await file.read(32 * 1024 * 1024 + 1)
         try:
             record = await asyncio.to_thread(CharacterImporter(registry).import_card, payload)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"character": host.summary(record)}
+
+    # The cards that ship in the install's `cards/` (SPEC §30.8): listed a page
+    # at a time by the import dialog, and imported by the same importer as an
+    # upload — so under review, like every other card (§30.3).
+    def _shipped(name: str) -> Path:
+        path = shipped.card_path(name)
+        if path is None:
+            raise HTTPException(404, f"no shipped card called {name}")
+        return path
+
+    @app.get("/api/cards")
+    async def shipped_cards(offset: int = 0, limit: int = shipped.PAGE_SIZE):
+        return await asyncio.to_thread(shipped.page, offset, limit)
+
+    @app.get("/api/cards/{name}/thumb")
+    async def shipped_card_thumb(name: str):
+        path = _shipped(name)
+        try:
+            # trimmed: a card padded out to 512 x 768 is mostly bars at this size
+            thumb = await asyncio.to_thread(
+                thumbs.thumbnail, path, registry.data_root / "cache" / "cards", trim=True)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(415, "that card is not an image Pillow can read") from exc
+        # the listing stamps the URL with the card's mtime and the thumbnail
+        # kind as `?v=` (`thumb_v`), so a day's freshness never shows a stale face
+        return FileResponse(thumb, media_type="image/webp",
+                            headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.post("/api/cards/{name}/import")
+    async def import_shipped_card(name: str):
+        path = _shipped(name)
+        try:
+            record = await asyncio.to_thread(CharacterImporter(registry).import_card, path)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"character": host.summary(record)}

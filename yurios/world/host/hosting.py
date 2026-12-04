@@ -31,6 +31,7 @@ from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import (JSONResponse)
 
+from yurios import blocks as blockstore
 from yurios.characters import (
     CardLimits, CharacterRecord, CharacterRegistry,
     ConnectionProfile, ConnectionProfiles,
@@ -98,11 +99,16 @@ def _update_soul(record: CharacterRecord, fields: dict[str, Any]) -> None:
                                        encoding="utf-8")
     if "name" in fields:
         manifest = soul / "soul.yaml"
-        text = manifest.read_text(encoding="utf-8")
-        replacement = "name: " + json.dumps(str(fields["name"]), ensure_ascii=False)
-        text, count = re.subn(r"(?m)^name\s*:.*$", replacement, text, count=1)
-        if count:
-            manifest.write_text(text, encoding="utf-8")
+        if manifest.is_file():
+            text = manifest.read_text(encoding="utf-8")
+            replacement = "name: " + json.dumps(str(fields["name"]), ensure_ascii=False)
+            text, count = re.subn(r"(?m)^name\s*:.*$", replacement, text, count=1)
+            if count:
+                manifest.write_text(text, encoding="utf-8")
+    if "tags" in fields:
+        manifest = soul / "soul.yaml"
+        if manifest.is_file():
+            studio_model._set_manifest(manifest, {"tags": list(fields["tags"])})
 
 
 #: One page of the studio's face picker (SPEC §28.1): enough to choose from,
@@ -834,7 +840,9 @@ class CharacterHost:
             "name": record.display.name,
             "description": record.display.description,
             "creator": record.display.creator,
-            "tags": record.display.tags,
+            "tags": list(record.display.tags),
+            "blocks": _summary_blocks(record, self.base.blocks_enabled),
+            "blocks_available": self.base.blocks_enabled,
             "state": state,
             "runtime_state": self.states.get(record.id, "offline"),
             "error": self.errors.get(record.id),
@@ -873,6 +881,40 @@ class CharacterHost:
             "unread": (getattr(rt, "inbox", None) or Inbox(record.paths.vault)).unread(),
             "updated_at": _last_spoken(record),
         }
+
+
+def _summary_blocks(record: CharacterRecord, blocks_enabled: bool) -> list[dict[str, Any]]:
+    """Installed blocks on this character for the switchboard tile (SPEC §41.8).
+
+    `blockstore.load` is stat-cached (a character with no `vault/blocks/` pays
+    one `is_dir()` stat), and a broken state file never 500s the board."""
+    vault = record.paths.vault
+    try:
+        loaded = blockstore.load(vault)
+    except Exception:
+        log.exception("could not read blocks summary for %s", record.id)
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in loaded:
+        spec = item.spec
+        stage: str | None = None
+        if spec is not None and spec.gate_var:
+            try:
+                val = blockstore.read_state(vault, spec)["values"].get(spec.gate_var)
+                if isinstance(val, str) and val:
+                    stage = val
+            except Exception:
+                stage = None
+        enabled = bool(spec.enabled) if spec is not None else False
+        rows.append({
+            "name": item.name,
+            "title": spec.title if spec is not None else item.name,
+            "enabled": enabled,
+            "active": bool(blocks_enabled and enabled),
+            "stage": stage,
+            "error": bool(item.error),
+        })
+    return rows
 
 
 def _last_spoken(record: CharacterRecord) -> str | None:

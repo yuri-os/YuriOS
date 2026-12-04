@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 from tests.test_worlds_p4 import _make_multi_resident_setup
 from yurios.desktop.voice.backends.fakes import FakeBrain, FakeSTT, FakeTTS, FakeVAD
@@ -18,10 +19,14 @@ from yurios.sim import ArbiterConfig, TurnArbiter
 
 
 class _MindSpy:
-    """A mind that is only a budget: every other call a turn makes on it is a no-op."""
+    """A mind that is only a budget: every other call a turn makes on it is a no-op.
+
+    `topics` is spelled out because it is reached through, not called: every
+    line `post_message` commits is noted there (SPEC §15.5)."""
 
     def __init__(self, budget: BudgetGovernor) -> None:
         self.budget = budget
+        self.topics = SimpleNamespace(note=lambda *a, **k: None)
 
     def __getattr__(self, name: str):
         return lambda *a, **k: None

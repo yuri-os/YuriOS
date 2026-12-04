@@ -1,0 +1,51 @@
+---
+title: Where we are
+description: >
+  The partner model's own early → mid → late arc, as a block you can see and
+  steer: mid when she knows {{user}}'s name or has a picture of their days,
+  late only with your OK. It moves the phase line in WHO YOU ARE TO HER and
+  nothing else — no overlays, so any card can carry it.
+enabled: true
+trigger:
+  turns: 10
+  night: true
+  min_gap: 1h
+priority: 0.6
+soul: brief
+max_tokens: 500
+max_runs_per_day: 4
+reads:
+  journal: since_last_run
+  journal_chars: 6000
+writes: [state, phase]
+state:
+  stage:
+    type: stage
+    values: [early, mid, late]
+    start: early
+    approve: [late]
+    lines:
+      early: careful courtesy; the formality has not yet thawed.
+      mid: the formality has thawed; she has a picture of them now.
+      late: the fear has been named, and the shared history holds it.
+gates:
+  # `infer_phase`, ported: a name, or three things she knows, or a few days
+  # and one — the same arithmetic, now a line you can read and change
+  mid: "user.has_name or user.evidence >= 3 or (stats.days_together >= 3 and user.evidence >= 1)"
+  late: "stats.days_together >= 14 and user.evidence >= 5"
+phase:
+  line: "{{state.stage}} — {{stage_line}}"
+visible: debug
+---
+
+You are keeping track of where {{char}} and {{user}} are with each other. You
+are not writing a reply. Read what happened since you last looked — ME is
+{{char}}, THEM is {{user}} — and the partner model above.
+
+- early: they are new to each other; courtesy, nothing assumed.
+- mid: the formality has thawed — she knows who they are and the shape of
+  their days.
+- late: the thing she is most afraid of has been said out loud between them,
+  and they stayed. Only claim this on a quote where it actually happened.
+
+Move at most one step, and only on a quote from the journal that shows it.

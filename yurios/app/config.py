@@ -188,3 +188,11 @@ class Config(BaseSettings):
     workspace_enabled: bool = True   # off = no desk tools, no desk block
     workspace_digest_files: int = 20  # newest N desk files named in the prompt
     skills_enabled: bool = True      # off = no skill tools, no catalog block
+
+    # blocks (§41): standing evaluations whose state can select overlays over
+    # her persona and add a short block to every prompt. Off = no overlays, no
+    # injected block, no runs — she reads as the base files say.
+    blocks_enabled: bool = True
+    # What all blocks together may add to a prompt (block 5a), in characters.
+    # Inside the cap it is never dropped on overflow, like USER.md.
+    blocks_inject_chars: int = 600

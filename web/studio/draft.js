@@ -66,6 +66,11 @@ export const SECTIONS = Object.freeze([
     fields: [{ key: "lorebook", label: "Lorebook", type: "lorebook" }],
   },
   {
+    id: "growth", label: "Growth", eyebrow: "How she changes",
+    blurb: "Arcs she moves through over time — a stage at a time, each one an overlay on the persona above, entered when its gate opens. The card carries the design; where she is in it stays here.",
+    fields: [{ key: "__growth", type: "growth" }],
+  },
+  {
     id: "notes", label: "Notes", eyebrow: "For whoever imports her",
     fields: [{ key: "creator_notes", label: "Creator notes", type: "textarea",
                hint: "Never sent to the model — this is the card's README" }],

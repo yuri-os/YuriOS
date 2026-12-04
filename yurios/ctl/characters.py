@@ -219,8 +219,15 @@ def _print_export_refusal(payload: Any) -> None:
         if not isinstance(item, dict):
             continue
         surface = item.get("surface") or ""
-        excerpt = item.get("excerpt") or ""
-        print(f"  {surface}: {excerpt}", file=sys.stderr)
+        where = [spot for spot in item.get("where") or [] if isinstance(spot, dict)]
+        if not where:
+            print(f"  {surface}: {item.get('excerpt') or ''}", file=sys.stderr)
+            continue
+        print(f"  {surface}:", file=sys.stderr)
+        for spot in where:
+            print(f"    {spot.get('field')} line {spot.get('line')}: "
+                  f"{spot.get('before', '')}[{spot.get('match', '')}]{spot.get('after', '')}",
+                  file=sys.stderr)
     if payload.get("code") == "review_required":
         print("Re-run with --acknowledged after reading the passages.", file=sys.stderr)
 

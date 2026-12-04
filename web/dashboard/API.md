@@ -254,6 +254,20 @@ HttpOnly session cookie and redirects — the phone never stores the token.
 in the `file` field. The client accepts PNG files up to 25 MB. A successful response
 may contain the imported character; the dashboard refreshes the registry regardless.
 
+## Shipped cards
+
+The import dialog also lists the cards in the install's `cards/` folder (SPEC §30.8).
+`GET /api/cards?offset=0&limit=10` returns `{ "cards": [...], "total", "offset", "limit" }`
+in file-name order, parsing only the requested page (`limit` is at most 50). Each card is
+`{ file, name, creator, version, tags, note, blocks, thumb_v }`: `note` is an excerpt of
+its creator notes, and `blocks` names the arcs it carries. A file the card parser refuses
+is still listed, as `{ file, name, thumb_v, error }`, so it never just fails to appear.
+`GET /api/cards/{file}/thumb?v={thumb_v}` is a small WebP of it, trimmed of any flat
+letterbox; `thumb_v` (a string) changes with the file and with the kind of thumbnail. `POST
+/api/cards/{file}/import` takes no body and imports it through the same importer as an
+upload, answering `{ "character": {...} }` — she arrives under review like any card. Both
+answer 404 for a name the listing does not hold.
+
 ## Approve
 
 A character whose summary carries `review_required: true` was imported from a card

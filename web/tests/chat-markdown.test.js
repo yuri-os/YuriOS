@@ -138,3 +138,14 @@ it('her own words stay plain — your **bold** is not rendered', async () => {
   expect(mine.querySelector('.msg-file')).toBeNull();
   expect(mine.textContent).toContain('**bold**');
 });
+
+it('names a murmur as a murmur, not as a greeting', async () => {
+  const es = await room();
+  her(es, 'It is quiet in here.', { origin: 'murmur', proactive: true });
+  const tag = bubble().querySelector('.who em');
+  expect(tag.textContent).toBe('· murmuring to herself');
+  expect(tag.className).toBe('murmur');
+
+  her(es, 'There you are.', { proactive: true });
+  expect(bubble().querySelector('.who em').textContent).toBe('· she spoke first');
+});

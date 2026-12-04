@@ -44,6 +44,7 @@ from .models import (
     ResidenceBinding,
     VoiceBinding,
     new_character_id,
+    normalize_tags,
 )
 from .registry import (
     REGISTRY_SCHEMA_VERSION,
@@ -103,5 +104,6 @@ __all__ = [
     "import_character_card",
     "install_default_portrait",
     "new_character_id",
+    "normalize_tags",
     "parse_png_card",
 ]

@@ -6,8 +6,8 @@ Character cards that ship with YuriOS.
 
 The canonical Yuri, exported from `soul-src/` at generation 0. Two things it is for:
 
-- **something to import on a fresh install** — drop it on the switchboard (*Import*) and you
-  have a working companion without writing one first;
+- **something to import on a fresh install** — the switchboard's *Import* dialog lists every
+  card in this folder, so one click gives you a working companion without writing one first;
 - **a public reference file for the format** — it carries a full
   [`yurios` extension block](../docs/card-format.md), so anything claiming to read YuriOS cards
   has a real one to test against.

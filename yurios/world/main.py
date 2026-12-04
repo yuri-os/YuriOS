@@ -44,12 +44,13 @@ from yurios.mind.signals import SignalBus
 from yurios.mind.workspace import OutsideTheDesk, Workspace
 from yurios.models import is_configured
 
+from .asks import Asks
 from .avatar.controller import VrmController
 from .boot import BootBoard
 from .brain_protocol import AutonomousBrain
 from .channels.manager import ChannelManager
 from yurios.app.config import REPLY_LENGTHS
-from yurios.app.conversation import (INTERNAL_FIELDS, ConversationLog, swipeable,
+from yurios.app.conversation import (INTERNAL_FIELDS, RECORD_ROLES, ConversationLog, swipeable,
                                     unanswered)
 from yurios.app.corpus import CorpusLogger, UnratableLine
 from ..kernel.clock import Clock
@@ -239,6 +240,7 @@ class Runtime:
         # what the page drew and what the model produced — because they are one
         # line, and keeping two files in step was a bug waiting to happen.
         self.chatlog = ConversationLog(cfg.vault_dir)
+        self._transcript_lock = threading.RLock()
         self.transcript: list[dict] = self.chatlog.tail(RING_SIZE)
         # Her list of pictures not yet sent, as the gallery's tiles show it
         # (§18.2a). Its own reader beside the brain's: both follow the same
@@ -367,6 +369,16 @@ class Runtime:
                                  max_bytes=cfg.mind_signal_max_bytes)
         self.mind: MindLoop | None = None
         self.mind_status = "disabled"
+        # What is waiting on you, said in the chat as well as the panel
+        # (§41.7, §23.2): a block stage parked for your OK, an edit she queued.
+        # The edit queue is read through her mind, which is what rules on it.
+        self.asks = Asks(vault_dir=cfg.vault_dir, chatlog=self.chatlog,
+                         transcript=self.transcript, hub=self.hub, clock=self.clock,
+                         ring_size=RING_SIZE,
+                         edits=lambda: (self.mind.selfedit.pending_view()
+                                        if self.mind is not None else []),
+                         blocks_enabled=lambda: bool(getattr(self.cfg, "blocks_enabled", True)),
+                         transcript_lock=self._transcript_lock)
         # Her half of the two switches behind her hands (§26.1). Held here
         # because the host seeds it from her record before there is a mind to
         # tell, and because a revoke has to survive the mind being rebuilt.
@@ -394,7 +406,7 @@ class Runtime:
         # per-connection ambient injectors (SPEC §15.5): session_id → coroutine fn.
         # The mind speaks *through a live voice connection* so barge-in and the
         # OutEvent stream work exactly as they do for a real turn.
-        self._ambient: dict[str, Callable[[str], Awaitable[bool]]] = {}
+        self._ambient: dict[str, Callable[..., Awaitable[bool]]] = {}
         # in-flight turn count + its idle gate (§7.6): the selfie lab's parker
         # must never unload her LLM while a turn streams from it.
         self._turns_in_flight = 0
@@ -631,7 +643,8 @@ class Runtime:
                      report_job: str | None = None,
                      unheard: bool = False,
                      session_id: str | None = None,
-                     speaker: dict | None = None) -> dict:
+                     speaker: dict | None = None,
+                     origin: str | None = None) -> dict:
         """Commit one chat entry: append the ring, publish the `message` event.
         `proactive` marks lines she spoke unprompted (greeting, ambient, a
         finished selfie) — the YuriOS flag, same meaning. `channel` names the
@@ -663,7 +676,7 @@ class Runtime:
         # it can no longer be asked again, and whichever reply stood is the one
         # kept. The ring names the line that was newest, from memory; the log
         # is read (whole) only when that line could have been one.
-        settles = self._open_line() if role != "tool" else None
+        settles = self._open_line() if role not in RECORD_ROLES else None
         entry: dict = {"id": (drawn or {}).get("id") or uuid.uuid4().hex[:8],
                        # dedup key: a page may see a message live AND in its
                        # /api/history backfill (a race the client resolves by
@@ -675,6 +688,12 @@ class Runtime:
             entry["image_url"] = image_url
         if proactive:
             entry["proactive"] = True
+        if origin:
+            # Which kind of initiative this was — a murmur said to herself, an
+            # opener for somebody who arrived, a reach-out she decided on. The
+            # room says "she spoke first" for the last two; a murmur wearing that
+            # label reads as a greeting nobody answered (§9.8, §15.5).
+            entry["origin"] = origin
         if channel:
             entry["channel"] = channel
         if client_id:
@@ -707,8 +726,14 @@ class Runtime:
             # socket posts it — so it can be rated from the moment it lands
             # (SPEC §37.1). A text reply is the other order: `turn_filed`.
             entry["rateable"] = True
-        self.transcript.append(entry)
-        del self.transcript[:-RING_SIZE]
+        if self.mind is not None and role in ("user", "assistant"):
+            # What she has been over lately (SPEC §15.5). Text and timestamp
+            # only — embedding happens when something asks, so a turn pays
+            # nothing for it.
+            self.mind.topics.note(text, role=role, origin=origin or "")
+        with self._transcript_lock:
+            self.transcript.append(entry)
+            del self.transcript[:-RING_SIZE]
         # …and the same entry to disk, so the column survives the next restart
         # (app/conversation.py). Verbatim and unconditional: a line that is only
         # in the ring is a line the next boot draws as nothing. `drawn` means the
@@ -754,8 +779,9 @@ class Runtime:
     def _open_line(self) -> dict | None:
         """The newest line on the page, when it is a reply of hers from a room
         — the one line that may still be open to another reply (§39.1)."""
-        last = next((e for e in reversed(self.transcript)
-                     if e.get("role") != "tool"), None)
+        with self._transcript_lock:
+            last = next((e for e in reversed(self.transcript)
+                         if e.get("role") not in RECORD_ROLES), None)
         if last and last.get("id") and last.get("role") == "assistant" \
                 and last.get("channel") in SWIPE_CHANNELS:
             return last
@@ -826,11 +852,12 @@ class Runtime:
         how many, whether it can still be asked again, and the thumb that stands
         on *this* reply, since a rating belongs to a reply and not a bubble."""
         entry = self._swipe_entry(row, regenerable=regenerable)
-        for e in self.transcript:
-            if e.get("id") == row.get("id"):
-                for k in ("text", "swipe", "swipes"):
-                    if k in entry:
-                        e[k] = entry[k]
+        with self._transcript_lock:
+            for e in self.transcript:
+                if e.get("id") == row.get("id"):
+                    for k in ("text", "swipe", "swipes"):
+                        if k in entry:
+                            e[k] = entry[k]
         self.hub.publish("swipe", entry)
         return entry
 
@@ -867,7 +894,8 @@ class Runtime:
         above it is the newest line again, so it may be asked again again.
         The caller checked `unanswered_line`."""
         self.chatlog.discard(message_id)
-        self.transcript[:] = [e for e in self.transcript if e.get("id") != message_id]
+        with self._transcript_lock:
+            self.transcript[:] = [e for e in self.transcript if e.get("id") != message_id]
         self.hub.publish("message_removed", {"id": message_id})
         pair = self.chatlog.last_exchange()
         if pair and pair[1].get("turn_id") and pair[1].get("channel") in SWIPE_CHANNELS:
@@ -933,8 +961,9 @@ class Runtime:
             entry["url"] = url                      # its shelf copy is filed under this
         if line.get("origin") not in REPLY_ORIGINS:
             entry["background"] = True
-        self.transcript.append(entry)
-        del self.transcript[:-RING_SIZE]
+        with self._transcript_lock:
+            self.transcript.append(entry)
+            del self.transcript[:-RING_SIZE]
         self.chatlog.add(entry)
         self.hub.publish("message", entry)
         return entry
@@ -1012,9 +1041,10 @@ class Runtime:
         row = self.chatlog.line(message_id)
         if not row or not row.get("turn_id") or row.get("role") != "assistant":
             return False
-        for e in self.transcript:
-            if e.get("id") == message_id:
-                e["rateable"] = True
+        with self._transcript_lock:
+            for e in self.transcript:
+                if e.get("id") == message_id:
+                    e["rateable"] = True
         self.hub.publish("rating", {"id": message_id, "thumbs": 0})
         pair = self.chatlog.last_exchange()
         if (pair is not None and pair[1].get("id") == message_id
@@ -1054,12 +1084,14 @@ class Runtime:
         failed write must not take a line off the screen it is already on.
         """
         entries = self.chatlog.entries()
+        with self._transcript_lock:
+            ring = list(self.transcript)
         if not entries:
-            return list(self.transcript)
+            return ring
         known = {e.get("id") for e in entries}
         # Both are oldest-first, and anything the ring holds that the archive
         # does not is newer than all of it — the log only ever fails forward.
-        return entries + [e for e in self.transcript if e.get("id") not in known]
+        return entries + [e for e in ring if e.get("id") not in known]
 
     def spoke_first_today(self) -> int:
         """How many lines she opened on her own today — every row the chat
@@ -1098,7 +1130,9 @@ class Runtime:
         sanded for her mouth by `speakable` (desktop/voice/emotion.py), and
         the line itself is what remains when the desk no longer holds it.
         """
-        for entries in (self.transcript, self.inbox.entries(),
+        with self._transcript_lock:
+            ring = list(self.transcript)
+        for entries in (ring, self.inbox.entries(),
                         self.chatlog.entries()):
             for entry in reversed(entries):
                 if entry.get("id") != message_id:
@@ -1140,19 +1174,20 @@ class Runtime:
     # ---- ambient speech seam (B4 §8.4; today's obligations are SPEC §8, §9) ----
 
     def attach_ambient(self, session_id: str,
-                       inject: Callable[[str], Awaitable[bool]]) -> None:
+                       inject: Callable[..., Awaitable[bool]]) -> None:
         self._ambient[session_id] = inject
 
     def detach_ambient(self, session_id: str) -> None:
         self._ambient.pop(session_id, None)
 
-    async def speak_ambient(self, cue: str) -> bool:
+    async def speak_ambient(self, cue: str, *,
+                            origin: str | None = None) -> bool:
         """Offer the cue to each connected voice session; the first one free to
         speak takes it. False = nobody could (no client, or a turn in flight) —
         the caller decides whether that's a drop or a re-queue (§8.3)."""
         for session_id, inject in list(self._ambient.items()):
             try:
-                if await inject(cue):
+                if await inject(cue, origin=origin):
                     return True
             except Exception:
                 log.exception("ambient inject failed (session %s)", session_id)
@@ -1356,6 +1391,9 @@ class Runtime:
                 self.boot.done("mind", detail=f"running · {self.mind.activity.state}")
                 self._mind_task = asyncio.create_task(self.mind.run(), name="mind")
                 self._tasks.append(self._mind_task)
+                # a stage parked or an edit queued before the restart is asked
+                # about now, not after her first heartbeat (§41.7)
+                await self._sync_asks()
             except Exception as e:  # noqa: BLE001 — she talks even mindless
                 log.exception("mind failed to start")
                 self.mind_status = f"failed: {e}"
@@ -1639,6 +1677,14 @@ class Runtime:
                 self.boot.done("models", detail=f"{len(pinned)} resident · no idle unload")
         await asyncio.to_thread(runtime.probe_context_window, self, self.cfg)
 
+    async def _sync_asks(self) -> None:
+        """Bring the chat's asks up to date with what is waiting (world/asks.py).
+        Best-effort: a question that misses the chat is still in the panel."""
+        try:
+            await asyncio.to_thread(self.asks.sync)
+        except Exception:  # noqa: BLE001
+            log.warning("couldn't bring the chat's asks up to date", exc_info=True)
+
     async def set_mind_enabled(self, enabled: bool) -> None:
         """Pause/resume autonomy without taking conversation offline."""
         if enabled:
@@ -1656,6 +1702,7 @@ class Runtime:
             # saying "skipped" about a mind that is running is a panel that lies.
             if "mind" in self.boot:
                 self.boot.done("mind", detail=f"running · {self.mind.activity.state}")
+            await self._sync_asks()
             return
         if self._mind_task is not None and not self._mind_task.done():
             self._mind_task.cancel()
@@ -1679,7 +1726,7 @@ class Runtime:
                         timers=self.timers, hub=self.hub,
                         speak=self.speak_ambient,
                         post_message=self.post_message,
-                        park_gate=self.park_gate)
+                        park_gate=self.park_gate, asks=self.asks)
         mind.set_hands_enabled(self._hands_granted)
         mind.set_hands_boot(self.tools_settled)
         if self._world_residence is not None:
@@ -1839,6 +1886,7 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
     from yurios.desktop.routes import settings as b2_settings
 
     from .routes import channels, chat, events, health, live2d, mind, voice_ws
+    from .routes import blocks as block_routes
     from .routes import camera, connection, gallery, inbox, onboarding, rate, uploads
     app.include_router(health.router)
     app.include_router(connection.router)
@@ -1863,6 +1911,9 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
     # the inner-life surface (SPEC §24.3): journal, goals, pending self-edits,
     # the tick trace — what converts autonomy from creepy to an inner life.
     app.include_router(mind.router)
+    # …and what changes her over time (SPEC §41.7): the block roster, a run
+    # you can watch, the state a person may set, and her prompt at any stage.
+    app.include_router(block_routes.router)
     # …and the shelf of everything her camera has made (SPEC §7.6): the chat
     # column's third panel reads the forge's ledger through here, and writes
     # back the one thing the ledger cannot know — whether the shot was any good.

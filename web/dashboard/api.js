@@ -43,6 +43,10 @@ export const charactersApi = Object.freeze({
     method: "PATCH",
     body: JSON.stringify(settings),
   }),
+  setTags: (id, tags) => request(characterPath(id, "/tags"), {
+    method: "PUT",
+    body: JSON.stringify({ tags }),
+  }),
   brain: (id, { signal } = {}) => request(characterPath(id, "/brain"), { signal }),
   saveBrain: (id, overrides) => request(characterPath(id, "/brain"), {
     method: "PATCH",
@@ -79,6 +83,19 @@ export const charactersApi = Object.freeze({
     body.append("file", file, file.name);
     return request(`${ROOT}/import`, { method: "POST", body });
   },
+  // The cards in the install's cards/ folder (SPEC §30.8), a page at a time;
+  // importing one is the same import as an upload, review and all.
+  shippedCards: ({ offset = 0, limit = 10, signal } = {}) =>
+    request(`/api/cards?offset=${offset}&limit=${limit}`, { signal }),
+  shippedThumbUrl: (card) =>
+    `/api/cards/${encodeURIComponent(card.file)}/thumb?v=${encodeURIComponent(card.thumb_v ?? "")}`,
+  importShipped: (file) => request(`/api/cards/${encodeURIComponent(file)}/import`,
+    { method: "POST" }),
+  // Blocks (SPEC §41.8): a card's are reviewed with her.
+  blocks: (id, { signal } = {}) => request(characterPath(id, "/blocks"), { signal }),
+  enableBlock: (id, name, enabled) => request(
+    characterPath(id, `/blocks/${encodeURIComponent(name)}/enabled`),
+    { method: "POST", body: JSON.stringify({ enabled }) }),
 });
 
 /* Bringing a character back: an uploaded backup, an archived one, or a snapshot

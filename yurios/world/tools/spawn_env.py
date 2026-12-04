@@ -104,6 +104,10 @@ class ToolServerEnv:
     #: only while her body is in a running World (`world_embodied`, read per call).
     #: No host URL or OWNER_TOKEN ever crosses into this subprocess (§7.5, §40.11).
     world: bool = False
+    #: Her blocks (§41.6): list, read and propose. Off without a mind, like the
+    #: self-edit door — a proposal that changes who she is lands in the queue
+    #: only the loop and the inner-life panel read — and off with blocks off.
+    blocks: bool = False
 
     @property
     def vault_path(self) -> Path | None:
@@ -132,6 +136,7 @@ class ToolServerEnv:
             selfedit=bool(cfg.mind_enabled),
             goals=bool(cfg.mind_enabled),
             world=bool(cfg.world_hands or cfg.world_resident),
+            blocks=bool(cfg.mind_enabled and getattr(cfg, "blocks_enabled", True)),
         )
 
     @classmethod
@@ -157,6 +162,7 @@ class ToolServerEnv:
             selfedit=_read_flag(env, "SELFEDIT_ENABLED", False),
             goals=_read_flag(env, "GOALS_ENABLED", False),
             world=_read_flag(env, "WORLD_ENABLED", False),
+            blocks=_read_flag(env, "BLOCK_HANDS_ENABLED", False),
         )
 
     def to_environ(self) -> dict[str, str]:
@@ -180,6 +186,7 @@ class ToolServerEnv:
             "SELFEDIT_ENABLED": _flag(self.selfedit),
             "GOALS_ENABLED": _flag(self.goals),
             "WORLD_ENABLED": _flag(self.world),
+            "BLOCK_HANDS_ENABLED": _flag(self.blocks),
         }
 
 

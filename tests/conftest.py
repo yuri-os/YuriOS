@@ -334,9 +334,9 @@ class SpeakRecorder:
         self.connected = False
         self.calls: list[dict] = []
 
-    async def __call__(self, cue: str) -> bool:
+    async def __call__(self, cue: str, *, origin: str | None = None) -> bool:
         self.calls.append({"cue": cue, "ts": self.clock.now(),
-                           "delivered": self.connected})
+                           "delivered": self.connected, "origin": origin})
         return self.connected
 
 

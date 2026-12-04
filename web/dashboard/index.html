@@ -113,7 +113,7 @@
         <div class="board-tools">
           <label class="search-wrap">
             <span class="sr-only">Filter characters</span>
-            <input id="character-search" type="search" placeholder="filter by name, state or model" autocomplete="off">
+            <input id="character-search" type="search" placeholder="filter by name, tag, block or model" autocomplete="off">
             <kbd>/</kbd>
           </label>
           <div class="view-toggle" role="group" aria-label="Character layout">
@@ -145,6 +145,8 @@
         </form>
         <p id="user-name-status" class="form-note" hidden></p>
       </section>
+      <div id="tag-bar" class="tag-bar" role="region" aria-label="Filter by block or tag" hidden></div>
+      <datalist id="board-tag-suggestions"></datalist>
       <div id="character-grid" class="character-grid" aria-live="polite" aria-busy="true"></div>
 
       <section id="empty-state" class="empty-state" hidden>
@@ -207,6 +209,7 @@
       </button>
     </header>
     <div id="drawer-identity" class="drawer-identity"></div>
+    <section id="drawer-meta-chips" class="drawer-meta-chips" aria-label="Blocks and tags"></section>
     <!-- A card written elsewhere imports parked (SPEC §28): registered, her rooms
          served, no runtime behind them. Approving is its own act, so it gets its
          own button rather than riding along on a settings save. -->
@@ -223,6 +226,7 @@
     </section>
     <!-- Outside the gate on purpose: approving hides the gate, and a runtime that
          then refused to come up is exactly what the user still needs to read. -->
+    <div id="review-blocks" class="review-blocks" hidden></div>
     <div id="approve-error" class="form-error" role="alert"></div>
     <!-- the three ways into the same character: the 3D room, the Live2D body
          (SPEC §6.6) and the bodyless text room (SPEC §6.7). One runtime behind
@@ -285,6 +289,18 @@
         <output id="file-name"></output>
       </label>
       <p class="form-note">The PNG is sent intact. YuriOS reads embedded character metadata on the server.</p>
+      <!-- The cards that ship in the install's cards/ folder (SPEC §30.8), ten
+           to a page, filled in when the host answers. Each one's Import is the
+           same import as a dropped PNG, so she still arrives under review. -->
+      <section id="shipped-row" class="shipped-row" aria-labelledby="shipped-title" hidden>
+        <p id="shipped-title" class="form-note">Or start from a card that ships with YuriOS:</p>
+        <ul id="shipped-list" class="shipped-list"></ul>
+        <nav id="shipped-pager" class="shipped-pager" aria-label="Shipped cards pages" hidden>
+          <button id="shipped-prev" class="button button-quiet" type="button">Previous</button>
+          <span id="shipped-range" aria-live="polite"></span>
+          <button id="shipped-next" class="button button-quiet" type="button">Next</button>
+        </nav>
+      </section>
       <div id="import-error" class="form-error" role="alert"></div>
       <footer class="modal-actions">
         <button class="button button-quiet modal-close" type="button">Cancel</button>
@@ -305,6 +321,7 @@
       <p class="archive-copy">She was imported from a card this node did not write, so she stays parked
         until someone has read her through — her rooms would open onto nothing. Approving enables her,
         starts her runtime and takes you in.</p>
+      <div id="review-dialog-blocks" class="review-blocks" hidden></div>
       <div id="review-dialog-error" class="form-error" role="alert"></div>
       <footer class="modal-actions">
         <button class="button button-quiet modal-close" type="button">Close</button>
@@ -343,6 +360,7 @@
           <a id="body-studio-link" class="button button-quiet" href="/studio/"><span>Choose her body in the studio</span></a>
         </fieldset>
         <label class="field-wide"><span>Short description</span><textarea name="description" rows="3" maxlength="400"></textarea></label>
+        <label class="field-wide"><span>Tags</span><input name="tags" type="text" maxlength="600" placeholder="slow-burn, dating-sim, female, fantasy"><small class="field-help">Comma-separated tags for filtering and organizing your switchboard (saved to her card too).</small></label>
         <label class="field-wide"><span>Personality</span><textarea name="personality" rows="3"></textarea></label>
         <label class="field-wide"><span>Scenario</span><textarea name="scenario" rows="3"></textarea></label>
         <label class="field-wide"><span>First message</span><textarea name="first_mes" rows="3"></textarea></label>

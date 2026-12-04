@@ -45,7 +45,7 @@ from .tools.client import (
     ToolRunner, ToolSpec, arg_names_from_specs, build_directive)
 from .tools.guard import Guard, Turn, failure
 from .tools.timers import TimerBoard, abandon_timer_goals
-from .tooltags import ToolCall, ToolTagParser, native_to_markers
+from .tooltags import ToolCall, ToolTagParser, native_to_markers, without_reasoning
 
 log = logging.getLogger("world.brain")
 
@@ -507,6 +507,11 @@ class ToolBrain(BrainAdapter):
         self._raw.pop(session_id, None)
         self._tool_outcomes.pop(session_id, None)
         super().abandon(session_id)
+
+    def _said(self, reply: str) -> str:
+        """B1's rule over a record with passes in it: each pass's reasoning
+        comes out, her calls and their results stay (`without_reasoning`)."""
+        return without_reasoning(reply)
 
     async def persist(self, session_id: str, user_text: str,
                       reply: str,
@@ -992,6 +997,15 @@ class ToolBrain(BrainAdapter):
                                           patch=data.get("patch"))
                 except Exception:
                     log.exception("propose_edit: couldn't queue the proposal")
+        elif call.tool == "propose_block" and data.get("status") == "proposed":
+            # Her block (§41.6): the server validated the folder and said
+            # whether it waits; installing it or queueing it is the host's.
+            if self.selfedit is not None and isinstance(data.get("files"), dict):
+                try:
+                    self.selfedit.propose_block(str(data.get("name")), data["files"],
+                                                reason=str(data.get("reason") or ""))
+                except Exception:
+                    log.exception("propose_block: couldn't place the block")
         elif call.tool == "read_page" and data.get("text"):
             # The page she just read, onto the shelf (§7.7). This is the branch
             # the whole read_page contract is shaped around: `data` here is the

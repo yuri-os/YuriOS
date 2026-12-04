@@ -245,6 +245,18 @@ async def test_an_inline_think_block_is_a_thought(route):
     assert len(fake.calls) == 1 and model.reasons is True
 
 
+async def test_an_inline_think_block_is_not_part_of_the_answer(route):
+    """`complete` is what every utility caller reads, and most of them write
+    it down (SPEC §2.4); `complete_detailed` keeps the pass, which is how the
+    test above can still see that she thought."""
+    route(FakeRoute(refuses_schema=False, reasoning=0,
+                    answer="<think>\nwhich moment?\n</think>\n\nShe is at the console."))
+    assert await _model().complete([{"role": "user", "content": "hi"}]) == (
+        "She is at the console.")
+    answer, _meta = await _complete()
+    assert answer.startswith("<think>")
+
+
 # ---- a route that rejects the format outright (SPEC §2.4) ---------------------
 #
 # Measured on Venice's minimax-m27: any response_format is a 400, "response_format

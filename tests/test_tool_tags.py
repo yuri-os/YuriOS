@@ -334,3 +334,38 @@ def test_the_parser_says_where_in_a_chunk_the_call_closed():
     parser = ToolTagParser()
     text, calls = parser.push("Looking. " + LIVE_DSML + "((list_notes")
     assert calls and text[:parser.said_before] == "Looking. "
+
+
+# ---- what she said, of what she generated (SPEC §2.6) -------------------------
+
+def test_each_pass_loses_its_reasoning_and_keeps_its_call_and_result():
+    from yurios.world.tooltags import without_reasoning
+    record = ("<think>\nHe wants the note.\n</think>\n\nOne sec. "
+              '[[read_note {"path": "a.md"}]]\n'
+              '[[read_note → {"text": "rain"}]]\n'
+              "<think>\nSay it plainly.\n</think>\n\nIt says rain.")
+    assert without_reasoning(record) == (
+        'One sec. [[read_note {"path": "a.md"}]]\n'
+        '[[read_note → {"text": "rain"}]]\n'
+        "It says rain.")
+
+
+def test_a_tag_inside_what_a_tool_returned_is_text_and_stays():
+    from yurios.world.tooltags import without_reasoning
+    result = '[[read_note → {"text": "# diary\\n\\n<think>old</think>\\n\\nA day."}]]'
+    record = f"<think>x</think>\n\nReading. [[read_note {{}}]]\n{result}\nDone."
+    assert without_reasoning(record) == f"Reading. [[read_note {{}}]]\n{result}\nDone."
+
+
+def test_a_pass_cut_off_inside_its_reasoning_said_nothing():
+    from yurios.world.tooltags import without_reasoning
+    assert without_reasoning("<think>\nLet me plan the") == ""
+    # cut off by a call she wrote inside it: the call's result is still hers
+    assert without_reasoning("<think>I'll look\n[[read_note → {}]]\nFound it.") == (
+        "\n[[read_note → {}]]\nFound it.")
+
+
+def test_a_reply_with_no_reasoning_is_the_same_string():
+    from yurios.world.tooltags import without_reasoning
+    plain = "[happy] Hey. *waves* [[set_timer {\"minutes\": 5}]]"
+    assert without_reasoning(plain) is plain

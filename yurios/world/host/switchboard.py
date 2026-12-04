@@ -22,6 +22,7 @@ import secrets
 import shutil
 import time
 from collections.abc import Mapping
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (JSONResponse)
@@ -31,6 +32,7 @@ from yurios.characters import (
     CharacterRecord,
     ConnectionProfile,
     clone_character,
+    normalize_tags,
 )
 from yurios.characters import archive as archive_model
 from yurios.characters.connections import (MODEL_KEY_ENV_PREFIX, is_model_key_env,
@@ -299,6 +301,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         profile = host.connections.get(record.connection.profile)
         return {"settings": {
             "name": record.display.name, "description": record.display.description,
+            "tags": list(record.display.tags),
             "model": record.models.chat, "utility_model": record.models.utility,
             "voice": record.voice.voice_id,
             "connection": profile.backend if profile else "",
@@ -341,6 +344,15 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             record.display.name = name
         if "description" in body:
             record.display.description = str(body["description"])
+        tags_changed = False
+        if "tags" in body:
+            try:
+                next_tags = normalize_tags(body["tags"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            if next_tags != list(current.display.tags):
+                record.display.tags = next_tags
+                tags_changed = True
         try:
             if "model" in body:
                 record.models.chat = rewire.model_route(body["model"])
@@ -388,7 +400,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         shown = {key: str(shown_card.get(key) or "") for key in _CARD_FIELDS}
         shown["name"] = current.display.name
         shown["description"] = current.display.description
-        card_fields = {}
+        card_fields: dict[str, Any] = {}
         for key in _CARD_FIELDS:
             if key not in body:
                 continue
@@ -397,9 +409,12 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                 continue
             if value != shown[key]:
                 card_fields[key] = value
+        if tags_changed:
+            card_fields["tags"] = list(record.display.tags)
         if card_fields:
             wrapper, card = _card_values(record)
-            card.update({key: str(value) for key, value in card_fields.items()})
+            for key, value in card_fields.items():
+                card[key] = list(value) if key == "tags" else str(value)
             record.paths.card_json.parent.mkdir(parents=True, exist_ok=True)
             record.paths.card_json.write_text(
                 json.dumps(wrapper, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -436,6 +451,38 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         elif record.lifecycle.enabled:
             await host.start(character_id)
         return {"character": host.summary(record), "applied": applied}
+
+    @app.put("/api/characters/{character_id}/tags")
+    async def save_tags(character_id: str, request: Request):
+        """Update only a character's user-defined tags — persists to registry,
+        card.json, and soul.yaml without restarting a running character or
+        approving a parked one."""
+        current = require(character_id)
+        body = await request.json()
+        if not isinstance(body, Mapping) or "tags" not in body:
+            raise HTTPException(400, "send a JSON object with a 'tags' field")
+        try:
+            next_tags = normalize_tags(body["tags"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        record = copy.deepcopy(current)
+        if next_tags != list(current.display.tags):
+            record.display.tags = next_tags
+            wrapper, card = _card_values(record)
+            card["tags"] = list(next_tags)
+            record.paths.card_json.parent.mkdir(parents=True, exist_ok=True)
+            record.paths.card_json.write_text(
+                json.dumps(wrapper, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8")
+            _update_soul(record, {"tags": list(next_tags)})
+            try:
+                from yurios.app import vaultgit
+                await asyncio.to_thread(vaultgit.commit, record.paths.vault,
+                                        "user: edit character tags", now=True)
+            except Exception:
+                log.exception("could not commit character-tags edit")
+            registry.upsert(record)
+        return {"character": host.summary(record), "tags": list(record.display.tags)}
 
     @app.post("/api/characters/{character_id}/approve")
     async def approve(character_id: str):

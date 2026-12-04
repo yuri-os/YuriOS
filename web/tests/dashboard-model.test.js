@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   changedFields,
+  collectBoardBlocks,
+  collectBoardTags,
   contextEntries,
   filterCharacters,
   formatDiaryDay,
   initials,
   needsUserName,
+  normalizeBlocks,
   normalizeCharacter,
   normalizeCharacters,
   normalizeDetailItems,
+  normalizeTags,
   normalizeUserName,
 } from '../dashboard/model.js';
 
@@ -315,5 +319,62 @@ describe('changedFields', () => {
     expect(changedFields(now, baseline)).toEqual({ hands: false });
     expect(changedFields(baseline, baseline)).toEqual({});
     expect(changedFields({ model: 'ollama/qwen3' }, {})).toEqual({ model: 'ollama/qwen3' });
+  });
+});
+
+describe('tags and blocks on switchboard cards', () => {
+  it('normalizes tags from arrays or comma-separated strings with case-insensitive dedupe', () => {
+    expect(normalizeTags(['  slowburn ', 'Fantasy', 'fantasy', '', 'dating-sim']))
+      .toEqual(['slowburn', 'Fantasy', 'dating-sim']);
+    expect(normalizeTags('female, sci-fi, FEMALE,  slice of life '))
+      .toEqual(['female', 'sci-fi', 'slice of life']);
+    expect(normalizeTags(null)).toEqual([]);
+  });
+
+  it('normalizes installed blocks with stage and active state', () => {
+    const blocks = normalizeBlocks([
+      { name: 'slow-burn', title: 'How close we are', enabled: true, active: true, stage: 'stranger' },
+      { name: 'mood-weather', enabled: false, active: false },
+      { title: 'missing-name' },
+    ]);
+    expect(blocks).toEqual([
+      { name: 'slow-burn', title: 'How close we are', enabled: true, active: true, stage: 'stranger', error: false },
+      { name: 'mood-weather', title: 'mood-weather', enabled: false, active: false, stage: null, error: false },
+    ]);
+  });
+
+  it('collects board tags and active blocks across characters and filters by text, tags, and block', () => {
+    const yuri = normalizeCharacter(row({
+      id: 'yuri', name: 'Yuri', tags: ['female', 'sci-fi'], blocks: [],
+    }));
+    const slowYuri = normalizeCharacter(row({
+      id: 'yuri_slow_burn', name: 'Yuri',
+      description: 'Slow-burn Yuri — starts as a stranger.',
+      tags: ['female', 'slowburn', 'dating-sim'],
+      blocks: [{ name: 'slow-burn', title: 'How close we are', enabled: true, active: true, stage: 'stranger' }],
+    }));
+    const elf = normalizeCharacter(row({
+      id: 'aria', name: 'Aria', tags: ['female', 'fantasy'],
+      blocks: [{ name: 'mood-weather', title: 'Weather', enabled: false, active: false }],
+    }));
+    const all = [yuri, slowYuri, elf];
+
+    expect(collectBoardTags(all).map((t) => [t.tag, t.count])).toEqual([
+      ['female', 3],
+      ['dating-sim', 1],
+      ['fantasy', 1],
+      ['sci-fi', 1],
+      ['slowburn', 1],
+    ]);
+    expect(collectBoardBlocks(all)).toEqual([
+      { name: 'slow-burn', title: 'How close we are', count: 1 },
+    ]);
+
+    expect(filterCharacters(all, 'fantasy').map((c) => c.id)).toEqual(['aria']);
+    expect(filterCharacters(all, 'slow-burn').map((c) => c.id)).toEqual(['yuri_slow_burn']);
+    expect(filterCharacters(all, '', { tags: ['female', 'dating-sim'] }).map((c) => c.id))
+      .toEqual(['yuri_slow_burn']);
+    expect(filterCharacters(all, '', { block: 'slow-burn' }).map((c) => c.id))
+      .toEqual(['yuri_slow_burn']);
   });
 });

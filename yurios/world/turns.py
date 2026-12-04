@@ -291,8 +291,13 @@ class TextTurns:
             role = entry.get("role")
             if role == "user":
                 break
-            if role == "assistant" and (entry.get("text") or "").strip():
-                count += 1
+            if role != "assistant" or not (entry.get("text") or "").strip():
+                continue
+            if entry.get("origin") == "murmur":
+                # Said to herself, not to you: it wants nothing back, so it is
+                # not a question stacking up (SPEC §9.8, §15.5).
+                continue
+            count += 1
         return count
 
     def _spoke_recently(self) -> bool:

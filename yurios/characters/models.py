@@ -49,6 +49,44 @@ def _options(value: object) -> dict[str, Any]:
     return dict(value)
 
 
+MAX_CHARACTER_TAGS = 50
+MAX_TAG_LENGTH = 48
+
+
+def normalize_tags(raw: object) -> list[str]:
+    """Clean a list (or comma-separated string) of user-defined character tags.
+
+    Preserves order and first-seen casing, deduplicates case-insensitively,
+    strips surrounding whitespace, and enforces bounded size.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items: list[object] = raw.split(",")
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        raise ValueError("character tags must be a list of strings")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            raise ValueError("character tags must be strings")
+        tag = " ".join(item.strip().split())
+        if not tag:
+            continue
+        if len(tag) > MAX_TAG_LENGTH:
+            raise ValueError(f"tag {tag[:24]!r} exceeds {MAX_TAG_LENGTH} characters")
+        key = tag.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(tag)
+        if len(out) > MAX_CHARACTER_TAGS:
+            raise ValueError(f"a character may have at most {MAX_CHARACTER_TAGS} tags")
+    return out
+
+
 @dataclass(slots=True)
 class DisplayMetadata:
     name: str

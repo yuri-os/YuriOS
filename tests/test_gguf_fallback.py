@@ -146,14 +146,57 @@ async def test_a_reasoning_block_opened_in_the_prompt_never_reaches_her_reply(mo
     assert ("".join(shown) + parser.finish()).strip() == "A lighthouse warns ships."
 
     utility = gguf.GGUFUtilityModel(cfg.chat_model, cfg, max_tokens=32, thinking=True)
-    assert await utility.complete([{"role": "user", "content": "x"}]) == (
-        "<think>\nNeed JSON.\n</think>\n{\"goal\": null}")
+    text, _meta = await utility.complete_detailed([{"role": "user", "content": "x"}])
+    assert text == "<think>\nNeed JSON.\n</think>\n{\"goal\": null}"
+
+
+async def test_a_utility_answer_is_the_answer_without_the_reasoning(monkeypatch):
+    """1–3 Dec 2026, UTILITY_THINKING=true on YuriCore: the dream selfie's look
+    began with her `<think>` pass, and so did the `take_selfie` line in the
+    chat, `summary.md`, `facts.md` and a research page — every caller that
+    wrote the answer down rather than parsing JSON out of it."""
+    loaded = _Loaded()
+    loaded.llama, loaded.opens_think = _Reasoner(), True
+    monkeypatch.setattr(gguf, "get_model", lambda *args: loaded)
+    cfg = Config(_env_file=None, utility_model="gguf/o/m-GGUF")
+
+    utility = gguf.GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=32, thinking=True)
+    assert await utility.complete([{"role": "user", "content": "x"}]) == '{"goal": null}'
+    assert await utility.complete([{"role": "user", "content": "y"}]) == (
+        "A lighthouse warns ships.")
+
+
+async def test_a_pass_cut_off_by_its_ceiling_is_no_answer(monkeypatch):
+    """A prompt-opened pass that ran out of tokens never wrote `</think>`, so
+    without its tag it read as the answer — a research report made of the
+    reasoning, where the job retries with more room only on an empty one."""
+    class CutOff(_Llama):
+        def create_chat_completion(self, *, stream, **kwargs):
+            return iter([
+                {"choices": [{"delta": {"content": "The user wants a page. "},
+                              "finish_reason": None}]},
+                {"choices": [{"delta": {"content": "Let me plan"},
+                              "finish_reason": "length"}]},
+            ])
+
+    loaded = _Loaded()
+    loaded.llama, loaded.opens_think = CutOff(), True
+    monkeypatch.setattr(gguf, "get_model", lambda *args: loaded)
+    cfg = Config(_env_file=None, utility_model="gguf/o/m-GGUF")
+
+    utility = gguf.GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=8, thinking=True)
+    assert await utility.complete([{"role": "user", "content": "report"}]) == ""
+    text, meta = await utility.complete_detailed([{"role": "user", "content": "report"}])
+    assert text == "<think>\nThe user wants a page. Let me plan"
+    assert meta["finish_reason"] == "length"
 
 
 def test_only_a_closed_prompt_opened_block_gets_its_tag_back():
     assert gguf._with_open_think("why\n</think>\nanswer") == "<think>\nwhy\n</think>\nanswer"
     assert gguf._with_open_think('{"goal": null}') == '{"goal": null}'    # grammar-forced
     assert gguf._with_open_think("<think>why</think>a") == "<think>why</think>a"
+    # …or one a thinking call was cut off inside: that text is all reasoning
+    assert gguf._with_open_think("still thinking", cut_off=True) == "<think>\nstill thinking"
 
 
 def test_a_template_that_opens_think_in_the_prompt_is_recognised():
@@ -932,7 +975,7 @@ async def test_gguf_utility_omits_json_grammar_when_prompt_opens_think(monkeypat
         response_format={"type": "json_schema",
                          "json_schema": {"name": "review", "schema": schema}})
     assert seen["response_format"] is None
-    assert answer == "<think>\nthinking\n</think>\n{\"goal\": null}"
+    assert answer == "{\"goal\": null}"
 
 
 async def test_gguf_utility_cancellation_aborts_stream_and_keeps_lock_until_worker_exits(

@@ -47,9 +47,11 @@ async def test_gate_releases_after_an_exception():
     with pytest.raises(RuntimeError, match="failed"):
         async with gate:
             raise RuntimeError("failed")
+    assert gate.active == 0
 
     async with gate:
-        pass
+        assert gate.active == 1             # what a watcher reads: the model is in use
+    assert gate.active == 0
 
 
 async def test_gate_releases_after_active_task_cancellation():

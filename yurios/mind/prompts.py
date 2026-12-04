@@ -103,8 +103,15 @@ def soul_text(loop, *, full: bool = True) -> str:
     full = full and mode != "brief"
     try:
         soul_dir = loop.cfg.vault_dir / "soul"
+        # …and the blocks' files and state (§41.4): a stage that moved is a
+        # different self, and must not wait out the cache to be her
+        blocks_dir = loop.cfg.vault_dir / "blocks"
+        state_dir = loop.cfg.vault_dir / "state" / "blocks"
         stamp = max((p.stat().st_mtime for p in
-                     [*soul_dir.glob("*.md"), soul_dir / "soul.yaml"]
+                     [*soul_dir.glob("*.md"), soul_dir / "soul.yaml",
+                      *blocks_dir.glob("*/BLOCK.md"),
+                      *blocks_dir.glob("*/overlays/*.md"),
+                      *state_dir.glob("*.json")]
                      if p.is_file()),
                      default=0.0)
     except OSError:

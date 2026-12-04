@@ -252,15 +252,18 @@
         <output id="file-name"></output>
       </label>
       <p class="form-note">The PNG is sent intact. YuriOS reads embedded character metadata on the server.</p>
-      <!-- A preset that ships its own soul (SPEC §41.8): a character built for
-           one arc, filled in when the library answers. -->
-      <div id="preset-row" class="preset-row" hidden>
-        <p class="form-note">Or start a character made for an arc — her own soul, written to change over time:</p>
-        <div class="preset-actions">
-          <select id="preset-pick" aria-label="Preset"></select>
-          <button id="preset-create" class="button button-quiet" type="button"><svg><use href="#i-plus"></use></svg><span>Create from preset</span></button>
-        </div>
-      </div>
+      <!-- The cards that ship in the install's cards/ folder (SPEC §30.8), ten
+           to a page, filled in when the host answers. Each one's Import is the
+           same import as a dropped PNG, so she still arrives under review. -->
+      <section id="shipped-row" class="shipped-row" aria-labelledby="shipped-title" hidden>
+        <p id="shipped-title" class="form-note">Or start from a card that ships with YuriOS:</p>
+        <ul id="shipped-list" class="shipped-list"></ul>
+        <nav id="shipped-pager" class="shipped-pager" aria-label="Shipped cards pages" hidden>
+          <button id="shipped-prev" class="button button-quiet" type="button">Previous</button>
+          <span id="shipped-range" aria-live="polite"></span>
+          <button id="shipped-next" class="button button-quiet" type="button">Next</button>
+        </nav>
+      </section>
       <div id="import-error" class="form-error" role="alert"></div>
       <footer class="modal-actions">
         <button class="button button-quiet modal-close" type="button">Cancel</button>

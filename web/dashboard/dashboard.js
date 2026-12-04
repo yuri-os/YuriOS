@@ -1025,38 +1025,90 @@ function validPng(file) {
   return file && (file.type === "image/png" || file.name.toLowerCase().endsWith(".png")) && file.size <= 25 * 1024 * 1024;
 }
 
-/* Presets that ship their own soul (SPEC §41.8) — slow-burn's stranger who
- * becomes devoted cannot be laid over a card that is devoted already, so it
- * comes as a character. Listed in the import dialog, the other way to add one. */
-async function loadPresets() {
-  const row = $("#preset-row");
+/* The cards that ship in the install's cards/ folder (SPEC §30.8) — the
+ * canonical Yuri, the slow-burn one that carries her arc, whatever else is
+ * there — ten to a page, the pager only once there is an eleventh. */
+const SHIPPED_PAGE = 10;
+const shipped = { offset: 0, seq: 0, importing: false };
+
+async function loadShipped(offset = 0) {
+  const row = $("#shipped-row");
+  const seq = ++shipped.seq;
+  let page;
   try {
-    const presets = ((await charactersApi.blockLibrary()).blocks || []).filter((p) => p.card && !p.error);
-    $("#preset-pick").replaceChildren(...presets.map((p) =>
-      element("option", { text: `${p.title || p.name} (${p.name})`, attrs: { value: p.name } })));
-    row.hidden = !presets.length;
+    page = await charactersApi.shippedCards({ offset, limit: SHIPPED_PAGE });
   } catch {
-    row.hidden = true;
+    if (seq === shipped.seq) row.hidden = true;
+    return;
   }
+  if (seq !== shipped.seq) return;          // a later page was asked for meanwhile
+  const total = Number(page.total) || 0;
+  // the folder shrank under the page we were on: show its last page instead
+  if (!page.cards?.length && total && offset > 0) {
+    loadShipped(Math.floor((total - 1) / SHIPPED_PAGE) * SHIPPED_PAGE);
+    return;
+  }
+  shipped.offset = page.offset ?? offset;
+  row.hidden = !total;
+  $("#shipped-list").replaceChildren(...(page.cards || []).map(shippedCardRow));
+  const pager = $("#shipped-pager");
+  pager.hidden = total <= SHIPPED_PAGE;
+  const last = Math.min(shipped.offset + SHIPPED_PAGE, total);
+  $("#shipped-range").textContent = `${shipped.offset + 1}–${last} of ${total}`;
+  $("#shipped-prev").disabled = shipped.offset === 0;
+  $("#shipped-next").disabled = last >= total;
 }
 
-async function createFromPreset() {
-  const preset = $("#preset-pick").value;
+function shippedCardRow(card) {
+  const meta = [card.file, card.version ? `v${card.version}` : "", card.creator]
+    .filter(Boolean).join(" · ");
+  const text = element("div", { className: "shipped-text" },
+    element("strong", { text: card.name || card.file }),
+    element("small", { className: "shipped-meta", text: meta }),
+    card.error
+      ? element("p", { className: "shipped-note shipped-error", text: card.error })
+      : card.note ? element("p", { className: "shipped-note", text: card.note,
+          attrs: { title: card.note } }) : null,
+    card.blocks?.length
+      ? element("span", { className: "shipped-blocks", text: `Carries ${card.blocks.join(", ")}` })
+      : null);
+  const button = element("button", {
+    className: "button button-quiet",
+    attrs: { type: "button", "aria-label": `Import ${card.name || card.file} (${card.file})` },
+  }, element("span", { text: "Import" }));
+  if (card.error) button.dataset.broken = "true";
+  button.disabled = Boolean(card.error) || shipped.importing;
+  button.addEventListener("click", () => importShipped(card, button));
+  return element("li", { className: "shipped-card" },
+    element("img", { attrs: { src: charactersApi.shippedThumbUrl(card), alt: "",
+      loading: "lazy", width: "40", height: "60" } }),
+    text, button);
+}
+
+async function importShipped(card, button) {
+  if (shipped.importing) return;
   const error = $("#import-error");
-  const button = $("#preset-create");
-  if (!preset) return;
   error.textContent = "";
-  setBusy(button, true, "Creating...");
+  // one at a time: a second click elsewhere would make a second character
+  shipped.importing = true;
+  $$("#shipped-list button").forEach((b) => { b.disabled = true; });
+  setBusy(button, true, "Importing...");
   try {
-    const made = await charactersApi.fromPreset(preset);
+    const made = await charactersApi.importShipped(card.file);
     closeModal(elements.importDialog);
     // the toast says she is on the board, so it waits until she is
     await loadCharacters({ quiet: true });
-    toast(`${made?.character?.name || preset} is on the board.`);
+    toast(`${made?.character?.name || card.name || card.file} imported.`);
   } catch (apiError) {
-    error.textContent = errorMessage(apiError);
+    error.textContent = apiError?.status === 404
+      ? `${card.file} is no longer in the cards folder.`
+      : errorMessage(apiError);
+    if (apiError?.status === 404) loadShipped(shipped.offset);
   } finally {
-    setBusy(button, false, "Creating...");
+    shipped.importing = false;
+    setBusy(button, false, "Importing...");
+    // the page may have turned meanwhile: settle whatever rows are showing now
+    $$("#shipped-list button").forEach((b) => { b.disabled = b.dataset.broken === "true"; });
   }
 }
 
@@ -2239,7 +2291,7 @@ function wireEvents() {
   wireDropZone($("#restore-drop"), $("#backup-file"), $("#backup-file-name"));
   $$(".import-open").forEach((button) => button.addEventListener("click", () => {
     $("#import-error").textContent = "";
-    loadPresets();
+    loadShipped(0);
     openModal(elements.importDialog);
   }));
   $$(".modal-close").forEach((button) => button.addEventListener("click", () => closeModal(button.closest("dialog"))));
@@ -2261,7 +2313,9 @@ function wireEvents() {
   elements.reviewDialogApprove.addEventListener("click", () => approveCharacter(state.reviewId, {
     button: elements.reviewDialogApprove, errorSlot: elements.reviewDialogError,
     goTo: state.pendingRoom, blocksSlot: $("#review-dialog-blocks") }));
-  $("#preset-create").addEventListener("click", createFromPreset);
+  $("#shipped-prev").addEventListener("click", () =>
+    loadShipped(Math.max(0, shipped.offset - SHIPPED_PAGE)));
+  $("#shipped-next").addEventListener("click", () => loadShipped(shipped.offset + SHIPPED_PAGE));
   $("#profile-open").addEventListener("click", openProfile);
   $("#profile-form").addEventListener("submit", submitProfile);
   $("#brain-open").addEventListener("click", leaveForBrain);

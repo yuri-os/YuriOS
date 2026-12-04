@@ -4218,6 +4218,19 @@ changes; a runtime does not know it has neighbours.
   reporting **MUST** be decoration: a listener that fails, or a client that hangs up, **MUST NOT**
   change the result of an optimisation, and the endpoint **MUST** still answer with a single
   object for a caller that did not ask to watch.
+- §30.8 **The cards that ship are one click away, and still under review.** The install's
+  `cards/` folder (`characters/shipped.py`) is listed by the switchboard's import dialog a page at a
+  time — ten, with a pager only once there is an eleventh — in file-name order, each card with its
+  name, version, creator, an excerpt of its creator notes and the blocks it carries (§41.8), which
+  is what tells two cards of one name apart. `GET /api/cards?offset=&limit=` parses only the
+  page it returns, through the strict parser (§30.1); a file the parser refuses **MUST** still be
+  listed, with its reason and nothing to import, so a card dropped in the folder never just fails
+  to appear. `GET /api/cards/<file>/thumb` serves a small WebP of it. `POST
+  /api/cards/<file>/import` **MUST** go through the same importer as an upload, so a shipped card
+  arrives disabled and under review like any other (§30.3) — shipped is where it came from, not
+  an attestation. Both resolve `<file>` against the listing, never by joining it onto a path, and
+  answer 404 for a name the listing does not hold. A wheel install has no `cards/`, and the dialog
+  then lists nothing rather than an error.
 
 ## §31 — Connections and per-character bindings
 
@@ -4396,7 +4409,9 @@ changes; a runtime does not know it has neighbours.
   Skills tabs (§11.4). Quick profile opens the drawer's runtime profile editor.
 - §32.4 **The API is same-origin JSON** (`web/dashboard/API.md`): `GET /api/characters`,
   `GET /api/connections`, `PUT|DELETE /api/connections/<name>`,
-  `GET /api/connections/<name>/check` (§31.1), `POST /api/characters/import`, `GET|PATCH /api/characters/<id>/profile`,
+  `GET /api/connections/<name>/check` (§31.1), `POST /api/characters/import`,
+  `GET /api/cards`, `GET /api/cards/<file>/thumb`, `POST /api/cards/<file>/import` (§30.8),
+  `GET|PATCH /api/characters/<id>/profile`,
   `GET|PATCH /api/characters/<id>/brain` (§31.4 — also unprefixed, for the primary),
   `PATCH /api/characters/<id>/loop`, `PATCH /api/characters/<id>/controls`,
   `GET /api/characters/<id>/{portrait,export,journal,log,context-history}`,

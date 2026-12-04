@@ -97,8 +97,11 @@ was found on it is also the complete one — and then says so, in `NOTES.md` and
 
 A card can carry [blocks](blocks.md) — arcs like slow-burn that change who she is over time.
 Reviewing the import lists every one that would touch her soul, unticked: tick one to let it run,
-or leave it and it arrives switched off. The import dialog also offers the presets that ship a
-soul of their own, as **Create from preset**.
+or leave it and it arrives switched off.
+
+The import dialog also lists the cards that ship in the install's `cards/` folder, ten to a page:
+the canonical Yuri, the slow-burn Yuri that carries her arc, and anything else you put there. Each
+one's **Import** is the same import as dropping that PNG, so she arrives under review too.
 
 No imported file starts on its own, even if it declares itself a YuriOS card. That marker still
 allows its richer SOUL payload to be reconstructed byte-for-byte; it does not attest that the

@@ -554,12 +554,25 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .download-row[data-state="failed"] { color: var(--amber, #f4bd62); }
 .download-bar { flex: 0 0 12em; height: 6px; accent-color: var(--acid, #d7ff58); }
 
-/* blocks (§41.8): a card's arcs decided at review, and presets on import */
+/* blocks (§41.8): a card's arcs decided at review */
 .review-blocks { display: grid; gap: 6px; margin: 10px 0; }
 .review-block { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--soft, #a5afa6); cursor: pointer; }
-.preset-row { display: grid; gap: 6px; margin-top: 10px; }
-.preset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.preset-actions select { min-height: 34px; padding: 0 9px; border: 1px solid var(--rule, #27312c); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+
+/* the cards that ship in cards/ (§30.8), ten to a page on the import dialog */
+.shipped-row { display: grid; gap: 8px; margin-top: 4px; }
+.shipped-row[hidden] { display: none; }
+.shipped-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.shipped-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--rule); background: var(--ground); }
+.shipped-card img { width: 40px; height: 60px; object-fit: cover; border: 1px solid var(--rule); background: var(--panel-2); }
+.shipped-text { display: grid; gap: 2px; min-width: 0; }
+.shipped-text strong { font-size: 13px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shipped-meta { color: var(--dim); font: 9px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shipped-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0 0; color: var(--soft); font-size: 11px; line-height: 1.45; }
+.shipped-error { color: var(--red); font: 9px/1.5 var(--font-mono); }
+.shipped-blocks { justify-self: start; margin-top: 3px; padding: 1px 6px; border: 1px solid rgb(215 255 88 / .35); color: var(--acid); font: 8px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.shipped-card .button[data-broken] { cursor: not-allowed; }
+.shipped-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--dim); font: 9px var(--font-mono); }
+.shipped-pager[hidden] { display: none; }
 
 /* switchboard tags & active blocks */
 .tag-bar {

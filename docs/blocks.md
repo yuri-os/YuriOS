@@ -120,9 +120,10 @@ and your yes installs it. She cannot rewrite a block somebody else wrote.
   answer rather than asking again. If it stops waiting some other way (you set her stage by hand,
   a newer stage replaced it, you switched the block off) the card says it is no longer waiting.
   It is not something she said: it never reaches her prompt, the inbox or Telegram.
-- **The switchboard.** The import dialog offers presets that ship their own soul (*create from
-  preset*). When you review an imported card, any block it carries that would change who she is is
-  listed, unticked: tick it to allow it, or leave it to import it switched off.
+- **The switchboard.** The import dialog lists the cards in `cards/`, among them
+  `yuri_slowburn.png`, the slow-burn preset as a card, each marked with the arcs it carries. When
+  you review an imported card, any block it carries that would change who she is is listed,
+  unticked: tick it to allow it, or leave it to import it switched off.
 
 ## The library
 

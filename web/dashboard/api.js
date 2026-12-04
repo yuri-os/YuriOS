@@ -83,15 +83,19 @@ export const charactersApi = Object.freeze({
     body.append("file", file, file.name);
     return request(`${ROOT}/import`, { method: "POST", body });
   },
-  // Blocks (SPEC §41.8): a card's are reviewed with her, and a preset that
-  // ships its own soul makes a character of its own.
+  // The cards in the install's cards/ folder (SPEC §30.8), a page at a time;
+  // importing one is the same import as an upload, review and all.
+  shippedCards: ({ offset = 0, limit = 10, signal } = {}) =>
+    request(`/api/cards?offset=${offset}&limit=${limit}`, { signal }),
+  shippedThumbUrl: (card) =>
+    `/api/cards/${encodeURIComponent(card.file)}/thumb?v=${encodeURIComponent(card.mtime_ns ?? "")}`,
+  importShipped: (file) => request(`/api/cards/${encodeURIComponent(file)}/import`,
+    { method: "POST" }),
+  // Blocks (SPEC §41.8): a card's are reviewed with her.
   blocks: (id, { signal } = {}) => request(characterPath(id, "/blocks"), { signal }),
   enableBlock: (id, name, enabled) => request(
     characterPath(id, `/blocks/${encodeURIComponent(name)}/enabled`),
     { method: "POST", body: JSON.stringify({ enabled }) }),
-  blockLibrary: ({ signal } = {}) => request("/api/blocks/library", { signal }),
-  fromPreset: (preset) => request(`/api/blocks/library/${encodeURIComponent(preset)}/character`,
-    { method: "POST", body: JSON.stringify({ start: true }) }),
 });
 
 /* Bringing a character back: an uploaded backup, an archived one, or a snapshot

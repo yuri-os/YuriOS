@@ -143,6 +143,100 @@ async def test_self_talk_needs_company_and_a_long_quiet(cfg, seeded_vault):
     assert trace2["decided"]["intention"] != "self_talk"
 
 
+async def test_self_talk_backs_off_and_resets_on_user_turn(cfg, seeded_vault):
+    """SPEC §15.5: each murmur doubles the wait up to 6 * idle_talk_max_s,
+    tags origin='murmur', ignores proactive turns, and resets on a real user turn."""
+    rig = make_mind(cfg, seeded_vault)
+    rig.speak.connected = True
+    rig.mind.bus.post("user_present", {}, source="frontend")
+    await rig.mind.tick()
+    rig.mind.activity.state = "IDLE"
+    rig.mind._last_turn_end = rig.clock.now() - 600
+
+    waits: list[float] = []
+    for _ in range(5):
+        rig.clock.advance(max(1.0, rig.mind._next_self_talk - rig.clock.now() + 1.0))
+        rig.mind.activity.state = "IDLE"
+        before = rig.clock.now()
+        trace = await rig.mind.tick()
+        assert trace["decided"]["intention"] == "self_talk"
+        waits.append(rig.mind._next_self_talk - before)
+
+    base = rig.mind.cfg.idle_talk_min_s
+    ceiling = rig.mind.cfg.idle_talk_max_s * 6
+    assert waits == [
+        min(ceiling, base * 1),
+        min(ceiling, base * 2),
+        min(ceiling, base * 4),
+        min(ceiling, base * 8),
+        min(ceiling, base * 16),
+    ]
+    assert all(c["origin"] == "murmur" for c in rig.speak.calls)
+
+    # Proactive turns must not reset the ladder; a real user turn must.
+    rig.mind.turn_started(proactive=True)
+    assert rig.mind._murmurs_since_user == 5
+    rig.mind.turn_ended()
+
+    rig.mind.turn_started(proactive=False)
+    assert rig.mind._murmurs_since_user == 0
+    rig.mind.turn_ended()
+
+
+async def test_self_talk_heat_suppression_does_not_spin_or_silence_after_chat(
+        cfg, seeded_vault):
+    """Ordinary chat must not silence murmurs; two warm murmurs suppress the next
+    one AND advance _next_self_talk so idle ticks never spin-loop (SPEC §15.5)."""
+    class PlantEmbedder:
+        def embed(self, texts):
+            return [[1.0, 0.0] if "plant" in t.lower() else [0.0, 1.0] for t in texts]
+
+    rig = make_mind(cfg, seeded_vault)
+    rig.mind.topics.embedder = PlantEmbedder()
+    rig.speak.connected = True
+    rig.mind.bus.post("user_present", {}, source="frontend")
+    await rig.mind.tick()
+    rig.mind.activity.state = "IDLE"
+    rig.mind._last_turn_end = rig.clock.now() - 600
+
+    # Normal chat on the same subject does NOT block murmurs.
+    rig.mind.topics.note("The plant on the sill looks dry.", role="user", origin="")
+    rig.mind.topics.note("I watered the plant on the sill.", role="assistant", origin="")
+    rig.clock.advance(max(1.0, rig.mind._next_self_talk - rig.clock.now() + 1.0))
+    trace = await rig.mind.tick()
+    assert trace["decided"]["intention"] == "self_talk"
+    assert len(rig.speak.calls) == 1
+
+    # Two warm murmurs on the same subject DO suppress the next murmur...
+    rig.mind.topics.note("The plant on the sill again.", role="assistant", origin="murmur")
+    rig.mind.topics.note("Still staring at the plant on the sill.", role="assistant", origin="murmur")
+    rig.clock.advance(max(1.0, rig.mind._next_self_talk - rig.clock.now() + 1.0))
+    rig.mind.activity.state = "IDLE"
+    before = rig.clock.now()
+    trace2 = await rig.mind.tick()
+    assert trace2["decided"]["intention"] == "self_talk"
+    assert "been over this already" in trace2["acted"]["result"]
+    assert len(rig.speak.calls) == 1                  # did not speak again
+    # ...and advance _next_self_talk so the next tick does not spin-loop.
+    assert rig.mind._next_self_talk > before
+    rig.clock.advance(5)
+    rig.mind.activity.state = "IDLE"
+    trace3 = await rig.mind.tick()
+    assert trace3["decided"]["intention"] != "self_talk"
+
+
+async def test_timer_announcement_is_not_tagged_as_a_murmur(cfg, seeded_vault):
+    """Only self_talk passes origin='murmur'; timers stay addressed to you."""
+    rig = make_mind(cfg, seeded_vault)
+    rig.speak.connected = True
+    rig.mind._last_turn_end = rig.clock.now() - 600
+    rig.mind.bus.post("timer", {"id": "t1", "label": "tea"}, source="timers")
+    trace = await rig.mind.tick()
+    assert trace["decided"]["intention"] == "announce"
+    assert rig.speak.calls
+    assert rig.speak.calls[-1]["origin"] is None
+
+
 def test_a_murmur_does_not_name_the_house_room():
     """The cues named the shipped companion's room, so an imported character
     was told to murmur about a lamp and a window seat she doesn't have. Her

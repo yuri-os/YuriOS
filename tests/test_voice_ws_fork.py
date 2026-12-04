@@ -364,3 +364,29 @@ def test_the_headset_still_greets_a_room_that_went_quiet(rig):
         kinds, _ = drain(ws)                            # the greeting
         assert kinds[-1] == "done"
     assert wait_for(lambda: len(_greetings(rt)) == 1)
+
+
+def test_ambient_origin_marks_murmurs_without_mislabelling_other_speech(rig):
+    """SPEC §15.5: only callers that pass origin='murmur' land as murmurs;
+    timers, selfies and reach-outs through speak_ambient keep origin unset."""
+    client, rt, _ = rig
+    with client.websocket_connect("/ws/voice") as ws:
+        ws.send_json({"type": "hello", "session_id": None})
+        handshake(ws)
+        drain(ws)                                       # greeting
+
+        fut1 = asyncio.run_coroutine_threadsafe(
+            rt.speak_ambient("((murmur))", origin="murmur"), rt.loop)
+        assert fut1.result(timeout=5) is True
+        drain(ws)
+
+        fut2 = asyncio.run_coroutine_threadsafe(
+            rt.speak_ambient("((timer finished))"), rt.loop)
+        assert fut2.result(timeout=5) is True
+        drain(ws)
+
+    ambient_posts = [m for m in rt.transcript
+                     if m.get("proactive") and "rain hasn't let up" in m["text"]]
+    assert len(ambient_posts) >= 2
+    assert ambient_posts[-2].get("origin") == "murmur"
+    assert ambient_posts[-1].get("origin") is None

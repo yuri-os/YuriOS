@@ -29,6 +29,7 @@ memory/index/
 state/engine.json
 state/activity.json
 state/activity.jsonl
+state/topics.jsonl
 """
 
 

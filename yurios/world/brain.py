@@ -500,7 +500,10 @@ class ToolBrain(BrainAdapter):
         """Self-talk / timer announcements. Self-contained like stream_greeting
         (B2 §7): window=[], the cue never enters the transcript, never persisted."""
         _soul, prompt = await self._assemble(session_id, cue, window=[], lore=[])
-
+        # Never persisted anywhere else, by design — which is exactly why the
+        # prompt log has to see it, or half of what she says in a day is a line
+        # in the journal with no reasoning behind it (SPEC §24.2). The caller's
+        # scope decides whether this reads as ambient, compose, or a greeting.
         origin = correlate.current()
         kind = origin.kind if origin and origin.kind != correlate.CHAT_TURN \
             else correlate.AMBIENT

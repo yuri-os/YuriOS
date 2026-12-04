@@ -28,6 +28,9 @@ import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+from yurios.app import vaultgit
 
 log = logging.getLogger("mind.topics")
 
@@ -40,6 +43,13 @@ SAME = 0.75
 TAU_S = 24 * 3600
 #: Keep the store bounded; oldest go first.
 MAX_RECORDS = 400
+#: Compact the append-only file once it grows to twice the live ceiling.
+COMPACT_AT = MAX_RECORDS * 2
+
+GITIGNORE = (
+    "# what she has been over lately (§15.5): two-day topic-heat log,\n"
+    "# derived from what was said, never committed to the vault's diary.\n"
+    "topics.jsonl\n")
 
 _TAGS = re.compile(r"\[[^\]]*\]")
 _SPACES = re.compile(r"\s+")
@@ -49,6 +59,14 @@ def normalise(text: str) -> str:
     """Strip expression tags and collapse whitespace: the same line can arrive
     twice — tagged and stripped, drawn and verbatim — and both are one thought."""
     return _SPACES.sub(" ", _TAGS.sub(" ", text or "")).strip()
+
+
+def _unit(vec: list[float]) -> list[float] | None:
+    """L2-normalise so dot products are true cosines for any embedder."""
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm <= 0.0:
+        return None
+    return [v / norm for v in vec]
 
 
 @dataclass
@@ -63,13 +81,33 @@ class Said:
 class TopicHeat:
     """The last two days of what was said, and how warm each subject is."""
 
-    def __init__(self, clock, embedder, path: Path | None = None):
+    def __init__(self, clock: Any, embedder: Any, path: Path | None = None):
         self.clock = clock
         self.embedder = embedder
         self.path = path
         self.records: list[Said] = []
+        self._ensured = False
+        self._disk_lines = 0
         if path is not None:
             self._load()
+
+    def _ensure(self) -> None:
+        """Make `state/` exist and mark the log untracked in Vault git (§15.5)."""
+        if self._ensured or self.path is None:
+            return
+        self._ensured = True
+        try:
+            state = self.path.parent
+            state.mkdir(parents=True, exist_ok=True)
+            ignore = state / ".gitignore"
+            existing = ignore.read_text(encoding="utf-8") if ignore.exists() else ""
+            if self.path.name not in existing.splitlines():
+                sep = "\n" if existing and not existing.endswith("\n") else ""
+                entry = (GITIGNORE if self.path.name == "topics.jsonl"
+                         else f"{self.path.name}\n")
+                vaultgit.atomic_write(ignore, existing + sep + entry)
+        except OSError:                       # a read-only vault is not fatal
+            log.debug("topics: could not prepare gitignore", exc_info=True)
 
     # ---- recording (cheap, synchronous: called from post_message) ----------
     def note(self, text: str, *, role: str = "assistant", origin: str = "") -> None:
@@ -83,23 +121,41 @@ class TopicHeat:
         now = self.clock.now()
         if any(r.text == clean and now - r.ts < 120 for r in reversed(self.records[-8:])):
             return
-        self.records.append(Said(ts=self.clock.now(), role=role,
-                                 origin=origin, text=clean))
+        self.records.append(Said(ts=now, role=role, origin=origin, text=clean))
         self._prune()
-        self._append(clean, role, origin, self.clock.now())
+        self._append(clean, role, origin, now)
 
     def _prune(self) -> None:
         cutoff = self.clock.now() - WINDOW_S
         self.records = [r for r in self.records if r.ts >= cutoff][-MAX_RECORDS:]
 
+    def _compact(self) -> None:
+        if self.path is None:
+            return
+        self._ensure()
+        try:
+            body = "".join(
+                json.dumps({"ts": r.ts, "role": r.role,
+                            "origin": r.origin, "text": r.text}) + "\n"
+                for r in self.records)
+            vaultgit.atomic_write(self.path, body)
+            self._disk_lines = len(self.records)
+        except OSError:                       # a read-only vault is not fatal
+            log.debug("topics: could not compact", exc_info=True)
+
     def _append(self, text: str, role: str, origin: str, ts: float) -> None:
         if self.path is None:
+            return
+        self._ensure()
+        if self._disk_lines + 1 >= COMPACT_AT:
+            self._compact()
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"ts": ts, "role": role,
                                      "origin": origin, "text": text}) + "\n")
+            self._disk_lines += 1
         except OSError:                       # a read-only vault is not fatal
             log.debug("topics: could not append", exc_info=True)
 
@@ -108,7 +164,11 @@ class TopicHeat:
             return
         cutoff = self.clock.now() - WINDOW_S
         try:
-            for line in self.path.read_text(encoding="utf-8").splitlines():
+            lines = self.path.read_text(encoding="utf-8").splitlines()
+            self._disk_lines = len(lines)
+            for line in lines:
+                if not line.strip():
+                    continue
                 row = json.loads(line)
                 if row.get("ts", 0) >= cutoff:
                     self.records.append(Said(ts=row["ts"], role=row.get("role", ""),
@@ -117,6 +177,8 @@ class TopicHeat:
         except (OSError, ValueError, KeyError):
             log.debug("topics: unreadable history, starting empty", exc_info=True)
         self._prune()
+        if self._disk_lines >= COMPACT_AT:
+            self._compact()
 
     # ---- asking (embeds off the event loop, once per record) ---------------
     async def _vectors(self, wanted: list[Said]) -> None:
@@ -130,22 +192,30 @@ class TopicHeat:
             log.debug("topics: embedder unavailable", exc_info=True)
             return
         for record, vec in zip(missing, vectors):
-            record.vec = vec
+            record.vec = _unit(vec)
 
-    async def heat(self, text: str, *, window_s: float = WINDOW_S) -> float:
+    async def heat(self, text: str, *, window_s: float = WINDOW_S,
+                   role: str | None = None,
+                   origin: str | None = None) -> float:
         """How warm is this line's subject, inside *window_s*?"""
         if self.embedder is None or not self.records:
             return 0.0
         clean = normalise(text)
         if not clean:
             return 0.0
-        cutoff = self.clock.now() - window_s
-        sims = [r for r in self.records if r.ts >= cutoff]
+        now = self.clock.now()
+        cutoff = now - window_s
+        sims = [r for r in self.records if r.ts >= cutoff
+                and (role is None or r.role == role)
+                and (origin is None or r.origin == origin)]
         if not sims:
             return 0.0
         try:
-            probe = (await asyncio.to_thread(self.embedder.embed, [clean]))[0]
+            probe_raw = (await asyncio.to_thread(self.embedder.embed, [clean]))[0]
         except Exception:                     # noqa: BLE001
+            return 0.0
+        probe = _unit(probe_raw)
+        if probe is None:
             return 0.0
         await self._vectors(sims)
         total = 0.0
@@ -154,16 +224,19 @@ class TopicHeat:
                 continue
             dot = sum(a * b for a, b in zip(probe, record.vec))
             if dot >= SAME:
-                total += math.exp(-(self.clock.now() - record.ts) / TAU_S)
+                total += math.exp(-(now - record.ts) / TAU_S)
         return total
 
     async def hottest(self, *, window_s: float = 6 * 3600,
-                      role: str | None = None) -> tuple[str, float]:
+                      role: str | None = None,
+                      origin: str | None = None) -> tuple[str, float]:
         """The warmest subject of the last *window_s*, as (line, heat). Cheap
         enough to ask before every murmur: it embeds only new records."""
-        cutoff = self.clock.now() - window_s
+        now = self.clock.now()
+        cutoff = now - window_s
         recent = [r for r in self.records if r.ts >= cutoff
-                  and (role is None or r.role == role)]
+                  and (role is None or r.role == role)
+                  and (origin is None or r.origin == origin)]
         if not recent:
             return "", 0.0
         await self._vectors(recent)
@@ -177,7 +250,7 @@ class TopicHeat:
                     continue
                 dot = sum(a * b for a, b in zip(record.vec, other.vec))
                 if dot >= SAME:
-                    heat += math.exp(-(self.clock.now() - other.ts) / TAU_S)
+                    heat += math.exp(-(now - other.ts) / TAU_S)
             if heat > best:
                 best_text, best = record.text, heat
         return best_text, best

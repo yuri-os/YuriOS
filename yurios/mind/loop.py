@@ -64,6 +64,7 @@ from .policy import (DREAM, ENGAGED, IDLE, ActivityController, Appraisal,
                      appraise_goal, appraise_signal)
 from .selfedit import SelfEdit
 from .signals import Signal, SignalBus, failure_of
+from .topics import TopicHeat
 from .trace import TickTrace
 from .util import day_of, new_id, read_json, ts_of_iso, write_json
 from .vaultio import MindVault
@@ -104,7 +105,7 @@ class MindLoop:
                  controller: VrmController,
                  timers: TimerBoard,
                  hub: EventHub,
-                 speak: Callable[[str], Awaitable[bool]],  # Runtime.speak_ambient
+                 speak: Callable[..., Awaitable[bool]],  # Runtime.speak_ambient
                  post_message,                             # Runtime.post_message
                  park_gate=None,                           # Runtime.park_gate
                  asks=None,                                # Runtime.asks
@@ -180,9 +181,8 @@ class MindLoop:
             except OSError:
                 log.warning("could not seed vault/blocks", exc_info=True)
         # What she has already been over lately (SPEC §15.5) — a two-day window
-        # of lines, similarity, and heat that cools. The murmur consult it
+        # of lines, similarity, and heat that cools. The murmur consults it
         # before saying the same thing again.
-        from .topics import TopicHeat
         self.topics = TopicHeat(clock, getattr(state.store, "embedder", None),
                                 self.vault.vault / "state" / "topics.jsonl")
         self.dream = DreamConsolidator(self.vault, state.store, clock,

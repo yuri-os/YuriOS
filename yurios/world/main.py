@@ -406,7 +406,7 @@ class Runtime:
         # per-connection ambient injectors (SPEC §15.5): session_id → coroutine fn.
         # The mind speaks *through a live voice connection* so barge-in and the
         # OutEvent stream work exactly as they do for a real turn.
-        self._ambient: dict[str, Callable[[str], Awaitable[bool]]] = {}
+        self._ambient: dict[str, Callable[..., Awaitable[bool]]] = {}
         # in-flight turn count + its idle gate (§7.6): the selfie lab's parker
         # must never unload her LLM while a turn streams from it.
         self._turns_in_flight = 0
@@ -1050,19 +1050,20 @@ class Runtime:
     # ---- ambient speech seam (B4 §8.4; today's obligations are SPEC §8, §9) ----
 
     def attach_ambient(self, session_id: str,
-                       inject: Callable[[str], Awaitable[bool]]) -> None:
+                       inject: Callable[..., Awaitable[bool]]) -> None:
         self._ambient[session_id] = inject
 
     def detach_ambient(self, session_id: str) -> None:
         self._ambient.pop(session_id, None)
 
-    async def speak_ambient(self, cue: str) -> bool:
+    async def speak_ambient(self, cue: str, *,
+                            origin: str | None = None) -> bool:
         """Offer the cue to each connected voice session; the first one free to
         speak takes it. False = nobody could (no client, or a turn in flight) —
         the caller decides whether that's a drop or a re-queue (§8.3)."""
         for session_id, inject in list(self._ambient.items()):
             try:
-                if await inject(cue):
+                if await inject(cue, origin=origin):
                     return True
             except Exception:
                 log.exception("ambient inject failed (session %s)", session_id)

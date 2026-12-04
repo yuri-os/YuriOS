@@ -164,7 +164,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
     async def run(agen, proactive: bool = False, user_text: str = "",
                   commit_text: str | None = None,
                   client_id: str | None = None,
-                  ambient: bool = False) -> None:
+                  origin: str | None = None) -> None:
         """Pump one turn's OutEvents to the client until it ends or the client goes.
 
         Spoken sentences accumulate into a `draft` on the hub and commit as a
@@ -217,7 +217,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                                 "assistant", commit_text or " ".join(spoken),
                                 proactive=proactive, channel="voice",
                                 session_id=session_id,
-                                origin="murmur" if ambient else None)
+                                origin=origin)
                         if user_text:                  # the SignalBus tee
                             rt.signals.post("turn_committed",
                                             {"text": user_text,
@@ -301,14 +301,14 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
     # — THROUGH this connection: same TurnController, so a barge-in cancels her
     # own initiative the same way it cancels a reply. Returns False when a turn
     # is already in flight — the mind treats that as "she's busy".
-    async def inject(cue: str) -> bool:
+    async def inject(cue: str, *, origin: str | None = None) -> bool:
         nonlocal turn_task
         if rt.stopping.is_set() or busy():      # …a replay counts: one mouth
             return False
         turn_task = rt.start_live_task(run(
             controller.run_turn(session_id, "", persist=False,
                                 tokens=brain.stream_ambient(session_id, cue)),
-            proactive=True, ambient=True), name="voice-ambient")  # she reached out
+            proactive=True, origin=origin), name="voice-ambient")  # she reached out
         return True
 
     rt.attach_ambient(session_id, inject)

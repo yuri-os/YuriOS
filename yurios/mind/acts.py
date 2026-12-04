@@ -449,18 +449,38 @@ def _complete_timer_promises(loop, timer: dict) -> None:
         loop.wakeups.pop(goal.id, None)
 
 
+def _schedule_next_self_talk(loop) -> float:
+    """Advance the murmur backoff ladder (SPEC §15.5) and set `_next_self_talk`.
+
+    A fresh murmur three minutes after the room goes quiet is someone settling
+    in; the twelfth, on a metronome, is a performance. Each one doubles the wait
+    up to a ceiling, so an idle hour holds a few lines and a long absence holds
+    silence — and a real turn starts the ladder again (`MindLoop.turn_started`).
+    """
+    loop._murmurs_since_user = getattr(loop, "_murmurs_since_user", 0) + 1
+    ceiling = loop.cfg.idle_talk_max_s * 6
+    interval = min(
+        ceiling,
+        loop.cfg.idle_talk_min_s * (2 ** (loop._murmurs_since_user - 1)),
+    )
+    loop._next_self_talk = loop.clock.now() + interval
+    return interval
+
+
 async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     """The Ukagaka murmur, now decided rather than diced — ambient, never
     persisted, dropped if she can't be heard (SPEC §15.5)."""
-    # Has she been over this already? (SPEC §15.5.) The heat is decayed, so a
-    # subject said twice in the last six hours is warm and the same subject
-    # tomorrow is cold. A warm one is not *banned* — she simply says nothing,
-    # which is what someone who notices they are repeating themselves does.
+    # Has she been over this already? (SPEC §15.5.) Check her own recent murmurs
+    # rather than ordinary conversation — chatting about a subject for two turns
+    # must not silence idle murmurs for six hours, while circling the same topic
+    # in her murmurs cools off until the window decays. Always advance
+    # `_next_self_talk` when letting a murmur go so IDLE ticks do not spin-loop.
     try:
-        _line, hot = await loop.topics.hottest(window_s=6 * 3600)
+        _line, hot = await loop.topics.hottest(window_s=6 * 3600, origin="murmur")
     except Exception:                        # noqa: BLE001 — heat is optional
         hot = 0.0
     if hot >= 1.5:
+        _schedule_next_self_talk(loop)
         return ({"what": "speak",
                  "result": "let the murmur go — she has been over this already"},
                 {"topics": {"hot": round(hot, 2)}}, [])
@@ -474,16 +494,8 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     loop._last_murmur_kind = kind
     cue = SELF_TALK_CUES[kind].format(user=loop.cfg.user_name)
     with correlate.scope(kind=correlate.AMBIENT):
-        delivered = await loop.speak(cue)
-    # The interval backs off (SPEC §15.5). A fresh murmur three minutes after
-    # the room goes quiet is someone settling in; the twelfth, on a metronome,
-    # is a performance. Each one doubles the wait up to a ceiling, so an idle
-    # hour holds a few lines and a long absence holds silence — and a real turn
-    # starts the ladder again (`MindLoop.turn_started`).
-    loop._murmurs_since_user = getattr(loop, "_murmurs_since_user", 0) + 1
-    ceiling = loop.cfg.idle_talk_max_s * 6
-    interval = min(ceiling, loop.cfg.idle_talk_min_s * (2 ** (loop._murmurs_since_user - 1)))
-    loop._next_self_talk = loop.clock.now() + interval
+        delivered = await loop.speak(cue, origin="murmur")
+    _schedule_next_self_talk(loop)
     return ({"what": "speak",
              "result": "murmured to herself" if delivered else
                        "let the murmur go (busy or alone)"}, {}, [])

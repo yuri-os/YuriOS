@@ -862,7 +862,8 @@ function exportControl() {
       element("span", { className: "field-label", text: "Blocks on the card" }),
       element("small", { className: "field-hint", text: state.options.include_soul
         ? "Carried as designs. Her progress through them stays here; a new owner starts each "
-          + "at its first stage, and one that changes who she is arrives switched off."
+          + "at its first stage. Each arrives switched on or off as it is here, and the importer's "
+          + "review can switch off any that changes who she is."
         : "Not carried: blocks travel only with her soul files." }),
       element("ul", {}, ...blocks.map((b) => element("li", {},
         element("strong", { text: b.name }),

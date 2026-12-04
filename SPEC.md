@@ -4225,7 +4225,9 @@ changes; a runtime does not know it has neighbours.
   is what tells two cards of one name apart. `GET /api/cards?offset=&limit=` parses only the
   page it returns, through the strict parser (§30.1); a file the parser refuses **MUST** still be
   listed, with its reason and nothing to import, so a card dropped in the folder never just fails
-  to appear. `GET /api/cards/<file>/thumb` serves a small WebP of it. `POST
+  to appear. `GET /api/cards/<file>/thumb` serves a small WebP of it, trimmed of a flat letterbox (a card
+  padded out to 512 × 768 is otherwise mostly bars at that size); the listing's `thumb_v` is
+  its URL's `?v=`, a string that **MUST** change with the file and with the kind of thumbnail. `POST
   /api/cards/<file>/import` **MUST** go through the same importer as an upload, so a shipped card
   arrives disabled and under review like any other (§30.3) — shipped is where it came from, not
   an attestation. Both resolve `<file>` against the listing, never by joining it onto a path, and
@@ -4922,9 +4924,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   `…/audit`; and the files) and the host's `/api/characters/<id>/blocks` (list, write, delete,
   enable, owner switches, export a zip, import, copy to another character, install from the
   library, preview, audit) work with her stopped as well as running, except a run. The preview
-  and the audit **MUST** read the block they ask about as switched on whether it is or not — an
-  identity block on an imported card lands off (§41.5) and they are how its owner reads it before
-  switching it on — and say which it is (`enabled`); no other switched-off block is read, and
+  and the audit **MUST** read the block they ask about as switched on whether it is or not — a
+  block its owner unticked at review, or switched off since, is still one they may want to read
+  before switching it back on — and say which it is (`enabled`); no other switched-off block is read, and
   nothing is written. Every change
   publishes a `block` event on the one bus. The chat's inner-life panel shows a block's stage only
   when the block says `visible: panel` **and** the owner switched it on, and always shows a parked
@@ -4955,7 +4957,11 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   `extensions.yurios.blocks` (`{name: {files, writes, sha256}}`) under the soul payload's caps;
   never its state or notes, which the privacy harvest reads as private (evidence quotes and notes
   only). Import validates each block alone, drops one that fails, installs the rest as `author:
-  card`, and switches off any that changes who she is, so review is the decision. Blocks ride
+  card`, switched on or off as the card carries each — an arc is what such a card is for, so it
+  **MUST** arrive running, and a phase-owning one writes the phase line at install (§41.4). She
+  is parked under review regardless (§30.3): the review lists each block that changes who she is,
+  ticked when on, and approving her is the yes that §41.5 asks for; unticking one there switches
+  it off before she starts, and approval changes only the boxes that were changed. Blocks ride
   only with a verbatim soul: an arc's overlays replace sections of the PERSONA they were written
   against. A preset that ships a soul (`slow-burn`) creates a character of its own
   (`POST /api/blocks/library/<preset>/character`), installed by the house and switched on.

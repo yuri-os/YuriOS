@@ -259,10 +259,11 @@ may contain the imported character; the dashboard refreshes the registry regardl
 The import dialog also lists the cards in the install's `cards/` folder (SPEC §30.8).
 `GET /api/cards?offset=0&limit=10` returns `{ "cards": [...], "total", "offset", "limit" }`
 in file-name order, parsing only the requested page (`limit` is at most 50). Each card is
-`{ file, name, creator, version, tags, note, blocks, mtime_ns }`: `note` is an excerpt of
+`{ file, name, creator, version, tags, note, blocks, thumb_v }`: `note` is an excerpt of
 its creator notes, and `blocks` names the arcs it carries. A file the card parser refuses
-is still listed, as `{ file, name, mtime_ns, error }`, so it never just fails to appear.
-`GET /api/cards/{file}/thumb?v={mtime_ns}` is a small WebP of it. `POST
+is still listed, as `{ file, name, thumb_v, error }`, so it never just fails to appear.
+`GET /api/cards/{file}/thumb?v={thumb_v}` is a small WebP of it, trimmed of any flat
+letterbox; `thumb_v` (a string) changes with the file and with the kind of thumbnail. `POST
 /api/cards/{file}/import` takes no body and imports it through the same importer as an
 upload, answering `{ "character": {...} }` — she arrives under review like any card. Both
 answer 404 for a name the listing does not hold.

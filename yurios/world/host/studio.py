@@ -82,12 +82,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def shipped_card_thumb(name: str):
         path = _shipped(name)
         try:
+            # trimmed: a card padded out to 512 x 768 is mostly bars at this size
             thumb = await asyncio.to_thread(
-                thumbs.thumbnail, path, registry.data_root / "cache" / "cards")
+                thumbs.thumbnail, path, registry.data_root / "cache" / "cards", trim=True)
         except (OSError, ValueError) as exc:
             raise HTTPException(415, "that card is not an image Pillow can read") from exc
-        # the listing stamps the URL with the card's mtime as `?v=`, as the
-        # selfie thumbnails do, so a day's freshness never shows a stale face
+        # the listing stamps the URL with the card's mtime and the thumbnail
+        # kind as `?v=` (`thumb_v`), so a day's freshness never shows a stale face
         return FileResponse(thumb, media_type="image/webp",
                             headers={"Cache-Control": "private, max-age=86400"})
 

@@ -1081,7 +1081,7 @@ function shippedCardRow(card) {
   button.addEventListener("click", () => importShipped(card, button));
   return element("li", { className: "shipped-card" },
     element("img", { attrs: { src: charactersApi.shippedThumbUrl(card), alt: "",
-      loading: "lazy", width: "40", height: "60" } }),
+      loading: "lazy", width: "56", height: "56" } }),
     text, button);
 }
 
@@ -1652,10 +1652,11 @@ function leaveForBrain() {
   openBrain();
 }
 
-/* A card's blocks that change who she is arrive switched off (SPEC §41.8),
- * so the review is where that is decided — beside the approval it belongs to,
- * one box per block, unticked. A block that only keeps notes needs no answer
- * and is not listed. */
+/* A card's blocks arrive as the card carries them — an arc switched on
+ * (SPEC §41.8) — and the review is where that is confirmed, beside the
+ * approval it belongs to: one box per block that changes who she is, ticked
+ * when it is on. Untick one to import it switched off. A block that only keeps
+ * notes needs no answer and is not listed. */
 async function showCardBlocks(id, slot) {
   if (!slot) return;
   slot.dataset.forCharacter = id;
@@ -1668,14 +1669,16 @@ async function showCardBlocks(id, slot) {
     return;                       // an older host: nothing to decide here
   }
   if (slot.dataset.forCharacter !== id) return;
-  const asks = rows.filter((row) => row.ok && row.identity && row.author === "card" && !row.enabled);
+  const asks = rows.filter((row) => row.ok && row.identity && row.author === "card");
   if (!asks.length) return;
   slot.hidden = false;
   slot.append(
     element("p", { className: "form-note", text: "This card changes who she is over time. "
-      + "Each block arrives switched off — tick one to allow it; leave it to import it disabled." }),
+      + "Each ticked block runs once you approve her — untick one to import it switched off." }),
     ...asks.map((row) => {
-      const box = element("input", { attrs: { type: "checkbox", "data-block": row.name } });
+      const box = element("input", { attrs: { type: "checkbox", "data-block": row.name,
+        "data-was": row.enabled ? "on" : "off" } });
+      box.checked = Boolean(row.enabled);
       return element("label", { className: "review-block" }, box,
         element("span", { text: `${row.name} — ${row.spec?.title || ""} `
           + `(${(row.writes_words || []).join(", ")})` }));
@@ -1688,10 +1691,12 @@ async function approveCharacter(id, { button, errorSlot, goTo = null, blocksSlot
   errorSlot.textContent = "";
   setBusy(button, true, "Starting...");
   try {
-    // the blocks you allowed, before she starts: switched on first, so her
-    // first prompt already carries them
-    for (const box of blocksSlot?.querySelectorAll("input[data-block]:checked") || []) {
-      await charactersApi.enableBlock(id, box.dataset.block, true);
+    // only the boxes you changed, before she starts: so her first prompt
+    // already carries what you chose, and an untouched block is left alone
+    for (const box of blocksSlot?.querySelectorAll("input[data-block]") || []) {
+      if (box.checked !== (box.dataset.was === "on")) {
+        await charactersApi.enableBlock(id, box.dataset.block, box.checked);
+      }
     }
     const response = await charactersApi.approve(character.id);
     const updated = normalizeCharacter(response?.character ?? response);

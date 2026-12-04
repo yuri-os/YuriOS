@@ -80,7 +80,7 @@ her hard limits, the examples you did not replace. If those say she is devoted, 
 instead of being laid over the shipped Yuri. The **preview** exists to catch it: it shows her
 whole first-turn prompt at any stage, marks every passage that is the same at every stage, and
 flags any later stage's `stage_terms` that turn up early. It works on a block that is switched off
-too — a card's arc arrives off — and shows her as she would be once you switch it on.
+too — one you unticked at a card's review, say — and shows her as she would be once you switch it on.
 
 ## Who decides
 
@@ -121,9 +121,10 @@ and your yes installs it. She cannot rewrite a block somebody else wrote.
   a newer stage replaced it, you switched the block off) the card says it is no longer waiting.
   It is not something she said: it never reaches her prompt, the inbox or Telegram.
 - **The switchboard.** The import dialog lists the cards in `cards/`, among them
-  `yuri_slowburn.png`, the slow-burn preset as a card, each marked with the arcs it carries. When
-  you review an imported card, any block it carries that would change who she is is listed,
-  unticked: tick it to allow it, or leave it to import it switched off.
+  `yuri_slowburn.png`, the slow-burn preset as a card, each marked with the arcs it carries. A
+  card's blocks arrive switched on, as the card ships them, and she stays parked until you approve
+  her. The review lists every block that would change who she is, ticked: leave it to let it run,
+  or untick it to import it switched off.
 
 ## The library
 

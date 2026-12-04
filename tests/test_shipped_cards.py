@@ -50,7 +50,10 @@ def test_the_listing_reads_who_each_card_is_and_what_she_carries(cards):
     assert bee["blocks"] == ["mood-weather", "slow-burn"]
     assert bee["note"].startswith("A long note word")
     assert bee["note"].endswith("…") and len(bee["note"]) <= shipped.NOTE_CHARS + 1
-    assert "error" not in bee and bee["mtime_ns"] > 0
+    assert "error" not in bee
+    mtime, kind = bee["thumb_v"].split(".")
+    assert int(mtime) == (cards / "b.png").stat().st_mtime_ns
+    assert int(kind) == shipped.THUMB_VERSION
 
 
 def test_a_page_parses_only_its_own_cards_and_counts_them_all(cards, monkeypatch):
@@ -147,3 +150,41 @@ def test_the_shipped_folder_holds_readable_cards():
     assert rows, "cards/ ships at least the canonical Yuri"
     assert [r["file"] for r in rows if r.get("error")] == []
     assert any(r["file"] == "yuri.png" for r in rows)
+
+
+def _letterboxed(path, bar=(62, 69, 117), size=(60, 90), picture=(30, 30)):
+    """A square picture padded top and bottom to a 2:3 card, as an export
+    fitted to 512 x 768 writes it."""
+    from PIL import Image
+    canvas = Image.new("RGB", size, bar)
+    inner = Image.new("RGB", picture, (200, 40, 90))
+    inner.putpixel((0, 0), (10, 200, 10))
+    canvas.paste(inner, ((size[0] - picture[0]) // 2, (size[1] - picture[1]) // 2))
+    canvas.save(path)
+
+
+def test_a_letterboxed_cards_thumbnail_is_the_picture_not_the_bars(tmp_path):
+    from PIL import Image
+    from yurios.characters import thumbs
+    source = tmp_path / "boxed.png"
+    _letterboxed(source)
+
+    trimmed = thumbs.thumbnail(source, tmp_path / "cache", trim=True)
+    plain = thumbs.thumbnail(source, tmp_path / "cache")
+
+    assert trimmed.name == "boxed.trim.webp" and plain.name == "boxed.webp"
+    with Image.open(trimmed) as small:
+        assert small.size[0] == small.size[1]          # the square, bars gone
+    with Image.open(plain) as small:
+        assert small.size[1] > small.size[0]           # untrimmed keeps them
+
+
+def test_trimming_leaves_a_picture_with_no_flat_border_whole(tmp_path):
+    from PIL import Image
+    from yurios.characters.thumbs import trim_border
+    flat = Image.new("RGB", (20, 30), (17, 24, 22))
+    assert trim_border(flat) is flat                   # one colour throughout
+    photo = Image.new("RGB", (20, 30), (62, 69, 117))
+    photo.putpixel((19, 29), (250, 250, 250))          # corners that disagree
+    photo.putpixel((10, 15), (0, 0, 0))
+    assert trim_border(photo) is photo

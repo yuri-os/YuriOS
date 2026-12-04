@@ -205,10 +205,34 @@ def test_a_preset_cards_export_carries_the_block_and_reimports_parked(board, tmp
     vault = Path(landed.paths.vault)
     [b] = blocks.load(vault)
     assert b.name == "slow-burn" and b.spec is not None
-    assert not b.spec.enabled                       # the card asks; review answers
+    # the arc is what the card is for: it lands on, and she lands parked —
+    # approving her is the yes, and unticking it at review the no (§41.8)
+    assert b.spec.enabled
+    assert landed.lifecycle.review_required and not landed.lifecycle.enabled
     state = blocks.read_state(vault, b.spec)
     assert state["author"] == "card" and state["values"]["stage"] == "stranger"
     assert set(b.overlays) == {"acquaintance", "friend", "close", "devoted"}
+    # …and owns her phase line from the start, as one switched on later would
+    user_md = (vault / "soul" / "USER.md").read_text(encoding="utf-8")
+    assert blocks.phase_line(vault).startswith("stranger — ")
+    assert blocks.phase_line(vault) in user_md
+
+
+def test_a_block_the_card_ships_switched_off_imports_switched_off(board, tmp_path):
+    from yurios.characters.exporter import ExportOptions, build_export
+    from yurios.characters.importer import CharacterImporter
+    cid = preset(board)
+    record = board.registry.require(cid)
+    path = Path(record.paths.vault) / "blocks" / "slow-burn" / "BLOCK.md"
+    path.write_text(blocks.set_enabled(path.read_text(encoding="utf-8"), False),
+                    encoding="utf-8")
+    result = build_export(record, ExportOptions(), user_name="Sam")
+    registry = CharacterRegistry(tmp_path / "elsewhere")
+    landed = CharacterImporter(registry, initialize_git=False).import_card(result.png)
+    vault = Path(landed.paths.vault)
+    [b] = blocks.load(vault)
+    assert b.spec is not None and not b.spec.enabled
+    assert blocks.phase_line(vault) == ""
 
 
 def test_an_export_refuses_a_card_that_would_carry_their_words(board):

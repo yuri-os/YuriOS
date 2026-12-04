@@ -147,8 +147,8 @@ def prompt_text(p: dict) -> str:
 
 
 def test_a_switched_off_block_previews_as_it_would_read_once_on(tmp_path):
-    """§41.5/§41.7: an imported card's identity block lands off, and the
-    preview is how its owner reads it before switching it on. Skipped as
+    """§41.5/§41.7: a block unticked at a card's review (or switched off
+    since) is one its owner reads in the preview before switching it on. Skipped as
     disabled, every stage previewed as the base persona: devoted had no
     overlay, no "I'm yours", and nothing said why."""
     vault = slow_burn_vault(tmp_path)

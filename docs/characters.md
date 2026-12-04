@@ -96,8 +96,9 @@ was found on it is also the complete one — and then says so, in `NOTES.md` and
 > later one that disagrees with it — check the imported fields against the card you expected.
 
 A card can carry [blocks](blocks.md) — arcs like slow-burn that change who she is over time.
-Reviewing the import lists every one that would touch her soul, unticked: tick one to let it run,
-or leave it and it arrives switched off.
+They arrive switched on, as the card ships them, and nothing runs until you approve her. Reviewing
+the import lists every one that would touch her soul, ticked: leave it to let it run, or untick it
+to switch it off.
 
 The import dialog also lists the cards that ship in the install's `cards/` folder, ten to a page:
 the canonical Yuri, the slow-burn Yuri that carries her arc, and anything else you put there. Each

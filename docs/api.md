@@ -55,8 +55,8 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `GET /api/brain` | the primary character's brain settings |
 | `PATCH /api/brain` | save and immediately apply the primary character's brain overrides |
 | `POST /api/characters/import` | `multipart/form-data`, the card PNG in `file` |
-| `GET /api/cards?offset=&limit=` | the cards in the install's `cards/`, a page at a time: `{cards: [{file, name, creator, version, tags, note, blocks, mtime_ns, error?}], total, offset, limit}` |
-| `GET /api/cards/{file}/thumb` | a small WebP of one shipped card |
+| `GET /api/cards?offset=&limit=` | the cards in the install's `cards/`, a page at a time: `{cards: [{file, name, creator, version, tags, note, blocks, thumb_v, error?}], total, offset, limit}` |
+| `GET /api/cards/{file}/thumb?v={thumb_v}` | a small WebP of one shipped card, trimmed of any flat letterbox |
 | `POST /api/cards/{file}/import` | import one shipped card, exactly as an upload of it — under review |
 | `POST /api/characters` | create from a studio draft: `{draft, portrait?, character_id?}` → 201 |
 | `GET /api/studio/template` | `{draft, sections, constitution_fields}` — a starting draft |

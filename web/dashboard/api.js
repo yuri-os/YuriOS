@@ -88,7 +88,7 @@ export const charactersApi = Object.freeze({
   shippedCards: ({ offset = 0, limit = 10, signal } = {}) =>
     request(`/api/cards?offset=${offset}&limit=${limit}`, { signal }),
   shippedThumbUrl: (card) =>
-    `/api/cards/${encodeURIComponent(card.file)}/thumb?v=${encodeURIComponent(card.mtime_ns ?? "")}`,
+    `/api/cards/${encodeURIComponent(card.file)}/thumb?v=${encodeURIComponent(card.thumb_v ?? "")}`,
   importShipped: (file) => request(`/api/cards/${encodeURIComponent(file)}/import`,
     { method: "POST" }),
   // Blocks (SPEC §41.8): a card's are reviewed with her.

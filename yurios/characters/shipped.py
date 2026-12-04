@@ -33,6 +33,10 @@ PAGE_SIZE = 10
 MAX_PAGE = 50
 #: A card's notes are shown as a short excerpt, never whole.
 NOTE_CHARS = 280
+#: Bump when the thumbnail a card makes changes (it was trimmed of its
+#: letterbox at 2): the browser keeps one for a day under its URL, so a new
+#: kind needs a new URL or nobody sees it until tomorrow.
+THUMB_VERSION = 2
 
 
 def card_files(folder: Path | None = None) -> list[Path]:
@@ -72,10 +76,11 @@ def _excerpt(text: str, limit: int = NOTE_CHARS) -> str:
 
 def describe(path: Path) -> dict[str, Any]:
     """What the dialog shows for one card: who she is, and what she carries."""
-    row: dict[str, Any] = {"file": path.name, "name": path.stem, "mtime_ns": 0}
+    row: dict[str, Any] = {"file": path.name, "name": path.stem, "thumb_v": ""}
     try:
-        # the thumbnail's `?v=`, so a replaced file is never served from cache
-        row["mtime_ns"] = path.stat().st_mtime_ns
+        # the thumbnail URL's `?v=`: a replaced file or a new kind of thumbnail
+        # is a new URL. A string, since nanoseconds overflow a JS number.
+        row["thumb_v"] = f"{path.stat().st_mtime_ns}.{THUMB_VERSION}"
         parsed = parse_png_card(path)
     except (CardParseError, OSError) as exc:
         row["error"] = str(exc) or "not a character card"

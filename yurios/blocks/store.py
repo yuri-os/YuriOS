@@ -79,10 +79,10 @@ def enabled_specs(blocks: list[Block]) -> list[tuple[Block, BlockSpec]]:
 def in_force(blocks: list[Block], override: dict | None = None
              ) -> list[tuple[Block, BlockSpec]]:
     """`enabled_specs`, plus — for a preview — each block it asks about, even
-    while switched off. An identity block on an imported card lands off
-    (§41.5), and the preview is how its owner reads it before switching it on:
-    skipped, every stage read as the base persona and the stage-term audit
-    passed a card it had never seen (§41.7)."""
+    while switched off. A block unticked at a card's review, or switched off
+    since, is one its owner may read before switching it back on: skipped,
+    every stage read as the base persona and the stage-term audit passed a
+    card it had never seen (§41.7)."""
     named = set(override or ())
     return [(b, b.spec) for b in blocks
             if b.spec is not None and (b.spec.enabled or b.name in named)]

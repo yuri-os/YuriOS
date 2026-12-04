@@ -232,23 +232,26 @@ def _blocks_payload(block: Mapping[str, Any]) -> dict[str, dict[str, str]]:
 
 
 def _install_blocks(vault: Path, carried: Mapping[str, Mapping[str, str]]) -> None:
-    """Install a card's blocks, stamped `author: card`. One that changes who
-    she is (overlays, phase, soul proposals) lands switched off: the card
-    asks, and switching it on at review is the owner's answer (§41.5)."""
+    """Install a card's blocks, stamped `author: card`, switched on or off as
+    the card carries them — an arc is what the card is for, so it arrives
+    running (§41.8). She is parked under review until a person approves her
+    (§30.3), and the review lists each one that changes who she is, ticked:
+    unticking it there is the owner's answer (§41.5)."""
     import time
 
     from yurios import blocks as blockstore
     from yurios.blocks.spec import BlockError
     for name, files in carried.items():
-        files = dict(files)
         try:
-            spec, _ = blockstore.validate_files(name, files)
-            if spec.identity and spec.enabled:
-                files["BLOCK.md"] = blockstore.set_enabled(files["BLOCK.md"], False)
-            blockstore.install(vault, name, files, author="card", now=time.time())
+            spec = blockstore.install(vault, name, dict(files), author="card",
+                                      now=time.time())
         except BlockError as exc:
             log.warning("import: block %s dropped at install: %s",
                         name, str(exc).split("\n")[0])
+            continue
+        # a phase-owning block that lands on owns USER.md's phase line from
+        # the start, as one switched on later would (§41.4)
+        blockstore.sync_phase(vault, spec, now=time.time())
 
 
 def _world_markdown(book: object, name: str) -> str:

@@ -13,8 +13,8 @@ every stage across a probe set and reports two things — which passages are
 the same at every stage, and which stage terms reach a stage before their own.
 Neither writes anything: the block's values are passed to the loader as an
 override, never stored. The block asked about is read as switched on whether
-it is or not — an identity block on an imported card lands off, and this is
-how its owner reads it before deciding (§41.5); `enabled` says which it is.
+it is or not — one unticked at a card's review, or switched off since, is
+still one its owner may read before deciding (§41.5); `enabled` says which.
 """
 from __future__ import annotations
 

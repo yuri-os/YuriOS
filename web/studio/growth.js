@@ -386,8 +386,8 @@ export function growthControl({ id, element, toast }) {
     element("small", { className: "field-hint", text:
       "A block changes her over time inside limits you write: the model judges where things "
       + "stand, and the code applies it. A card carries the design — her progress through it "
-      + "never leaves, and a new owner starts at the first stage. A block that changes who "
-      + "she is arrives switched off on someone else's machine; switching it on is their yes." }),
+      + "never leaves, and a new owner starts at the first stage. A block arrives as you ship it, "
+      + "on or off; whoever imports her sees each one that changes who she is at review." }),
     note, list, pane);
   refresh().catch((error) => say(error.message, "error"));
   return wrap;

@@ -534,7 +534,8 @@ class Runtime:
                      report_title: str | None = None,
                      report_job: str | None = None,
                      unheard: bool = False,
-                     session_id: str | None = None) -> dict:
+                     session_id: str | None = None,
+                     origin: str | None = None) -> dict:
         """Commit one chat entry: append the ring, publish the `message` event.
         `proactive` marks lines she spoke unprompted (greeting, ambient, a
         finished selfie) — the YuriOS flag, same meaning. `channel` names the
@@ -578,6 +579,12 @@ class Runtime:
             entry["image_url"] = image_url
         if proactive:
             entry["proactive"] = True
+        if origin:
+            # Which kind of initiative this was — a murmur said to herself, an
+            # opener for somebody who arrived, a reach-out she decided on. The
+            # room says "she spoke first" for the last two; a murmur wearing that
+            # label reads as a greeting nobody answered (§9.8, §15.5).
+            entry["origin"] = origin
         if channel:
             entry["channel"] = channel
         if client_id:
@@ -604,6 +611,11 @@ class Runtime:
             # socket posts it — so it can be rated from the moment it lands
             # (SPEC §37.1). A text reply is the other order: `turn_filed`.
             entry["rateable"] = True
+        if self.mind is not None and role in ("user", "assistant"):
+            # What she has been over lately (SPEC §15.5). Text and timestamp
+            # only — embedding happens when something asks, so a turn pays
+            # nothing for it.
+            self.mind.topics.note(text, role=role, origin=origin or "")
         with self._transcript_lock:
             self.transcript.append(entry)
             del self.transcript[:-RING_SIZE]

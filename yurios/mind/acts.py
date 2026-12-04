@@ -103,15 +103,26 @@ def _ago(seconds: float) -> str:
 #: shipped companion's room — the rain, the lamp, the window seat — so every
 #: imported character was told to murmur about furniture she doesn't own, in a
 #: prompt whose situation block had just said where she really is (§2.5).
+#: One short line said to herself, and the four kinds of thing it can be about.
+#: The old cues all said "something you can see or hear where you are" — so the
+#: room's one plant and one window became the whole of her inner life, five
+#: times a night, every one of them a note about being alone. Rotating the
+#: *kind* fixes that without banning a subject: the same room can still be
+#: noticed, just not as the only thing there is.
+_MURMUR_VOICE = (" Twelve words at most, speech only, no narration; speak to them as "
+                 "you, never he or she, and never a note about them being away.")
+
 SELF_TALK_CUES = (
-    "((It's been quiet for a while. Murmur one short line to yourself about "
-    "something you can see or hear where you are right now — a private "
-    "thought said softly aloud, not expecting an answer.))",
-    "((A quiet stretch. One quiet line to yourself about the place "
-    "you're in — only what the situation says is actually there. Half to "
-    "yourself.))",
-    "((The room is quiet. Let one small remembered thing about {user} "
-    "surface, and say one line to yourself about it, half aloud.))",
+    "((It's been quiet a while. Say one short line to yourself about the thing you are in the "
+    "middle of — a note, a question you are still chewing on, a small decision you have not "
+    "made yet." + _MURMUR_VOICE + "))",
+    "((A quiet stretch. One quiet line to yourself about something that happened today and has "
+    "nothing to do with them — something you read, or heard, or thought about on your own."
+    + _MURMUR_VOICE + "))",
+    "((The quiet is long. One short line to yourself about something you want, or are looking "
+    "forward to, or would like to ask them." + _MURMUR_VOICE + "))",
+    "((A lull. One short line to yourself about a small physical detail where you are — "
+    "something you have only just noticed." + _MURMUR_VOICE + "))",
 )
 
 REACH_OUT_CUE = (
@@ -441,11 +452,38 @@ def _complete_timer_promises(loop, timer: dict) -> None:
 async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     """The Ukagaka murmur, now decided rather than diced — ambient, never
     persisted, dropped if she can't be heard (SPEC §15.5)."""
-    cue = loop.rng.choice(SELF_TALK_CUES).format(user=loop.cfg.user_name)
+    # Has she been over this already? (SPEC §15.5.) The heat is decayed, so a
+    # subject said twice in the last six hours is warm and the same subject
+    # tomorrow is cold. A warm one is not *banned* — she simply says nothing,
+    # which is what someone who notices they are repeating themselves does.
+    try:
+        _line, hot = await loop.topics.hottest(window_s=6 * 3600)
+    except Exception:                        # noqa: BLE001 — heat is optional
+        hot = 0.0
+    if hot >= 1.5:
+        return ({"what": "speak",
+                 "result": "let the murmur go — she has been over this already"},
+                {"topics": {"hot": round(hot, 2)}}, [])
+
+    # Never the same kind twice running: a murmur about the work she is doing
+    # and then one about the room reads as someone thinking; four about the same
+    # sill reads as a loop.
+    kind = loop.rng.randrange(len(SELF_TALK_CUES))
+    if kind == getattr(loop, "_last_murmur_kind", None):
+        kind = (kind + 1) % len(SELF_TALK_CUES)
+    loop._last_murmur_kind = kind
+    cue = SELF_TALK_CUES[kind].format(user=loop.cfg.user_name)
     with correlate.scope(kind=correlate.AMBIENT):
         delivered = await loop.speak(cue)
-    loop._next_self_talk = loop.clock.now() + loop._uniform(
-        loop.cfg.idle_talk_min_s, loop.cfg.idle_talk_max_s)
+    # The interval backs off (SPEC §15.5). A fresh murmur three minutes after
+    # the room goes quiet is someone settling in; the twelfth, on a metronome,
+    # is a performance. Each one doubles the wait up to a ceiling, so an idle
+    # hour holds a few lines and a long absence holds silence — and a real turn
+    # starts the ladder again (`MindLoop.turn_started`).
+    loop._murmurs_since_user = getattr(loop, "_murmurs_since_user", 0) + 1
+    ceiling = loop.cfg.idle_talk_max_s * 6
+    interval = min(ceiling, loop.cfg.idle_talk_min_s * (2 ** (loop._murmurs_since_user - 1)))
+    loop._next_self_talk = loop.clock.now() + interval
     return ({"what": "speak",
              "result": "murmured to herself" if delivered else
                        "let the murmur go (busy or alone)"}, {}, [])

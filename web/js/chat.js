@@ -825,7 +825,12 @@
     // Her name carries `data-char-name`, so the `hello` that brings it renames
     // the rows history drew before it arrived (they would stay "her" otherwise).
     let html = `<span class="who">${her ? herName() : 'you'}` +
-               (m.proactive ? '<em>· she spoke first</em>' : '') +
+               // Which initiative this was (SPEC §2.6, §15.5). A murmur is
+               // said to herself, so it must not wear the greeting's label — a
+               // line that reads as "she spoke first" when it was thinking aloud
+               // makes the room look like it ignored her.
+               (m.origin === 'murmur' ? '<em class="murmur">· murmuring to herself</em>'
+                : m.proactive ? '<em>· she spoke first</em>' : '') +
                (receipt ? `<em class="receipt">${esc(receipt)}</em>` : '') +
                stamp(m.ts) + speakButton(m, her) + rateButtons(m, her) +
                swipeControl(m, her) + (failed ? retryControl() : '') + '</span>';

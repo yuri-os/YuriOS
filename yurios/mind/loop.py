@@ -179,6 +179,12 @@ class MindLoop:
                 blocks_pkg.ensure_dir(cfg.vault_dir)
             except OSError:
                 log.warning("could not seed vault/blocks", exc_info=True)
+        # What she has already been over lately (SPEC §15.5) — a two-day window
+        # of lines, similarity, and heat that cools. The murmur consult it
+        # before saying the same thing again.
+        from .topics import TopicHeat
+        self.topics = TopicHeat(clock, getattr(state.store, "embedder", None),
+                                self.vault.vault / "state" / "topics.jsonl")
         self.dream = DreamConsolidator(self.vault, state.store, clock,
                                        utility=self._utility
                                        if state.utility else None)
@@ -292,6 +298,7 @@ class MindLoop:
         self._session: str | None = None       # lazy brain session for her own words
         self._pending_announce: list = []      # timer promises awaiting delivery
         self._turns_in_flight = 0
+        self._murmurs_since_user = 0      # murmurs since the last real turn
         self._user_turns_in_flight = 0
         self._turn_was_proactive: list[bool] = []
         self._last_turn_end = clock.now()
@@ -403,6 +410,7 @@ class MindLoop:
         self._turn_was_proactive.append(bool(proactive))
         if not proactive:
             self._user_turns_in_flight += 1
+            self._murmurs_since_user = 0        # the ladder starts over
             self.activity.preempt_engaged()     # only a real user turn forces ENGAGED
             self._yield_model()
             # Every character on this host shares the same local GPU/inference

@@ -2320,7 +2320,22 @@ surface between turns.
   and dropped, never queued, when nobody can hear. Its cue **MUST NOT** name a place: where she
   is comes from the situation block (§2.5) the ambient prompt already carries, so a cue that names
   the shipped companion's lamp and window seat tells every other character to murmur about
-  furniture she does not have. The **body reflexes** (gaze drift, expression
+  furniture she does not have. The interval **MUST** back off as the quiet goes on, doubling to a
+  ceiling and starting over at a real turn, so an idle hour holds a few lines and a long absence
+  holds silence — a metronome is a performance, not company. And a murmur **MUST NOT** be told to avoid repeating herself by way of a list: nothing in her
+  prompt may hand her back her own recent lines with an instruction not to say them again — that is
+  a reminiscence card, and it is exactly how a companion comes to sound like she is reading her own
+  notes. The guidance stays in her register instead ("only something you have actually just
+  noticed; if nothing has caught you since the last time, say nothing"), and any stricter
+  de-duplication would have to happen where the line is *made*: the murmur streams, so buffering it
+  to compare would trade a barge-in for a filter. What she is about to murmur **SHOULD** be checked against what she
+  has already been over lately: the lines of the last two days, a similarity test, and a heat that decays
+  with a day's half-life — not a ban, and not a topic model, so a subject said twice tonight is warm
+  and the same subject tomorrow is cold again. A warm subject means she says nothing, which is what
+  someone who notices they are repeating themselves does. The heat **MUST** be fed by what was actually
+  said (text and time; embedding only when something asks), and one line posted twice — a regenerate, the
+  tagged and stripped halves of one post — **MUST** count once, or merely storing a line would make its
+  subject look twice as warm. The **body reflexes** (gaze drift, expression
   pulse, posture, rain-gazing at the scene's canonical window target) survive as REGULATE-owned
   reflexes: no model, no journal, seeded RNG, silent while engaged, while the room is empty, and
   in DORMANT/DREAM.

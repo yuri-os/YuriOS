@@ -366,6 +366,19 @@ class Rig:
     def goals(self) -> list:
         return self.rt.mind.goals.all()
 
+    def clear_field(self) -> None:
+        """Nothing an earlier scenario left may compete for this one's ticks.
+
+        Its open goals, and the promise reviews its chat turns queued: a review
+        is a utility call DECIDE puts ahead of goal work, so it took the reply
+        `scripted_utility` queued for the goal step — retained as an "invalid
+        review" — and the step began on its second scripted line. `selfedit`
+        passed alone and, after `signals`' turn, never read her soul.
+        """
+        for other in self.open_goals():
+            self.mind.goals.set_state(other.id, "abandoned")
+        self.mind.promise_reviews.clear()
+
     def open_goals(self) -> list:
         return self.rt.mind.goals.open_goals()
 
@@ -565,8 +578,7 @@ async def scenario_told(rig: Rig) -> str:
         rig.mind.interrupts = {"date": day_of(rig.clock.now()), "count": 0}
         # The scripted reply goes to whichever goal DECIDE picks, so nothing an
         # earlier scenario left open may compete for it.
-        for other in rig.open_goals():
-            rig.mind.goals.set_state(other.id, "abandoned")
+        rig.clear_field()
         goal = rig.goal("tell them the one thing I want — directly, not in a note")
         rig.scripted_utility(
             "think this is the whole of it, said plainly — goal complete\n"
@@ -610,8 +622,7 @@ async def scenario_filed(rig: Rig) -> str:
     answer is only a validation contract — `{"status": "ready"}` — which is all a
     goal step used to get, audited as ok, with nothing filed.
     """
-    for other in rig.open_goals():
-        rig.mind.goals.set_state(other.id, "abandoned")
+    rig.clear_field()
     log = rig.rt.cfg.tool_log_dir / "calls.jsonl"
     # Only this scenario's lines: the rig is one character, so the log already
     # holds whatever the scenarios before this one filed.
@@ -667,8 +678,7 @@ async def scenario_muse(rig: Rig) -> str:
     from yurios.mind.goals import GOAL_TEXT_MAX, MUSE_GOAL
     from yurios.mind.policy import DORMANT
 
-    for other in rig.open_goals():
-        rig.mind.goals.set_state(other.id, "abandoned")
+    rig.clear_field()
     prompt = muse.system(rig.mind, ("create_goal",))
     want(f"at most {GOAL_TEXT_MAX} characters" in prompt,
          "the free-time prompt does not tell her how long a goal may be")
@@ -997,8 +1007,7 @@ async def scenario_signals(rig: Rig) -> str:
     rt.mind = None                                    # a character enabled live
     while_off = [bus.post("fs_event", {"path": f"live-check/off-{i}"},
                           source="live-check").id for i in range(3)]
-    await rt.set_mind_enabled(True)
-    await _quiet_heartbeat(rig)
+    await _mind_on(rig)
     want(rig.mind.offset == len(bus) - 3,
          f"the rebuilt mind restored offset {rig.mind.offset}, "
          f"expected {len(bus) - 3}")
@@ -1018,8 +1027,7 @@ async def scenario_signals(rig: Rig) -> str:
         want(len(held()) == 20 and len(bus) == start + 50,
              f"an undrained bus holds {len(held())} of {len(bus) - start}")
         survivors = held()
-        await rt.set_mind_enabled(True)
-        await _quiet_heartbeat(rig)
+        await _mind_on(rig)
         trace = await rig.tick()
         want([s["id"] for s in trace["sensed"]] == survivors,
              "a mind behind the cap did not resume at the oldest held signal")
@@ -1078,8 +1086,7 @@ async def scenario_goal_hands(rig: Rig) -> str:
     want(0 < cap < rig.mind.cfg.tool_max_calls_per_turn,
          f"the goal step's cap is {cap}, the reply's "
          f"{rig.mind.cfg.tool_max_calls_per_turn} — nothing to prove")
-    for other in rig.open_goals():
-        rig.mind.goals.set_state(other.id, "abandoned")
+    rig.clear_field()
     notes = rig.rt.cfg.vault_dir / "workspace" / "notes"
     notes.mkdir(parents=True, exist_ok=True)
     # One more note than she has hands, so reading them all is past the cap
@@ -1466,6 +1473,38 @@ async def _quiet_heartbeat(rig: Rig) -> None:
             await task
 
 
+async def _mind_on(rig: Rig) -> None:
+    """`set_mind_enabled(True)`, with no heartbeat ever started.
+
+    Cancelling the loop's task afterwards (`_quiet_heartbeat`) is too late on
+    its own: the switch starts `mind.run` and then awaits a worker thread
+    (`_sync_asks`, since 2026-12-04), and a run whose hands are settled ticks
+    at once — sensing, and acking, what the scenario posted for its own tick.
+    """
+    rt = rig.rt
+
+    async def no_heartbeat() -> None:
+        await asyncio.Event().wait()
+
+    build = rt._build_mind
+
+    def built():
+        mind = build()
+        mind.run = no_heartbeat                       # type: ignore[method-assign]
+        return mind
+
+    rt._build_mind = built                            # type: ignore[method-assign]
+    if rt.mind is not None:
+        rt.mind.run = no_heartbeat                    # type: ignore[method-assign]
+    try:
+        await rt.set_mind_enabled(True)
+    finally:
+        rt._build_mind = build                        # type: ignore[method-assign]
+        if rt.mind is not None:
+            vars(rt.mind).pop("run", None)            # the class's own again
+    await _quiet_heartbeat(rig)
+
+
 async def _turn(rig: Rig, text: str) -> tuple[str, list[dict], list[list[dict]]]:
     """One real chat turn: what she said, the hands it used, every prompt sent.
 
@@ -1607,8 +1646,7 @@ async def scenario_selfedit(rig: Rig) -> str:
     one = next((x for x in prose if x[:1].isupper()), "")
     two = next((x for x in prose if x != one and x.rstrip().endswith(".")), "")
     want(bool(one and two), f"no two usable prose lines in her persona:\n{persona}")
-    for other in rig.open_goals():
-        rig.mind.goals.set_state(other.id, "abandoned")
+    rig.clear_field()
     log = rig.rt.cfg.tool_log_dir / "calls.jsonl"
     skip = len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0
 

@@ -343,12 +343,32 @@ def search_lines(cfg, root: Path | None = None) -> list[str]:
         elif info["container"]:
             lines.append(f"   container         {searxng.CONTAINER}: "
                          f"{info['container']}")
+        lines += language_lines(cfg)
     mark = "ok" if info["live"] else "NOT WORKING"
     lines.append(f"   right now         {mark} — {info['detail']}")
     if info["live"]:
         lines.append("   what she reads    is shelved as knowledge she can cite "
                      "later (vault/knowledge/reference/)")
     return lines
+
+
+def language_lines(cfg) -> list[str]:
+    """The language her searches send, and a word when it is a code (§7.7).
+
+    Installs made before 2026-12-05 copied `SEARCH_LANGUAGE=en` from the
+    template and keep it: the new default reaches nobody whose `.env` already
+    says something. A language code has SearXNG's engines search one region;
+    on the instance where this was found, DuckDuckGo answered that with a
+    CAPTCHA every time while `auto` got results. That is one instance, not a
+    rule — so this says so rather than calling it broken.
+    """
+    lang = str(getattr(cfg, "search_language", "auto") or "").strip() or "auto"
+    if lang.lower() in ("auto", "all"):
+        return [f"   language          {lang}"]
+    return [f"   language          {lang} — a code has the engines search one "
+            "region, and some answer that with a CAPTCHA where `auto` gets "
+            "results. Installs from before 2026-12-05 copied `en` from the "
+            "template: unless you chose it, set SEARCH_LANGUAGE=auto"]
 
 
 def _node_version(node_bin: str) -> tuple[int, int, int] | None:

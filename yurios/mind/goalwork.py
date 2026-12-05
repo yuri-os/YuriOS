@@ -29,7 +29,8 @@ from . import acts
 from .goals import OWN_JUDGEMENT, Goal, night_owned, trim
 from . import handwork
 from .handwork import Reach
-from .hands import FILE_GOAL, NEEDS_CAMERA, READ_ONLY, TELL, Offer, klass
+from .hands import (FILE_GOAL, NEEDS_CAMERA, READ_ONLY, TELL, Offer, klass,
+                    without_calls)
 from .policy import next_open
 from .prompts import goal_history
 from .util import closing, iso_of, ts_of_iso
@@ -268,8 +269,9 @@ def anchor(loop, goal: Goal) -> str:
     """What a later round of a step keeps of `context` (SPEC §22.4).
 
     The goal, the exchange that made it and her plan for it: what the step is
-    about. The situation, the desk, the facts and the recall are what the
-    first call already looked at, and they are most of the cost.
+    about. The situation, the facts and the recall are what the first call
+    already looked at, and they are most of the cost; the desk listing
+    follows on its own, handed over as `desk_of` built it.
 
     The desk file goes with whether it exists yet. Named bare, a first step's
     later rounds read a file the opening had told her was not there: 14
@@ -288,7 +290,15 @@ def anchor(loop, goal: Goal) -> str:
     return "\n\n".join(parts)
 
 
-async def context(loop, goal: Goal) -> str:
+def desk_of(loop, goal: Goal) -> str:
+    """The desk listing a step of this goal is shown (`handwork.desk_block`)."""
+    if loop.workspace is None:
+        return ""
+    return handwork.desk_block(loop.workspace.digest(
+        limit=12, labels=loop.goals.desk_labels(loop.GOAL_DESK, this=goal.id)))
+
+
+async def context(loop, goal: Goal, *, listing: str | None = None) -> str:
     """Everything the *conversational* prompt would have given her, minus
     the conversation (SPEC §7.1, §34.3, §19.2).
 
@@ -359,11 +369,10 @@ async def context(loop, goal: Goal) -> str:
         parts.append("YOUR DIARY\n\n" + diary + " DREAM writes diary entries "
                      "for finished days; today's date does not mean today's "
                      "entry exists.")
-        digest = loop.workspace.digest(limit=12, labels=loop.goals.desk_labels(
-            loop.GOAL_DESK, this=goal.id))
-        if digest:
-            parts.append("YOUR DESK (paths only — `read_note` opens one)"
-                         "\n\n" + digest)
+        if listing is None:
+            listing = desk_of(loop, goal)
+        if listing:
+            parts.append(listing)
     if night_owned(goal.text):
         parts.append(
             "THIS IS THE NIGHT'S JOB\n\n"
@@ -592,6 +601,38 @@ def finished(loop, note: str) -> bool:
     return loop.DONE_MARK in (note or "").lower()
 
 
+def unrun_said(note: str, unrun: tuple[str, ...], offer, *, why: bool = True) -> str:
+    """Her note without the calls that never ran, and — unless the caller says
+    it its own way — why each one did not (SPEC §22.3).
+
+    Kept as written, a `use web_search {…}` she was not offered reads as a
+    search she made: on 5 Dec it was the only line a research goal had under
+    "worked on:", for a step that had searched nothing, because the web hands
+    wait for an empty room and the room was not.
+    """
+    unrun = tuple(dict.fromkeys(unrun))
+    if not unrun:
+        return note
+    kept = without_calls(note, unrun)
+    if not why:
+        return kept
+    said = []
+    held, tools = getattr(offer, "held", ()), getattr(offer, "tools", ())
+    for tool in unrun:
+        if tool in held:
+            because = offer.held_why or "it is held back this step"
+        elif tool in tools:
+            because = "this step's hands were spent"
+        else:
+            # An offer with no hands at all says why in `reason` — the room is
+            # not empty, the budget is over the line.
+            because = (getattr(offer, "reason", "")
+                       or "it isn't one of this step's hands")
+        said.append(f"({tool} didn't run — {because}; nothing it would have "
+                    "done is done)")
+    return "\n\n".join(part for part in (kept, "\n".join(said)) if part)
+
+
 def takeaway(note: str) -> str:
     """The line of a step worth journalling: where she ended up, not how she began.
 
@@ -618,9 +659,12 @@ def step_offer(offer) -> Offer:
     a scene of saying it on her desk, then believed its own desk.
     """
     if not offer:
-        return Offer(tools=(TELL,))
-    return Offer(tools=(*offer.tools, TELL), held=offer.held,
-                 held_why=offer.held_why)
+        return Offer(tools=(TELL,),
+                     reason=getattr(offer, "reason", ""),
+                     held=getattr(offer, "held", ()),
+                     held_why=getattr(offer, "held_why", ""))
+    return Offer(tools=(*offer.tools, TELL), reason=offer.reason,
+                 held=offer.held, held_why=offer.held_why)
 
 
 def work_system(loop, goal: Goal, offer, last: bool) -> str:
@@ -776,6 +820,7 @@ async def prepare(loop, goal: Goal, offer) -> tuple[dict, dict, list[str]]:
     """
     offer = offer or Offer()
     hands = Offer(tools=tuple(t for t in offer.tools if t != FILE_GOAL),
+                  reason=offer.reason,
                   held=offer.held, held_why=offer.held_why)
     if not hands and not goal.dated:
         # Nothing to fetch with and no moment to judge: the gate, as before.
@@ -790,17 +835,18 @@ async def prepare(loop, goal: Goal, offer) -> tuple[dict, dict, list[str]]:
     async def ask(messages: list[dict]) -> str:
         return await loop._utility(messages, soul=True)
 
+    listing = desk_of(loop, goal)
     messages = [{"role": "system", "content": prepare_system(loop, goal, hands, last)},
-                {"role": "user", "content": await context(loop, goal)}]
+                {"role": "user", "content": await context(loop, goal, listing=listing)}]
     with correlate.scope(kind=correlate.GOAL_WORK):
         worked = await handwork.work(
             loop, messages, offer=hands, ask=ask, goal_id=goal.id,
             stop_on_dispatch=True, cap=handwork.goal_cap(loop),
-            anchor=anchor(loop, goal),
+            anchor=anchor(loop, goal), desk=listing,
             on_reach=lambda reach: notes.append(journal_reach(loop, goal, reach)))
 
     intent = worked.answer
-    note = (intent.text or "").strip()
+    note = unrun_said((intent.text or "").strip(), worked.not_run, hands)
     if note or not worked.reaches:
         note = note or f"(nothing to get ready yet for: {goal.text})"
         notes.append(f"got ready to reach {loop.cfg.user_name}: {goal.text} "
@@ -824,7 +870,7 @@ async def prepare(loop, goal: Goal, offer) -> tuple[dict, dict, list[str]]:
                  "tool": started.tool, "verdict": started.verdict,
                  "class": klass(started.tool)}, {}, notes)
     said = " ".join([note, *(r.why for r in reaches)]).lower()
-    ready = not intent.unrun and READY_MARK in said
+    ready = not worked.not_run and READY_MARK in said
     now = loop.clock.now()
     if (not ready and NOT_YET_MARK in said and goal.dated
             and ts_of_iso(str(goal.due)) > now):
@@ -1010,20 +1056,31 @@ async def goal_work(loop, goal: Goal,
     async def ask(messages: list[dict]) -> str:
         return await loop._utility(messages, soul=True)
 
+    listing = desk_of(loop, goal)
     messages = [{"role": "system", "content": work_system(loop, goal, offer, last)},
-                {"role": "user", "content": await context(loop, goal)}]
+                {"role": "user", "content": await context(loop, goal, listing=listing)}]
+    offered = step_offer(offer)
     with correlate.scope(kind=correlate.GOAL_WORK):
         # A step may chain hands now (mind/handwork.py) — read the note,
         # then fix the passage — each one journalled as it lands. With no
         # hands it is still offered `tell_them`, so it always goes this way.
         worked = await handwork.work(
-            loop, messages, offer=step_offer(offer), ask=ask, goal_id=goal.id,
+            loop, messages, offer=offered, ask=ask, goal_id=goal.id,
             stop_on_dispatch=True, cap=handwork.goal_cap(loop),
-            anchor=anchor(loop, goal),
+            anchor=anchor(loop, goal), desk=listing,
             on_reach=lambda reach: notes.append(journal_reach(loop, goal, reach)))
 
     intent = worked.answer
-    note = (intent.text or "").strip()
+    # A finish she wrote beside calls that never ran says so in its own words
+    # below; any other unrun call is said here (§22.3). Every round of the
+    # step counts: a done-mark above a held `web_search` and the `write_note`
+    # that did run is still a finish beside a call that never ran.
+    unrun = worked.not_run
+    marked = (finished(loop, intent.text)
+              or any(finished(loop, r.why) for r in worked.reaches))
+    narrated = bool(unrun) and marked
+    note = unrun_said((intent.text or "").strip(), unrun, offered,
+                      why=not narrated)
     if note or not worked.reaches:
         note = note or f"(sat with it; nothing new yet on: {goal.text})"
         notes.append(f"worked on: {goal.text} — {takeaway(note)}")
@@ -1038,9 +1095,8 @@ async def goal_work(loop, goal: Goal,
     # dispatched, and "goal complete — skill written, verified" closed a goal
     # on a skill that did not exist. It stays open, and the desk says why, so
     # the next step does the work instead of believing it.
-    narrated = bool(intent.unrun) and finished(loop, intent.text)
     if narrated:
-        hands = ", ".join(dict.fromkeys(intent.unrun))
+        hands = ", ".join(unrun)
         note = (f"{note}\n\n" if note else "") + (
             f"(not finished: the {hands} I wrote out never ran — nothing it "
             "would have done is done)")
@@ -1053,9 +1109,7 @@ async def goal_work(loop, goal: Goal,
         # She said something (§18.2b). The goal waits on it arriving, and a
         # done-mark beside it closes the goal *then* — not now, when all that
         # has happened is that a message was queued behind the quiet hours.
-        completes = (finished(loop, intent.text)
-                     or any(finished(loop, r.why) for r in worked.reaches))
-        meta["telling"] = {"goal": told.told, "completes": completes}
+        meta["telling"] = {"goal": told.told, "completes": marked and not narrated}
         state = "waiting"
     elif started is not None:
         # Start-don't-await: the answer comes back as `task_completion`, and
@@ -1065,8 +1119,7 @@ async def goal_work(loop, goal: Goal,
         loop.wakeups[goal.id] = (loop.clock.now()
                                  + float(loop.cfg.mind_dispatch_timeout_s))
         notes.append("…and I'm waiting on it before I go further")
-    elif not narrated and (finished(loop, intent.text)
-                           or any(finished(loop, r.why) for r in worked.reaches)):
+    elif marked and not narrated:
         # …or beside a call: found live, she wrote "goal complete" above the
         # `append_note` that finished it and said nothing more after.
         state = "done"

@@ -1252,6 +1252,19 @@ class Runtime:
         2am in the rain."""
         return render_visual_situation(self.clock, controller=self.controller)
 
+    async def wait_no_turn(self) -> None:
+        """Return at a moment no turn is in flight — checked as it returns (§7.7).
+
+        `turns_idle.wait()` alone resolves when the event is set, but its
+        caller resumes on a later turn of the event loop, and a second turn
+        can start in between: a research run then posted its line with that
+        turn's reply still streaming. The check below runs as this returns,
+        so a caller that posts without awaiting anything first posts between
+        turns, never inside one.
+        """
+        while not self.turns_idle.is_set():
+            await self.turns_idle.wait()
+
     async def wait_turns_idle(self) -> None:
         """Block until nothing is talking to her brain. The selfie lab's VRAM
         parker is the one caller (§7.6): unloading her LLM while a turn is

@@ -123,9 +123,30 @@ async def test_a_fetch_does_not_name_the_app_to_the_site():
     await HttpFetcher(transport=httpx.MockTransport(handler),
                       resolve=resolve).fetch("http://good.example/")
     agent = seen[0].headers.get("user-agent", "")
-    assert agent.startswith("python-httpx/")
+    assert agent == "Mozilla/5.0"
     assert "yurios" not in agent.lower() and "companion" not in agent.lower()
     assert "referer" not in seen[0].headers
+
+
+async def test_every_redirect_hop_carries_the_same_generic_user_agent():
+    """A site that refuses a library's user-agent (Wikipedia answers
+    `python-httpx/…` with 403) refuses it on hop two as well — so the generic
+    one has to ride every request the fetch makes, not just the first."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("user-agent", ""))
+        if request.url.path == "/start":
+            return httpx.Response(301, headers={"location": "http://good.example/end"})
+        return httpx.Response(200, text=PAGE, headers={"content-type": "text/html"})
+
+    async def resolve(host, port):
+        return ["93.184.216.34"]
+
+    await HttpFetcher(transport=httpx.MockTransport(handler),
+                      resolve=resolve).fetch("http://good.example/start")
+    assert seen == ["Mozilla/5.0", "Mozilla/5.0"]
+    assert not any("httpx" in a or "python" in a for a in seen)
 
 
 def html_response(body=PAGE, ctype="text/html; charset=utf-8", status=200):

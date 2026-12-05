@@ -192,7 +192,15 @@ def document(path: str, text: str) -> str:
     return out
 
 
-def context(loop, path: str, text: str) -> str:
+def desk_of(loop) -> str:
+    """The desk listing she is shown beside a handed document."""
+    if loop.workspace is None:
+        return ""
+    return handwork.desk_block(loop.workspace.digest(
+        limit=20, labels=loop.goals.desk_labels(loop.GOAL_DESK)))
+
+
+def context(loop, path: str, text: str, *, listing: str | None = None) -> str:
     """The document, and enough of her own situation to place it."""
     parts = [document(path, text)]
     try:
@@ -202,12 +210,10 @@ def context(loop, path: str, text: str) -> str:
     open_goals = loop.goals.open_goals()
     parts.append("ON YOUR LIST\n\n" + ("\n".join(
         f"- [{g.state}] {g.text}" for g in open_goals[-8:]) or "Nothing."))
-    if loop.workspace is not None:
-        digest = loop.workspace.digest(limit=20,
-                                       labels=loop.goals.desk_labels(loop.GOAL_DESK))
-        if digest:
-            parts.append("YOUR DESK (paths only — `read_note` opens one)\n\n"
-                         + digest)
+    if listing is None:
+        listing = desk_of(loop)
+    if listing:
+        parts.append(listing)
     facts = loop.vault.read("memory/semantic/facts.md")[-1200:].strip()
     if facts:
         parts.append("WHAT YOU KNOW ABOUT THEM\n\n" + facts)
@@ -246,8 +252,9 @@ async def consider(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     async def ask(messages: list[dict]) -> str:
         return await loop._utility(messages, soul=True)
 
+    desk = desk_of(loop)
     messages = [{"role": "system", "content": system(loop, tools, path)},
-                {"role": "user", "content": context(loop, path, text)}]
+                {"role": "user", "content": context(loop, path, text, listing=desk)}]
     try:
         with correlate.scope(kind=correlate.HANDED):
             worked = await handwork.work(
@@ -255,7 +262,7 @@ async def consider(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
                 file_goal=lambda args: acts.file_from_handed(loop, args, path=path),
                 # A later round keeps the document, which is what she is
                 # deciding about, and not her situation (§22.4).
-                anchor=document(path, text))
+                anchor=document(path, text), desk=desk)
     except YieldedToChat:
         # Not read: she put it down for you (§17.4), and sits with it later.
         item.clear()

@@ -380,6 +380,16 @@ class TextTurns:
                 if tail:
                     drafts.shown.append(tail)
                 drafts.flush()
+                # The stream finished, so she has now greeted this session — whether
+                # or not it produced text. A silent-but-clean greeting is still an
+                # arrival; only a failure above (which raised) leaves it un-marked.
+                rt.greeted.add(session_id)
+                entry = None
+                text = cold or drafts.text
+                if text:
+                    entry = rt.post_message("assistant", text,
+                                            proactive=True, channel=channel,
+                                            session_id=session_id)
             except Exception:
                 # nothing was committed and nothing was appended (a greeting
                 # never puts a user line in the window), so there is nothing to
@@ -390,16 +400,6 @@ class TextTurns:
             finally:
                 rt.turn_ended()
 
-            # The stream finished, so she has now greeted this session — whether
-            # or not it produced text. A silent-but-clean greeting is still an
-            # arrival; only a failure above (which raised) leaves it un-marked.
-            rt.greeted.add(session_id)
-            entry = None
-            text = cold or drafts.text
-            if text:
-                entry = rt.post_message("assistant", text,
-                                        proactive=True, channel=channel,
-                                        session_id=session_id)
             return {"session_id": session_id, "message": entry}
 
     async def run(self, text: str, *, channel: str,
@@ -486,35 +486,41 @@ class TextTurns:
         # blocked here would be waiting on a park waiting on it.
         await rt.park_gate.wait()
         rt.turn_started(proactive=not is_user)
-        # The image part is the brain's business, not the runner's: what
-        # this passes is the data url, and only when there is one, so a
-        # brain seam that never heard of pictures (the route tests' fake)
-        # keeps its two-argument signature.
-        reply_kw: dict = {}
-        if attachment:
-            reply_kw["image"] = rt.uploads.data_url(attachment)
-        if speaker is not None:
-            reply_kw["speaker"] = speaker
-        raw, drafts = await self._pump(
-            rt.brain.stream_reply(session_id, text, **reply_kw),
-            session_id=session_id, channel=channel, client_id=client_id)
+        try:
+            # The image part is the brain's business, not the runner's: what
+            # this passes is the data url, and only when there is one, so a
+            # brain seam that never heard of pictures (the route tests' fake)
+            # keeps its two-argument signature.
+            reply_kw: dict = {}
+            if attachment:
+                reply_kw["image"] = rt.uploads.data_url(attachment)
+            if speaker is not None:
+                reply_kw["speaker"] = speaker
+            raw, drafts = await self._pump(
+                rt.brain.stream_reply(session_id, text, **reply_kw),
+                session_id=session_id, channel=channel, client_id=client_id)
 
-        entry = None
-        reply = drafts.text
-        if not reply and not ACTED.get():
-            self._empty(session_id, channel)
-        # No words, but a hand ran: the act is the reply. It is committed —
-        # her memory keeps the call, REFLECT gets its outcome — and nothing
-        # is drawn, because the tool row already is. Failing it would ask
-        # for a retry that does the act a second time.
-        if reply:
-            # `reply_to` names the request this answers, so the room that sent
-            # it — and only that room — can release its composer on this line
-            # rather than on the request's return (§10.5). Not `client_id`:
-            # that key is the *user* line's, and the column confirms a pending
-            # line by it.
-            entry = rt.post_message("assistant", reply, channel=channel,
-                                    session_id=session_id, reply_to=client_id)
+            entry = None
+            reply = drafts.text
+            if not reply and not ACTED.get():
+                self._empty(session_id, channel)
+            # No words, but a hand ran: the act is the reply. It is committed —
+            # her memory keeps the call, REFLECT gets its outcome — and nothing
+            # is drawn, because the tool row already is. Failing it would ask
+            # for a retry that does the act a second time.
+            if reply:
+                # `reply_to` names the request this answers, so the room that sent
+                # it — and only that room — can release its composer on this line
+                # rather than on the request's return (§10.5). Not `client_id`:
+                # that key is the *user* line's, and the column confirms a pending
+                # line by it.
+                entry = rt.post_message("assistant", reply, channel=channel,
+                                        session_id=session_id, reply_to=client_id)
+        finally:
+            # Posted before `turn_ended` (SPEC §7.7): a background research run
+            # waiting on `wait_no_turn` always lands under this reply, never
+            # above it.
+            rt.turn_ended()
         rt.committing()                    # Stop waits for the rest (§29.5)
         committed.append(True)
         # Persisting is another model call — the memory extractor's — and it
@@ -546,9 +552,10 @@ class TextTurns:
                     client_id: str | None,
                     again: str | None = None) -> tuple[list[str], _Drafts]:
         """Stream one reply into the room: tags to the face, clean text out as
-        drafts. Returns the model's own tokens and the drafts. Ends the turn
-        `turn_started` began, however the stream does; a stream that fails is
-        cancelled on the page and rolled back in the brain, and raises."""
+        drafts. Returns the model's own tokens and the drafts. A stream that
+        fails is cancelled on the page and rolled back in the brain, and raises;
+        the caller brackets `turn_started` / `turn_ended` around this and the
+        reply post."""
         rt = self.rt
         # A text turn keeps her narration: `*she leans in*` is how she shows a
         # feeling in writing, and §9.7 already keeps the spoken-style block off
@@ -605,7 +612,6 @@ class TextTurns:
             raise
         finally:
             self._typing(False)
-            rt.turn_ended()
         return raw, drafts
 
     def _empty(self, session_id: str, channel: str) -> NoReturn:
@@ -652,17 +658,20 @@ class TextTurns:
             # it arrives — the tab that asked, and any other one open (§39.5)
             rt.hub.publish("draft", {"text": "", "again": message_id})
             rt.turn_started()
-            raw, drafts = await self._pump(
-                rt.brain.stream_again(session_id, text, **reply_kw),
-                session_id=session_id, channel=channel, client_id=client_id,
-                again=message_id)
-            reply = drafts.text
-            if not reply:
-                # A hand-only reply is a turn in `run`; here there would be no
-                # words to put in her line, and the line is the whole point.
-                rt.hub.publish("draft_cancel", drafts.tag)
-                self._empty(session_id, channel)
-            rt.add_swipe(message_id, reply)
+            try:
+                raw, drafts = await self._pump(
+                    rt.brain.stream_again(session_id, text, **reply_kw),
+                    session_id=session_id, channel=channel, client_id=client_id,
+                    again=message_id)
+                reply = drafts.text
+                if not reply:
+                    # A hand-only reply is a turn in `run`; here there would be no
+                    # words to put in her line, and the line is the whole point.
+                    rt.hub.publish("draft_cancel", drafts.tag)
+                    self._empty(session_id, channel)
+                rt.add_swipe(message_id, reply)
+            finally:
+                rt.turn_ended()
             rt.committing()
             async with rt.park_gate.hold():
                 tool_outcomes = await rt.brain.persist(

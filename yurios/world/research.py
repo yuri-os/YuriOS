@@ -52,6 +52,208 @@ HELD_BECAUSE = {
 }
 
 
+#: A topic longer than this many words is a sentence, not a query (§7.7). Her
+#: topic is "the whole thing you want to know, in one line" — on 5 Dec that was
+#: "YuriOS / YuriCore-9B — does the model and software actually exist:
+#: huggingface.co/… and github.com/…, and what they do", sent to SearXNG as
+#: written, and nothing came back. Up to this length it goes as she wrote it.
+MAX_QUERY_WORDS = 10
+
+#: How many words a query cut down to its subject keeps.
+MAX_KEYWORDS = 6
+
+#: At most this many searches per run: the topic as written (when it is short
+#: enough), its keywords, the subject before its first clause break.
+MAX_QUERIES = 3
+
+#: Words that carry the asking, not the subject. Small on purpose: a word left
+#: in costs a little precision, a word wrongly taken out costs the subject.
+_ASKING = frozenset("""
+a an the and or but if of to in on at by for from with about into onto as is
+are was were be been being do does did done can could should would will may
+might must shall it its this that these those there here what which who whom
+whose why how when where whether actually really just also very please tell me
+my i you your we our they them their he she his her find out look up read
+learn know want need current currently state latest anything something
+everything exist exists existing see check open visit
+""".split())
+
+#: File/tech extensions that are not valid DNS TLDs, so slash-joined terms like
+#: `Node.js/Express` or `index.html/section` are not mistaken for URLs.
+_NON_TLD = frozenset("""
+js ts jsx tsx mjs cjs rb cpp hpp cxx hxx kt kts cs vb go swift java class php
+html htm css scss sass less json jsonl yaml yml toml ini cfg conf xml csv tsv
+sql txt rtf doc docx xls xlsx ppt pptx pdf png jpg jpeg webp gif bmp ico svg
+mp3 mp4 wav ogg flac mkv mov avi webm zip tar gz bz2 xz rar exe dll so dylib
+whl deb rpm dmg pkg apk iso env log bak tmp lock vrm glb gltf fbx obj gguf
+safetensors ckpt pt pth onnx gd tscn tres mdx rst
+""".split())
+
+#: An address she named in the topic: with a scheme, starting `www.`, or a bare
+#: host with a path (`github.com/yuri-os/YuriOS`). A bare `node.js` is a word,
+#: not a page, so a host alone is not taken. Brackets are let in here and
+#: balanced in `_named_spans`: `wiki/Python_(programming_language)` is one
+#: address, and `(see https://x.org/a)` is an address inside a sentence's.
+_NAMED = re.compile(
+    r"(?:https?://|www\.)[^\s<>\"'`“”‘’]+"
+    r"|(?<![\w@/.])(?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s<>\"'`“”‘’]*", re.I)
+
+#: The prose punctuation an address can be followed by, and the closing
+#: brackets that belong to it only when it opened them.
+_TRAILING = ".,;:!?'\"”’"
+_CLOSERS = {")": "(", "]": "[", "}": "{"}
+
+#: Where a topic's first clause ends: a dash set off by spaces, a colon, a
+#: semicolon, a question mark.
+_CLAUSE = re.compile(r"\s[—–-]\s|[—–:;?]")
+
+
+def _valid_named(raw: str) -> bool:
+    """Reject degenerate or non-URL spans left after punctuation trimming."""
+    has_scheme = bool(re.match(r"https?://", raw, re.I))
+    is_www = raw.lower().startswith("www.")
+    rest = re.sub(r"^https?://", "", raw, flags=re.I)
+    host = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    host = re.sub(r":\d+$", "", host)
+    labels = host.split(".")
+    if len(labels) < 2 or any(not part for part in labels):
+        return False
+    tld = labels[-1]
+    if not re.fullmatch(r"[a-zA-Z]{2,}", tld):
+        return False
+    if not has_scheme and not is_www:
+        if not tld.islower() or tld in _NON_TLD:
+            return False
+    return True
+
+
+def _named_spans(topic: str) -> list[tuple[int, int]]:
+    """Where each address in a topic starts and ends (§7.7).
+
+    A trailing full stop, comma or quote belongs to the sentence, and so does
+    a closing bracket the address did not open — but a balanced one is part
+    of it. The same spans are fetched and taken out of the search queries, so
+    nothing is read as half an address and searched for as the other half.
+    """
+    spans: list[tuple[int, int]] = []
+    for m in _NAMED.finditer(topic or ""):
+        start, end = m.start(), m.end()
+        while end > start:
+            last = topic[end - 1]
+            if last in _TRAILING:
+                end -= 1
+            elif last in _CLOSERS and (topic.count(_CLOSERS[last], start, end)
+                                       < topic.count(last, start, end)):
+                end -= 1
+            else:
+                break
+        if end > start and _valid_named(topic[start:end]):
+            spans.append((start, end))
+    return spans
+
+
+def named_pages(topic: str) -> list[str]:
+    """The pages a topic names outright, as fetchable URLs, in order (§7.7).
+
+    She named what to read; searching for it instead is a second chance to
+    miss it.
+    """
+    out: list[str] = []
+    for start, end in _named_spans(topic or ""):
+        url = topic[start:end]
+        if not re.match(r"https?://", url, re.I):
+            url = "https://" + url
+        if url not in out:
+            out.append(url)
+    return out
+
+
+def _without_named(topic: str) -> str:
+    """The topic with its addresses taken out — and a bracket pair left empty
+    by one, so `(https://x.org/a)` does not search for `( )`."""
+    topic = topic or ""
+    kept, at = [], 0
+    for start, end in _named_spans(topic):
+        kept.append(topic[at:start])
+        at = end
+    kept.append(topic[at:])
+    text = " ".join(" ".join(kept).split())
+    return " ".join(re.sub(r"\(\s*\)|\[\s*\]|\{\s*\}", " ", text).split())
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[^\s/—–:;,()\[\]{}\"“”‘’?!.]+(?:\.[^\s/—–:;,()\[\]{}\"“”‘’?!.]+)*",
+                      text)
+
+
+def _asking(word: str) -> bool:
+    """Is this word part of the asking? `what's` is `what`; `empire's` is not."""
+    base = word.lower().replace("’", "'").strip("'")
+    base = base[:-2] if base.endswith("'s") else base
+    return base in _ASKING or base in ("whats", "hows", "whos")
+
+
+def _keywords(text: str) -> str:
+    kept = [w for w in _words(text) if not _asking(w)]
+    return " ".join(kept[:MAX_KEYWORDS])
+
+
+def search_queries(topic: str) -> list[str]:
+    """What a run searches for, in the order it tries them (§7.7).
+
+    The topic as she wrote it, when it is short enough to be a query; then its
+    subject words, the asking taken out; then the subject of its first clause.
+    Addresses are left out of every one — they are read, not searched for.
+
+    The stopword filter is for the fallbacks only. A short topic is searched
+    as written even when every word is one the filter knows — `The Who` is a
+    band, not two words of asking. Only a topic that named an address can be
+    left with nothing but the asking ("read <link> for me"), and that one is
+    no query at all.
+    """
+    named = bool(_named_spans(topic or ""))
+    text = _without_named(topic)
+    words = _words(text)
+    first = _CLAUSE.split(text, maxsplit=1)[0]
+    plain = text.strip(" -—–:;,.")
+    subject = any(not _asking(w) for w in words)
+    candidates = [plain if (subject or not named) and len(words) <= MAX_QUERY_WORDS
+                  else "",
+                  _keywords(text), _keywords(first)]
+    out: list[str] = []
+    for q in candidates:
+        q = q.strip()
+        if q and q.lower() not in (o.lower() for o in out):
+            out.append(q)
+    return out[:MAX_QUERIES]
+
+
+#: A failure's words, as far as they go into the chat, the run record and the
+#: completion (§7.7): enough to name the engines and why, not a traceback.
+DIAGNOSTIC_CHARS = 300
+
+
+def diagnostic(error: BaseException) -> str:
+    """What went wrong, in the provider's own words, bounded (§7.7).
+
+    The class name alone — "RuntimeError" — was all a SearXNG refusal naming
+    DuckDuckGo and its CAPTCHA came to in the chat.
+    """
+    said = " ".join(str(error).split())
+    if not said:
+        return type(error).__name__
+    if len(said) > DIAGNOSTIC_CHARS:
+        said = said[:DIAGNOSTIC_CHARS - 1].rstrip() + "…"
+    return said
+
+
+def left_out_line(urls: list[str], depth: int) -> str:
+    """The named pages a run had no room for, by address (§7.7)."""
+    noun = "page" if depth == 1 else "pages"
+    return (f"(you named {len(urls)} more than this run's {depth} {noun} — "
+            f"not read: {', '.join(urls)})")
+
+
 #: How much of each page the mind is handed for the telling (§7.7): enough to
 #: say what the reading found, small enough that a signal stays a signal.
 FOUND_PAGES = 4
@@ -136,7 +338,8 @@ class Researcher:
                  max_calls: int = 100,
                  knowledge: Optional[Callable[[], object]] = None,
                  notify: Optional[Callable[[str, dict], None]] = None,
-                 signal: Optional[Callable[..., object]] = None):
+                 signal: Optional[Callable[..., object]] = None,
+                 after_turn: Optional[Callable[[], Awaitable[object]]] = None):
         self.search = search
         self.fetcher = fetcher
         self.clock = clock
@@ -150,6 +353,10 @@ class Researcher:
         # for the mind, which is not, and which has a goal sitting in `waiting`
         # until this fires. Nullable: a runtime with no bus (tests) still reads.
         self.signal = signal
+        # Resolves once no turn is in flight (`Runtime.wait_no_turn`). A run
+        # is started from inside a turn, and a search that comes back empty in
+        # a second posted its line above the reply that said it was running.
+        self.after_turn = after_turn
         self._tasks: set[asyncio.Task] = set()
         #: id -> the record the inner-life panel reads (§24.3). Ordered, and
         #: trimmed to the last few finished runs.
@@ -381,16 +588,26 @@ class Researcher:
         run = self._runs.get(str(c.get("id", "")),
                              {"pages": [], "stopped": False, "budget_calls": 0})
         max_calls = run.get("max_calls", self.max_calls)
-        try:
-            hits = await self.search.search(topic, depth)
-        except Exception as e:
-            log.exception("research: the search failed")
-            self._say(c, f"(couldn't look into {topic} — {type(e).__name__})")
-            self._status(c, "error")
-            return
-        if not hits:
-            self._say(c, f"(nothing came back about {topic})")
-            self._status(c, "done")
+        hits, failed = await self._find(topic, depth, run)
+        if not hits or run["stopped"]:
+            await self._turn_over(c)
+            if run["stopped"]:
+                # A stop they asked for outranks what the search did: it is
+                # what happened, and it is not something to tell them about.
+                self._say(c, f"(stopped looking into {topic})")
+                self._completed(c, {**self._nothing("stopped before it finished"),
+                                    "stopped": True})
+                self._status(c, "stopped")
+            elif failed is not None:
+                why = diagnostic(failed)
+                run["error"] = why
+                self._say(c, f"(couldn't look into {topic} — {why})")
+                self._completed(c, self._nothing(f"the search failed: {why}"))
+                self._status(c, "error")
+            else:
+                self._say(c, f"(nothing came back about {topic})")
+                self._completed(c, self._nothing("the search came back empty"))
+                self._status(c, "done")
             return
         run["found"] = len(hits)
         run["stage"] = "reading" if not run["stopped"] else run["stage"]
@@ -447,26 +664,54 @@ class Researcher:
 
         pages = [p for p in await asyncio.gather(*(one(h) for h in hits))
                  if p is not None]
+        await self._turn_over(c)
         if run["stopped"]:
-            self._say(c, f"(stopped reading about {topic} — what she'd already "
-                         "fetched is on her shelf, waiting for you)")
+            shelved = [p.get("doc") for p in pages if p.get("doc")]
+            held_any = sum(1 for p in run["pages"] if p.get("state") == "held")
+            self._say(c, (f"(stopped reading about {topic} — what she'd already "
+                          "fetched is on her shelf, waiting for you)"
+                          if run["pages"] else f"(stopped looking into {topic})"))
+            self._completed(c, {
+                "pages": len(pages), "shelved": len(shelved),
+                "held": held_any, "docs": shelved,
+                "error": "stopped before it finished", "stopped": True})
             self._status(c, "stopped")
             return
         held = {why: sum(p.get("held_by") == why for p in run["pages"])
                 for why in HELD_BECAUSE}
+        left_out = run.get("left_out") or []
         if not pages:
+            extra = ("\n" + left_out_line(left_out, depth)) if left_out else ""
             if any(held.values()):
-                because = ", and ".join(HELD_BECAUSE[why].format(it="them")
+                total_held = sum(held.values())
+                it = "it" if total_held == 1 else "them"
+                because = ", and ".join(HELD_BECAUSE[why].format(it=it)
                                         for why, n in held.items() if n)
-                self._say(c, f"(found pages about {topic}, but {because} — "
-                             "they're held on the shelf for you)")
+                noun = "a page" if total_held == 1 else "pages"
+                they_re = "it's" if total_held == 1 else "they're"
+                self._say(c, f"(found {noun} about {topic}, but {because} — "
+                             f"{they_re} held on the shelf for you){extra}")
                 self._completed(c, {"pages": 0, "shelved": 0,
-                                    "held": sum(held.values()), "docs": [],
+                                    "held": total_held, "docs": [],
+                                    "held_why": because,
+                                    "left_out": list(left_out),
                                     "error": "research held every page unread"})
+                self._status(c, "done")
+            elif failed is not None:
+                why = diagnostic(failed)
+                run["error"] = why
+                self._say(c, f"(couldn't open the named pages about {topic}, "
+                             f"and the search failed — {why}){extra}")
+                self._completed(c, {**self._nothing(
+                    f"none of the pages would open; the search failed: {why}"),
+                    "left_out": list(left_out)})
+                self._status(c, "error")
             else:
                 self._say(c, f"(found some links about {topic}, but none of them "
-                             "would open)")
-            self._status(c, "done")
+                             f"would open){extra}")
+                self._completed(c, {**self._nothing("none of the pages would open"),
+                                    "left_out": list(left_out)})
+                self._status(c, "done")
             return
 
         kept = sum(1 for p in pages if p.get("doc"))
@@ -486,6 +731,8 @@ class Researcher:
                 noun, it = ("page", "it") if n == 1 else ("pages", "them")
                 lines.append(f"({n} more {noun} held on the shelf — "
                              f"{HELD_BECAUSE[why].format(it=it)})")
+        if left_out:
+            lines.append(left_out_line(left_out, depth))
         self._say(c, "\n".join(lines))
         self._status(c, "done")
 
@@ -507,7 +754,67 @@ class Researcher:
                             "held": sum(held.values()),
                             "docs": [p.get("doc") for p in pages if p.get("doc")],
                             "announced": spoken,
+                            "left_out": list(left_out),
                             "found": found_excerpts(pages)})
+
+    async def _find(self, topic: str, depth: int,
+                    run: dict) -> tuple[list[dict], Exception | None]:
+        """The pages a run will read, `depth` of them (§7.7): those the topic
+        names take the first slots, then what the search finds.
+
+        `depth` is the validated contract and nothing widens it. Named pages
+        past it are not read; they are kept in `run["left_out"]` so the run
+        can say which. Once the named pages fill every slot nothing is
+        searched for — there would be nowhere to put it.
+
+        Each query is tried only while the search has given nothing, so a
+        topic that searches well costs the one search it always did. A stop
+        ends the searching before the next query. A search that raises ends it
+        too — the next query would meet the same backend — and is returned so
+        the run can still report it if none of the named pages open.
+        """
+        named = named_pages(topic)
+        run["left_out"] = named[depth:]
+        hits = [{"title": url, "url": url} for url in named[:depth]]
+        seen = set(named)
+        failed: Exception | None = None
+        run["queries"] = []
+        for query in search_queries(topic):
+            if run.get("stopped") or len(hits) >= depth or len(hits) > len(named):
+                break
+            run["queries"].append(query)
+            try:
+                found = await self.search.search(query, depth)
+            except Exception as e:
+                log.exception("research: the search failed")
+                failed = e
+                break
+            for hit in found:
+                if hit.get("url") and hit["url"] not in seen:
+                    seen.add(hit["url"])
+                    hits.append(hit)
+        return hits[:depth], failed
+
+    @staticmethod
+    def _nothing(why: str) -> dict:
+        """The completion of a run that read nothing (§7.7, §16.3)."""
+        return {"pages": 0, "shelved": 0, "held": 0, "docs": [], "error": why}
+
+    async def _turn_over(self, c: dict) -> None:
+        """Wait until the turn that started this run has finished (§7.7).
+
+        Only for a run that answers in the chat. Her reply is posted before the
+        turn ends, so whatever the run says lands under it, never above it.
+        `after_turn` returns at a moment no turn is in flight
+        (`Runtime.wait_no_turn`), so a caller must post with nothing awaited
+        between this and the line — or a turn that started meanwhile has its
+        reply land under the run's line instead."""
+        if _to_vault(c) or self.after_turn is None:
+            return
+        try:
+            await self.after_turn()
+        except Exception:  # noqa: BLE001 — a late line beats a lost one
+            log.debug("research: couldn't wait for the turn", exc_info=True)
 
     def _say(self, c: dict, text: str) -> None:
         """One message into the chat the run came from. Mirrors the selfie

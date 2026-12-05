@@ -139,7 +139,7 @@ three on:
 SEARCH_BACKEND=off                # searxng | fake | off
 SEARXNG_URL=http://localhost:8080
 SEARCH_RESULTS=5                  # rows per web_search
-SEARCH_LANGUAGE=en
+SEARCH_LANGUAGE=auto              # auto | all | a code — see the note below
 SEARCH_SAFESEARCH=1               # 0 none | 1 moderate | 2 strict
 FETCH_TIMEOUT_S=8
 FETCH_MAX_BYTES=2000000
@@ -152,6 +152,13 @@ TOOL_RATE_RESEARCH=2
 
 With `SEARCH_BACKEND=off` — the default — `list_tools` doesn't mention them at all. No hand, not a
 dead one, the same rule as `SELFIE_BACKEND=off`.
+
+`SEARCH_LANGUAGE=auto` lets SearXNG pick the language. A code such as `en` has its engines search
+one region, and on one instance DuckDuckGo answered that with a CAPTCHA every time, while `auto`
+got results. **Upgrading:** installs before 2026-12-05 copied `SEARCH_LANGUAGE=en` from the
+template, and a changed default doesn't reach a `.env` that already names a value. Unless you
+chose `en`, set it to `auto`. `yurios doctor` shows the value your searches send. When every
+engine fails to answer, her search says which engines and why, rather than "nothing found".
 
 > **Experimental — and this is the hand that can cost you money.** The web hands are new and still
 > moving, and `research` is the one thing here that keeps spending after it has answered: it

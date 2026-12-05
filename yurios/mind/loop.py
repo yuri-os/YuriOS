@@ -716,9 +716,7 @@ class MindLoop:
         if self._pending_announce and not self._engaged_now():
             appraisals.append(Appraisal(
                 "announce", "impulse", 0.9,
-                "a reading they asked for is done — they're owed what it found"
-                if self._pending_announce[0].get("kind") == "research"
-                else "a timer landed — a promise due"))
+                acts.announce_why(self._pending_announce[0])))
         eligible_reviews = acts.eligible_promise_reviews(self)
         if eligible_reviews and acts.promise_review_available(self):
             appraisals.append(Appraisal(

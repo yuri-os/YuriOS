@@ -154,7 +154,11 @@ def build_reading(rt) -> tuple[Researcher | None, str]:
         post=rt.post_message, speak=rt.speak_ambient,
         max_calls=cfg.research_max_calls,
         knowledge=lambda: rt.mind.knowledge if rt.mind else None,
-        notify=rt.hub.publish, signal=rt.post_signal)
+        notify=rt.hub.publish, signal=rt.post_signal,
+        # turns only, not the mind's utility calls: a chat line waits for her
+        # reply to land, not for a night job to finish (§7.7). Read when the
+        # run waits — the Runtime builds this desk before its turn counter.
+        after_turn=lambda: rt.wait_no_turn())
     return desk, cfg.search_backend
 
 

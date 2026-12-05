@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 
 
-from yurios.world.research import Researcher, as_document
+from yurios.world.research import (MAX_QUERIES, Researcher, as_document,
+                                   named_pages, search_queries)
 from yurios.world.tools.fetch import FakeFetcher
 from yurios.world.tools.search import FakeSearch
 
@@ -535,7 +536,9 @@ async def test_stopping_before_she_reads_costs_nothing(clock):
     assert shelf.docs == {} and shelf.parked == {}
     (run,) = r.runs()
     assert run["stage"] == "stopped"
-    assert any("stopped reading" in m["text"] for m in post.messages)
+    # stopped before the first search: nothing was searched for either (§7.7)
+    assert run["queries"] == []
+    assert any("stopped looking into" in m["text"] for m in post.messages)
 
 
 async def test_a_page_already_fetched_is_kept_rather_than_dropped(clock):
@@ -596,3 +599,498 @@ async def test_task_completion_says_whether_it_was_told_and_what_was_found(clock
     speak.connected = True
     await r._job(dict(CONTRACT, id="r2"))
     assert signals[-1][1]["announced"] is True
+
+
+# --- what a run searches for, and what it reads without searching (§7.7) ---------
+
+#: The topic of 5 Dec, as she wrote it. Sent to SearXNG whole, it came back
+#: with nothing, and the two pages it names outright were never opened.
+DEC5 = ("YuriOS / YuriCore-9B — does the model and software actually exist: "
+        "huggingface.co/Yuri-OS/YuriCore-9B and github.com/yuri-os/YuriOS, "
+        "and what they do")
+
+
+class Picky:
+    """A search engine that answers only the queries it was given rows for,
+    and remembers every query it was asked."""
+
+    def __init__(self, answers: dict[str, list[str]] | None = None):
+        self.answers = answers or {}
+        self.queries: list[str] = []
+
+    async def search(self, query, k):
+        self.queries.append(query)
+        return [{"title": f"about {url}", "url": url, "snippet": ""}
+                for url in self.answers.get(query, [])][:k]
+
+
+def test_the_pages_a_topic_names_are_read_as_addresses():
+    assert named_pages(DEC5) == ["https://huggingface.co/Yuri-OS/YuriCore-9B",
+                                 "https://github.com/yuri-os/YuriOS"]
+    # a scheme, a `www.`, a full stop that belongs to the sentence
+    assert named_pages("read https://example.com/a.html for me.") == [
+        "https://example.com/a.html"]
+    assert named_pages("is www.example.org down?") == ["https://www.example.org"]
+    # a host on its own is a word, not a page: Node.js is not a website to fetch
+    assert named_pages("Node.js vs Deno performance in 2026") == []
+    assert named_pages("tea ceremony") == []
+    # named twice, read once
+    assert named_pages("a.com/x and again a.com/x") == ["https://a.com/x"]
+
+
+def test_a_long_topic_is_searched_for_its_subject_not_as_a_sentence():
+    queries = search_queries(DEC5)
+    assert queries == ["YuriOS YuriCore-9B model software", "YuriOS YuriCore-9B"]
+    assert all("http" not in q and ".co" not in q for q in queries)
+    assert len(queries) <= MAX_QUERIES
+
+
+def test_a_short_topic_goes_first_as_she_wrote_it():
+    assert search_queries("tea ceremony") == ["tea ceremony"]
+    q = search_queries("what's the current state of quantum error correction")
+    assert q[0] == "what's the current state of quantum error correction"
+    assert q[1] == "quantum error correction"      # `what's` is asking, too
+    # a possessive is part of the subject
+    assert "empire's" in search_queries(
+        "the history of the Ottoman empire's navy, how it was organised, who "
+        "commanded it and why it declined after Lepanto")[0]
+
+
+def test_a_topic_that_is_only_a_link_and_asking_is_not_searched():
+    assert search_queries("read https://example.com/a.html for me.") == []
+    assert search_queries("https://example.com/only") == []
+    assert search_queries("") == []
+
+
+async def test_dec5_reads_the_named_pages_and_finds_the_rest_by_its_subject(clock):
+    """The live failure, replayed against an engine that answers only a short
+    query: the named pages are read, and the search falls back until it finds
+    something, then stops."""
+    search = Picky({"YuriOS YuriCore-9B": ["https://yurios.org/"]})
+    fetcher = FakeFetcher()
+    r, post, _speak = make(clock, search=search, fetcher=fetcher, shelf=FakeShelf())
+    await r._job({**CONTRACT, "topic": DEC5, "depth": 5})
+
+    assert search.queries == ["YuriOS YuriCore-9B model software",
+                              "YuriOS YuriCore-9B"]
+    assert fetcher.fetched[:2] == ["https://huggingface.co/Yuri-OS/YuriCore-9B",
+                                   "https://github.com/yuri-os/YuriOS"]
+    assert "https://yurios.org/" in fetcher.fetched
+    said = post.messages[0]["text"]
+    assert "nothing came back" not in said and "3 of 3 shelved" in said
+
+
+async def test_named_pages_are_read_even_when_every_search_is_empty(clock):
+    search = Picky()
+    fetcher = FakeFetcher()
+    r, post, _speak = make(clock, search=search, fetcher=fetcher, shelf=FakeShelf())
+    await r._job({**CONTRACT, "topic": DEC5, "depth": 5})
+    assert len(search.queries) == 2, "every fallback tried"
+    assert sorted(fetcher.fetched) == sorted(named_pages(DEC5))
+    assert "2 of 2 shelved" in post.messages[0]["text"]
+
+
+async def test_a_topic_that_searches_well_costs_one_search(clock):
+    search = Picky({"tea ceremony": ["https://a.example/1", "https://a.example/2"]})
+    r, _post, _speak = make(clock, search=search, shelf=FakeShelf())
+    await r._job(dict(CONTRACT))
+    assert search.queries == ["tea ceremony"]
+
+
+async def test_a_failed_search_is_not_asked_again_but_named_pages_are_read(clock):
+    class Down:
+        def __init__(self):
+            self.queries = []
+
+        async def search(self, query, k):
+            self.queries.append(query)
+            raise RuntimeError("searx is down")
+
+    down, fetcher = Down(), FakeFetcher()
+    r, post, _speak = make(clock, search=down, fetcher=fetcher, shelf=FakeShelf())
+    await r._job({**CONTRACT, "topic": DEC5, "depth": 5})
+    assert len(down.queries) == 1, "the next query would meet the same backend"
+    assert len(fetcher.fetched) == 2
+    assert "couldn't look into" not in post.messages[0]["text"]
+
+
+async def test_the_queries_a_run_tried_are_on_its_record(clock):
+    search = Picky({"YuriOS YuriCore-9B": ["https://yurios.org/"]})
+    r, _post, _speak = make(clock, search=search, shelf=FakeShelf())
+    r.start({**CONTRACT, "topic": DEC5, "depth": 5})
+    await drain(r)
+    (run,) = r.runs()
+    assert run["queries"] == search.queries
+
+
+# --- every ending reaches the mind (§7.7, §16.3) ----------------------------------
+
+def _signals(r):
+    got: list[tuple[str, dict]] = []
+    r.signal = lambda kind, payload, **kw: got.append((kind, payload))
+    return got
+
+
+async def test_a_run_that_finds_nothing_still_says_it_is_over(clock):
+    """5 Dec: the empty run posted its line and stopped. The mind never learnt
+    the run had ended, or that it had failed."""
+    r, post, _speak = make(clock, search=Empty(), shelf=FakeShelf())
+    got = _signals(r)
+    await r._job(dict(CONTRACT))
+    assert "nothing came back" in post.messages[0]["text"]
+    (kind, done), = got
+    assert kind == "task_completion" and done["kind"] == "research"
+    assert done["pages"] == 0 and done["error"] == "the search came back empty"
+    assert done["deliver"] == "chat" and not done.get("stopped")
+
+
+async def test_a_failed_search_and_a_run_nothing_opened_say_so_too(clock):
+    class Never(FakeFetcher):
+        async def fetch(self, url):
+            raise RuntimeError("nope")
+
+    r, _post, _speak = make(clock, search=Boom(), shelf=FakeShelf())
+    got = _signals(r)
+    await r._job(dict(CONTRACT))
+    # the provider's own words, not its class name (§7.7)
+    assert got[-1][1]["error"] == "the search failed: searx is down"
+
+    r, _post, _speak = make(clock, fetcher=Never(), shelf=FakeShelf())
+    got = _signals(r)
+    await r._job(dict(CONTRACT))
+    assert got[-1][1]["error"] == "none of the pages would open"
+    assert got[-1][1]["pages"] == 0
+
+
+async def test_a_stopped_run_says_it_was_stopped(clock):
+    r, _post, _speak = make(clock, shelf=StoreFake())
+    got = _signals(r)
+    r.start(dict(CONTRACT))
+    assert r.stop("r1")
+    await drain(r)
+    (_kind, done), = got
+    assert done["stopped"] is True and done["error"]
+
+
+async def test_a_goals_run_that_finds_nothing_wakes_its_goal(clock):
+    r, post, _speak = make(clock, search=Empty(), shelf=FakeShelf())
+    got = _signals(r)
+    await r._job({**CONTRACT, "_goal_id": "g-1", "_deliver": "vault"})
+    assert post.messages == [], "a vault run posts nothing"
+    assert got[-1][1]["goal_id"] == "g-1" and got[-1][1]["error"]
+
+
+# --- what the run says lands under her reply, never above it (§7.7) ---------------
+
+async def test_the_run_waits_for_the_turn_that_started_it(clock):
+    """5 Dec: the empty search answered in a second, and its line landed above
+    the reply that said "it's running now — five pages deep"."""
+    turn_over = asyncio.Event()
+    r, post, _speak = make(clock, search=Empty(), shelf=FakeShelf())
+    r.after_turn = turn_over.wait
+    r.start(dict(CONTRACT))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert post.messages == [], "her reply has not been posted yet"
+    turn_over.set()
+    await drain(r)
+    assert "nothing came back" in post.messages[0]["text"]
+
+
+async def test_a_run_with_pages_waits_too_and_a_vault_run_never_does(clock):
+    turn_over = asyncio.Event()
+    r, post, _speak = make(clock, shelf=FakeShelf())
+    r.after_turn = turn_over.wait
+    got = _signals(r)
+    r.start({**CONTRACT, "id": "v1", "_deliver": "vault", "_goal_id": "g-1"})
+    await drain(r)
+    assert got and got[-1][1]["pages"] == 2, "nothing of a vault run waits on a turn"
+    r.start(dict(CONTRACT))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert post.messages == []
+    turn_over.set()
+    await drain(r)
+    assert "read up on tea ceremony" in post.messages[0]["text"]
+
+
+# --- the review of 5 Dec's fixes: depth, stop, short topics, brackets, words -----
+
+THREE_NAMED = ("compare https://a.example/one, https://b.example/two and "
+               "https://c.example/three")
+
+
+async def test_named_pages_never_widen_the_depth_they_were_given(clock):
+    """depth=1 naming three pages read all three and reported pages=3, and
+    searched twice for results it had no room for. The named pages take the
+    first slots; the rest are said by address and not read."""
+    search, fetcher = Picky({"compare": ["https://d.example/x"]}), FakeFetcher()
+    r, post, _speak = make(clock, search=search, fetcher=fetcher, shelf=FakeShelf())
+    got = _signals(r)
+    await r._job({**CONTRACT, "topic": THREE_NAMED, "depth": 1})
+
+    assert fetcher.fetched == ["https://a.example/one"]
+    assert search.queries == [], "no slot left to search for"
+    said = post.messages[0]["text"]
+    assert "https://b.example/two" in said and "https://c.example/three" in said
+    assert "not read" in said
+    done = got[-1][1]
+    assert done["pages"] == 1
+    assert done["left_out"] == ["https://b.example/two", "https://c.example/three"]
+
+
+async def test_named_pages_that_fill_the_depth_are_not_searched_past(clock):
+    search, fetcher = Picky({"compare": ["https://d.example/x"]}), FakeFetcher()
+    r, post, _speak = make(clock, search=search, fetcher=fetcher, shelf=FakeShelf())
+    await r._job({**CONTRACT, "topic": "read a.example/one and b.example/two",
+                  "depth": 2})
+    assert search.queries == []
+    assert sorted(fetcher.fetched) == ["https://a.example/one", "https://b.example/two"]
+    assert "not read" not in post.messages[0]["text"]
+
+
+class Gate:
+    """A search that waits to be released, so a stop can land mid-search."""
+
+    def __init__(self):
+        self.queries: list[str] = []
+        self.asked = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def search(self, query, k):
+        self.queries.append(query)
+        self.asked.set()
+        await self.release.wait()
+        return []
+
+
+async def test_a_stop_during_the_first_search_ends_the_searching(clock):
+    """Stopped while its first search was pending: `stop()` said True, two
+    fallback searches still ran, and the record ended `done` with
+    `stopped=True` — and a completion without `stopped`, owed a telling."""
+    gate = Gate()
+    r, post, _speak = make(clock, search=gate, shelf=StoreFake())
+    got = _signals(r)
+    topic = "what's the current state of quantum error correction"
+    assert len(search_queries(topic)) >= 2, "a topic with fallbacks to skip"
+    r.start({**CONTRACT, "topic": topic})
+    await gate.asked.wait()
+    assert r.stop("r1") is True
+    gate.release.set()
+    await drain(r)
+
+    assert len(gate.queries) == 1, "no fallback after a stop"
+    (run,) = r.runs()
+    assert run["stage"] == "stopped"
+    done = got[-1][1]
+    assert done["stopped"] is True and done["pages"] == 0
+    from yurios.mind.acts import research_to_tell
+    assert not research_to_tell(done), "a stop is not something to report"
+    assert "stopped looking into" in post.messages[-1]["text"]
+
+
+async def test_a_stop_while_waiting_for_the_turn_outranks_the_empty_search(clock):
+    turn_over = asyncio.Event()
+    r, post, _speak = make(clock, search=Empty(), shelf=StoreFake())
+    got = _signals(r)
+    r.after_turn = turn_over.wait
+    r.start(dict(CONTRACT))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert r.stop("r1") is True               # the search is over, the turn is not
+    turn_over.set()
+    await drain(r)
+    (run,) = r.runs()
+    assert run["stage"] == "stopped"
+    assert got[-1][1]["stopped"] is True
+    assert all("nothing came back" not in m["text"] for m in post.messages)
+
+
+def test_a_short_topic_is_searched_even_when_every_word_is_a_stopword():
+    """`The Who` searched nothing, then told them the search came back empty."""
+    assert search_queries("The Who") == ["The Who"]
+    assert search_queries("who are The Who")[0] == "who are The Who"
+    # the filter is for the fallbacks: a link and only asking is still nothing
+    assert search_queries("read https://example.com/a.html for me.") == []
+
+
+async def test_a_run_on_the_who_searches_for_the_who(clock):
+    search = Picky({"The Who": ["https://thewho.example/"]})
+    fetcher = FakeFetcher()
+    r, post, _speak = make(clock, search=search, fetcher=fetcher, shelf=FakeShelf())
+    await r._job({**CONTRACT, "topic": "The Who"})
+    assert search.queries == ["The Who"]
+    assert fetcher.fetched == ["https://thewho.example/"]
+
+
+def test_an_address_keeps_its_own_brackets_and_drops_the_sentences():
+    wiki = "https://en.wikipedia.org/wiki/Python_(programming_language)"
+    assert named_pages(f"read {wiki} please") == [wiki]
+    assert search_queries(f"read {wiki} please") == []
+    # a bracket the address did not open belongs to the sentence
+    assert named_pages("see (https://example.com/a) for that") == [
+        "https://example.com/a"]
+    assert named_pages("en.wikipedia.org/wiki/Mercury_(planet).") == [
+        "https://en.wikipedia.org/wiki/Mercury_(planet)"]
+    assert named_pages("(it's at en.wikipedia.org/wiki/Mercury_(planet))") == [
+        "https://en.wikipedia.org/wiki/Mercury_(planet)"]
+    # the same span is fetched and taken out of the query — no half-address
+    queries = search_queries(f"Python history {wiki}")
+    assert queries and all("programming_language" not in q and "(" not in q
+                           for q in queries)
+
+
+async def test_a_bracketed_address_is_fetched_whole(clock):
+    wiki = "https://en.wikipedia.org/wiki/Python_(programming_language)"
+    search, fetcher = Picky(), FakeFetcher()
+    r, _post, _speak = make(clock, search=search, fetcher=fetcher, shelf=FakeShelf())
+    await r._job({**CONTRACT, "topic": f"read {wiki} please", "depth": 1})
+    assert fetcher.fetched == [wiki]
+    assert search.queries == []
+
+
+async def test_a_failed_search_says_what_the_provider_said(clock):
+    """A SearXNG refusal naming DuckDuckGo and its CAPTCHA reached the chat as
+    `RuntimeError`, and the completion carried only the class name."""
+    class Refused:
+        async def search(self, query, k):
+            raise RuntimeError("no results, and SearXNG says these engines did "
+                               "not answer: duckduckgo (CAPTCHA)")
+
+    r, post, _speak = make(clock, search=Refused(), shelf=FakeShelf())
+    got = _signals(r)
+    r.start(dict(CONTRACT))
+    await drain(r)
+    said = post.messages[0]["text"]
+    assert "duckduckgo (CAPTCHA)" in said and "RuntimeError" not in said
+    assert "duckduckgo (CAPTCHA)" in got[-1][1]["error"]
+    (run,) = r.runs()
+    assert "duckduckgo (CAPTCHA)" in run["error"]
+
+
+def test_a_diagnostic_is_bounded_and_never_blank():
+    from yurios.world.research import DIAGNOSTIC_CHARS, diagnostic
+    long = diagnostic(RuntimeError("x " * 1000))
+    assert len(long) <= DIAGNOSTIC_CHARS and long.endswith("…")
+    assert diagnostic(RuntimeError()) == "RuntimeError"
+    assert diagnostic(ValueError("line one\n  line two")) == "line one line two"
+
+
+async def test_held_pages_carry_their_count_and_reason_to_the_mind(clock):
+    """Every page held by the ceiling: the completion says why, so the telling
+    can say pages were found and held — not that nothing was found."""
+    r, post, _speak = make(clock, shelf=StoreFake())
+    r.max_calls = 0
+    got = _signals(r)
+    r.start(dict(CONTRACT))
+    await drain(r)
+    done = got[-1][1]
+    assert done["pages"] == 0 and done["held"] >= 1
+    assert "ceiling" in done["held_why"]
+    from yurios.mind.acts import research_tell_cue
+    cue = research_tell_cue(done, "Grant")
+    assert "held" in cue and "ceiling" in cue
+    assert "came back empty" not in cue and "didn't get to read anything" not in cue
+
+
+async def test_a_turn_that_starts_before_the_run_wakes_still_goes_first(clock):
+    """One turn ended and the next began before the waiting run resumed: it
+    posted with that turn in flight. `Runtime.wait_no_turn` checks again as
+    it returns."""
+    from types import SimpleNamespace
+
+    from yurios.world.main import Runtime
+    idle = asyncio.Event()                      # turn A is in flight
+    rt = SimpleNamespace(turns_idle=idle)
+    r, post, _speak = make(clock, search=Empty(), shelf=FakeShelf())
+    r.after_turn = lambda: Runtime.wait_no_turn(rt)  # type: ignore[arg-type]
+    r.start(dict(CONTRACT))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    idle.set()                                  # A ends…
+    idle.clear()                                # …and B starts before the run resumes
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert post.messages == [], "posted while turn B was in flight"
+    idle.set()
+    await drain(r)
+    assert "nothing came back" in post.messages[0]["text"]
+
+
+def test_named_pages_rejects_non_urls_and_degenerate_punctuation():
+    assert named_pages("Node.js/Express tutorial") == []
+    assert search_queries("Node.js/Express tutorial") == [
+        "Node.js/Express tutorial", "Node.js Express tutorial"]
+    assert named_pages("ASP.NET/Core migration") == []
+    assert named_pages("Dr.Smith/Jones paper") == []
+    assert named_pages("what is www.?") == []
+    assert search_queries("what is www.?") == ["what is www.?", "www"]
+    assert named_pages("try https://. here") == []
+    assert named_pages("see foo@example.com/bar") == []
+    assert named_pages("“https://example.com/a”—see") == ["https://example.com/a"]
+
+
+async def test_left_out_named_pages_are_reported_when_read_pages_fail_or_hold(clock):
+    class Never(FakeFetcher):
+        async def fetch(self, url):
+            raise RuntimeError("404")
+
+    r, post, _speak = make(clock, search=Empty(), fetcher=Never(), shelf=FakeShelf())
+    got = _signals(r)
+    await r._job({**CONTRACT, "topic": THREE_NAMED, "depth": 1})
+    assert "https://b.example/two" in post.messages[0]["text"]
+    assert got[-1][1]["left_out"] == ["https://b.example/two", "https://c.example/three"]
+
+    r, post, _speak = make(clock, search=Empty(), shelf=StoreFake())
+    r.max_calls = 0
+    got = _signals(r)
+    await r._job({**CONTRACT, "topic": THREE_NAMED, "depth": 1})
+    assert "https://b.example/two" in post.messages[0]["text"]
+    assert "reading it would exceed" in post.messages[0]["text"]
+    assert got[-1][1]["held"] == 1
+    assert "reading it would exceed" in got[-1][1]["held_why"]
+    assert got[-1][1]["left_out"] == ["https://b.example/two", "https://c.example/three"]
+
+
+async def test_stopping_before_fetch_on_named_topic_says_stopped_looking(clock):
+    r, post, _speak = make(clock, search=Empty(), shelf=StoreFake())
+    got = _signals(r)
+    r.start({**CONTRACT, "topic": THREE_NAMED, "depth": 2})
+    assert r.stop("r1") is True
+    await drain(r)
+    assert "stopped looking into" in post.messages[-1]["text"]
+    assert "already fetched" not in post.messages[-1]["text"]
+    assert got[-1][1]["stopped"] is True and got[-1][1]["pages"] == 0
+
+
+async def test_stopping_after_a_page_is_read_still_never_tells_back(clock):
+    from yurios.mind.acts import research_to_tell
+    turn_over = asyncio.Event()
+    r, post, _speak = make(clock, shelf=StoreFake())
+    got = _signals(r)
+    r.after_turn = turn_over.wait
+    r.start(dict(CONTRACT))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert r.stop("r1") is True
+    turn_over.set()
+    await drain(r)
+    done = got[-1][1]
+    assert done["stopped"] is True and done["pages"] >= 1
+    assert not research_to_tell(done)
+
+
+async def test_failed_search_is_surfaced_when_named_page_also_fails_to_open(clock):
+    class Never(FakeFetcher):
+        async def fetch(self, url):
+            raise RuntimeError("404")
+
+    r, post, _speak = make(clock, search=Boom(), fetcher=Never(), shelf=FakeShelf())
+    got = _signals(r)
+    r.start({**CONTRACT, "topic": "check https://dead.example/404 about quantum",
+             "depth": 3})
+    await drain(r)
+    assert "searx is down" in post.messages[0]["text"]
+    assert "searx is down" in got[-1][1]["error"]
+    (run,) = r.runs()
+    assert run["stage"] == "error" and "searx is down" in run["error"]

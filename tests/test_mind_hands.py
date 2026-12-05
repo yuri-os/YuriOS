@@ -490,6 +490,32 @@ async def test_a_dispatched_run_parks_the_goal_and_task_completion_wakes_it(
     assert any("not in the chat" in p.read_text() for p in day_files)
 
 
+async def test_a_goals_run_that_came_back_empty_wakes_it_as_a_failure(
+        cfg, seeded_vault):
+    """The empty run now posts its completion (§7.7): the goal is back to
+    `active` at once, and her journal does not call it found."""
+    rig = rig_with_hands(cfg, seeded_vault,
+                         'use research {"topic": "tide tables", "depth": 2}',
+                         "think nothing came back; I'll ask it differently.",
+                         allow="research", search_backend="fake",
+                         mind_dispatch_timeout_s=6 * 3600.0)
+    goal = rig.mind.goals.add("find out about the tides", kind="task",
+                              priority=0.95)
+    await work(rig)
+    assert rig.mind.goals.get(goal.id).state == "waiting"
+    rig.mind.bus.post("task_completion",
+                      {"task": "reading up on tide tables", "kind": "research",
+                       "goal_id": goal.id, "deliver": "vault", "pages": 0,
+                       "error": "the search came back empty"},
+                      source="research")
+    await rig.mind.tick()
+    assert rig.mind.goals.get(goal.id).state == "active"
+    day = "\n".join(p.read_text() for p in
+                    (seeded_vault / "memory" / "episodic").glob("*.md"))
+    assert "failed (the search came back empty) — nothing landed" in day
+    assert rig.post.proactive() == []
+
+
 async def test_a_stranded_goal_is_woken_rather_than_lost(cfg, seeded_vault):
     """`task_completion` is the ordinary way back. This is the safety net for
     the run that died without posting one."""
@@ -855,6 +881,199 @@ async def test_a_finish_beside_a_call_that_never_ran_leaves_the_goal_open(
     assert rig.mind.goals.get(goal.id).state == "active"
     desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
     assert "web_search I wrote out never ran" in desk
+    # …said once, and without the call itself, which read as a search made
+    assert 'use web_search' not in desk
+    assert "didn't run" not in desk
+
+
+DEC5_STEP = ("think The goal file doesn't exist yet — I'll create it after "
+             "gathering findings. Starting with a web search on YuriOS / "
+             "YuriCore-9B.\n\n"
+             'use web_search {"query": "YuriOS YuriCore-9B research"}')
+
+
+async def test_a_search_held_for_the_room_is_not_recorded_as_one_she_made(
+        cfg, seeded_vault):
+    """5 Dec, replayed: Grant in the room, so the web hands waited; she listed
+    her goals, then wrote out a `web_search` that could not run — and the goal
+    file and the journal kept it as written, the only trace of a research goal
+    that had searched nothing."""
+    rig = rig_with_hands(cfg, seeded_vault, 'use list_notes {"folder": "goals"}',
+                         DEC5_STEP, allow="list_notes,web_search",
+                         search_backend="fake")
+    rig.mind.bus.post("user_present", {}, source="frontend")
+    goal = rig.mind.goals.add(
+        "Complete the research on YuriOS / YuriCore-9B and report the findings "
+        "to the user", kind="task", priority=0.95)
+    await work(rig)
+
+    assert [c[0] for c in rig.runner.calls] == ["list_notes"]
+    desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+    assert 'use web_search' not in desk
+    assert "Starting with a web search on YuriOS" in desk, "her reasoning stays"
+    assert ("(web_search didn't run — they wait until the room is empty; "
+            "nothing it would have done is done)") in desk
+    day = "\n".join(p.read_text() for p in
+                    (seeded_vault / "memory" / "episodic").glob("*.md"))
+    worked = [line for line in day.splitlines() if "worked on:" in line]
+    assert worked and "use web_search" not in worked[-1]
+    assert "web_search didn't run" in worked[-1]
+    assert rig.mind.goals.get(goal.id).state == "active", "still to do"
+
+
+async def test_a_held_search_above_a_note_that_ran_does_not_close_the_goal(
+        cfg, seeded_vault):
+    """A step wrote "goal complete", then a `web_search` held for the room,
+    then a `write_note` that was offered. Only the note ran — and the parser,
+    returning it, forgot the search: the goal went to `done`, its desk keeping
+    the literal search under "done in this step"."""
+    rig = rig_with_hands(
+        cfg, seeded_vault,
+        'think goal complete — the keepers are written up\n'
+        'use web_search {"query": "lighthouse keepers Hokkaido"}\n'
+        'use write_note {"path": "notes/keepers.md", "text": "the keepers"}',
+        "think that's the note written",
+        allow="write_note,web_search", search_backend="fake")
+    rig.mind.bus.post("user_present", {}, source="frontend")
+    goal = rig.mind.goals.add("write up the Hokkaido lighthouse keepers",
+                              kind="task", priority=0.95)
+    await work(rig)
+
+    assert [c[0] for c in rig.runner.calls] == ["write_note"]
+    assert rig.mind.goals.get(goal.id).state != "done", \
+        "a finish beside a search that never ran is not a finish"
+    desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+    assert "use web_search" not in desk
+    assert "web_search I wrote out never ran" in desk
+
+
+async def test_a_held_call_in_an_earlier_round_still_counts_at_the_finish(
+        cfg, seeded_vault):
+    """The held call and the done-mark in different rounds of one step."""
+    rig = rig_with_hands(
+        cfg, seeded_vault,
+        'think look it up, then list the folder\n'
+        'use web_search {"query": "keepers"}\n'
+        'use list_notes {"folder": "notes"}',
+        "think goal complete",
+        allow="list_notes,web_search", search_backend="fake")
+    rig.mind.bus.post("user_present", {}, source="frontend")
+    goal = rig.mind.goals.add("find out about the keepers", kind="task",
+                              priority=0.95)
+    await work(rig)
+    assert [c[0] for c in rig.runner.calls] == ["list_notes"]
+    assert rig.mind.goals.get(goal.id).state != "done"
+    desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+    assert "use web_search" not in desk
+
+
+def test_a_use_answer_names_the_held_calls_above_it():
+    from yurios.mind.hands import parse_intent
+    intent = parse_intent(
+        'goal complete\nuse web_search {"query": "keepers"}\n'
+        'use write_note {"path": "notes/x.md", "text": "done"}',
+        allowed=("write_note",))
+    assert intent.kind == "use" and intent.tool == "write_note"
+    assert intent.unrun == ("web_search",)
+    assert "web_search" not in intent.text and "goal complete" in intent.text
+    assert "web_search" not in intent.said and "write_note" in intent.said
+
+
+async def test_a_call_past_the_cap_says_the_hands_were_spent(cfg, seeded_vault):
+    rig = rig_with_hands(
+        cfg, seeded_vault,
+        'use write_note {"path": "notes/a.md", "text": "one"}',
+        'think and the second one\nuse write_note {"path": "notes/b.md", "text": "two"}',
+        tool_max_calls_per_turn=1)
+    goal = rig.mind.goals.add("write both notes", kind="task", priority=0.95)
+    await work(rig)
+    desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+    assert [c[1]["path"] for c in rig.runner.calls] == ["notes/a.md"]
+    assert "write_note didn't run — this step's hands were spent" in desk
+    assert "notes/b.md" not in desk.split("done in this step")[0]
+
+
+async def test_a_reach_out_says_its_camera_waited_rather_than_shooting(
+        cfg, seeded_vault):
+    rig = reach_rig(cfg, seeded_vault,
+                    'think a picture first\nuse take_selfie {"look": "by the window"}')
+    rig.mind.bus.post("user_present", {}, source="frontend")
+    goal = rig.mind.goals.add("send him a new selfie", kind="reach_out",
+                              priority=0.9, provenance="user:chat")
+    await work(rig)
+    assert rig.runner.calls == []
+    desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+    assert "use take_selfie" not in desk
+    assert "take_selfie didn't run — they wait until the room is empty" in desk
+
+
+def test_a_call_comes_out_of_a_note_whatever_shape_it_was_written_in():
+    from yurios.mind.hands import without_calls
+    tools = ("web_search", "write_note")
+    assert without_calls(DEC5_STEP, tools).endswith("on YuriOS / YuriCore-9B.")
+    # mid-line: the words before it stay
+    assert without_calls('Starting now: use web_search {"query": "x"}', tools) \
+        == "Starting now:"
+    # an object that runs onto the lines below goes with it
+    assert without_calls('use write_note {"path": "a.md",\n "text": "one\ntwo"}\n'
+                         "after", tools) == "after"
+    # …and one that starts on the line below (even after a blank line)
+    assert without_calls('use web_search\n{"query": "q"}\nkept', tools) == "kept"
+    assert without_calls('use web_search\n\n{"query": "q"}\nkept', tools) == "kept"
+    # same line: an allowed call or prose after the removed JSON stays intact
+    assert without_calls(
+        'use web_search {"q": "x"} use read_note {"path": "a.md"}',
+        ("web_search",)) == 'use read_note {"path": "a.md"}'
+    assert without_calls(
+        'use web_search {"q": "1"} and use web_search {"q": "2"} done',
+        ("web_search",)) == "and done"
+    # a call that did run is not touched, nor is prose
+    assert without_calls('use read_note {"path": "a.md"}\nuse web_search {"query": "q"}',
+                         tools) == 'use read_note {"path": "a.md"}'
+    assert without_calls("no calls here", tools) == "no calls here"
+    # fumbled JSON: the line goes, the next one stays
+    assert without_calls('use web_search {"query": broken\nnext', tools) == "next"
+    assert without_calls(DEC5_STEP, ()) == DEC5_STEP
+
+
+def test_same_line_unrun_call_keeps_the_allowed_call_in_said():
+    """An unrun call ahead of an allowed call on the same line must not strip
+    the allowed call from `intent.said` (which would leave `said` empty and
+    make `handwork.work` fall back to the raw reply, hallucinated tail and all)."""
+    from yurios.mind.hands import parse_intent
+    reply = ('use web_search {"q": "x"} '
+             'use write_note {"path": "a.md", "text": "hi"}\nResult: fake')
+    intent = parse_intent(reply, allowed=("write_note",))
+    assert intent.kind == "use" and intent.tool == "write_note"
+    assert intent.unrun == ("web_search",)
+    assert intent.said == 'use write_note {"path": "a.md", "text": "hi"}'
+    assert "web_search" not in intent.said and "Result: fake" not in intent.said
+
+
+async def test_tell_them_past_cap_says_hands_were_spent(cfg, seeded_vault):
+    """`tell_them` is added by `step_offer`; dropped past the step cap it must
+    report spent hands rather than claiming it was not offered."""
+    rig = rig_with_hands(
+        cfg, seeded_vault,
+        'use write_note {"path": "notes/a.md", "text": "one"}',
+        'think telling him now\nuse tell_them {"text": "all done"}',
+        tool_max_calls_per_turn=1)
+    goal = rig.mind.goals.add("write a note and tell him", kind="task", priority=0.95)
+    await work(rig)
+    desk = rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+    assert "tell_them didn't run — this step's hands were spent" in desk
+    assert "isn't one of this step's hands" not in desk
+
+
+def test_prepare_and_step_offer_preserve_block_reason_for_unrun_said():
+    from yurios.mind.goalwork import step_offer, unrun_said
+    from yurios.mind.hands import Offer
+    blocked = Offer(tools=(), reason="daily budget pressure is past the line")
+    step = step_offer(blocked)
+    assert "tell_them" in step.tools and step.reason == blocked.reason
+    assert "this step's hands were spent" in unrun_said("done", ("tell_them",), step)
+    assert "daily budget pressure is past the line" in unrun_said(
+        "done", ("web_search",), step)
 
 
 async def test_a_finish_above_a_call_past_the_cap_leaves_the_goal_open(

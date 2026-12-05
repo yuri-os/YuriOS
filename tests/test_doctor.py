@@ -425,6 +425,20 @@ def test_web_search_names_the_json_trap_rather_than_just_failing(cfg, monkeypatc
     assert "NOT WORKING" in text and "search.formats" in text
 
 
+def test_web_search_names_a_language_code_left_from_the_old_template(cfg, monkeypatch):
+    """Installs before 2026-12-05 copied SEARCH_LANGUAGE=en and keep it — the
+    new default reaches nobody whose .env already says something."""
+    from yurios import searxng
+    from yurios.doctor import search_lines
+    monkeypatch.setattr(searxng, "probe", lambda url, **kw: (True, "answering JSON"))
+    monkeypatch.setattr(searxng, "state", lambda cmd=None: "running")
+    on = {"search_backend": "searxng", "searxng_url": "http://localhost:8080"}
+    old = "\n".join(search_lines(cfg.model_copy(update={**on, "search_language": "en"})))
+    assert "language          en —" in old and "SEARCH_LANGUAGE=auto" in old
+    new = "\n".join(search_lines(cfg.model_copy(update={**on, "search_language": "auto"})))
+    assert "language          auto" in new and "SEARCH_LANGUAGE=auto" not in new
+
+
 def test_install_sh_offers_a_web_search_flag_pair():
     """The installer must be able to answer the question without a terminal."""
     script = (Path(__file__).resolve().parent.parent / "install.sh").read_text()

@@ -1525,6 +1525,26 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   in stock SearXNG, and the resulting 403 **MUST** be reported as that rather than as an HTTP error,
   because a bare 403 sends the reader to authentication.
 
+  The search **MUST** send `SEARCH_LANGUAGE=auto` unless the user set a language: SearXNG then
+  resolves it from the request's locale and falls back to all regions. A language code has its
+  engines search one region. Observed on one instance, 5 Dec — not a rule about SearXNG or about
+  DuckDuckGo: the same query got DuckDuckGo's CAPTCHA every time with `en` and ten results every
+  time with `auto` or `all`, alternated seconds apart, and `en` had been the shipped default. A
+  browser's own request can resolve `auto` differently, so the instance answering a browser is not
+  proof that it answers her. The new default reaches no install whose `.env` already names a
+  language — installs before then copied `en` from the template — so `yurios doctor` **MUST** show
+  the language her searches send and say so when it is a code.
+
+  SearXNG lists the engines that did not answer in `unresponsive_engines` — blocked, suspended, or
+  one that simply timed out — and still answers 200. A response with **no results and engines
+  listed there** **MUST** be raised as a failure naming exactly the engines listed, each with its
+  own reason, never returned as an empty search: "nothing found" and "nobody would look" are
+  different sentences for her to say. It **MUST NOT** say every engine refused (an engine that
+  answered with nothing is not listed), and it names the language only beside a CAPTCHA. The
+  failure's own words, bounded (`DIAGNOSTIC_CHARS`), **MUST** reach the chat line, the run's record
+  and the completion's `error` — not the exception's class name, which is all "RuntimeError" ever
+  told anyone.
+
   Fetching **MUST** sit behind a `PageFetcher` seam (`yurios/world/tools/fetch.py`) with an offline
   fake, extract text with no new dependency, and — the load-bearing rule — **validate the URL
   before every request and again on every redirect hop**: http(s) only, and only an address that
@@ -1535,8 +1555,11 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   argument authored by a language model rather than by a person, and the local network it would
   otherwise reach includes her own control surface (§11.4). Redirects **MUST** therefore be followed
   by hand. Non-text responses and bodies past `FETCH_MAX_BYTES` **MUST** be refused. A fetch
-  **MUST NOT** name the app to the site it reads: no YuriOS `User-Agent` and no referer, only the
-  HTTP client's default, as for model requests (§3.1).
+  **MUST NOT** name the app to the site it reads: no YuriOS `User-Agent` and no referer. Its
+  `User-Agent` **MUST** be the bare generic token `Mozilla/5.0`, naming no app, HTTP library, OS
+  or version, on every request including each redirect hop. The client's default is not neutral
+  here: it names the library, and sites such as Wikipedia answer a library's `User-Agent` with
+  403, so she could find a page and never read it. Model requests keep the client default (§3.1).
   Extraction **MUST** remove navigation, related-content, sharing and comment widgets identified
   by their tags, roles, or CSS identifiers, even when a site renders them as ordinary containers,
   while retaining the article body. A large HTML shell with too little readable body after
@@ -1569,6 +1592,59 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   to the originating channel and offering one spoken line through the ambient seam (§9). A page that
   won't open **MUST** be skipped rather than failing the run, and a run where nothing opens **MUST**
   still end in words.
+
+  **The topic is her question, not a search query.** It is one line in her own words, and on 5 Dec
+  that line — a subject, a question, two addresses — went to SearXNG as written and nothing came
+  back. A run **MUST** read the pages its topic names outright (an address with a scheme, starting
+  `www.`, or a host with a path; a bare host is a word) without searching for them, and **MUST
+  NOT** put those addresses in a query. An address keeps a bracket pair it opened
+  (`wiki/Python_(programming_language)`); punctuation and a closing bracket it did not open belong
+  to the sentence, and the one span found is both what is fetched and what is taken out of the
+  queries. It **MUST** then search with the topic as written only while that is short enough to be
+  a query (`MAX_QUERY_WORDS`), and otherwise — or when that came back empty — with its subject
+  words (the asking taken out), then with the subject of its first clause: at most `MAX_QUERIES`
+  searches, each tried only while nothing has come back, so a topic that searches well costs the
+  one search it always did. The stopword filter is for those fallbacks only: a short topic that
+  names no address is searched as written even when every word is a stopword — `The Who` searched
+  nothing and reported an empty search. A topic that is only an address and the asking is not
+  searched at all. A search that raises **MUST** end the searching. The queries a run tried **MUST**
+  be on its record for the panel.
+
+  **Named pages take the first slots, and `depth` is the limit.** The tool server validates `depth`
+  (≤ `RESEARCH_MAX_PAGES`) and the host **MUST NOT** widen it: a `depth=1` run naming three pages
+  read all three and reported `pages: 3`. Named pages fill the slots first, in the order named;
+  those past `depth` are not read, and the run **MUST** say which by address (and carry them as
+  `left_out`). Once the named pages fill every slot the run **MUST NOT** search — on that run two
+  searches came back with results there was no room for.
+
+  **A stop outranks how the search went.** `stop()` returning `True` is a promise: the run **MUST**
+  check the flag before every search and again after waiting for the turn, and a stop accepted at
+  any point before its ending **MUST** end it `stopped` — the record's stage `stopped`, the
+  completion carrying `stopped: true` — never `done` or `error`. A run stopped while its first
+  search was pending ran two fallback searches, ended `done` with `stopped: true`, and posted a
+  completion without `stopped` that the mind then owed a telling.
+
+  **Every ending is a completion.** A run **MUST** post `task_completion` however it ends — empty
+  search, failed search, nothing opened, stopped — with `pages: 0` and an `error` saying which
+  (§16.3), and a stopped run marks itself `stopped`. Only a run that read something used to,
+  so an empty one left the mind believing it was still under way and a goal waiting on it waited
+  for the safety net. A conversational run that read nothing is owed a telling too, as below, but
+  of the failure: a short line in her own words saying what stopped it, composed from a cue that
+  forbids guessing at a finding. "Came back empty" is for a search that returned nothing and for
+  nothing else. A run that found pages and held every one unread (the call ceiling, a cost it could
+  not estimate) **MUST** be told as that — how many it found, why they are held, that they are on
+  her shelf — from its own cue: it carries `held` and `held_why`, and the cue that told it "found
+  nothing to read" contradicted the line above it saying the pages were on the shelf. A stopped run
+  is not told back — stopping it was theirs.
+
+  **What a run says lands under the reply that started it.** A conversational run **MUST** wait
+  until no turn is in flight before posting to the chat (`Runtime.wait_no_turn`: turns only, not
+  the mind's utility calls), and that **MUST** be true at the moment it posts — checked as the
+  wait returns, with nothing awaited between it and the post. An event that was set is not one
+  that still is: one turn ended, the next began before the waiting run resumed, and the run posted
+  inside the second. Her reply is posted before its turn ends, so the run's line comes after it. On 5 Dec an empty search answered in a second, and "(nothing came back …)" landed above the
+  reply that said "it's running now — five pages deep". A Vault-bound run posts nothing and waits
+  for nothing.
 
   A conversational run (no `goal_id`, not Vault-bound) is a promise to say what came of it, and the
   posted link list is not that telling. Its `task_completion` **MUST** carry `announced` (whether a
@@ -3310,7 +3386,18 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   writes out a call which did not run — a hand she was not offered, or one dropped past the step's
   cap — **MUST NOT** finish the goal: that is a finish she narrated, not one she did, and the desk
   **MUST** say which hand never ran. Live, a whole chain glued into one paragraph ran nothing and
-  closed its goal on "skill written, verified" about a skill that did not exist. The step's journal line **MUST**
+  closed its goal on "skill written, verified" about a skill that did not exist. With or without a
+  done-mark, a call that did not run **MUST NOT** be kept in the step's note as she wrote it — on the
+  desk file or in the journal line — and the note **MUST** say instead which hand did not run and
+  why: held back (the offer's own reason — the room is not empty, the budget is past its line),
+  past the step's cap, or not offered at all. Live, 5 Dec: a research goal's only "worked on:" line
+  was a `use web_search {…}` held for an occupied room, which read as a search she had made. The
+  words she wrote before the call stay; the call and its arguments go. A call that did not run
+  **MUST** be carried through the whole step, whichever round wrote it — including one written above
+  a call that did run in the same answer — and a done-mark anywhere in that step is then a finish
+  she narrated. Live review, 5 Dec: "goal complete", a `web_search` held for the room, then an
+  offered `write_note`; only the note ran, the parser returning it forgot the search, and the goal
+  closed with the literal search kept under "done in this step". The step's journal line **MUST**
   carry where the step ended (her last `think` line, else the note's closing sentences), not how it
   began: the journal is what recall and the night read, and the first 160 characters of a step
   that opened in scene were the one part that said nothing. Each step's product **MUST** be written to `workspace/goals/<id>.md` as well as journalled,
@@ -3355,7 +3442,7 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   writes entries for finished days: the current date does not imply a diary for that date exists.
   This is a path and lifecycle hint, not an extra copy of the diary's contents.
   **A chained step sends that context once.** `MIND_COMPACT_FOLLOWUPS` (**true**) keeps the
-  preamble and the bulk of the step — desk, skills, situation, facts, recall — on the first model
+  preamble and the bulk of the step — skills, situation, facts, recall — on the first model
   call of a chain only. Each later round in that same chain **MUST** still carry the step's own
   instructions in full, because they are what her answer is read against (a goal's finished mark,
   a night job's output format): a round without them is a round that cannot finish. In front of
@@ -3371,7 +3458,14 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   then 205–213, then both again — each read pushing the one before it into the cut — and spent all
   four hands that way. A goal step's anchor **MUST** carry whether its desk file exists yet, as
   the opening does (§22.3): named bare, a first step's later rounds read the file the opening had
-  told her was not there. `false` resends the whole step and
+  told her was not there. When the opening listed her desk, every later round **MUST** carry
+  that listing whole, once — paths only, a few lines: on 5 Dec a goal step shown
+  `blocks/slow-burn/notes.md` read another note first, and its next round, with the listing gone
+  and `free-time/2026-12-05.md` the one path in view, asked for `slow-burn/2026-12-05.md`. The
+  listing carried is the one the caller built and **MUST** be handed over as such
+  (`work(desk=…)`), not found again by its heading: a goal note that quoted an older listing sat
+  above the real one in the opening message, and the first heading found was the quoted one.
+  `false` resends the whole step and
   fuses the preamble again on every round. **Including what the goal was about**: a promise is scanned as the predicate
   after "I'll", so the subject stays behind in their sentence, and a step handed "find out which one
   is faster" alone invents a subject for it with total confidence. A goal filed from an exchange

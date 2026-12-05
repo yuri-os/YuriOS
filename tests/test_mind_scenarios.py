@@ -367,6 +367,97 @@ async def test_finished_research_is_spoken_when_a_voice_is_free(cfg, seeded_vaul
     assert not rig.post.proactive(), "spoken, so not posted a second time"
 
 
+async def test_research_that_came_back_empty_is_told_plainly(cfg, seeded_vault):
+    """5 Dec: she said "it's running now — five pages deep", the run found
+    nothing a second later, and only a bracketed line in the chat ever said so.
+    An empty run she was asked for is owed a line in her own words that it
+    came back empty — and the compose is told not to make up a finding."""
+    rig = make_mind(cfg, seeded_vault)
+    rig.speak.connected = False
+    _research_done(rig, pages=0, shelved=0, docs=[], found=[],
+                   error="the search came back empty")
+    await rig.mind.tick()
+    rig.clock.advance(max(rig.mind.cadence(), 1.0))
+    await rig.mind.tick()
+    assert not rig.mind._pending_announce
+    assert rig.post.proactive(), "told, not left to the bracketed line"
+    cue = rig.chat.calls[-1][-1]["content"]
+    assert "didn't get to read anything" in cue
+    assert "the search came back empty" in cue
+    assert "Don't guess" in cue and "silksong dlc" in cue
+    day = "\n".join(p.read_text() for p in
+                    (seeded_vault / "memory" / "episodic").glob("*.md"))
+    assert "it didn't come out: reading up on silksong dlc" in day
+    assert "came back empty" in day
+    assert "finished something I'd started" not in day
+
+
+async def test_a_reading_that_held_every_page_says_it_found_them(cfg, seeded_vault):
+    """Every page held by the model-call ceiling: the first line said rightly
+    that the pages were on the shelf, then the telling was cued to say it
+    "found nothing to read". The search worked; the pages are held."""
+    rig = make_mind(cfg, seeded_vault)
+    rig.speak.connected = False
+    why = "reading them would exceed this run's model-call ceiling"
+    _research_done(rig, pages=0, shelved=0, held=2, docs=[], found=[],
+                   held_why=why, error="research held every page unread")
+    await rig.mind.tick()
+    rig.clock.advance(max(rig.mind.cadence(), 1.0))
+    await rig.mind.tick()
+    assert not rig.mind._pending_announce
+    cue = rig.chat.calls[-1][-1]["content"]
+    assert "found 2 pages" in cue and why in cue and "held" in cue
+    assert "came back empty" not in cue
+    assert "didn't get to read anything" not in cue
+    day = "\n".join(p.read_text() for p in
+                    (seeded_vault / "memory" / "episodic").glob("*.md"))
+    assert "found pages and held them unread" in day
+    assert "came back empty" not in day
+
+
+def test_came_back_empty_is_kept_for_a_search_that_returned_nothing():
+    from yurios.mind.acts import (SEARCH_EMPTY, announce_why,
+                                  research_tell_cue, unread)
+    from yurios.world import research
+    # the host and the mind name the empty search in the same words
+    assert research.Researcher._nothing(SEARCH_EMPTY)["error"] == SEARCH_EMPTY
+    base = {"kind": "research", "task": "reading up on x", "pages": 0}
+    empty = {**base, "error": SEARCH_EMPTY}
+    failed = {**base, "error": "the search failed: duckduckgo (CAPTCHA)"}
+    closed = {**base, "error": "none of the pages would open"}
+    assert [unread(i) for i in (empty, failed, closed)] == ["empty", "failed", "failed"]
+    assert "came back empty" in research_tell_cue(empty, "G")
+    for item in (failed, closed):
+        assert "came back empty" not in research_tell_cue(item, "G")
+        assert "came back empty" not in announce_why(item)
+        assert item["error"] in research_tell_cue(item, "G")
+
+
+async def test_a_reading_they_stopped_is_not_reported_back_to_them(cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault)
+    rig.speak.connected = False
+    _research_done(rig, pages=0, found=[], error="stopped before it finished",
+                   stopped=True)
+    for _ in range(2):
+        await rig.mind.tick()
+        rig.clock.advance(max(rig.mind.cadence(), 1.0))
+    assert not rig.mind._pending_announce
+    assert not rig.post.proactive()
+
+
+def test_what_is_owed_for_a_reading_is_what_appraise_says():
+    from yurios.mind.acts import announce_why, research_to_tell
+    empty = {"kind": "research", "deliver": "chat", "pages": 0,
+             "error": "the search came back empty"}
+    assert research_to_tell(empty)
+    assert not research_to_tell({**empty, "error": ""}), "no pages, no failure: nothing"
+    assert not research_to_tell({**empty, "goal_id": "g-1"})
+    assert not research_to_tell({**empty, "deliver": "vault"})
+    assert "came back empty" in announce_why(empty)
+    assert "what it found" in announce_why({**empty, "pages": 2})
+    assert "timer" in announce_why({"kind": "timer"})
+
+
 async def test_research_already_told_or_owned_by_a_goal_is_not_told_again(
         cfg, seeded_vault):
     rig = make_mind(cfg, seeded_vault)

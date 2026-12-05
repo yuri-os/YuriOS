@@ -2,10 +2,10 @@
 
 The first call of a chain carries the card and the whole step. Every call after
 it keeps the step's instructions — what her answer is read against — and drops
-only the card and the bulk of the opening message: the situation, the desk, the
-facts. It keeps what the step is about, every earlier hand cut short (except
-what she read, which goes back whole), her previous answer and the newest
-result. `MIND_COMPACT_FOLLOWUPS=false` resends the transcript, card included.
+only the card and the bulk of the opening message: the situation, the facts, the
+recall. It keeps what the step is about, the desk listing (paths only), every
+earlier hand cut short (except what she read, which goes back whole), her
+previous answer and the newest result. `MIND_COMPACT_FOLLOWUPS=false` resends the transcript, card included.
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from yurios.mind.dreamjobs.builtins import STRATEGY_OUTPUT, StrategyJob
 from yurios.mind import handwork
 from yurios.mind.handed import document
 from yurios.mind.hands import Offer
-from yurios.mind.handwork import (EARLIER_CHARS, KEPT_WHOLE, LoopHands,
-                                  compact_followup)
+from yurios.mind.handwork import (ANCHOR_CHARS, DESK_HEADING, EARLIER_CHARS,
+                                  KEPT_WHOLE, LoopHands, compact_followup)
 from yurios.mind.loop import MindLoop
 
 from .conftest import ScriptedUtility
@@ -135,6 +135,59 @@ def test_without_an_anchor_a_followup_keeps_the_head_not_a_heading():
         {"role": "user", "content": "((list_notes returned: a.md))"},
     ])
     assert "raining, Tuesday evening" in out[1]["content"]
+
+
+def _desk(*paths: str) -> str:
+    return DESK_HEADING + "\n\n" + "\n".join(f"- {p} (10b)" for p in paths)
+
+
+def _read_then_ask(opening: str) -> list[dict]:
+    return [
+        {"role": "system", "content": "Write FINISHED-MARK when done."},
+        {"role": "user", "content": opening},
+        {"role": "assistant", "content": 'use read_note {"path": "free-time/2026-12-05.md"}'},
+        {"role": "user", "content": "((read_note returned: the goal is on my list))"},
+    ]
+
+
+def test_a_followup_keeps_the_desk_listing():
+    """5 Dec: shown `blocks/slow-burn/notes.md` on the first call, a goal step
+    read another note, and the next round — no listing in it, her plan naming
+    only "the slow-burn note" — asked for `slow-burn/2026-12-05.md`."""
+    desk = _desk("free-time/2026-12-05.md", "blocks/slow-burn/notes.md")
+    out = compact_followup(_Loop(), _read_then_ask(
+        "THE GOAL\n\nwrite him a real note\n\nTHE SITUATION RIGHT NOW\n\n"
+        "SENTINEL-SITUATION\n\n" + desk + "\n\nSKILLS YOU HAVE WRITTEN DOWN\n\n"
+        "SENTINEL-SKILLS"), anchor="THE GOAL\n\nwrite him a real note")
+    body = out[1]["content"]
+    assert body.startswith("THE GOAL\n\nwrite him a real note\n\n" + desk + "\n\n")
+    # the listing, and only the listing: the rest of the opening stays behind
+    assert "SENTINEL-SITUATION" not in body and "SENTINEL-SKILLS" not in body
+
+
+def test_a_followup_with_no_desk_adds_no_heading():
+    out = compact_followup(_Loop(), _read_then_ask("THE GOAL\n\nboil it"),
+                           anchor="THE GOAL\n\nboil it")
+    assert DESK_HEADING not in out[1]["content"]
+
+
+def test_a_head_cut_inside_the_listing_carries_it_whole_and_once():
+    """No anchor of its own: the head of the opening is kept, and when that
+    cut lands inside the listing the listing still goes back whole."""
+    paths = [f"notes/n{i:02}.md" for i in range(12)]
+    opening = "THE SITUATION RIGHT NOW\n\n" + "r" * (ANCHOR_CHARS - 120) \
+              + "\n\n" + _desk(*paths)
+    body = compact_followup(_Loop(), _read_then_ask(opening))[1]["content"]
+    assert body.count(DESK_HEADING) == 1
+    assert all(p in body for p in paths)
+    assert "r" * 100 in body
+
+
+def test_an_anchor_that_already_holds_the_listing_is_not_given_it_twice():
+    """A night job's anchor is its whole input, listing included."""
+    opening = "THE NIGHT\n\nsort the week\n\n" + _desk("diary/2026-12-04.md")
+    body = compact_followup(_Loop(), _read_then_ask(opening), anchor=opening)[1]["content"]
+    assert body.count(DESK_HEADING) == 1
 
 
 def test_a_followup_with_the_card_off_does_not_invent_a_name():
@@ -262,6 +315,22 @@ async def test_a_first_steps_later_rounds_are_told_its_desk_file_is_not_there(tm
         rig.mind, rig.mind.goals.get(goal.id))
 
 
+async def test_a_goal_steps_later_rounds_still_see_her_desk(tmp_path, cfg):
+    vault = _write_card(tmp_path / "yuri", "yuri")
+    rig = rig_with_hands(
+        cfg, vault, 'think the free-time note first\nuse read_note {"path": "free-time/today.md"}',
+        "think enough", allow="read_note", companion_name="Yuri")
+    rig.mind.workspace.write("free-time/today.md", "the goal is on my list")
+    rig.mind.workspace.write("blocks/slow-burn/notes.md", "## today\n\nhe walked off")
+    rig.mind.goals.add("write him a real note", kind="task", priority=0.95)
+    await work(rig)
+    first, second = rig.mind.brain.state.utility.calls[-2:]
+    assert "blocks/slow-burn/notes.md" in first[1]["content"]
+    assert DESK_HEADING in second[1]["content"]
+    assert "blocks/slow-burn/notes.md" in second[1]["content"]
+    assert "THE SITUATION RIGHT NOW" not in second[1]["content"]
+
+
 async def test_a_night_job_keeps_its_output_format_and_its_input(tmp_path, cfg):
     """Live shape of the stock-take: four hands, and an answer read as JSON. A
     follow-up that dropped the job's prompt got prose back, and the night filed
@@ -335,3 +404,41 @@ async def test_another_call_made_during_a_followup_keeps_its_card(tmp_path, cfg)
     await LoopHands(rig.mind).run(_step(), ask, cap=2)
     await task
     assert "VOICE LAW" in elsewhere[0][0]["content"]
+
+
+async def test_a_goal_note_quoting_an_old_listing_does_not_replace_the_desk(
+        tmp_path, cfg):
+    """A previous step's note quoted the desk heading and an old listing. The
+    follow-up took the first heading in the prompt — the quoted one, above the
+    real listing — and the current paths were gone from every later round."""
+    vault = _write_card(tmp_path / "yuri", "yuri")
+    rig = rig_with_hands(
+        cfg, vault, 'think the other note first\nuse read_note {"path": "notes/other.md"}',
+        "think enough", allow="read_note", companion_name="Yuri")
+    rig.mind.workspace.write("notes/new.md", "the current note")
+    rig.mind.workspace.write("notes/other.md", "the one she reads")
+    goal = rig.mind.goals.add("write him a real note", kind="task", priority=0.95)
+    rig.mind.workspace.write(
+        f"goals/{goal.id}.md",
+        f"## step 1\n\nlast time I saw:\n{DESK_HEADING}\n\n- notes/gone.md\n\n"
+        "and nothing else\n")
+    await work(rig)
+    first, second = rig.mind.brain.state.utility.calls[-2:]
+    assert "notes/new.md" in first[1]["content"]
+    later = second[1]["content"]
+    # nothing else in a later round names notes/new.md: only the listing can
+    assert "notes/new.md" in later, "the current listing is what a later round keeps"
+    assert "notes/gone.md" not in later
+
+
+def test_a_listing_handed_over_is_kept_over_a_heading_found_in_the_text():
+    old = f"{DESK_HEADING}\n\n- notes/gone.md"
+    current = f"{DESK_HEADING}\n\n- notes/new.md"
+    messages = [{"role": "system", "content": "system"},
+                {"role": "user", "content": f"THE GOAL\n\nx\n\n{old}\n\n{current}"},
+                {"role": "assistant", "content": "use read_note {}"},
+                {"role": "user", "content": "((read_note returned: x))"}]
+    out = compact_followup(_Loop(), messages, anchor="THE GOAL\n\nx",
+                           desk=current)
+    assert "notes/new.md" in out[1]["content"]
+    assert "notes/gone.md" not in out[1]["content"]

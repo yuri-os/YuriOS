@@ -156,7 +156,15 @@ def _said(loop, limit: int = 16) -> str:
     return "\n".join(out)
 
 
-def context(loop, now: float) -> str:
+def desk_of(loop) -> str:
+    """The desk listing free time is shown."""
+    if loop.workspace is None:
+        return ""
+    return handwork.desk_block(loop.workspace.digest(
+        limit=20, labels=loop.goals.desk_labels(loop.GOAL_DESK)))
+
+
+def context(loop, now: float, *, listing: str | None = None) -> str:
     """What she looks back over. Bounded throughout: a glance, not the archive."""
     parts: list[str] = []
     try:
@@ -179,11 +187,10 @@ def context(loop, now: float) -> str:
                      + "\n".join(f"- [{g.state}] {g.text}" for g in open_goals[-8:]))
     else:
         parts.append("STILL ON YOUR LIST\n\nNothing. Your list is empty.")
-    if loop.workspace is not None:
-        digest = loop.workspace.digest(limit=20,
-                                       labels=loop.goals.desk_labels(loop.GOAL_DESK))
-        if digest:
-            parts.append("YOUR DESK (paths only — `read_note` opens one)\n\n" + digest)
+    if listing is None:
+        listing = desk_of(loop)
+    if listing:
+        parts.append(listing)
     if loop.skills is not None:
         catalog = loop.skills.catalog(limit=12)
         if catalog:
@@ -270,12 +277,13 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     async def ask(messages: list[dict]) -> str:
         return await loop._utility(messages, soul=True)
 
+    desk = desk_of(loop)
     messages = [{"role": "system", "content": system(loop, tools)},
-                {"role": "user", "content": context(loop, now)}]
+                {"role": "user", "content": context(loop, now, listing=desk)}]
     with correlate.scope(kind=correlate.MUSE):
         worked = await handwork.work(
             loop, messages, offer=Offer(tools=tools), ask=ask, cap=MAX_CALLS,
-            file_goal=lambda args: acts.file_from_muse(loop, args))
+            file_goal=lambda args: acts.file_from_muse(loop, args), desk=desk)
 
     filed = None
     for reach in worked.reaches:

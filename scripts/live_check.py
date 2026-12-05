@@ -1978,6 +1978,220 @@ async def scenario_blocks(rig: Rig) -> str:
             f"her identity block waited and your yes installed it")
 
 
+async def scenario_research(rig: Rig) -> str:
+    """A reading she starts is honest about how it went (SPEC §7.7, §22.3).
+
+    5 Dec, through her real runtime and the house search engine: `research`
+    started mid-reply, its line landed in the chat above the reply that said
+    "it's running now", the whole one-line topic went to SearXNG as a query
+    and nothing came back, and a goal step later recorded a `web_search` held
+    for the room as if she had made it. Search and fetch are the real ones
+    (SEARCH_BACKEND from `.env`), watched by spies that hand every call
+    straight through.
+    """
+    from yurios.world.research import named_pages
+
+    desk = rig.rt.research
+    want(desk is not None and rig.rt.cfg.search_backend == "searxng",
+         f"this scenario reads through the house SearXNG; the rig has "
+         f"SEARCH_BACKEND={rig.rt.cfg.search_backend}")
+
+    class Watched:
+        """The real search and fetcher, with every call written down."""
+
+        def __init__(self, search, fetcher):
+            self.search, self.fetcher = search, fetcher
+            self.queries: list[str] = []
+            self.fetched: list[str] = []
+
+        async def query(self, query, k):
+            self.queries.append(query)
+            return await self.search.search(query, k)
+
+        async def fetch(self, url):
+            self.fetched.append(url)
+            return await self.fetcher.fetch(url)
+
+    real_search, real_fetcher = desk.search, desk.fetcher
+
+    def watch() -> Watched:
+        w = Watched(real_search, real_fetcher)
+        desk.search = type("Search", (), {"search": staticmethod(w.query)})()
+        desk.fetcher = type("Fetcher", (), {"fetch": staticmethod(w.fetch)})()
+        return w
+
+    async def runs_over(timeout: float = 300.0) -> None:
+        end = time.time() + timeout
+        while desk._tasks and time.time() < end:
+            await asyncio.sleep(0.5)
+        want(not desk._tasks, f"a research run was still going after {timeout:.0f}s")
+
+    try:
+        # 1. Started inside a real turn, whatever the run says lands under her
+        #    reply — the turn's own reply is posted before the turn ends.
+        await rig.conversation_over()
+        watched = watch()
+        chat = rig.rt.brain.state.chat
+        real = chat.stream
+        started: list[str] = []
+
+        def stream(messages, **kw):
+            if not started:
+                started.append("r-live")
+                desk.start({"id": "r-live", "topic": "lighthouse keepers in Hokkaido",
+                            "depth": 2, "kind": "research", "status": "started",
+                            "_channel": "live-check"})
+            return real(messages, **kw)
+
+        before = len(rig.chat())
+        seen = rig.mind.offset
+        chat.stream = stream                            # type: ignore[method-assign]
+        try:
+            turn = await rig.rt.turns.run(
+                "Could you read up on the lighthouse keepers of Hokkaido for me?",
+                channel="live-check")
+        finally:
+            chat.stream = real                          # type: ignore[method-assign]
+        await runs_over()
+        reply = str((turn.get("message") or {}).get("text") or "")
+        lines = [(e.get("role"), str(e.get("text") or ""))
+                 for e in rig.chat()[before:] if e.get("role") in ("user", "assistant")]
+        run_at = next((i for i, (_, t) in enumerate(lines)
+                       if t.startswith(("read up on lighthouse keepers",
+                                        "(nothing came back about lighthouse",
+                                        "(found some links about lighthouse",
+                                        "(couldn't look into lighthouse"))), -1)
+        reply_at = next((i for i, (r, t) in enumerate(lines)
+                         if r == "assistant" and t == reply), -1)
+        want(reply and reply_at >= 0, f"her reply is not in the chat: {lines!r}")
+        want(run_at > reply_at, f"the run's line landed above her reply: {lines!r}")
+        signals, _ = rig.mind.bus.next(seen, limit=256)
+        done = [x.payload for x in signals if x.type == "task_completion"
+                and x.payload.get("id") == "r-live"]
+        want(len(done) == 1, f"the run did not tell the mind it was over: {done!r}")
+        first = (f"turn run: {done[0].get('pages', 0)} page(s) after "
+                 f"{watched.queries!r}"
+                 + (f", {done[0]['error']}" if done[0].get("error") else ""))
+
+        # 2. The mind tells what came of it, in her words, whichever way it went.
+        #    Counted from before `conversation_over`: its tick reads the
+        #    completion, and once the run outlasted `idle_settle_s` she is no
+        #    longer engaged and tells it in that very tick.
+        told_from = len(rig.chat())
+        await rig.conversation_over(hours=0.1)
+        await rig.tick_until(lambda t: not rig.mind._pending_announce, limit=6)
+        want(not rig.mind._pending_announce, "the reading was never told")
+        told = [str(e.get("text") or "") for e in rig.chat()[told_from:]
+                if e.get("role") == "assistant" and e.get("proactive")]
+        want(len(told) == 1 and told[0].strip(),
+             f"expected one line in her words, got {told!r}")
+
+        # 3. The 5 Dec topic: what it names is read, and it searches for its
+        #    subject, never the sentence.
+        topic = ("YuriOS / YuriCore-9B — does the model and software actually "
+                 "exist: huggingface.co/Yuri-OS/YuriCore-9B and "
+                 "github.com/yuri-os/YuriOS, and what they do")
+        watched = watch()
+        posted_from = len(rig.chat())
+        desk.start({"id": "r-dec5", "topic": topic, "depth": 5, "kind": "research",
+                    "status": "started", "_channel": "live-check"})
+        await runs_over()
+        want(watched.queries and all(len(q.split()) <= 10 and "huggingface" not in q
+                                     for q in watched.queries),
+             f"searched for {watched.queries!r}")
+        want(watched.fetched[:2] == named_pages(topic),
+             f"the named pages were not read first: {watched.fetched!r}")
+        run = next(r for r in desk.runs() if r["id"] == "r-dec5")
+        posted = [str(e.get("text") or "") for e in rig.chat()[posted_from:]
+                  if e.get("role") == "assistant"]
+        want(run["read"] >= 1 and not any(t.startswith("(nothing came back")
+                                           for t in posted),
+             f"the 5 Dec topic read nothing: {run['pages']!r}\n{posted!r}")
+        opened = [p["url"] for p in run["pages"] if p.get("state") == "read"]
+        third = (f"5 Dec topic: {len(watched.queries)} search(es) "
+                 f"{watched.queries!r}, {run['read']} of {len(watched.fetched)} "
+                 f"page(s) read, named ones opened: "
+                 f"{[u for u in named_pages(topic) if u in opened]!r}")
+        await rig.conversation_over(hours=0.1)
+        await rig.tick_until(lambda t: not rig.mind._pending_announce, limit=6)
+
+        # 3b. `depth` is the limit: a depth-1 run naming three pages reads the
+        #     first, says the others by address, and searches for nothing.
+        three = ("compare huggingface.co/Yuri-OS/YuriCore-9B, "
+                 "github.com/yuri-os/YuriOS and "
+                 "en.wikipedia.org/wiki/Python_(programming_language)")
+        watched = watch()
+        posted_from = len(rig.chat())
+        desk.start({"id": "r-depth1", "topic": three, "depth": 1,
+                    "kind": "research", "status": "started",
+                    "_channel": "live-check"})
+        await runs_over()
+        want(watched.queries == [], f"a full run searched: {watched.queries!r}")
+        want(watched.fetched == named_pages(three)[:1],
+             f"depth 1 fetched {watched.fetched!r}")
+        posted = "\n".join(str(e.get("text") or "") for e in rig.chat()[posted_from:]
+                           if e.get("role") == "assistant")
+        want(named_pages(three)[2] in posted and "not read" in posted,
+             f"the pages left out were not named whole: {posted!r}")
+
+        # 3c. A short topic of stopwords is searched as written: `The Who`
+        #     searched nothing and was told as an empty search.
+        watched = watch()
+        desk.start({"id": "r-who", "topic": "The Who", "depth": 1,
+                    "kind": "research", "status": "started",
+                    "_channel": "live-check"})
+        await runs_over()
+        want(watched.queries[:1] == ["The Who"],
+             f"`The Who` searched {watched.queries!r}")
+        who = next(r for r in desk.runs() if r["id"] == "r-who")
+        third += (f"; depth 1 of 3 named: fetched {len(watched.fetched)}, "
+                  f"no search; `The Who`: {watched.queries!r}, "
+                  f"{who['read']} read" + (f" ({who['error']})" if who.get("error") else ""))
+        await rig.conversation_over(hours=0.1)
+        await rig.tick_until(lambda t: not rig.mind._pending_announce, limit=6)
+    finally:
+        desk.search, desk.fetcher = real_search, real_fetcher
+
+    # 4. A hand held for the room is not recorded as one she used. The room
+    #    is only occupied while she is awake: DORMANT counts as empty
+    #    (`Hands.offer`), so she is placed IDLE — past the chat, short of the
+    #    idle timeout — with somebody there, as on 5 Dec.
+    from yurios.mind.policy import IDLE
+    for other in rig.open_goals():
+        rig.mind.goals.set_state(other.id, "abandoned")
+    cfg = rig.mind.cfg
+    want(cfg.mind_engaged_timeout_s + 60 < cfg.mind_idle_timeout_s,
+         "no window between ENGAGED and DORMANT to place her in")
+    rig.mind.bus.post("user_present", {"viewers": 1}, source="live-check")
+    await rig.tick()                       # SENSE takes the room in
+    then = rig.clock.now() - cfg.mind_engaged_timeout_s - 60
+    rig.mind.activity.state = IDLE
+    rig.mind.activity.last_user_msg = then
+    rig.mind._last_turn_end = then
+    want(rig.mind.world.snapshot().get("user_present") is True,
+         "the room did not register as occupied")
+    goal = rig.goal("make him a picture of the lighthouse I keep thinking about")
+    original = rig.scripted_utility(
+        "think a picture first, of the lighthouse\n"
+        'use take_selfie {"look": "by a lighthouse at dusk"}')
+    try:
+        traces = await rig.tick_until(
+            lambda t: (t.get("acted") or {}).get("goal") == goal.id)
+    finally:
+        rig.rt.mind._utility = original             # type: ignore[method-assign]
+        rig.mind.bus.post("user_absent", {}, source="live-check")
+    want((traces[-1].get("acted") or {}).get("goal") == goal.id,
+         f"no tick worked the goal: {[t.get('decided') for t in traces]!r}")
+    note = rig.desk(goal)
+    want("use take_selfie" not in note, f"the desk kept a call that never ran:\n{note}")
+    want("take_selfie didn't run —" in note,
+         f"the desk does not say the camera didn't run:\n{note}")
+    rig.mind.goals.set_state(goal.id, "abandoned")
+    why = note.split("take_selfie didn't run — ", 1)[1].split(";", 1)[0]
+    return (f"{first}; told in {len(told[0])} chars; {third}; "
+            f"held camera noted ({why})")
+
+
 SCENARIOS = {
     "waiting": scenario_waiting,
     "told": scenario_told,
@@ -2001,6 +2215,7 @@ SCENARIOS = {
     "selfedit": scenario_selfedit,
     "yield": scenario_yield,
     "blocks": scenario_blocks,
+    "research": scenario_research,
 }
 
 

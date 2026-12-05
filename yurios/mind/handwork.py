@@ -82,6 +82,15 @@ class Worked:
     """A whole step: the answer she ended on, and every call on the way."""
     answer: Intent
     reaches: list[Reach] = field(default_factory=list)
+    #: Every hand she wrote out in this step that did not run, from any round
+    #: — not only the answer's. A held `web_search` above a `write_note` that
+    #: ran was lost with the round it was written in, and the done-mark beside
+    #: it closed the goal (SPEC §22.3).
+    unrun: list[str] = field(default_factory=list)
+
+    @property
+    def not_run(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(self.unrun))
 
     @property
     def dispatched(self) -> Reach | None:
@@ -170,6 +179,10 @@ EARLIER_CHARS = 300
 #: at most a few pages.
 KEPT_WHOLE = ("read_note", "read_skill", "list_notes")
 
+#: The heading a step's opening message puts her desk listing under. One
+#: string, because a later round finds the listing by it (`desk_listing`).
+DESK_HEADING = "YOUR DESK (paths only — `read_note` opens one)"
+
 #: What a later round is told above the step's own instructions. The name
 #: sentence goes in front when her card is on; `off` sends this alone.
 _FOLLOWUP_TASK = (
@@ -218,6 +231,34 @@ def _earlier(back: str) -> str:
     return _cut(back, EARLIER_CHARS)
 
 
+def desk_block(digest: str) -> str:
+    """The desk listing as an opening message carries it, or "" for an empty
+    desk. Built once by the caller and handed to `work(desk=…)` as well, so a
+    later round keeps *this* listing (SPEC §22.4)."""
+    digest = (digest or "").strip()
+    return f"{DESK_HEADING}\n\n{digest}" if digest else ""
+
+
+def desk_listing(text: str) -> str:
+    """The desk listing in an opening message — heading and paths — or "".
+
+    Only for a caller that did not hand its listing over (`work(desk=…)`):
+    this takes the first heading in the text, and a note quoting an older
+    listing above the real one is found first.
+
+    A later round keeps it (SPEC §22.4). Left on the first call, the paths
+    went with it: on 5 Dec a goal step was shown `blocks/slow-burn/notes.md`,
+    read another note first, and on the next round — her plan naming only
+    "the slow-burn note", and `free-time/2026-12-05.md` the one path in view —
+    asked for `slow-burn/2026-12-05.md`, which was never there.
+    """
+    at = text.find(DESK_HEADING)
+    if at < 0:
+        return ""
+    body = text[at + len(DESK_HEADING):].lstrip("\n").split("\n\n", 1)[0].strip()
+    return f"{DESK_HEADING}\n\n{body}" if body else ""
+
+
 def _cut(text: str, limit: int, *, tail: bool = False) -> str:
     text = text.strip()
     if len(text) <= limit:
@@ -226,7 +267,7 @@ def _cut(text: str, limit: int, *, tail: bool = False) -> str:
 
 
 def compact_followup(loop, messages: list[dict], *, anchor: str | None = None,
-                     preamble: str = "") -> list[dict]:
+                     preamble: str = "", desk: str | None = None) -> list[dict]:
     """What a later round of this step is asked (SPEC §22.4).
 
     The step's instructions, without her card. The anchor the caller named —
@@ -234,12 +275,18 @@ def compact_followup(loop, messages: list[dict], *, anchor: str | None = None,
     earlier hand, cut short, so she knows what she has already done — except
     what she read, which goes back whole, because a page reduced to its
     header is a page she has to read again (`KEPT_WHOLE`). Her
-    previous answer and the newest result, whole. The rest of the opening
-    message — the situation, the desk, the facts, the recall — stays on the
-    first call.
+    previous answer and the newest result, whole. The desk listing, if the
+    opening had one: paths only, a few lines, and without it a later round
+    guesses a path from the one file it can still see (`desk_listing`). The
+    rest of the opening message — the situation, the facts, the recall —
+    stays on the first call.
 
     `preamble` is the card when the caller fused it into the system message
     itself (a night job, dreamjobs/context.py); it is cut off the front.
+
+    `desk` is the listing the caller built for the opening message
+    (`desk_block`). Given, it is the one kept — never a listing found by its
+    heading, which an earlier goal note quoting an old listing could supply.
     """
     system = (messages[0].get("content") or "") \
         if messages and messages[0].get("role") == "system" else ""
@@ -252,11 +299,21 @@ def compact_followup(loop, messages: list[dict], *, anchor: str | None = None,
     later = turns[1:] if original else turns
     pairs = [(later[i].get("content") or "", later[i + 1].get("content") or "")
              for i in range(0, len(later) - 1, 2)]
+    derived = anchor is None
     if anchor is None:
         anchor = _cut(original, ANCHOR_CHARS)
+    desk = (desk if desk is not None else desk_listing(original)).strip()
+    at = original.find(desk) if desk and derived else -1
+    if desk and desk in anchor:
+        desk = ""                       # a night job's whole input carries it
+    elif 0 <= at < len(anchor):
+        # a head cut off inside the listing: the whole listing follows instead
+        anchor = original[:at]
     parts: list[str] = []
     if anchor.strip():
         parts.append(anchor.strip())
+    if desk:
+        parts.append(desk)
     earlier, last = pairs[:-1], (pairs[-1] if pairs else ("", ""))
     if earlier:
         parts.append("WHAT YOU HAVE ALREADY DONE IN THIS STEP (cut short, "
@@ -295,7 +352,8 @@ async def work(loop, messages: list[dict], *, offer: Offer,
                on_reach: Callable[[Reach], None] | None = None,
                cap: int | None = None,
                file_goal: Callable[[dict], tuple[str, str]] | None = None,
-               anchor: str | None = None, preamble: str = ""
+               anchor: str | None = None, preamble: str = "",
+               desk: str | None = None
                ) -> Worked:
     """Ask; while she answers with a `use` line, run it and ask again.
 
@@ -305,8 +363,9 @@ async def work(loop, messages: list[dict], *, offer: Offer,
     than reasoning about a photo that does not exist yet.
 
     `anchor` is what a later round keeps of the opening message — what the
-    step is about — and `preamble` the card a caller fused into the system
-    message itself; both are `compact_followup`'s (SPEC §22.4).
+    step is about — `preamble` the card a caller fused into the system
+    message itself, and `desk` the listing the opening carried; all three are
+    `compact_followup`'s (SPEC §22.4).
     """
     limit = max(0, int(cap if cap is not None
                        else getattr(loop.cfg, "tool_max_calls_per_turn", 1)))
@@ -321,7 +380,7 @@ async def work(loop, messages: list[dict], *, offer: Offer,
         followup = compact and any(m.get("role") == "assistant" for m in messages)
         if followup:
             outbound = compact_followup(loop, messages, anchor=anchor,
-                                        preamble=preamble)
+                                        preamble=preamble, desk=desk)
         # `prompts.utility` reads this and leaves the card off. A context
         # variable rather than a loop attribute, so another task's call made
         # while this one waits on the model does not lose its card.
@@ -334,11 +393,15 @@ async def work(loop, messages: list[dict], *, offer: Offer,
             prompts.PROMPT_ID.reset(capture)
             prompts.FOLLOWUP.reset(token)
         intent = parse_intent(reply, allowed=offer.tools)
+        done.unrun += intent.unrun
         if intent.kind != "use" or len(done.reaches) - rewords >= limit:
             # Past the cap a `use` line is dropped, not run — her reasoning
             # beside it is still the step's answer.
+            if intent.kind == "use":
+                done.unrun.append(intent.tool)
             done.answer = intent if intent.kind != "use" \
-                else Intent("think", text=intent.text, unrun=(intent.tool,))
+                else Intent("think", text=intent.text,
+                            unrun=(*intent.unrun, intent.tool))
             return done
         if intent.fumbled:
             # Not dispatched: nothing reached a server, so nothing is booked —

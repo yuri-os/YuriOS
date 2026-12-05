@@ -775,3 +775,106 @@ def test_telegram_end_to_end_over_the_running_app(cfg):
             ("user", "telegram"), ("assistant", "telegram")]
         (delivered,) = tr.sent("sendMessage")
         assert delivered == {"chat_id": "42", "text": STRIPPED}
+
+
+# ---- a reading started inside a turn lands under its reply (SPEC §7.7) -------
+
+def test_a_reading_started_mid_reply_lands_under_it_not_above_it(cfg):
+    """5 Dec, end to end through a real Runtime and the TextTurns runner: she
+    started `research` partway into her reply, the search came back empty in a
+    second, and "(nothing came back about …)" landed in the chat above the
+    reply that said "it's running now". The run now waits for the turn."""
+    class Empty:
+        async def search(self, query, k):
+            return []
+
+    class ResearchingBrain(FakeBrain):
+        async def stream_reply(self, session_id, text):
+            yield "All right, let me look. "
+            # the tool's realisation, as ToolBrain does it mid-stream
+            rt.research.start({"id": "r-dec5", "topic": "YuriOS / YuriCore-9B",
+                               "depth": 5, "kind": "research",
+                               "status": "started", "_channel": "cli"})
+            await asyncio.sleep(0.2)          # the model still writing
+            yield "It's running now — five pages deep."
+
+    cfg = cfg.model_copy(update={"search_backend": "fake"})
+    app = make_app(cfg, ResearchingBrain())
+    with TestClient(app) as c:
+        rt = app.state.rt
+        rt.research.search = Empty()
+        r = c.post("/api/chat", json={"text": "Do research on it",
+                                      "channel": "cli"})
+        assert r.status_code == 200
+        deadline = time.monotonic() + 5
+        while len(rt.transcript) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        said = [(m["role"], m["text"]) for m in rt.transcript]
+        assert [role for role, _ in said] == ["user", "assistant", "assistant"]
+        assert said[1][1].endswith("It's running now — five pages deep.")
+        assert said[2][1].startswith("(nothing came back about YuriOS")
+        signals, _ = rt.signals.next(0, limit=64)
+        done = next(s for s in signals if s.type == "task_completion")
+        assert done.payload["pages"] == 0
+        assert done.payload["error"] == "the search came back empty"
+
+
+def test_a_reading_waiting_on_one_turn_does_not_land_inside_the_next(cfg):
+    """Two turns back to back, through a real Runtime and its real wiring: the
+    first ended and the second started before the waiting run resumed, and the
+    run posted with the second turn in flight (§7.7). It now waits that one out
+    too."""
+    class Empty:
+        async def search(self, query, k):
+            return []
+
+    cfg = cfg.model_copy(update={"search_backend": "fake"})
+    app = make_app(cfg, FakeBrain())
+    with TestClient(app) as c:
+        rt = app.state.rt
+        rt.research.search = Empty()
+
+        async def two_turns() -> tuple[int, int]:
+            before = len(rt.transcript)
+            rt.turn_started()                                 # turn A
+            rt.research.start({"id": "r-2t", "topic": "tea ceremony",
+                               "depth": 2, "kind": "research",
+                               "status": "started", "_channel": "cli"})
+            for _ in range(50):
+                await asyncio.sleep(0)
+            rt.turn_ended()                                   # A ends…
+            rt.turn_started()                                 # …B begins first
+            for _ in range(50):
+                await asyncio.sleep(0)
+            during_b = len(rt.transcript) - before
+            rt.turn_ended()
+            for _ in range(200):
+                await asyncio.sleep(0)
+                if len(rt.transcript) > before:
+                    break
+            return during_b, len(rt.transcript) - before
+
+        during_b, after = c.portal.call(two_turns)
+        assert during_b == 0, "the run posted while turn B was in flight"
+        assert after == 1
+
+
+def test_reply_is_posted_before_turn_ends(cfg):
+    """`turns.run` must post the assistant reply before `turn_ended()` sets
+    `turns_idle` — never relying on cooperative scheduling after `_pump` (§7.7)."""
+    app = make_app(cfg, FakeBrain())
+    with TestClient(app) as c:
+        rt = app.state.rt
+        idle_at_post: list[bool] = []
+        orig = rt.post_message
+
+        def spy(role, text, **kw):
+            if role == "assistant":
+                idle_at_post.append(rt.turns_idle.is_set())
+            return orig(role, text, **kw)
+
+        rt.post_message = spy
+        r = c.post("/api/chat", json={"text": "hello", "channel": "cli"})
+        assert r.status_code == 200
+        assert idle_at_post == [False]
+        assert rt.turns_idle.is_set()

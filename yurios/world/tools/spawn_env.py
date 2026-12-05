@@ -81,7 +81,7 @@ class ToolServerEnv:
     search_backend: str = "off"
     searxng_url: str = "http://localhost:8080"
     search_results: int = 5
-    search_language: str = "en"
+    search_language: str = "auto"
     search_safesearch: int = 1
     fetch_timeout_s: float = 8.0
     fetch_max_bytes: int = 2_000_000
@@ -120,7 +120,7 @@ class ToolServerEnv:
             search_backend=cfg.search_backend,
             searxng_url=cfg.searxng_url,
             search_results=int(cfg.search_results),
-            search_language=cfg.search_language,
+            search_language=(cfg.search_language or "").strip() or "auto",
             search_safesearch=int(cfg.search_safesearch),
             fetch_timeout_s=float(cfg.fetch_timeout_s),
             fetch_max_bytes=int(cfg.fetch_max_bytes),
@@ -145,7 +145,7 @@ class ToolServerEnv:
             search_backend=env.get("SEARCH_BACKEND", "off"),
             searxng_url=env.get("SEARXNG_URL", "http://localhost:8080"),
             search_results=int(env.get("SEARCH_RESULTS", "5")),
-            search_language=env.get("SEARCH_LANGUAGE", "en"),
+            search_language=(env.get("SEARCH_LANGUAGE") or "").strip() or "auto",
             search_safesearch=int(env.get("SEARCH_SAFESEARCH", "1")),
             fetch_timeout_s=float(env.get("FETCH_TIMEOUT_S", "8")),
             fetch_max_bytes=int(env.get("FETCH_MAX_BYTES", "2000000")),

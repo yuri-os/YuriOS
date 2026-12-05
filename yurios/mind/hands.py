@@ -750,8 +750,9 @@ class Intent:
     tool: str = ""
     args: dict = field(default_factory=dict)
     #: Hands she wrote out as calls that this answer does not run: named on a
-    #: thought, or dropped past the step's cap. A done-mark beside one is a
-    #: finish she narrated rather than did (SPEC §22.3).
+    #: thought or above the call a `use` runs, or dropped past the step's cap.
+    #: A done-mark beside one is a finish she narrated rather than did
+    #: (SPEC §22.3).
     unrun: tuple[str, ...] = ()
     #: She wrote arguments and they did not parse — why, in a sentence she can
     #: act on. A fumbled reach is not run: run with `{}` it failed at the
@@ -855,13 +856,95 @@ def parse_intent(reply: str, *, allowed: tuple[str, ...]) -> Intent:
             # line with "Result: …" it had made up, and with "the note is
             # there" about a read that had not run — kept, that was her reason
             # for the call and a place a done-mark could be (SPEC §26.2).
-            return Intent("use", tool=tool, args=args,
-                          text=_thought([*lines[:index], line[:at]]),
+            # A call above this one to a hand she was not offered did not
+            # run and will not: it goes out of her reason and her turn, and
+            # stays named, so a done-mark above it is not taken as a finish
+            # (SPEC §22.3) — the step still runs the call that *was* offered.
+            unrun = tuple(dict.fromkeys(named))
+            reason = _thought([*lines[:index], line[:at]])
+            if unrun:
+                reason = without_calls(reason, unrun)
+                said = without_calls(said, unrun)
+            return Intent("use", tool=tool, args=args, text=reason, unrun=unrun,
                           fumbled=fumbled, said="" if fumbled else said)
     # everything else — including a plain paragraph — is her thinking. A call
     # to a hand she was not offered is still named, so a done-mark written
     # beside it is not read as a finish (goalwork).
     return Intent("think", text=_thought(lines), unrun=tuple(named))
+
+
+def without_calls(text: str, tools: tuple[str, ...]) -> str:
+    """Her note with every call to one of `tools` taken out (SPEC §22.3).
+
+    For a call that never ran: kept, `use web_search {…}` sits in her goal file
+    and her journal reading as a search she made. The words before a call on
+    its line — and anything after its JSON object, including a call that *did*
+    run on the same line — stay; the call and its JSON go, even when the object
+    runs onto the lines below or follows a blank line.
+    """
+    if not tools:
+        return (text or "").strip()
+    lines = list((text or "").splitlines())
+    out: list[str] = []
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        line = raw.strip().lstrip("-• ").strip()
+        at = next((a for a, tool in _calls(line) if tool in tools), None)
+        if at is None:
+            out.append(raw)
+            index += 1
+            continue
+        before = line[:at].rstrip()
+        call = line[at:]
+        match = CALL_SHAPE.match(call)
+        if match is not None:
+            start = match.end()
+            rest = "\n".join([call, *lines[index + 1:]])
+        else:
+            # A bare `use <tool>` at the start of the line has no `{` of its
+            # own here: another call later on the same line keeps its own tail,
+            # otherwise an object starting below (even after blank lines, as
+            # `parse_intent` reads it) belongs to this call.
+            other = [a for a, _ in _calls(call) if a > 0]
+            if other:
+                tail = call[other[0]:].lstrip()
+                lines[index] = " ".join(p for p in (before, tail) if p)
+                continue
+            below = "\n".join(lines[index + 1:])
+            if below.lstrip().startswith("{"):
+                rest = f"{call}\n{below}"
+                start = len(call) + 1 + len(below) - len(below.lstrip())
+            else:
+                if before:
+                    out.append(before)
+                index += 1
+                continue
+        try:
+            _obj, end = json.JSONDecoder(strict=False).raw_decode(rest, start)
+        except json.JSONDecodeError:
+            if before:
+                out.append(before)
+            index += 1                       # a fumbled object: the line is enough
+            continue
+        consumed = rest[:end].count("\n")
+        tail = rest[end:].split("\n", 1)[0].lstrip()
+        if consumed == 0:
+            combined = " ".join(p for p in (before, tail) if p)
+            if combined:
+                lines[index] = combined      # re-check tail for further unrun calls
+            else:
+                index += 1
+        else:
+            if before:
+                out.append(before)
+            end_line = index + consumed
+            if tail:
+                lines[end_line] = tail
+                index = end_line
+            else:
+                index = end_line + 1
+    return "\n".join(out).strip()
 
 
 def _thought(lines: list[str]) -> str:

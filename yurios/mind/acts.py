@@ -67,21 +67,87 @@ RESEARCH_TELL_CUE = (
     f"list. {OWN_VOICE}))")
 
 
+#: A conversational reading that read nothing (§7.7). She told them it was
+#: running; the chat holds one bracketed line saying it wasn't, and nothing in
+#: her own words. On 5 Dec that line landed a second after she said "it's
+#: running now — five pages deep", and she never mentioned it again.
+RESEARCH_EMPTY_CUE = (
+    "((The reading you started on “{topic}” is over and you didn't get to read "
+    "anything — {why}. {user} asked you to look into it, and you told them it "
+    "was under way. Tell {user} so, plainly, in one or two sentences: what "
+    "stopped it, in those words, and that you don't know yet. Don't guess at "
+    f"what the pages would have said. {OWN_VOICE}))")
+
+#: A reading that found pages and held every one unread (§7.7): the search
+#: worked, so "it found nothing" is false. The pages are on her shelf, held,
+#: and reading them is one ask away.
+RESEARCH_HELD_CUE = (
+    "((The reading you started on “{topic}” found {count} — but you didn't "
+    "read {them}: {why}. {They} {are} on your shelf, held. {user} asked you to "
+    "look into it, and you told them it was under way. Tell {user} so, "
+    "plainly, in one or two sentences: you found pages and haven't read them "
+    "yet, so you don't know what they say, and they can have you read them. "
+    f"Don't guess at what the pages say. {OWN_VOICE}))")
+
+#: The one failure that is a search that returned nothing (`Researcher`).
+SEARCH_EMPTY = "the search came back empty"
+
+
+def unread(item: dict) -> str:
+    """How a reading that read nothing ended: `held` (pages found, held
+    unread), `empty` (the search returned nothing) or `failed` (anything else
+    that left nothing to read — a refused search, pages that would not open)."""
+    if int(item.get("held") or 0) > 0:
+        return "held"
+    return "empty" if str(item.get("error") or "") == SEARCH_EMPTY else "failed"
+
+
+def announce_why(item: dict) -> str:
+    """APPRAISE's reason for an owed announcement — what is actually owed."""
+    if item.get("kind") != "research":
+        return "a timer landed — a promise due"
+    if not int(item.get("pages") or 0):
+        return {"held": "a reading they asked for found pages and held them unread",
+                "empty": "a reading they asked for came back empty",
+                "failed": "a reading they asked for read nothing",
+                }[unread(item)] + " — they're owed hearing so"
+    return "a reading they asked for is done — they're owed what it found"
+
+
 def research_to_tell(payload: dict) -> bool:
     """A finished `research` from the conversation that no voice has told yet.
 
     A goal's own run comes back to the goal (`goal_id`), and a run whose product
-    lands in the Vault is Gate 2's to mention; neither is owed a telling here."""
-    return (payload.get("kind") == "research" and payload.get("deliver") == "chat"
+    lands in the Vault is Gate 2's to mention; neither is owed a telling here.
+    A run that read nothing is owed one too — that it came back empty — unless
+    it was stopped, which is something they did, not something to report."""
+    if not (payload.get("kind") == "research" and payload.get("deliver") == "chat"
             and not payload.get("goal_id") and not payload.get("announced")
-            and int(payload.get("pages") or 0) > 0)
+            and not payload.get("stopped")):
+        return False
+    if int(payload.get("pages") or 0) > 0:
+        return True
+    return bool(payload.get("error"))
 
 
 def research_tell_cue(item: dict, user: str) -> str:
+    topic = str(item.get("task") or "").removeprefix("reading up on ").strip() or "it"
+    if not int(item.get("pages") or 0):
+        if unread(item) == "held":
+            n = int(item.get("held") or 0)
+            one = n == 1
+            return RESEARCH_HELD_CUE.format(
+                topic=trim(topic, 160), user=user,
+                count="one page" if one else f"{n} pages",
+                them="it" if one else "them", They="It" if one else "They",
+                are="is" if one else "are",
+                why=str(item.get("held_why") or "they were held back"))
+        return RESEARCH_EMPTY_CUE.format(
+            topic=trim(topic, 160), user=user,
+            why=str(item.get("error") or "nothing came back"))
     found = "\n".join(
         f"- {f.get('title') or f.get('url')}: {f.get('excerpt') or '(no text came back)'}"
         for f in item.get("found") or []) or "- (the pages came back without text)"
-    topic = str(item.get("task") or "").removeprefix("reading up on ").strip() or "it"
     return RESEARCH_TELL_CUE.format(topic=trim(topic, 160), user=user, found=found)
 
 
@@ -422,6 +488,14 @@ async def _tell_research(loop, item: dict) -> tuple[dict, dict, list[str]]:
         unheard = not loop.hub.viewers
         loop.post_message("assistant", text, proactive=True, unheard=unheard)
     loop._pending_announce.pop(0)
+    if not int(item.get("pages") or 0):
+        how = {"held": "found pages and held them unread",
+               "empty": "came back empty",
+               "failed": "read nothing"}[unread(item)]
+        return ({"what": "speak",
+                 "result": f"told them the reading {how}"
+                           + (" (unheard)" if unheard else "")},
+                {}, [f"told them my reading on {trim(topic, 120)} {how}"])
     return ({"what": "speak",
              "result": "told them what the reading found" + (" (unheard)" if unheard else "")},
             {}, [f"told them what I found reading up on {trim(topic, 120)}"])

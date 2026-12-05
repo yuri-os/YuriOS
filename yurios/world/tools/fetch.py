@@ -45,6 +45,13 @@ MAX_REDIRECTS = 5
 #: the host for shelving (world/research.py); this is the part she can speak to
 #: inside the turn, sized to survive guard truncation with the URL intact.
 GIST_CHARS = 400
+#: The user-agent every page fetch sends (SPEC §7.7): the bare token every
+#: browser's string starts with. It names no app, no HTTP library, no OS and no
+#: version — nothing a site could file her visit under. A client's own default
+#: is not neutral: httpx's says `python-httpx/<version>`, and Wikipedia (among
+#: others) answers a library's user-agent with 403 Forbidden, so she could find
+#: an article and never open it.
+USER_AGENT = "Mozilla/5.0"
 
 _SKIP_TAGS = {"script", "style", "noscript", "template", "svg", "canvas",
               "nav", "header", "footer", "aside", "form", "button", "iframe"}
@@ -289,9 +296,10 @@ class HttpFetcher:
         transport = self._transport if self._transport is not None else pinned
         # A proxy would resolve the target again and defeat the validated IP
         # binding. Explicit transports remain supported for deterministic tests.
-        # No user-agent of our own: every site she reads would otherwise learn
-        # which app sent her (SPEC §7.7), so httpx's default goes out instead.
+        # A generic user-agent, never our own: every site she reads would
+        # otherwise learn which app sent her (SPEC §7.7). See USER_AGENT.
         async with httpx.AsyncClient(transport=transport, trust_env=False,
+                                     headers={"user-agent": USER_AGENT},
                                      timeout=self._timeout,
                                      follow_redirects=False) as client:
             for _ in range(MAX_REDIRECTS + 1):

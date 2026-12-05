@@ -38,13 +38,13 @@ class SearchProvider(Protocol):
 class SearxngProvider:
     """One GET against your own SearXNG instance. Keyless, and nobody else's."""
 
-    def __init__(self, base_url: str, *, language: str = "en",
+    def __init__(self, base_url: str, *, language: str = "auto",
                  safesearch: int = 1, transport: httpx.AsyncBaseTransport | None = None,
                  timeout: float = 8.0):
         # `transport` is the test seam: httpx.MockTransport serves canned payloads
         # so the parser is pinned without the network (SPEC §27) — fetch.py's rule.
         self.base_url = base_url.rstrip("/")
-        self.language = language
+        self.language = (language or "").strip() or "auto"
         self.safesearch = safesearch
         self._transport = transport
         self._timeout = timeout
@@ -79,7 +79,42 @@ class SearxngProvider:
             })
             if len(out) >= k:
                 break
+        if not out:
+            refused = _refused(payload)
+            if refused:
+                raise RuntimeError(self._refusal(refused))
         return out
+
+    def _refusal(self, refused: list[str]) -> str:
+        """No results with engines that did not answer is not "nothing found" (§7.7).
+
+        SearXNG answers 200 with an empty list when the engines it asked were
+        blocked or timed out, and reported as an empty search that reads as
+        "the web knows nothing about this" — to her, and to whoever reads her
+        trace. Only the engines SearXNG listed are named, each with its own
+        reason; an engine that answered with nothing is not listed and not
+        blamed.
+        """
+        captcha = any("captcha" in r.lower() for r in refused)
+        if captcha and self.language.lower() not in ("auto", "all"):
+            # Put the actionable hint ahead of the engine list so a long
+            # `unresponsive_engines` list cannot push it past `DIAGNOSTIC_CHARS`.
+            return (f"no results (sent language={self.language} — try "
+                    "SEARCH_LANGUAGE=auto so SearXNG chooses); SearXNG says "
+                    "these engines did not answer: " + ", ".join(refused))
+        return ("no results, and SearXNG says these engines did not answer: "
+                + ", ".join(refused))
+
+
+def _refused(payload: dict) -> list[str]:
+    """SearXNG's `unresponsive_engines` — `[[name, reason], …]` — as "name (reason)"."""
+    out = []
+    for row in payload.get("unresponsive_engines") or []:
+        if isinstance(row, (list, tuple)) and row:
+            name = str(row[0])
+            why = str(row[1]) if len(row) > 1 and row[1] else ""
+            out.append(f"{name} ({why})" if why else name)
+    return out
 
 
 class FakeSearch:
@@ -111,7 +146,7 @@ def _trim(text: str) -> str:
     return text[: SNIPPET_MAX_CHARS - 1] + "…"
 
 
-def build_provider(backend: str, *, base_url: str, language: str = "en",
+def build_provider(backend: str, *, base_url: str, language: str = "auto",
                    safesearch: int = 1) -> SearchProvider | None:
     """The backend named by config, or None when she has no search at all.
 

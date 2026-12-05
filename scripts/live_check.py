@@ -159,6 +159,10 @@ class Rig:
         self.root = root
         self.like = like
         self.clock = ShiftedClock(hour)
+        from yurios.mind.policy import quiet_hour
+        # Which side of Gate 2's quiet hours the run was placed on (`--hour`):
+        # `conversation_over` keeps it there, however many scenarios run.
+        self.night = quiet_hour(self.clock.now())
         self.quiet = quiet
         self.rt: Runtime | None = None
         self.record = None
@@ -278,12 +282,22 @@ class Rig:
         `MIND_TOOLS_DURING_CHAT=auto` stands her hands down there (§26.3):
         right for her, and not what a scenario about her hands is asking. So
         she hears whatever is still waiting, and then nobody speaks for `hours`.
+
+        At least `hours`: a daytime run that this would carry into quiet hours
+        goes on to the morning instead. Two scenarios at six hours each took a
+        14:00 run to 02:00, where Gate 2 holds even a decided message and her
+        night work answers in place of the goal a scenario is watching — so a
+        scenario passed alone and failed after its neighbours. A run placed
+        at night (`--hour 23`) is left there.
         """
-        from yurios.mind.policy import DORMANT
+        from yurios.mind.policy import DORMANT, next_open, quiet_hour
         waiting, _ = self.mind.bus.next(self.mind.offset)
         if waiting:
             await self.tick()
         self.later(hours * 3600)
+        now = self.clock.now()
+        if quiet_hour(now) and not self.night:
+            self.later(next_open(now) - now)
         then = self.clock.now() - hours * 3600
         self.mind.activity.state = DORMANT
         self.mind.activity.last_user_msg = then
@@ -1394,6 +1408,7 @@ async def scenario_night(rig: Rig) -> str:
     card = _card_line(rig)
     force = 'use read_note {"path": "notes/harbour.md"}'
     out: list[str] = []
+    said: dict[str, str] = {}
     compact = bool(rig.mind.cfg.mind_compact_followups)
     with Wire(rig) as wire:
         for name, rule in (("diary", DIARY_TAKEAWAY[:40]),
@@ -1404,6 +1419,7 @@ async def scenario_night(rig: Rig) -> str:
             job = next((j for j in report.jobs if j.name == name), None)
             want(job is not None and not job.failed,
                  f"the {name} job did not run cleanly: {report.as_dict()['jobs']!r}")
+            said[name] = str(job.result)
             want(not wire.force, f"the {name} job was never offered its hands")
             opening = wire.sent[since]
             want(card in opening[0]["content"],
@@ -1428,7 +1444,9 @@ async def scenario_night(rig: Rig) -> str:
             out.append(f"{name}: {len(wire.sent) - since - 1} later round(s)"
                        f"{' (short)' if compact else ' (full resend)'}, {job.result}")
     diary = rig.rt.cfg.vault_dir / "workspace" / "diary" / f"{day}.md"
-    want(diary.is_file(), "the diary job wrote no entry")
+    # A clean job can still write nothing ("nothing worth writing down"): say
+    # which, so a model that talked itself out of an entry is not a mystery.
+    want(diary.is_file(), f"the diary job wrote no entry: {said.get('diary')!r}")
     entry = diary.read_text(encoding="utf-8")
     want("use read_note" not in entry and FOLLOWUP not in entry,
          f"the diary entry is plumbing, not writing: {entry[:300]!r}")

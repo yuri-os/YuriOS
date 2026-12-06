@@ -110,6 +110,8 @@ class WorldModelStore:
 
     def update_perception(self, perception: dict) -> None:
         """Cache the latest structured engine perception snapshot (SPEC §19, §40.8)."""
+        # A change of place already reaches the durable state through world_arrived.
+        # Distance and visibility updates run on the view proxy's event loop.
         loc = perception.get("location")
         location = dict(loc) if isinstance(loc, dict) else {}
         self._perception = {
@@ -120,9 +122,6 @@ class WorldModelStore:
             "actions": list(perception.get("actions") or []),
             "heard": list(perception.get("heard") or []),
         }
-        st = self._state()
-        st["location"] = location
-        self._save(st)
 
     def perception_snapshot(self) -> dict:
         """Structured observational view for `world_look_around` (SPEC §40.8, §40.11)."""

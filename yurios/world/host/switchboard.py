@@ -87,8 +87,9 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.get("/api/characters")
     async def characters():
-        return {"version": "0.2.0", "primary": host.primary_id,
-                "characters": [host.summary(record) for record in registry]}
+        records = registry.list()
+        rows = await asyncio.to_thread(lambda: [host.summary(record) for record in records])
+        return {"version": "0.2.0", "primary": host.primary_id, "characters": rows}
 
     def _profile_row(item: ConnectionProfile, env: Mapping[str, str]) -> dict:
         house_key, house_set = house_key_for(base, item.endpoint)

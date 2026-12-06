@@ -2850,7 +2850,8 @@ arrives.
   and anyone on the desktop running; the next start brings it back. It **MUST** read the host in-process
   (`CharacterHost.summary`), never over HTTP and never `/api/events` — an icon that sits in the
   corner for days would otherwise post `user_present` for all of them (§18.4.5). Reading a Python
-  object cannot post a signal, so the constraint holds by construction rather than by discipline.
+  object cannot post a signal. Tray refreshes and switchboard listings **MUST** read Vault-backed
+  summaries off the shared event loop, including when the desktop opens the menu.
   The count is per character rather than one combined total, because with a house of four "3
   waiting" is a number and not an answer. Absent a `StatusNotifierWatcher` the tray **MUST** wait
   and retry rather than fail: on GNOME the watcher appears when the AppIndicator shell extension
@@ -5105,6 +5106,9 @@ Two boundary rules are invariant across every phase:
     - a **single-avatar input lease** across concurrent tabs viewing one World (the active/focused
       tab controls the user's walking avatar; other tabs spectate without conflicting WASD/mouse
       input).
+  - When position snapshots arrive late, the view **MUST** bound any prediction from observed
+    motion, stop the gait when prediction runs out, and smoothly reconcile ordinary walking
+    when snapshots resume. The host remains authoritative for movement and collisions.
   - The host event-loop heartbeat test (`tests/test_host.py`) **MUST** stay green while the view
     proxy streams. `WorldRenderer`'s module worker and Rapier WASM **MUST** run under
     `yurios/world/raw_assets.py`'s existing CSP (`worker-src 'self' blob:`, `'wasm-unsafe-eval'`)
@@ -5306,9 +5310,10 @@ Two boundary rules are invariant across every phase:
   `intent_outcome`, `user_nearby`, `world_event`, and `world_closing`. APPRAISE **MUST** score
   them deterministically with zero LLM calls.
 - **Location beliefs and situation.** `WorldModelStore` (§19) records location beliefs and caches
-  her latest perception snapshot. For a resident, `situation()` derives her place from her
-  residence and current perceived location; `setting.md` remains authored prose for text-only and
-  non-resident contexts.
+  her latest perception snapshot in memory. Receiving that snapshot **MUST NOT** read or write
+  the Vault on the view proxy event loop. The mind records the location on `world_arrived`.
+  For a resident, `situation()` derives her place from her residence and current perceived
+  location. `setting.md` remains authored prose for text-only and non-resident contexts.
 - **World hands (native MCP split, §7.5).** Four new Guard-governed, rate-limited tools are added:
   `world_go_to(place)`, `world_approach(person)`, `world_use(object, verb)`, and
   `world_look_around()`.

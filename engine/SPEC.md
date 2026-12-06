@@ -75,6 +75,7 @@ Enforce import boundaries in lint/architecture checks. Gameplay components store
 ### Simulation and extension contracts
 
 - Fixed simulation step: 60 Hz initially, with rendering interpolation. Limit catch-up work and report overruns; test mode advances an explicit tick count.
+- A view with late snapshots may briefly predict grounded horizontal travel from observed motion. It must stop the gait when prediction ends, ease ordinary movement back to the live sample on recovery, and discard movement history across explicit teleports.
 - Order each tick: queued inputs/commands → gameplay decisions → navigation/locomotion → physics → interaction resolution → committed events → observation snapshot. Define system ordering in registration metadata and reject cycles.
 - Commands represent intent (`Move`, `Interact`, `UseItem`, `ChooseDialogue`, `PlaceObject`); systems validate prerequisites and emit typed outcomes. Events describe completed changes. Never let a render callback mutate gameplay state.
 - Packages declare ID, version, dependencies, component schemas, systems, commands, save serializers, migrations, and setup/disposal hooks. Duplicate registrations and unsupported dependency versions fail before play.

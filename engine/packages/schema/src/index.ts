@@ -479,6 +479,8 @@ export interface ActorPresentation {
 
 export interface ActorSnapshot {
   id: string;
+  /** A new sequence starts a fresh movement history after an explicit teleport. */
+  teleportSeq?: number;
   position: Vec3;
   yaw: number;
   speed: number;

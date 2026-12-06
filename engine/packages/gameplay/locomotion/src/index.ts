@@ -1,7 +1,11 @@
 import type { CommandOutcome, GamePackage, SimContext, Waypoint } from '@yuri3d/core';
 import { Outfit, Type, Vec3, type InputKey, type LocomotionMode, type Static } from '@yuri3d/schema';
 
-export const Transform = Type.Object({ position: Vec3, yaw: Type.Number() }, { additionalProperties: false });
+export const Transform = Type.Object({
+  position: Vec3, yaw: Type.Number(),
+  /** Changes when the host explicitly places the actor at a new position. */
+  teleportSeq: Type.Optional(Type.Integer({ minimum: 0 })),
+}, { additionalProperties: false });
 export type Transform = Static<typeof Transform>;
 
 export const Capsule = Type.Object({ radius: Type.Number({ exclusiveMinimum: 0 }), height: Type.Number({ exclusiveMinimum: 0 }) }, { additionalProperties: false });

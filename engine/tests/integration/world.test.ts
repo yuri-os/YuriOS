@@ -221,11 +221,59 @@ describe('SnapshotBuffer', () => {
     expect(buffer.sample(100)[0]!.position[0]).toBeCloseTo(8, 0);
   });
 
-  it('holds the newest state when snapshots stop, instead of extrapolating', () => {
-    const buffer = new SnapshotBuffer(10, 0);
+  it('brakes along the observed motion and stops the gait when updates stop', () => {
+    const buffer = new SnapshotBuffer(10, 20);
     buffer.push(snapshot(0, 0), 0);
-    buffer.push(snapshot(10, 10), 100);
-    expect(buffer.sample(5000)[0]!.position[0]).toBe(10);
+    buffer.push(snapshot(2, -0.02), 20); // moving along -X despite facing +Z
+    const late = buffer.sample(90)[0]!;
+    expect(late.position[0]).toBeLessThan(-0.02);
+    expect(late.speed).toBeGreaterThan(0);
+    expect(late.speed).toBeLessThan(1);
+    const stopped = buffer.sample(5000)[0]!;
+    expect(stopped.position[0]).toBeCloseTo(-0.095);
+    expect(stopped).toMatchObject({ mode: 'idle', speed: 0 });
+    expect(buffer.latest()!.actors[0]!.position[0]).toBe(-0.02);
+  });
+
+  it('rejoins a live walk smoothly after a multi-second gap, including coalesced updates', () => {
+    const buffer = new SnapshotBuffer(10, 70);
+    buffer.push(snapshot(0, 0), 0);
+    buffer.push(snapshot(2, 0.02), 20);
+    const held = buffer.sample(2020)[0]!.position[0];
+    buffer.push(snapshot(202, 2.02), 2020);
+    buffer.push(snapshot(202, 2.02), 2021); // a presentation update on the same tick
+    expect(buffer.sample(2021)[0]!.position[0]).toBeCloseTo(held, 1);
+    let last = held;
+    for (let time = 2040; time <= 2700; time += 20) {
+      buffer.push(snapshot(time / 10, time / 1000), time);
+      const x = buffer.sample(time)[0]!.position[0];
+      expect(x).toBeGreaterThan(last);
+      expect(x - last).toBeLessThan(0.25);
+      last = x;
+    }
+    expect(last).toBeCloseTo(2.63);
+  });
+
+  it('keeps stopped actors and actors without a motion history in place', () => {
+    const buffer = new SnapshotBuffer(10, 0);
+    buffer.push(snapshot(0, 1), 0);
+    expect(buffer.sample(300)[0]).toMatchObject({ position: [1, 0, 0], mode: 'idle', speed: 0 });
+    const stopped = snapshot(2, 1);
+    Object.assign(stopped.actors[0]!, { mode: 'idle', speed: 0 });
+    buffer.push(stopped, 20);
+    expect(buffer.sample(500)[0]).toEqual(stopped.actors[0]);
+  });
+
+  it('keeps a deliberate relocation out of prediction and recovery', () => {
+    const buffer = new SnapshotBuffer(10, 70);
+    buffer.push(snapshot(0, 0), 0);
+    buffer.push(snapshot(2, 0.02), 20);
+    buffer.sample(1000);
+    const arrived = snapshot(100, 8);
+    arrived.actors[0]!.teleportSeq = 1;
+    buffer.push(arrived, 1000);
+    expect(buffer.sample(1000)[0]!.position[0]).toBe(8);
+    expect(buffer.sample(1200)[0]!).toMatchObject({ position: [8, 0, 0], speed: 0 });
   });
 
   it('turns the short way around', () => {

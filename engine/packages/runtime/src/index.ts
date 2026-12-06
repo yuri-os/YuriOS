@@ -545,6 +545,7 @@ export function snapshotOf(
       id,
       position: transform.position,
       yaw: transform.yaw,
+      ...(transform.teleportSeq !== undefined ? { teleportSeq: transform.teleportSeq } : {}),
       speed: locomotion.speed,
       mode: locomotion.mode,
       grounded: locomotion.grounded,
@@ -1156,6 +1157,7 @@ export class WorldHost {
     const transform = this.sim.world.get<Transform>(actorId, 'transform');
     if (!transform) return false;
     transform.position = [position[0], position[1], position[2]];
+    transform.teleportSeq = (transform.teleportSeq ?? 0) + 1;
     if (yaw !== undefined) transform.yaw = yaw;
     const locomotion = this.sim.world.get<Locomotion>(actorId, 'locomotion');
     if (locomotion) {

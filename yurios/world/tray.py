@@ -612,7 +612,7 @@ def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None
             return []
 
         @method()
-        def AboutToShow(self, id: "i") -> "b":                    # noqa: N802, A002, ARG002
+        async def AboutToShow(self, id: "i") -> "b":                    # noqa: N802, A002, ARG002
             # The host is about to draw the menu — the one moment its copy has
             # to be right, and the one moment it is waiting on us to draw. True
             # means "throw yours away and re-read the layout", so answering it
@@ -623,7 +623,7 @@ def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None
             # (read fresh, since a window can be closed from its own ✕ between
             # two polls, and a stale tick is the one thing this moment can't show)
             if refresh is not None:
-                refresh()
+                await refresh()
             if self.rebuild():
                 return True
             # …or when this host has never read them, which is every host on its
@@ -632,11 +632,11 @@ def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None
             return self._served != self._revision
 
         @method()
-        def AboutToShowGroup(self, ids: "ai") -> "aiai":          # noqa: N802, ARG002
+        async def AboutToShowGroup(self, ids: "ai") -> "aiai":          # noqa: N802, ARG002
             # (ids that need updating, ids that don't exist) — 0 is the root, so
             # "the menu" is the honest answer when the rows moved.
             if refresh is not None:
-                refresh()
+                await refresh()
             return [[0], []] if self.rebuild() else [[], []]
 
         @dbus_property(access=PropertyAccess.READ)
@@ -689,17 +689,19 @@ class Tray:
         self._task: asyncio.Task | None = None
         self._jobs: set[asyncio.Task] = set()
         self._registered = False
+        self._refresh_lock = asyncio.Lock()
         self._closed = False         # closed from its own menu, for this run
         self._face: tuple | None = None   # the icon and tooltip the host last heard
 
     # -- what the icon reads --------------------------------------------------
 
-    def _listing(self) -> list[dict]:
+    async def _listing(self) -> list[dict]:
         """The house, straight off the host. No HTTP, and therefore no presence
         — see the module docstring. `summary()` is the same call `/api/characters`
         makes, so the tray and the switchboard cannot disagree."""
         try:
-            listing = [self.host.summary(record) for record in self.host.registry.list()]
+            records = self.host.registry.list()
+            listing = await asyncio.to_thread(lambda: [self.host.summary(record) for record in records])
         except Exception:            # noqa: BLE001 — a tray must not take the house down
             log.warning("tray could not read the character list", exc_info=True)
             return []
@@ -708,8 +710,9 @@ class Tray:
         return [{**character, "desktop": self._windows.is_open(character.get("id", ""))}
                 for character in listing]
 
-    def _refresh(self) -> None:
-        self.model.update(self._listing())
+    async def _refresh(self) -> None:
+        async with self._refresh_lock:
+            self.model.update(await self._listing())
 
     def _open_path(self, path: str) -> None:
         self._opener(f"{self.base_url}{path}")
@@ -733,7 +736,7 @@ class Tray:
                 self._windows.open(character_id, title=name)
         except Exception:            # noqa: BLE001 — a menu click must not take the tray down
             log.warning("could not float or put away %s", character_id, exc_info=True)
-        self._refresh()
+        await self._refresh()
         self._publish()
 
     def _close(self) -> None:
@@ -763,7 +766,7 @@ class Tray:
             log.debug("tray: no session bus (%s)", exc)
             return "off · session bus refused"
 
-        self.model.update(self._listing())
+        await self._refresh()
         self.item, self.menu = _build_interfaces(
             self.model, self._open_path, self._toggle, self._close, self._refresh)
         self.bus.export(ITEM_PATH, self.item)
@@ -807,7 +810,7 @@ class Tray:
             # Cheap, and the only way a tray started before the shell extension
             # ever becomes visible without a restart of the daemon.
             await self._try_register()
-        self._refresh()
+        await self._refresh()
         self._publish()
 
     def _publish(self) -> None:

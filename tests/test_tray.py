@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import threading
 
 import pytest
 
@@ -189,7 +190,8 @@ def test_a_row_icon_is_a_png_gdkpixbuf_can_read():
     assert pixels[middle:middle + 4] == bytes((0x76, 0xE8, 0xBD, 0xFF))   # --mint, opaque
 
 
-def test_opening_the_menu_reads_the_house_fresh():
+@pytest.mark.asyncio
+async def test_opening_the_menu_reads_the_house_fresh():
     """A window closed from its own ✕ between two polls must not still be
     ticked the moment you look."""
     from yurios.world.tray import _build_interfaces
@@ -197,15 +199,18 @@ def test_opening_the_menu_reads_the_house_fresh():
     model = TrayModel()
     house = _house({"id": "yuri", "name": "Yuri", "state": "idle", "desktop": True})
     model.update(house)
-    _, menu = _build_interfaces(model, lambda url: None,
-                                refresh=lambda: model.update(house))
+
+    async def refresh():
+        model.update(house)
+
+    _, menu = _build_interfaces(model, lambda url: None, refresh=refresh)
     about_to_show = _as_the_host_calls_it(menu, "AboutToShow")
     get_layout = _as_the_host_calls_it(menu, "GetLayout")
-    about_to_show(0)
+    await about_to_show(0)
     get_layout(0, -1, [])
 
     house[0]["desktop"] = False                     # she was closed from her ✕
-    assert about_to_show(0) is True
+    assert await about_to_show(0) is True
     _, (_, _, children) = get_layout(0, -1, [])
     assert children[0].value[1]["toggle-state"].value == 0
 
@@ -226,7 +231,8 @@ def _as_the_host_calls_it(interface, name):
     raise AssertionError(f"no such method: {name}")
 
 
-def test_a_menu_nothing_has_moved_in_is_not_rebuilt_between_click_and_popup():
+@pytest.mark.asyncio
+async def test_a_menu_nothing_has_moved_in_is_not_rebuilt_between_click_and_popup():
     """What `AboutToShow` returns is what the click waits for.
 
     True means "drop the copy you are holding and re-read the layout", so a host
@@ -244,18 +250,18 @@ def test_a_menu_nothing_has_moved_in_is_not_rebuilt_between_click_and_popup():
     about_to_show = _as_the_host_calls_it(menu, "AboutToShow")
     get_layout = _as_the_host_calls_it(menu, "GetLayout")
 
-    assert about_to_show(0) is True               # read nothing, so keep nothing
+    assert await about_to_show(0) is True               # read nothing, so keep nothing
     revision = get_layout(0, -1, [])[0]
 
-    assert about_to_show(0) is False              # keep the one you have
+    assert await about_to_show(0) is False              # keep the one you have
     assert get_layout(0, -1, [])[0] == revision   # …it is still current
 
     house[0]["unread"] = {"count": 1, "selfies": 0}
     model.update(house)
 
-    assert about_to_show(0) is True               # a message arrived
+    assert await about_to_show(0) is True               # a message arrived
     assert get_layout(0, -1, [])[0] > revision
-    assert about_to_show(0) is False              # and once redrawn, drawn
+    assert await about_to_show(0) is False              # and once redrawn, drawn
 
 
 def test_the_item_offers_no_activate_so_the_menu_opens_on_the_press():
@@ -434,7 +440,9 @@ async def test_the_tray_registers_and_serves_what_a_host_would_ask_for():
         menu = reader.get_proxy_object(
             name, MENU_PATH, menu_introspection).get_interface(
                 "com.canonical.dbusmenu")
+        assert await menu.call_about_to_show(0) is True
         revision, layout = await menu.call_get_layout(0, -1, [])
+        assert await menu.call_about_to_show_group([0]) == [[], []]
         assert revision >= 1
         root_id, _, children = layout
         assert root_id == 0
@@ -647,11 +655,36 @@ class FakeWindows:
         return self.out.discard(character_id) is None
 
 
-def test_the_tray_marks_who_is_out_on_the_desktop():
+@pytest.mark.asyncio
+async def test_slow_tray_summary_leaves_host_loop_responsive():
+    main_thread = threading.get_ident()
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowHost(FakeHost):
+        def summary(self, record):
+            assert threading.get_ident() != main_thread
+            started.set()
+            assert release.wait(3)
+            return super().summary(record)
+
+    tray = Tray(SlowHost([{"id": "yuri", "name": "Yuri", "state": "idle"}]))
+    refresh = asyncio.create_task(tray._refresh())
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        assert not refresh.done()
+    finally:
+        release.set()
+        await refresh
+    assert tray.model.characters[0]["id"] == "yuri"
+
+
+@pytest.mark.asyncio
+async def test_the_tray_marks_who_is_out_on_the_desktop():
     host = FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"},
                            {"id": "adia", "name": "Adia", "state": "idle"}))
     tray = Tray(host, opener=lambda _: None, windows=FakeWindows("adia"))
-    tray._refresh()
+    await tray._refresh()
     assert [r["checked"] for r in tray.model.menu()[:2]] == [False, True]
     assert "desktop" not in host.rows[0]           # the host's own rows are untouched
 

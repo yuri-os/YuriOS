@@ -443,3 +443,56 @@ def test_a_step_is_journalled_by_where_it_ended():
     assert takeaway(scene) == "the real want is that he reaches first"
     short = "Checked the list; two left."
     assert takeaway(short) == short
+
+
+# --- her words arrive whole ----------------------------------------------------
+
+#: yuri_v2, 7 Dec 2026: the message as her goal step wrote it. Delivered, it
+#: ended at "Chat template is Qwen3.5 ChatML with" — the `<think>` she was
+#: writing *about* read as a reasoning pass that never closed, and the rest of
+#: the message (the context length, the sources, where the write-up was)
+#: dropped with it.
+CUT_AT_THINK = (
+    "I did the research — here's what I found on YuriOS / YuriCore-9B.\n\n"
+    "YuriCore-9B is a 9B hybrid Gated-DeltaNet (qwen35) companion model, "
+    "fine-tuned for the YuriOS runtime on top of "
+    "petruhonk/Qwen3.8-9B-Distill-uncensored-heretic. The chain is "
+    "Qwen3.5-9B-Base → Qwen3.5-9B → petruhonk/Qwen3.8-9B-Distill-uncensored-heretic "
+    "→ Yuri-OS/YuriCore-9B.\n\n"
+    "GGUF quantizations: Q8_0 at 9.79 GB (near-lossless, recommended for "
+    "12–16 GB+ VRAM) and Q4_K_M at 5.83 GB for 8 GB VRAM or CPU offload.\n\n"
+    "Internal evals from the GGUF page: held-out blind tool suite 95% (20/21) "
+    "on Q8_0 vs 90% (19/21) on Q4_K_M; result-bearing outcome suite 84% (57/68) "
+    "vs 74% (50/68); background loops 93% (42/45) vs 87% (39/45). Chat template "
+    "is Qwen3.5 ChatML with <think> reasoning embedded in GGUF metadata; "
+    "16,384+ context recommended. Downloads last month: 770.\n\n"
+    "Sources: github.com/yuri-os/YuriOS, huggingface.co/Yuri-OS/YuriCore-9B-GGUF, "
+    "yurios.org/whitepaper.html.\n\n"
+    "Full write-up is at notes/yurios-findings.md.")
+
+
+async def test_a_think_tag_she_wrote_about_does_not_cut_her_message(
+        cfg, seeded_vault):
+    rig = make_mind(_cfg(cfg), seeded_vault)
+    goal = rig.mind.goals.add("report the YuriCore research to Sam", kind="task")
+    verdict, _, told = acts.queue_telling(rig.mind, {"text": CUT_AT_THINK},
+                                          goal_id=goal.id)
+    assert verdict == "ok"
+    acted, interrupt, _ = await acts.reach_out(rig.mind, rig.mind.goals.get(told))
+    assert interrupt["outcome"] == "SUGGEST"
+    [line] = rig.post.proactive()
+    assert line["text"] == CUT_AT_THINK                # every word, the tag included
+
+
+async def test_her_expression_tags_still_come_out_of_a_decided_message(
+        cfg, seeded_vault):
+    """Drawing a decided message still takes out what the page never shows —
+    only the reasoning rule stands aside for words that are already an answer."""
+    rig = make_mind(_cfg(cfg), seeded_vault)
+    goal = rig.mind.goals.add("tell Sam", kind="task")
+    _, _, told = acts.queue_telling(
+        rig.mind, {"text": "[tender] <think> opens the pass. [happy] That's all."},
+        goal_id=goal.id)
+    await acts.reach_out(rig.mind, rig.mind.goals.get(told))
+    [line] = rig.post.proactive()
+    assert line["text"] == "<think> opens the pass. That's all."

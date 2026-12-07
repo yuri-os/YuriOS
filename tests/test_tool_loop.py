@@ -650,3 +650,30 @@ async def test_an_ambiguous_cancel_is_a_question_back_not_a_guess(
     await collect(tb._stream_with_tools(
         [{"role": "user", "content": "cancel the tea timer"}], [], outcomes))
     assert "no timers are running" in outcomes[0]["result"]
+
+
+async def test_a_continuation_passes_own_reasoning_never_reaches_the_room(
+        cfg, guard, timers, controller):
+    """On a template that opens `<think>` in the prompt, every pass begins with
+    one. The room's parser sees only the reply's head, so a second pass's block,
+    arriving after her first words, would read to it as words she wrote (§2.4).
+    The record keeps both passes whole."""
+    chat = ScriptedChat([
+        ["<think>\nShe wants notes.\n</think>\n\n", "One sec. ", '[[list_notes {}]]'],
+        ["<think>\n", "Just the one.", "\n</think>\n\n", "It's the one about you."],
+    ])
+    tb = make_toolbrain(cfg, guard, timers, controller, chat,
+                        runner=FakeToolRunner())
+    raw: list[str] = []
+    spoken = "".join(await collect(tb._stream_with_tools([], raw)))
+    assert "<think>" not in spoken and "Just the one." not in spoken
+    assert spoken.split() == "One sec. It's the one about you.".split()
+    assert "".join(raw).count("<think>") == 2
+
+
+async def test_a_think_tag_she_says_mid_reply_reaches_the_room(
+        cfg, guard, timers, controller):
+    chat = ScriptedChat([["Its template opens with <think> ", "in the prompt."]])
+    tb = make_toolbrain(cfg, guard, timers, controller, chat)
+    spoken = "".join(await collect(tb._stream_with_tools([], [])))
+    assert spoken == "Its template opens with <think> in the prompt."

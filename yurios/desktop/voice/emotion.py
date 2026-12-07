@@ -30,7 +30,14 @@ module does three jobs, all on the hot path:
 
     3b. A reasoning model may ignore its no-think setting and emit a
       `<think>…</think>` block. This is private model work, never speech, so it
-      is dropped even when its tags arrive in separate stream chunks.
+      is dropped even when its tags arrive in separate stream chunks. Only a
+      block at the *head* of the reply is one (SPEC §2.4, the rule `answer_of`
+      and `tooltags.without_reasoning` keep): a `<think>` after she has said
+      something is a word she wrote — on 7 Dec 2026 a message explaining her
+      model's chat template ("ChatML with <think> reasoning…") was cut there,
+      and everything after it lost. A tool turn's later passes have their own
+      heads, which the tool loop takes off before they get here
+      (`providers.reasoning.PassHead`).
     3c. Gemma 4 marks its output up in *channels* — `<|channel>thought\n…
       \n<channel|>` for private reasoning, then the spoken content — and llama.cpp
       has no Gemma-4-aware output parser, so a completion that regenerates its
@@ -132,6 +139,10 @@ class EmotionParser:
     #: Drop `*…*` and over-long `[…]` narration (jobs 3/3d). True for the spoken
     #: path; a text turn passes False — see the docstring above and SPEC §9.7.
     strip_narration: bool = True
+    #: Drop a leading `<think>`-family block (job 3b). False for words that are
+    #: already an answer — a `tell_them` message (SPEC §18.2b) — where any such
+    #: tag is text she wrote. Channel markup (3c) is structure either way.
+    strip_reasoning: bool = True
     clean: str = ""                                  # all clean text so far
     events: list[ExpressionEvent] = field(default_factory=list)
     _buf: str = ""                                   # open-tag buffer (after '[')
@@ -141,6 +152,7 @@ class EmotionParser:
     _link_label: str = ""                            # `[label]` held for one char: a link?
     _angle_buf: str = ""                             # a possible reasoning tag
     _reasoning_tag: str = ""                         # tag whose contents are private
+    _literal_reasoning: bool = False                 # an opener was kept as text
     _channel_name: str = ""                          # after `<|channel>`: its name
 
     def push(self, token: str) -> str:
@@ -283,11 +295,18 @@ class EmotionParser:
             self._angle_buf = ""
             return
         match = _REASONING_TAG.fullmatch(tag)
-        if match:
-            if not match.group("close"):
-                self._reasoning_tag = match.group("name").lower()
-        else:
+        if match is None:
             self.clean += tag
+        elif not match.group("close"):
+            if self.strip_reasoning and not self.clean.strip():
+                self._reasoning_tag = match.group("name").lower()
+            else:
+                # past the head (or not a reply at all): her word, not a pass
+                self.clean += tag
+                self._literal_reasoning = True
+        elif not self.strip_reasoning or self._literal_reasoning:
+            self.clean += tag               # the closer of a tag she wrote
+        # else: a stray closer — a prompt-opened pass's end — is markup
         self._angle_buf = ""
 
     def finish(self) -> str:

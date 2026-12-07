@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/app/providers/gguf.py`<br>*+66 more* | `tests/test_events.py`<br>`tests/test_utility_schema_fallback.py`<br>`tests/test_situation.py`<br>*+27 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/app/providers/gguf.py`<br>*+67 more* | `tests/test_events.py`<br>`tests/test_utility_schema_fallback.py`<br>`tests/test_situation.py`<br>*+27 more* |
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+23 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+12 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+6 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
@@ -28,7 +28,7 @@ a section are folded into it.
 | **§15** — The cognitive tick loop | `yurios/mind/loop.py`<br>`yurios/mind/acts.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/voice_ws.py`<br>*+8 more* | `tests/test_mind_loop.py`<br>`tests/test_topics.py`<br>`tests/test_config.py`<br>*+3 more* |
 | **§16** — The signal bus (inbound) | `yurios/mind/signals.py`<br>`yurios/mind/loop.py`<br>`yurios/world/main.py`<br>`scripts/live_check.py`<br>*+4 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_loop.py`<br>`tests/test_signal_bus.py` |
 | **§17** — Activity states and the budget governor | `yurios/mind/policy.py`<br>`yurios/mind/budget.py`<br>`yurios/mind/prompts.py`<br>`yurios/mind/loop.py`<br>*+5 more* | `tests/test_mind_yields_to_chat.py`<br>`tests/test_dreamjobs.py`<br>`tests/test_host_debug.py`<br>*+2 more* |
-| **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/acts.py`<br>`yurios/mind/goals.py`<br>*+21 more* | `tests/test_inbox.py`<br>`tests/test_tray.py`<br>`tests/test_gallery.py`<br>*+6 more* |
+| **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/acts.py`<br>`yurios/mind/goals.py`<br>*+22 more* | `tests/test_inbox.py`<br>`tests/test_tray.py`<br>`tests/test_gallery.py`<br>*+6 more* |
 | **§19** — The world model (the present tense) | `yurios/mind/world.py`<br>`yurios/world/brain.py`<br>`yurios/world/situation.py` | `tests/test_world_model.py` |
 | **§20** — The knowledge layer (drop-folder RAG) | `yurios/mind/knowledge.py`<br>`yurios/mind/documents.py`<br>`web/js/files.js`<br>`yurios/ctl/documents.py`<br>*+2 more* | `tests/test_mind_routes.py`<br>`tests/test_cli_documents.py`<br>`tests/test_knowledge.py`<br>*+1 more* |
 | **§21** — DREAM consolidation | `yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
@@ -52,4 +52,4 @@ a section are folded into it.
 | **§39** — Another reply in her last one's place | `yurios/desktop/brain.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/chat.py`<br>`yurios/world/turns.py`<br>*+13 more* | `tests/test_swipes.py` |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 
-*1484 citation sites over 169 sections.*
+*1488 citation sites over 169 sections.*

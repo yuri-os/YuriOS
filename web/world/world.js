@@ -169,6 +169,8 @@ function unmountView() {
     viewHandle = null;
   }
   socketLink = null;
+  // Without a view, the last fps and tick it reported would stand frozen.
+  showWorldState();
   el.cameraBar.hidden = true;
   el.qualityWrap.hidden = true;
   el.leaseBanner.hidden = true;
@@ -490,7 +492,8 @@ function syncViewHud(state) {
   el.clock.textContent = clockText;
   el.clock.hidden = !clockText;
 
-  el.meta.textContent = `${state.sceneId || currentWorld?.scene || ""} · ${state.fps} fps · tick ${state.tick}`;
+  // A figure space pads a one-digit fps to two digits' width, so a dip under ten does not nudge what sits beside the line.
+  el.meta.textContent = `${state.sceneId || currentWorld?.scene || ""} · ${String(state.fps).padStart(2, "\u2007")} fps · tick ${state.tick}`;
   if (state.stats) {
     const s = state.stats;
     el.meta.title = `cpu ${s.cpuMsP50}ms (upd ${s.updateMsP50}ms, rnd ${s.renderMsP50}ms) · draws ${s.drawCalls} · tris ${s.triangles} · ${s.gpu}`;
@@ -590,11 +593,21 @@ function mountLiveWorld() {
   });
 }
 
+/**
+ * The line under the world's name. While a view is mounted it reports fps and tick (`syncViewHud`), and
+ * the status poll must not write over it: the two took turns once a second, and the line's width jumping
+ * shook everything beside it.
+ */
+function showWorldState() {
+  if (viewHandle || !currentWorld) return;
+  el.meta.textContent = `${currentWorld.scene} · ${currentWorld.state}`;
+}
+
 function applyWorldStatus(world) {
   currentWorld = world;
   document.title = `YuriOS / ${world.name}`;
   el.name.textContent = world.name;
-  el.meta.textContent = `${world.scene} · ${world.state}`;
+  showWorldState();
 
   renderResidentBar();
   const residents = assignedResidents();

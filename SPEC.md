@@ -3961,6 +3961,15 @@ needs a sandbox.
   has not answered yet **MUST** say *her hands are still starting*, not that no tool server is
   running: the second is the answer for a server that is absent or failed, and the trace must not
   report a restart as an outage.
+  A call refused by the fingerprint cooldown **MUST** tell her, in the second person, that she
+  already made that exact call, how long until it may be made again, and to work from what it gave
+  her or ask for something different — never a bare timer, which reads as a rate limit she can go
+  round. A repeat `read_page` whose page is on her shelf (`knowledge/reference/`, found by its
+  address) **MUST** instead return that copy, marked `from your shelf` with when she read it: the
+  cooldown exists for somebody else's server, and nothing goes out, so it books neither the ledger
+  nor the day's count. Every other precondition still applies first. On 7 Dec 2026 a goal step was
+  refused a README shelved the day before five times in two days, took the refusal for the site's
+  limit, and spent its calls trying to get past it.
 - §26.4 **Hard caps, absolute.** `MIND_TOOL_CALLS_PER_DAY` (**64**) is a cap and not a governor: unlike
   `MIND_DAILY_TOKENS`, which is a post-hoc estimate, it is checked *before* dispatch and refuses.
   It rolls at local midnight beside `MIND_MAX_INTERRUPTS_PER_DAY`. For the mind and only the mind,

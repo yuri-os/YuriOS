@@ -222,7 +222,7 @@ async def test_the_same_call_is_not_re_dispatched_every_tick(cfg, seeded_vault):
     calls = [c for c in rig.runner.calls if c[0] == "write_note"]
     assert len(calls) == 1, f"one call, not {len(calls)}"
     denials = [a for a in audit_lines(rig) if a["verdict"].startswith("denied")]
-    assert any("cooldown" in a["verdict"] for a in denials)
+    assert any("already made exactly this call" in a["verdict"] for a in denials)
     # …and a refused reach reads as a refused reach in the trace, not as a tick
     # where she happened to think instead — only one of the two is a reason to
     # go and change a knob
@@ -1959,3 +1959,77 @@ async def test_a_goal_step_chains_no_more_hands_than_its_cap(
              if "advancing one of your own goals" in m[0]["content"].lower()]
     assert f"up to {chained} in this step" in steps[0][0]["content"]
 
+
+
+# --- a page she already read is on her shelf (§26.3) ------------------------------
+
+README = "https://raw.githubusercontent.com/yuri-os/YuriOS/main/README.md"
+
+
+def _shelve(vault, url: str, text: str, *, title: str = "", when="2026-12-06T14:42:01"):
+    """A page filed the way `Researcher.shelve` files one."""
+    from yurios.world.research import as_document, shelf_digest
+    root = vault / "knowledge" / "reference"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / f"web-page-{shelf_digest(url)}.md").write_text(
+        as_document({"url": url, "title": title or url, "text": text}, retrieved=when),
+        encoding="utf-8")
+
+
+def _reader(cfg, seeded_vault, **extra):
+    page = json.dumps({"url": README, "title": README, "gist": "YuriOS",
+                       "chars": 6, "text": "YuriOS", "status": "read"})
+    return rig_with_hands(cfg, seeded_vault, allow="read_page",
+                          tools=FakeToolRunner(results={"read_page": page}),
+                          search_backend="searxng", **extra)
+
+
+async def test_a_page_she_already_read_comes_back_from_her_shelf(cfg, seeded_vault):
+    """yuri_v2, 7 Dec 2026: a goal step asked for a README it had read the day
+    before, was told "she already did this — 1576 min of cooldown left", took
+    that for the site's rate limit, and asked again — five refusals on a page
+    sitting on her shelf the whole time. The cooldown is for somebody else's
+    server; the page is hers."""
+    from yurios.mind.handwork import dispatch
+    rig = _reader(cfg, seeded_vault)
+    first = await dispatch(rig.mind, "read_page", {"url": README})
+    assert first.verdict == "ok" and len(rig.runner.calls) == 1
+    _shelve(seeded_vault, README, "# YuriOS\n\nAn open-source runtime for companions.")
+
+    again = await dispatch(rig.mind, "read_page", {"url": README})
+    assert again.verdict == "ok" and not again.refused
+    kept = json.loads(again.result)
+    assert kept["status"] == "from your shelf"
+    assert kept["text"] == "# YuriOS\n\nAn open-source runtime for companions."
+    assert "You read this page on 2026-12-06 14:42" in kept["note"]
+    assert list(kept)[:4] == ["url", "title", "status", "note"]   # before the cut
+    # nothing went out, so nothing was booked
+    assert len(rig.runner.calls) == 1
+    assert rig.mind.hands.spent["count"] == 1
+    assert audit_lines(rig)[-1]["verdict"] == "ok"
+
+
+async def test_a_repeat_with_nothing_kept_is_refused_in_words_she_can_use(
+        cfg, seeded_vault):
+    from yurios.mind.handwork import dispatch
+    rig = _reader(cfg, seeded_vault)
+    await dispatch(rig.mind, "read_page", {"url": README})      # never shelved
+    again = await dispatch(rig.mind, "read_page", {"url": README})
+    assert again.verdict == "denied"
+    assert again.result == (
+        "denied (you already made exactly this call, and it is not made again "
+        "for another 48 h — work from what it gave you, or ask for something "
+        "different)")
+    assert "she already" not in again.result and "cooldown" not in again.result
+    assert len(rig.runner.calls) == 1
+
+
+async def test_the_shelf_is_no_way_round_her_switches(cfg, seeded_vault):
+    """Only the repeat has a better answer. A hand switched off is off."""
+    from yurios.mind.handwork import dispatch
+    rig = _reader(cfg, seeded_vault)
+    await dispatch(rig.mind, "read_page", {"url": README})
+    _shelve(seeded_vault, README, "the page")
+    rig.mind.hands.granted = False
+    again = await dispatch(rig.mind, "read_page", {"url": README})
+    assert again.verdict == "denied" and "switched off" in again.result

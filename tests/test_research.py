@@ -1094,3 +1094,16 @@ async def test_failed_search_is_surfaced_when_named_page_also_fails_to_open(cloc
     assert "searx is down" in got[-1][1]["error"]
     (run,) = r.runs()
     assert run["stage"] == "error" and "searx is down" in run["error"]
+
+
+def test_a_shelved_page_reads_back_as_the_page(tmp_path):
+    from yurios.world.research import as_document, shelf_digest, shelved_page
+    url = "https://example.com/a"
+    (tmp_path / f"web-a-page-{shelf_digest(url)}.md").write_text(
+        as_document({"url": url, "title": "A page", "text": "Line one.\n\nLine two."},
+                    retrieved="2026-12-06T14:42:01"), encoding="utf-8")
+    assert shelved_page(tmp_path, url) == {
+        "url": url, "title": "A page", "retrieved": "2026-12-06T14:42:01",
+        "text": "Line one.\n\nLine two."}
+    assert shelved_page(tmp_path, "https://example.com/b") is None
+    assert shelved_page(tmp_path / "missing", url) is None

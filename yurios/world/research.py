@@ -25,6 +25,7 @@ import asyncio
 import hashlib
 import logging
 import re
+from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 from ..kernel.clock import Clock
@@ -309,6 +310,39 @@ def shelf_digest(url: str) -> str:
     """The URL's part of a shelved page's name — all a reader needs to find the
     page again from its address alone, since the slug half is the title's."""
     return hashlib.sha1((url or "").encode("utf-8")).hexdigest()[:10]
+
+
+def shelved_path(root: Path, url: str) -> Path | None:
+    """Where a page she read sits on the shelf, found by its address alone —
+    or None: read without being kept, or never read."""
+    if not url or not root.is_dir():
+        return None
+    found = sorted(root.glob(f"web-*-{shelf_digest(url)}.md"))
+    return found[0] if found else None
+
+
+#: `as_document`'s header, read back.
+_SHELVED = re.compile(r"# (?P<title>[^\n]*)\n\nSource: (?P<url>[^\n]*)\n"
+                      r"Retrieved: (?P<retrieved>[^\n]*)\n\n(?P<text>.*)", re.DOTALL)
+
+
+def shelved_page(root: Path, url: str) -> dict | None:
+    """The page as she kept it — `url`, `title`, `retrieved`, `text` — or None.
+
+    Blocking: it reads a file. A document whose header is not `as_document`'s
+    is still the page, with its address as its title and no date."""
+    path = shelved_path(root, url)
+    if path is None:
+        return None
+    try:
+        doc = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    head = _SHELVED.match(doc)
+    if head is None:
+        return {"url": url, "title": url, "retrieved": "", "text": doc.strip()}
+    return {"url": head["url"].strip() or url, "title": head["title"].strip() or url,
+            "retrieved": head["retrieved"].strip(), "text": head["text"].strip()}
 
 
 def as_document(page: dict, *, retrieved: str) -> str:

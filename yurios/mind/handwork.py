@@ -21,17 +21,20 @@ notice are the same whichever job reached.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
 from yurios.kernel import correlate
+from yurios.world.research import shelved_page
 
 from . import acts, prompts
 from .goals import goal_shape_refused
 from .hands import (FILE_GOAL, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
-                    parse_intent, stamp_contract)
+                    parse_intent, repeat_refused, span, stamp_contract)
 
 log = logging.getLogger("mind.handwork")
 
@@ -127,7 +130,15 @@ async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
     ok, why = loop.hands.check(
         tool, args, state=loop.activity.state,
         pressure=loop.budget.pressure(),
-        user_present=bool(loop.world.snapshot().get("user_present")))
+        user_present=bool(loop.world.snapshot().get("user_present")),
+        cooldown=False)
+    left = loop.hands.cooling(tool, args) if ok else 0.0
+    if left > 0:
+        if tool == SHELVED:
+            kept = await _from_the_shelf(loop, args, left)
+            if kept is not None:
+                return kept
+        ok, why = False, repeat_refused(left)
     if ok and tool == FILE_GOAL:
         why = acts.filing_refused(loop, args, goal_id=goal_id)
         ok = not why
@@ -158,6 +169,40 @@ async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
     dispatched = (verdict == "ok" and tool in START_DONT_AWAIT
                   and '"started"' in result)
     return Reach(tool, args, verdict, result, dispatched=dispatched)
+
+
+#: The hand whose repeat has an answer better than no: every page she reads is
+#: filed on her shelf (`world/research.py`), found again by its address.
+SHELVED = "read_page"
+
+
+async def _from_the_shelf(loop, args: dict, left: float) -> Reach | None:
+    """A page she already read, from the copy she kept — or None, and the
+    repeat is refused as any other (§26.3).
+
+    The cooldown is there for somebody else's server; it was never meant to
+    keep her from knowing what the page said. Refused with nothing in its
+    place, a step that needed the page read it as a rate limit and went round
+    it — 7 Dec 2026, eight model calls in fifteen seconds on a README sitting
+    on her shelf since the day before. Nothing goes out, so nothing is booked:
+    not the ledger, not the day's count."""
+    root = loop.vault.vault / "knowledge" / "reference"
+    page = await asyncio.to_thread(shelved_page, root, str(args.get("url") or ""))
+    if page is None or not page["text"]:
+        return None
+    when = f" on {page['retrieved'].replace('T', ' ')[:16]}" if page["retrieved"] else ""
+    result = json.dumps({
+        "url": page["url"], "title": page["title"], "status": "from your shelf",
+        # Ahead of the text: a step cuts a long result, and this is the part
+        # that tells her she has the page rather than that she was refused it.
+        "note": (f"You read this page{when}, and this is the copy you kept. "
+                 f"It is not fetched again for another {span(left)}."),
+        "chars": len(page["text"]), "text": page["text"]}, ensure_ascii=False, indent=2)
+    guard = loop.hands.guard
+    if guard is not None:
+        with correlate.scope(kind=correlate.MIND_TOOL):
+            guard.audit(SHELVED, args, "ok", 0.0, guard.truncate(result), full=result)
+    return Reach(SHELVED, args, "ok", result)
 
 
 #: How much of the step's opening message a follow-up keeps when the caller

@@ -181,6 +181,27 @@ HANDS: dict[str, Hand] = {
 RESULT_CHARS = 4000
 
 
+def span(seconds: float) -> str:
+    """A wait as she would say it: "40 min", "26 h"."""
+    if seconds >= 90 * 60:
+        return f"{round(seconds / 3600)} h"
+    return f"{max(1, round(seconds / 60))} min"
+
+
+def repeat_refused(left_s: float) -> str:
+    """What a call refused as a repeat tells her (§26.3).
+
+    It used to read "she already did this — 1576 min of cooldown left": about
+    her rather than to her, and in the words of a rate limit. Live, 7 Dec 2026,
+    she took it for the website's — "the blob URL… may bypass the raw
+    cooldown" — and sent the same refused `read_page` twice more inside seven
+    seconds. Nothing she can route around is holding it: it is her own call,
+    already made, and what to do instead is the half that was missing."""
+    return (f"you already made exactly this call, and it is not made again for "
+            f"another {span(left_s)} — work from what it gave you, or ask for "
+            "something different")
+
+
 def bounded(tool: str, result: str, *, most: int = RESULT_CHARS) -> str:
     """`result` as it goes back to her: cut at `most`, but never below the
     guard's own bound for the tool (`RESULT_LIMITS`).
@@ -583,13 +604,16 @@ class Hands:
         return Offer(tools=tools, held=held, held_why=held_why)
 
     def check(self, tool: str, args: dict | None, *, state: str,
-              pressure: float, user_present: bool) -> tuple[bool, str]:
+              pressure: float, user_present: bool,
+              cooldown: bool = True) -> tuple[bool, str]:
         """The one call's own preconditions, re-checked at dispatch.
 
         `offer()` says what she may reach for; this says whether *this* reach is
         allowed. Both, because the offer is computed before the model chooses
         and the switch can be revoked in between — which is exactly what the
-        kill switch has to survive.
+        kill switch has to survive. `cooldown=False` leaves the repeat to the
+        caller, which may have a better answer to one than no (a page she
+        already read is on her shelf: `handwork.dispatch`).
         """
         available = self.offer(state=state, pressure=pressure,
                                user_present=user_present)
@@ -599,9 +623,9 @@ class Hands:
             if tool in available.held:
                 return False, f"{tool} is held back — {available.held_why}"
             return False, "not a hand she may use on her own"
-        left = self.cooling(tool, args)
+        left = self.cooling(tool, args) if cooldown else 0.0
         if left > 0:
-            return False, f"she already did this — {left / 60:.0f} min of cooldown left"
+            return False, repeat_refused(left)
         return True, ""
 
     def _count(self) -> int:

@@ -29,7 +29,7 @@ from yurios.mind.documents import (MAX_UPLOAD_BYTES, DocumentRefused, read_docum
 from yurios.mind.handed import INBOX
 from yurios.mind.selfedit import SoulShapeError
 from yurios.mind.workspace import DeskFull, OutsideTheDesk, Workspace
-from yurios.world.research import shelf_digest
+from yurios.world.research import shelved_path
 
 router = APIRouter()
 
@@ -381,10 +381,9 @@ async def research_page(request: Request, url: str = "") -> dict:
     if not url.startswith(("http://", "https://")):
         raise HTTPException(400, "that is not a web address")
     root = (request.app.state.rt.cfg.vault_dir / "knowledge" / "reference").resolve()
-    found = sorted(root.glob(f"web-*-{shelf_digest(url)}.md")) if root.is_dir() else []
-    if not found:
+    path = shelved_path(root, url)
+    if path is None:
         raise HTTPException(404, "that page is not on her shelf")
-    path = found[0]
     return {"name": path.name, "url": url,
             "text": await asyncio.to_thread(path.read_text, encoding="utf-8",
                                             errors="replace")}

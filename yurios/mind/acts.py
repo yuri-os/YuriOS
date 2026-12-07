@@ -1280,3 +1280,42 @@ async def maintenance(loop, goal: Goal,
                       meta={"steps": goal.steps + 1,
                             "last_step": iso_of(loop.clock.now())})
     return ({**acted, "goal": goal.id, "state": state}, interrupt, notes)
+
+
+async def respond_heard_speech(loop, sig: Signal) -> tuple[dict, dict, list[str]]:
+    """Handle one earshot `heard_speech` signal (SPEC §40.9).
+
+    Overheard speech (e.g., user addressing another resident nearby) is noted
+    silently without interrupting. Direct or peer speech within earshot is
+    handed to the host's per-world `TurnArbiter` callback; if granted the floor,
+    it runs an attributed peer turn (`is_user=False`) leaving `USER.md` intact.
+    """
+    payload = sig.payload or {}
+    raw_speaker = payload.get("speaker")
+    speaker: dict[str, object] = dict(raw_speaker) if isinstance(raw_speaker, dict) else {}
+    who = str(speaker.get("name") or speaker.get("id") or "someone")
+    text = str(payload.get("text") or "").strip()
+    if not text:
+        return ({"what": "noted", "result": "empty heard_speech"}, {}, [])
+    if payload.get("overheard"):
+        return ({"what": "noted",
+                 "result": f'overheard {who}: "{trim(text, 100)}"'}, {}, [])
+    cb = getattr(loop, "_peer_reply_cb", None)
+    if cb is None or not payload.get("can_reply", True):
+        return ({"what": "noted",
+                 "result": f'heard {who}: "{trim(text, 100)}"'}, {}, [])
+    try:
+        res = cb(speaker, text)
+        if hasattr(res, "__await__"):
+            res = await res
+    except Exception:  # noqa: BLE001 — failed social reply leaves no trace (§40.9)
+        log.warning("peer speech reply failed for %s", who, exc_info=True)
+        return ({"what": "social_reply", "result": f"reply to {who} failed"}, {}, [])
+    if isinstance(res, dict) and res.get("spoken"):
+        reply_text = str(res.get("reply") or "")
+        return ({"what": "social_reply", "speaker": who,
+                 "result": f'replied to {who}: "{trim(reply_text, 100)}"'}, {},
+                [f'spoke with {who}: "{trim(reply_text, 120)}"'])
+    reason = str(res.get("reason") if isinstance(res, dict) else "declined")
+    return ({"what": "noted", "speaker": who,
+             "result": f"held floor ({reason}) on speech from {who}"}, {}, [])

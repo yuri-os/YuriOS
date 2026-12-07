@@ -75,6 +75,8 @@ class _Pending:
     #: the goals WHILE YOU WERE AWAY carried (SPEC §22.8) — heard once this
     #: turn commits, and not before: a failed turn told nobody anything
     told: tuple[str, ...] = ()
+    #: optional speaker descriptor `{id, name, is_user}` (SPEC §40.9)
+    speaker: dict | None = None
 
 
 class NothingToRedo(LookupError):
@@ -328,7 +330,8 @@ class BrainAdapter:
         return self.state.sessions.create()
 
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
-                        lore, leave_out: tuple[str, ...] = ()) -> object:
+                        lore, leave_out: tuple[str, ...] = (),
+                        speaker: dict | None = None) -> object:
         """One assembled prompt (Build #1) + the Build #2 expression block (§6).
 
         Async for the two lookups alone: each embeds the message, and an
@@ -355,7 +358,8 @@ class BrainAdapter:
             reply_length=self.cfg.reply_length,
             system_budget_tokens=self.cfg.system_budget_tokens,
             lorebook_budget_tokens=self.cfg.lorebook_budget_tokens,
-            knowledge_budget_tokens=self.cfg.knowledge_budget_tokens)
+            knowledge_budget_tokens=self.cfg.knowledge_budget_tokens,
+            speaker=speaker)
         # Build #2's two prompt changes (§9.7): the expression tags on every
         # channel (they are stripped from shown text and drive a body when
         # there is one), and the spoken-style directive ONLY when this turn is
@@ -375,7 +379,8 @@ class BrainAdapter:
 
     # -- the ReplyBrain seam ----------------------------------------------------
     async def stream_reply(self, session_id: str, text: str,
-                           image: str | None = None) -> AsyncIterator[str]:
+                           image: str | None = None,
+                           speaker: dict | None = None) -> AsyncIterator[str]:
         """Assemble one turn (Build #1) + the expression directive, then stream.
 
         `image` is a picture the user sent with this line, already checked and
@@ -383,11 +388,14 @@ class BrainAdapter:
         rides *this* prompt only: what stays behind in the window, and in the
         corpus, is the note (§35), because a photo re-sent with every later turn
         would eat the window it was small enough to fit in the first place."""
-        async for token in self._stream(session_id, text, image, again=False):
+        async for token in self._stream(
+            session_id, text, image, again=False, speaker=speaker
+        ):
             yield token
 
     async def stream_again(self, session_id: str, text: str,
-                           image: str | None = None) -> AsyncIterator[str]:
+                           image: str | None = None,
+                           speaker: dict | None = None) -> AsyncIterator[str]:
         """Another reply to the line she just answered (SPEC §39.2).
 
         The prompt is the one that line was answered from — the same window,
@@ -396,13 +404,19 @@ class BrainAdapter:
         her new reply takes the place of her last one when it persists.
         Raises `NothingToRedo` before the model is called when her reply is no
         longer the last thing said."""
-        async for token in self._stream(session_id, text, image, again=True):
+        async for token in self._stream(
+            session_id, text, image, again=True, speaker=speaker
+        ):
             yield token
 
     async def _stream(self, session_id: str, text: str, image: str | None,
-                      *, again: bool) -> AsyncIterator[str]:
-        soul, prompt, turn_index = await self._open(session_id, text, again=again)
-        self._admit(session_id, text, image, prompt, turn_index, soul, again=again)
+                      *, again: bool,
+                      speaker: dict | None = None) -> AsyncIterator[str]:
+        soul, prompt, turn_index = await self._open(
+            session_id, text, again=again, speaker=speaker)
+        self._admit(
+            session_id, text, image, prompt, turn_index, soul,
+            again=again, speaker=speaker)
         messages = asm.with_image(prompt.messages, image) if image \
             else prompt.messages
         async for token in self.state.chat.stream(
@@ -421,7 +435,8 @@ class BrainAdapter:
         return window[:-2][-n:] if n > 0 else []
 
     async def _open(self, session_id: str, text: str, *,
-                    again: bool) -> tuple[object, object, int]:
+                    again: bool,
+                    speaker: dict | None = None) -> tuple[object, object, int]:
         """The assembled prompt for a turn, and its index. A reply said again
         belongs to the turn it replaces — the one `persist` already counted."""
         turn_count = self.state.sessions.get(session_id)["turn_count"]
@@ -439,10 +454,13 @@ class BrainAdapter:
         soul, prompt = await self._assemble(
             session_id, text, window=window,
             lore=self.state.soul_loader.load().lorebook_hits(text),
-            leave_out=leave_out)
+            leave_out=leave_out,
+            speaker=speaker)
         # A reply, not a greeting or a murmur: only a turn that persists can
         # mark what it told as heard, so only a turn carries the block.
-        block, told = self._away_block(again=again)
+        # Non-user peer turns do not report finished goals meant for the human user.
+        is_user = not isinstance(speaker, dict) or bool(speaker.get("is_user", True))
+        block, told = self._away_block(again=again) if is_user else ("", ())
         if block:
             prompt.messages[0]["content"] += f"\n\n{block}"
         self._away[session_id] = told
@@ -509,17 +527,20 @@ class BrainAdapter:
                 self._on_goal_write(goal)
 
     def _admit(self, session_id: str, text: str, image: str | None, prompt,
-               turn_index: int, soul, *, again: bool) -> None:
+               turn_index: int, soul, *, again: bool,
+               speaker: dict | None = None) -> None:
         """Your line into the window — unless it is there already — and the
         turn marked in flight, so `persist` or `abandon` can close it."""
         if image:
             asm.mark_picture(prompt.messages)
         if not again:
             self.state.sessions.append_message(
-                session_id, "user", asm.note_picture(text) if image else text)
+                session_id, "user", asm.note_picture(text) if image else text,
+                speaker=speaker)
         self._pending[session_id] = _Pending(
             prompt, turn_index, soul, again,
-            told=self._away.pop(session_id, ()))
+            told=self._away.pop(session_id, ()),
+            speaker=dict(speaker) if isinstance(speaker, dict) else None)
 
     def abandon(self, session_id: str) -> None:
         """The other close-out: this turn never happened (barge-in, brain error).
@@ -544,9 +565,10 @@ class BrainAdapter:
         return answer_of(reply)
 
     async def persist(self, session_id: str, user_text: str,
-                      reply: str) -> list[dict]:
+                      reply: str,
+                      speaker: dict | None = None) -> list[dict]:
         """Build #1's post-turn pipeline, verbatim: corpus line, then journal +
-        index + USER.md + summary + exactly one git commit (SPEC §2, §4.4).
+        index + USER.md + summary + exactly one git commit (SPEC §2, §4.4, §40.9).
 
         `reply` is what the model generated, and only the corpus keeps it
         whole: a reasoning model's pass is part of what it did, and training
@@ -556,6 +578,7 @@ class BrainAdapter:
         pend = self._pending.pop(session_id, None)
         if pend is None:
             return []
+        effective_speaker = speaker if speaker is not None else pend.speaker
         said = self._said(reply)
         turn_id = self.state.corpus.log_turn(
             session_id=session_id, turn_index=pend.turn_index,
@@ -579,7 +602,8 @@ class BrainAdapter:
                               for m in pend.prompt.messages),
                 tokens_out=estimate_tokens(reply))
         record = Record(session_id=session_id, turn_index=pend.turn_index,
-                        user_msg=user_text, reply=said)
+                        user_msg=user_text, reply=said,
+                        speaker=effective_speaker)
         if pend.again:
             # Another reply in the place of her last (SPEC §39.3): the line
             # takes it, and what she remembers saying follows. The turn was

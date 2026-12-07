@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "chunk": [21,31],
+  "buildings": [
+    {"id":"b21-31-0","points":[284.43,1486.52,288.3,1474.98,269.5,1469.48,266.18,1481.57],"height":5,"levels":1,"kind":"house","roof":"gabled","base":113.08,"entrance":3},
+    {"id":"b21-31-1","points":[232.46,1504.66,241.31,1500.26,236.88,1483.77,225.83,1489.27],"height":5,"levels":1,"kind":"house","roof":"gabled","base":106.27,"entrance":2},
+    {"id":"b21-31-2","points":[275.03,1498.07,273.37,1503.56,284.98,1506.86,286.09,1501.36],"height":5,"levels":1,"kind":"house","roof":"gabled","base":114.66,"entrance":3},
+    {"id":"b21-31-3","points":[220.3,1513.46,226.93,1507.41,228.59,1509.61,233.01,1506.31,221.41,1492.02,209.8,1501.36],"height":5,"levels":1,"kind":"house","roof":"gabled","base":108.07,"name":"Consulate of the Republic of Seychelles","entrance":4},
+    {"id":"b21-31-4","points":[204.27,1520.6,212.01,1514.56,208.69,1510.71,205.37,1513.46,197.08,1500.81,192.66,1505.21],"height":5,"levels":2,"kind":"house","roof":"flat","base":110.79,"entrance":4},
+    {"id":"b21-31-5","points":[209.24,1518.4,211.46,1520.6,219.19,1514.01,217.54,1511.81],"height":5,"levels":1,"kind":"house","roof":"gabled","base":126.18,"entrance":3}
+  ],
+  "roads": [
+    {"id":"r21-31-0","kind":"steps","points":[232,1596,233.01,1571.73],"width":2},
+    {"id":"r21-31-1","kind":"minor","points":[316,1499.43,302.12,1501.36,297.69,1500.81,228.59,1480.48,225.28,1480.48,188,1496.89],"width":5.5}
+  ],
+  "water": [
+    {"id":"w21-31-0","kind":"pool","points":[272.52,1468,272.26,1468.93,286.64,1472.78,287.95,1468],"level":112.19},
+    {"id":"w21-31-1","kind":"pool","points":[220.85,1490.92,228.59,1484.32,225.83,1481.57,218.64,1488.72],"level":105.95}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"garden","at":[296.59,1505.76],"name":"Bowen Road Temporary Sitting-out Area"},
+    {"kind":"diplomatic","at":[218.64,1503.01],"name":"Consulate of the Republic of Seychelles"}
+  ]
+}

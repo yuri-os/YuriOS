@@ -213,6 +213,8 @@ class ToolBrain(BrainAdapter):
         self.selfedit = None
         self.runner: Optional[ToolRunner] = None
         self.world = None                      # WorldModelStore, wired by the mind
+        self._world_dispatch: Optional[Callable[[dict], None]] = None
+        self._world_look_around: Optional[Callable[[], dict]] = None
         self._specs: list[ToolSpec] = []
         self._directives: dict[tuple[str, ...], str] = {}
         #: (tool) -> may she use it right now? The one rule (§26.1): the house
@@ -245,6 +247,25 @@ class ToolBrain(BrainAdapter):
         """Wire "is her body on a screen right now?" (SPEC §2.5) — the hub's
         body-viewer count, in practice. Read per prompt, never cached."""
         self.body_visible = probe
+
+    def set_world_hands(self, dispatch: Optional[Callable[[dict], None]],
+                        look_around: Optional[Callable[[], dict]]) -> None:
+        """Wire host-side embodied world intent dispatch and cached perception (SPEC §40.8)."""
+        self._world_dispatch = dispatch
+        self._world_look_around = look_around
+
+    def hydrate_world_look_around(self, result: str) -> str:
+        """Hydrate `world_look_around` synchronously from cached WorldModelStore perception (SPEC §40.8)."""
+        data = json.loads(result)
+        if data.get("status") != "query":
+            return result
+        if self._world_look_around is not None:
+            payload = self._world_look_around()
+        elif self.world is not None and hasattr(self.world, "perception_snapshot"):
+            payload = self.world.perception_snapshot()
+        else:
+            payload = {"status": "unavailable", "note": "no simulated world perception available right now"}
+        return json.dumps(payload, ensure_ascii=False)
 
     def set_tools(self, runner: Optional[ToolRunner], specs: list[ToolSpec]) -> None:
         """Wire the discovered hands (SPEC §7.2). None/empty → she has no hands
@@ -399,15 +420,17 @@ class ToolBrain(BrainAdapter):
 
     # -- prompt assembly: the blocks + the situation (SPEC §19.2) ------
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
-                        lore, leave_out: tuple[str, ...] = ()) -> object:
+                        lore, leave_out: tuple[str, ...] = (),
+                        speaker: dict | None = None) -> object:
         """B2's assembly, then the present tense appended — so every prompt
         (reply, greeting, ambient self-talk) knows when and where she is. With
         the mind running, the block is the world model's live stage (presence,
         threads, expectations included); mindless, it degrades to Build #4's
         rendering of host state. The clock is the guard's injected one, never
         the wall clock."""
-        soul, prompt = await super()._assemble(session_id, text, window=window,
-                                               lore=lore, leave_out=leave_out)
+        soul, prompt = await super()._assemble(
+            session_id, text, window=window,
+            lore=lore, leave_out=leave_out, speaker=speaker)
         if self.world is not None:
             situation = self.world.situation()
         else:
@@ -422,23 +445,31 @@ class ToolBrain(BrainAdapter):
 
     # -- the ReplyBrain seam, re-streamed through the tool loop ----------------
     async def stream_reply(self, session_id: str, text: str,
-                           image: str | None = None) -> AsyncIterator[str]:
-        async for token in self._stream(session_id, text, image, again=False):
+                           image: str | None = None,
+                           speaker: dict | None = None) -> AsyncIterator[str]:
+        async for token in self._stream(
+            session_id, text, image, again=False, speaker=speaker
+        ):
             yield token
 
     async def stream_again(self, session_id: str, text: str,
-                           image: str | None = None) -> AsyncIterator[str]:
+                           image: str | None = None,
+                           speaker: dict | None = None) -> AsyncIterator[str]:
         """Another reply to the line she just answered, through the same loop
         and with the same hands (SPEC §39.2). What a hand did in the reply it
         replaces stays done — a note written is still on her desk."""
-        async for token in self._stream(session_id, text, image, again=True):
+        async for token in self._stream(
+            session_id, text, image, again=True, speaker=speaker
+        ):
             yield token
 
     async def _stream(self, session_id: str, text: str, image: str | None,
-                      *, again: bool) -> AsyncIterator[str]:
+                      *, again: bool,
+                      speaker: dict | None = None) -> AsyncIterator[str]:
         # bookkeeping mirrors BrainAdapter._stream (B2 §2.2), with the tools
         # directive between the assembly and the admission
-        soul, prompt, turn_index = await self._open(session_id, text, again=again)
+        soul, prompt, turn_index = await self._open(
+            session_id, text, again=again, speaker=speaker)
         goal_status = asm.is_goal_status_request(text)
         goal_mutation = asm.is_goal_mutation_request(text)
         directive = self.directive()
@@ -448,7 +479,9 @@ class ToolBrain(BrainAdapter):
             prompt.messages[0]["content"] += f"\n\n## TOOLS\n\n{directive}"
         # a picture you sent (§35) is marked, and your line admitted unless
         # this is a reply said again to it
-        self._admit(session_id, text, image, prompt, turn_index, soul, again=again)
+        self._admit(
+            session_id, text, image, prompt, turn_index, soul,
+            again=again, speaker=speaker)
 
         raw: list[str] = []
         outcomes: list[dict] = []
@@ -482,10 +515,11 @@ class ToolBrain(BrainAdapter):
         return without_reasoning(reply)
 
     async def persist(self, session_id: str, user_text: str,
-                      reply: str) -> list[dict]:
+                      reply: str,
+                      speaker: dict | None = None) -> list[dict]:
         """B1's post-turn pipeline, but the corpus gets the model-verbatim record
         — markers and tool results included — so the training log reflects what
-        actually happened in the turn, not just what was spoken (§7.4)."""
+        actually happened in the turn, not just what was spoken (§7.4, §40.9)."""
         pending = session_id in self._pending
         raw = self._raw.pop(session_id, None)
         if raw:
@@ -493,7 +527,7 @@ class ToolBrain(BrainAdapter):
             # the record she reads back next turn says it the way she was shown.
             raw = native_to_markers(raw)
         outcomes = self._tool_outcomes.pop(session_id, [])
-        await super().persist(session_id, user_text, raw or reply)
+        await super().persist(session_id, user_text, raw or reply, speaker=speaker)
         return outcomes if pending else []
 
     # -- ambient speech (SPEC §8.3): the greeting pattern, with any cue ---------
@@ -726,12 +760,14 @@ class ToolBrain(BrainAdapter):
                                  "verdict": "error", "result": result})
             return result
         goal_created = False
-        if call.tool in ("create_goal", self.SHOW_HELD, "cancel_timer"):
+        if call.tool in ("create_goal", self.SHOW_HELD, "cancel_timer", "world_look_around"):
             try:
                 if call.tool == "create_goal":
                     text, goal_created = self._create_goal(text, about=goal_about)
                 elif call.tool == "cancel_timer":
                     text = self._cancel_timer(text)
+                elif call.tool == "world_look_around":
+                    text = self.hydrate_world_look_around(text)
                 else:
                     text = self._show_held_picture(text)
             except Exception as e:                     # malformed contract/store failure
@@ -1001,6 +1037,12 @@ class ToolBrain(BrainAdapter):
                 data["_client_id"] = origin.client_id if origin else None
                 data["_corr_id"] = origin.corr_id if origin else None
                 self.research.start(data)
+        elif (call.tool in ("world_go_to", "world_approach", "world_use")
+                and data.get("status") == "queued"):
+            # Start-don't-await (§7.5, §40.8): dispatch intent over `host-v1`
+            # in-process; the engine reports completion/failure as `intent_outcome`.
+            if self._world_dispatch is not None:
+                self._world_dispatch(data)
         elif (call.tool in ("take_selfie", "show_picture")
                 and data.get("status") == "started"):
             # start-don't-await (§7.6): the render happens off-turn; the photo

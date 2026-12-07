@@ -1,0 +1,31 @@
+{
+  "name": "@yuri3d/preview",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@yuri3d/adapter-browser-input": "*",
+    "@yuri3d/adapter-character-vrm": "*",
+    "@yuri3d/adapter-companion": "*",
+    "@yuri3d/adapter-three": "*",
+    "@yuri3d/adapter-generator-comfyui": "*",
+    "@yuri3d/adapter-generator-trellis": "*",
+    "@yuri3d/adapter-generator-procedural": "*",
+    "@yuri3d/asset-pipeline": "*",
+    "@yuri3d/agent-bridge": "*",
+    "@yuri3d/authoring": "*",
+    "@yuri3d/camera": "*",
+    "@yuri3d/core": "*",
+    "@yuri3d/gameplay-farming": "*",
+    "@yuri3d/gameplay-inventory": "*",
+    "@yuri3d/gameplay-quest": "*",
+    "@yuri3d/gameplay-social": "*",
+    "@yuri3d/gameplay-time": "*",
+    "@yuri3d/runtime": "*",
+    "@yuri3d/schema": "*",
+    "@yuri3d/structures": "*",
+    "@yuri3d/world-host": "*",
+    "three": "0.185.1"
+  }
+}

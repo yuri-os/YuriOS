@@ -99,6 +99,11 @@ class ToolServerEnv:
     #: Standing goals (§22) belong to the mind's GoalStore. The server validates
     #: the request; the host performs the read-modify-write after the call.
     goals: bool = False
+    #: Embodied 3D world tools (§40.8): registered whenever the house runs worlds,
+    #: so a residence given while she runs needs no respawn; the host offers them
+    #: only while her body is in a running World (`world_embodied`, read per call).
+    #: No host URL or OWNER_TOKEN ever crosses into this subprocess (§7.5, §40.11).
+    world: bool = False
     #: Her blocks (§41.6): list, read and propose. Off without a mind, like the
     #: self-edit door — a proposal that changes who she is lands in the queue
     #: only the loop and the inner-life panel read — and off with blocks off.
@@ -130,6 +135,7 @@ class ToolServerEnv:
             skills=bool(cfg.skills_enabled),
             selfedit=bool(cfg.mind_enabled),
             goals=bool(cfg.mind_enabled),
+            world=bool(cfg.world_hands or cfg.world_resident),
             blocks=bool(cfg.mind_enabled and getattr(cfg, "blocks_enabled", True)),
         )
 
@@ -155,6 +161,7 @@ class ToolServerEnv:
             skills=_read_flag(env, "SKILLS_ENABLED", True),
             selfedit=_read_flag(env, "SELFEDIT_ENABLED", False),
             goals=_read_flag(env, "GOALS_ENABLED", False),
+            world=_read_flag(env, "WORLD_ENABLED", False),
             blocks=_read_flag(env, "BLOCK_HANDS_ENABLED", False),
         )
 
@@ -178,6 +185,7 @@ class ToolServerEnv:
             "SKILLS_ENABLED": _flag(self.skills),
             "SELFEDIT_ENABLED": _flag(self.selfedit),
             "GOALS_ENABLED": _flag(self.goals),
+            "WORLD_ENABLED": _flag(self.world),
             "BLOCK_HANDS_ENABLED": _flag(self.blocks),
         }
 

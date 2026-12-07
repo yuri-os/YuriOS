@@ -43,6 +43,10 @@ from .tools.search import build_provider
 
 log = logging.getLogger("world.runtime")
 
+#: Embodied 3D world hands (SPEC §7.1, §40.8). Held by the Guard whenever the house runs
+#: worlds; offered only while `cfg.world_embodied`.
+WORLD_TOOLS = ("world_go_to", "world_approach", "world_use", "world_look_around")
+
 
 def tool_rates(cfg: Config) -> dict[str, int]:
     """The allowlist her `Guard` is built from: tool name → calls per minute.
@@ -89,6 +93,10 @@ def tool_rates(cfg: Config) -> dict[str, int]:
         if getattr(cfg, "blocks_enabled", True):
             for tool in ("list_blocks", "read_block", "propose_block"):
                 rates[tool] = cfg.tool_rate_blocks
+    # Whether they are offered is `cfg.world_embodied`, read per call (§40.8).
+    if cfg.world_hands or cfg.world_resident:
+        for tool in WORLD_TOOLS:
+            rates[tool] = cfg.tool_rate_world
     return rates
 
 

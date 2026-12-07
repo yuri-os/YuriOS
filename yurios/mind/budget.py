@@ -42,6 +42,15 @@ class BudgetGovernor:
         st["calls"] += 1
         write_json(self.path, st)
 
+    def debit_tokens(self, tokens: int) -> None:
+        """Debit a size already counted — a conversation turn she took on her own,
+        such as an answer to another resident (SPEC §40.9), whose prompt the
+        context meter measured rather than one this side holds as text."""
+        st = self._state()
+        st["spent_tokens"] += max(0, int(tokens))
+        st["calls"] += 1
+        write_json(self.path, st)
+
     def reset(self) -> dict:
         """Zero today's spend by hand (SPEC §17.3).
 

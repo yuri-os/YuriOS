@@ -1,0 +1,35 @@
+{
+  "name": "@yuri3d/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/load-node.ts",
+    "./view": "./src/view.ts"
+  },
+  "dependencies": {
+    "@yuri3d/core": "*",
+    "@yuri3d/schema": "*",
+    "@yuri3d/gameplay-locomotion": "*",
+    "@yuri3d/gameplay-interaction": "*",
+    "@yuri3d/gameplay-dialogue": "*",
+    "@yuri3d/gameplay-control": "*",
+    "@yuri3d/gameplay-farming": "*",
+    "@yuri3d/gameplay-inventory": "*",
+    "@yuri3d/gameplay-quest": "*",
+    "@yuri3d/gameplay-social": "*",
+    "@yuri3d/gameplay-time": "*",
+    "@yuri3d/gameplay-horror": "*",
+    "@yuri3d/gameplay-dating": "*",
+    "@yuri3d/gameplay-building": "*",
+    "@yuri3d/gameplay-activities": "*",
+    "@yuri3d/adapter-nav-grid": "*",
+    "@yuri3d/adapter-rapier": "*",
+    "@yuri3d/structures": "*",
+    "@yuri3d/world": "*",
+    "@yuri3d/gameplay-environment": "*",
+    "@yuri3d/gameplay-lift": "*"
+  }
+}

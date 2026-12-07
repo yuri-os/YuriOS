@@ -38,12 +38,15 @@ class ConversationalBrain(Protocol):
         ...
 
     def stream_reply(self, session_id: str, text: str,
-                     image: str | None = None) -> AsyncIterator[str]:
-        """One turn, streamed. `image` is a picture sent with the line, or None."""
+                     image: str | None = None,
+                     speaker: dict | None = None) -> AsyncIterator[str]:
+        """One turn, streamed. `image` is a picture sent with the line, or None.
+        `speaker` is an optional `{id, name, is_user}` descriptor (SPEC §40.9)."""
         ...
 
     def stream_again(self, session_id: str, text: str,
-                     image: str | None = None) -> AsyncIterator[str]:
+                     image: str | None = None,
+                     speaker: dict | None = None) -> AsyncIterator[str]:
         """Another reply to the line she just answered (SPEC §39.2). Persisted
         or abandoned like a turn; persisting puts it in her last reply's place."""
         ...
@@ -58,7 +61,8 @@ class ConversationalBrain(Protocol):
         ...
 
     async def persist(self, session_id: str, user_text: str,
-                      reply: str) -> list[dict]:
+                      reply: str,
+                      speaker: dict | None = None) -> list[dict]:
         """Commit the turn and return its structured tool outcomes."""
         ...
 
@@ -126,4 +130,8 @@ class AutonomousBrain(ConversationalBrain, Protocol):
     def set_body_probe(self, probe: Any) -> None:
         """"Is her body on a screen right now?" (SPEC §2.5) — the hub's
         body-viewer count, read per prompt rather than cached."""
+        ...
+
+    def set_world_hands(self, dispatch: Any, look_around: Any) -> None:
+        """Host-side embodied world dispatch + cached perception reader (SPEC §40.8)."""
         ...

@@ -1,0 +1,418 @@
+{
+  "schemaVersion": 1,
+  "id": "m0-fixture",
+  "name": "M0 fixture",
+  "entryScene": "main",
+  "scenes": {
+    "main": "scenes/main.scene.json",
+    "vrm1": "scenes/vrm1.scene.json",
+    "scale": "scenes/scale.scene.json",
+    "trio": "scenes/trio.scene.json",
+    "m1": "scenes/m1.scene.json",
+    "farm": "scenes/farm.scene.json",
+    "farm-crowd": "scenes/farm-crowd.scene.json",
+    "village": "scenes/village.scene.json",
+    "horror-room": "scenes/horror-room.scene.json",
+    "dating-route": "scenes/dating-route.scene.json",
+    "cozy-room": "scenes/cozy-room.scene.json",
+    "house": "scenes/house.scene.json",
+    "plot": "scenes/plot.scene.json",
+    "yuri": "scenes/yuri.scene.json",
+    "hallstatt": "scenes/hallstatt.scene.json",
+    "apartment": "scenes/apartment.scene.json",
+    "highrise": "scenes/highrise.scene.json",
+    "new-york": "scenes/new-york.scene.json",
+    "house-tower": "scenes/house-tower.scene.json",
+    "cottage": "scenes/cottage.scene.json"
+  },
+  "content": {
+    "village": "content/village.json",
+    "horror-room": "content/horror-room.json",
+    "dating-route": "content/dating-route.json",
+    "cozy-room": "content/cozy-room.json"
+  },
+  "assetManifest": "assets/manifest.json",
+  "artProfile": "anime-life-sim",
+  "artProfiles": {
+    "anime-life-sim": "profiles/anime-life-sim.json",
+    "atmospheric-horror": "profiles/atmospheric-horror.json",
+    "cozy-painted": "profiles/cozy-painted.json",
+    "neon-night": "profiles/neon-night.json",
+    "kowloon-night": "profiles/kowloon-night.json",
+    "manhattan-dusk": "profiles/manhattan-dusk.json",
+    "lakeside-evening": "profiles/lakeside-evening.json"
+  },
+  "seed": 1,
+  "materials": {
+    "plaster": {
+      "name": "Plaster",
+      "color": "#ffffff",
+      "texture": "texture.plaster",
+      "tileSize": 2,
+      "roughness": 0.95
+    },
+    "wood-floor": {
+      "name": "Wooden floor",
+      "color": "#ffffff",
+      "texture": "texture.wood-floor",
+      "tileSize": 1,
+      "roughness": 0.7
+    },
+    "brick": {
+      "name": "Brick",
+      "color": "#ffffff",
+      "texture": "texture.brick",
+      "tileSize": 0.6,
+      "roughness": 0.9
+    },
+    "tiles": {
+      "name": "Tiles",
+      "color": "#ffffff",
+      "texture": "texture.tiles",
+      "tileSize": 1.2,
+      "roughness": 0.4
+    },
+    "wallpaper": {
+      "name": "Striped wallpaper",
+      "color": "#ffffff",
+      "texture": "texture.wallpaper",
+      "tileSize": 0.5,
+      "roughness": 0.85
+    },
+    "marble-floor": {
+      "name": "Marble floor",
+      "color": "#ffffff",
+      "texture": "texture.marble-floor",
+      "tileSize": 1.5
+    },
+    "deck-metal": {
+      "name": "Steel deck plates",
+      "color": "#4f545c",
+      "texture": "texture.metal-deck",
+      "tileSize": 2,
+      "roughness": 0.55,
+      "metalness": 0.5
+    },
+    "wall-panels": {
+      "name": "Metal wall panels",
+      "color": "#8d96a6",
+      "texture": "texture.wall-panels",
+      "tileSize": 2.4,
+      "roughness": 0.6,
+      "metalness": 0.35
+    },
+    "dark-metal": {
+      "name": "Dark metal",
+      "color": "#2a2d36",
+      "roughness": 0.45,
+      "metalness": 0.8
+    },
+    "brushed-metal": {
+      "name": "Brushed metal",
+      "color": "#7d8591",
+      "roughness": 0.35,
+      "metalness": 0.9
+    },
+    "black-plastic": {
+      "name": "Black plastic",
+      "color": "#15161c",
+      "roughness": 0.55
+    },
+    "fabric-dark": {
+      "name": "Dark fabric",
+      "color": "#5a5f72",
+      "texture": "texture.fabric",
+      "tileSize": 0.6,
+      "roughness": 1
+    },
+    "fabric-plum": {
+      "name": "Plum fabric",
+      "color": "#9b4a72",
+      "texture": "texture.fabric",
+      "tileSize": 0.6,
+      "roughness": 1
+    },
+    "rug-violet": {
+      "name": "Violet rug",
+      "color": "#5b4a8a",
+      "texture": "texture.fabric",
+      "tileSize": 0.4,
+      "roughness": 1
+    },
+    "neon-cyan": {
+      "name": "Cyan neon",
+      "color": "#000000",
+      "emissive": "#00e5ff",
+      "emissiveIntensity": 2.8
+    },
+    "neon-pink": {
+      "name": "Pink neon",
+      "color": "#000000",
+      "emissive": "#ff2a6d",
+      "emissiveIntensity": 2.8
+    },
+    "neon-violet": {
+      "name": "Violet neon",
+      "color": "#000000",
+      "emissive": "#b537f2",
+      "emissiveIntensity": 2.8
+    },
+    "neon-amber": {
+      "name": "Amber light",
+      "color": "#000000",
+      "emissive": "#ffb35c",
+      "emissiveIntensity": 3
+    },
+    "city-night": {
+      "name": "City at night",
+      "color": "#000000",
+      "texture": "texture.city-night",
+      "tileSize": 30,
+      "tileHeight": 30,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 0.9
+    },
+    "sign-ramen": {
+      "name": "Ramen sign",
+      "color": "#000000",
+      "texture": "texture.neon-sign",
+      "tileSize": 1.2,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 2.5
+    },
+    "terminal-screen": {
+      "name": "Terminal screen",
+      "color": "#000000",
+      "texture": "texture.terminal",
+      "tileSize": 1.04,
+      "tileHeight": 0.66,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 1.6
+    },
+    "lamp-tube": {
+      "name": "Lamp tube",
+      "color": "#000000",
+      "emissive": "#eef3ff",
+      "emissiveIntensity": 2.6
+    },
+    "tower-glass": {
+      "name": "Tower glass at night",
+      "color": "#ffffff",
+      "texture": "texture.tower-facade",
+      "tileSize": 12,
+      "tileHeight": 13.2,
+      "roughness": 0.2,
+      "metalness": 0.6,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 0.72
+    },
+    "lobby-terrazzo": {
+      "name": "Black terrazzo",
+      "color": "#ffffff",
+      "texture": "texture.lobby-floor",
+      "tileSize": 2.4,
+      "roughness": 0.28,
+      "metalness": 0.14
+    },
+    "polished-concrete": {
+      "name": "Polished concrete",
+      "color": "#8f9299",
+      "texture": "texture.polished-concrete",
+      "tileSize": 4,
+      "roughness": 0.35
+    },
+    "stairwell": {
+      "name": "Stairwell wall",
+      "color": "#ffffff",
+      "texture": "texture.stairwell-wall",
+      "tileSize": 3,
+      "roughness": 0.9,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 0.16
+    },
+    "stair-concrete": {
+      "name": "Stair concrete",
+      "color": "#7c7f86",
+      "texture": "texture.polished-concrete",
+      "tileSize": 2,
+      "roughness": 0.8
+    },
+    "neon-green": {
+      "name": "Green exit light",
+      "color": "#000000",
+      "emissive": "#30ff7a",
+      "emissiveIntensity": 2.5
+    },
+    "sign-koi": {
+      "name": "Koi neon sign",
+      "color": "#000000",
+      "texture": "texture.neon-koi",
+      "tileSize": 3,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 2.6
+    },
+    "sign-vertical": {
+      "name": "Vertical neon sign",
+      "color": "#000000",
+      "texture": "texture.neon-vertical",
+      "tileSize": 4,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 2.6
+    },
+    "holo-billboard": {
+      "name": "Rooftop hologram",
+      "color": "#000000",
+      "texture": "texture.holo-ad",
+      "tileSize": 9,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 2.2
+    },
+    "holo-lobby": {
+      "name": "Lobby hologram",
+      "color": "#000000",
+      "texture": "texture.holo-ad",
+      "tileSize": 3.4,
+      "emissive": "#ffffff",
+      "emissiveIntensity": 1.6
+    },
+    "lift-steel": {
+      "name": "Lift steel",
+      "color": "#8a93a3",
+      "roughness": 0.3,
+      "metalness": 0.7,
+      "emissive": "#9fb8ff",
+      "emissiveIntensity": 0.22
+    },
+    "plaza-granite": {
+      "name": "Plaza granite paving",
+      "color": "#858a94",
+      "texture": "texture.world-paving",
+      "tileSize": 3,
+      "roughness": 0.52,
+      "metalness": 0.08
+    },
+    "planter-soil": {
+      "name": "Planter garden foliage",
+      "color": "#2b4d25",
+      "texture": "texture.world-grass",
+      "tileSize": 1.5,
+      "roughness": 0.92
+    },
+    "floor-lamp-glow": {
+      "name": "Floor lamp glow",
+      "color": "#1a1816",
+      "emissive": "#ffdfb8",
+      "emissiveIntensity": 0.65,
+      "roughness": 0.6
+    },
+    "cottage-logs": {
+      "name": "Pine logs",
+      "color": "#f4e9dc",
+      "texture": "texture.cottage-logs",
+      "tileSize": 1.4,
+      "roughness": 0.85
+    },
+    "pine-boards": {
+      "name": "Knotty pine boards",
+      "color": "#f6ebdc",
+      "texture": "texture.cottage-pine-boards",
+      "tileSize": 1.2,
+      "roughness": 0.72
+    },
+    "oak-floor": {
+      "name": "Oak floorboards",
+      "color": "#f2e6d6",
+      "texture": "texture.cottage-oak-floor",
+      "tileSize": 1.4,
+      "roughness": 0.55
+    },
+    "fieldstone": {
+      "name": "Fieldstone",
+      "color": "#f0ebe4",
+      "texture": "texture.cottage-fieldstone",
+      "tileSize": 1.6,
+      "roughness": 0.92
+    },
+    "deck-boards": {
+      "name": "Weathered deck boards",
+      "color": "#efe6da",
+      "texture": "texture.cottage-deck",
+      "tileSize": 1.8,
+      "roughness": 0.85
+    },
+    "limewash": {
+      "name": "Limewash plaster",
+      "color": "#fbf4e8",
+      "texture": "texture.cottage-plaster",
+      "tileSize": 2,
+      "roughness": 0.9
+    },
+    "kitchen-tiles": {
+      "name": "Cream and sage tiles",
+      "color": "#ffffff",
+      "texture": "texture.cottage-tiles",
+      "tileSize": 0.6,
+      "roughness": 0.35
+    },
+    "folk-rug": {
+      "name": "Folk wool rug",
+      "color": "#ffffff",
+      "texture": "texture.cottage-rug",
+      "tileSize": 2.6,
+      "roughness": 1
+    },
+    "knit-wool": {
+      "name": "Chunky knit wool",
+      "color": "#ffffff",
+      "texture": "texture.cottage-wool",
+      "tileSize": 0.9,
+      "roughness": 1
+    },
+    "garden-soil": {
+      "name": "Garden soil",
+      "color": "#ffffff",
+      "texture": "texture.cottage-soil",
+      "tileSize": 1.2,
+      "roughness": 1
+    },
+    "trim-cream": {
+      "name": "Cream painted trim",
+      "color": "#e9dfca",
+      "roughness": 0.7
+    },
+    "dark-oak": {
+      "name": "Dark oak",
+      "color": "#4a3222",
+      "roughness": 0.75
+    },
+    "honey-wood": {
+      "name": "Honey wood",
+      "color": "#a46f3d",
+      "roughness": 0.7
+    },
+    "iron-black": {
+      "name": "Black iron",
+      "color": "#1e1c1b",
+      "roughness": 0.5,
+      "metalness": 0.6
+    },
+    "bulb-warm": {
+      "name": "Warm bulb",
+      "color": "#000000",
+      "emissive": "#ffcb78",
+      "emissiveIntensity": 3.2
+    },
+    "shade-glow": {
+      "name": "Lit linen shade",
+      "color": "#f3e3c8",
+      "emissive": "#ffd59a",
+      "emissiveIntensity": 1.4
+    }
+  },
+  "worlds": {
+    "hallstatt": "worlds/hallstatt/world.json",
+    "hong-kong": "worlds/hong-kong/world.json",
+    "new-york": "worlds/new-york/world.json",
+    "lakeside": "worlds/lakeside/world.json"
+  }
+}

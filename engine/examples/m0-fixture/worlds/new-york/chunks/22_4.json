@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "chunk": [22,4],
+  "buildings": [
+    {"id":"b22-4-0","points":[1088.38,-1297.71,1082.94,-1300.87,1063.9,-1271.97,1076.59,-1263.84,1090.19,-1285.07,1086.11,-1287.32,1090.19,-1293.19,1086.56,-1295.45],"height":11,"levels":4,"kind":"apartments","roof":"flat","shared":[1,3,4,5,6,7],"base":3,"entrance":2},
+    {"id":"b22-4-1","points":[1101.52,-1277.39,1090.19,-1285.07,1076.59,-1263.84,1087.47,-1256.62],"height":17,"levels":6,"kind":"religious","roof":"flat","shared":[0,1],"base":2.99,"name":"New York City Rescue Mission","entrance":3},
+    {"id":"b22-4-2","points":[1038.06,-1270.17,1025.36,-1278.29,1008.59,-1252.56,1021.73,-1244.43],"height":27,"levels":9,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.2,"entrance":0},
+    {"id":"b22-4-3","points":[1051.66,-1261.14,1038.06,-1270.17,1023.55,-1247.59,1037.15,-1239.01],"height":20,"levels":7,"kind":"retail","roof":"flat","shared":[1,3],"base":2.69,"name":"White Furniture Industries","entrance":0},
+    {"id":"b22-4-4","points":[1148.22,-1247.14,1142.32,-1250.75,1140.96,-1248.04,1121.47,-1262.04,1108.32,-1244.43,1108.32,-1243.07,1136.43,-1224.56],"height":23,"levels":8,"kind":"civic","roof":"flat","shared":[6],"base":2.8,"name":"Downtown Community Television Center","entrance":5},
+    {"id":"b22-4-5","points":[1057.55,-1214.18,1077.5,-1244.88,1051.66,-1261.14,1038.51,-1240.82,1040.78,-1239.01,1034.43,-1229.08,1031.71,-1230.88,1018.56,-1210.57,1037.15,-1198.38,1047.12,-1213.73,1041.23,-1217.34,1044.86,-1222.31],"height":79,"levels":26,"kind":"retail","roof":"flat","shared":[2,8,9,10,11],"base":3,"name":"Cafe Lafayette","entrance":7},
+    {"id":"b22-4-6","points":[1099.71,-1227.27,1139.15,-1201.99,1142.32,-1201.99,1098.8,-1229.98],"height":50,"levels":17,"kind":"apartments","colour":"#838175","roof":"flat","shared":[0,1,3],"base":2.51,"entrance":2},
+    {"id":"b22-4-7","points":[1057.55,-1214.18,1044.86,-1222.31,1041.23,-1217.34,1047.12,-1213.73,1037.15,-1198.38,1044.4,-1193.86],"height":30,"levels":10,"kind":"apartments","roof":"flat","shared":[0,1,2,3],"base":3,"entrance":5},
+    {"id":"b22-4-8","points":[1101.07,-1201.54,1114.67,-1192.51,1121.92,-1203.79,1108.32,-1212.82],"height":57,"levels":19,"kind":"apartments","colour":"#ddd4b5","roof":"flat","shared":[2],"base":3,"entrance":3},
+    {"id":"b22-4-9","points":[1099.26,-1189.8,1105.15,-1186.18,1109.23,-1192.51,1103.34,-1196.12],"height":61,"levels":20,"kind":"civic","roof":"flat","base":3,"name":"Manhattan Civil Courthouse","entrance":3},
+    {"id":"b22-4-10","points":[1139.15,-1201.99,1099.71,-1227.27,1098.8,-1229.98,1066.62,-1179.41,1077.5,-1172.64,1077.95,-1173.54,1099.26,-1160,1098.35,-1159.09,1109.23,-1152.32,1117.39,-1164.51,1117.84,-1164.06,1142.32,-1201.99],"height":50,"levels":17,"kind":"civic","colour":"#ddd4b5","roof":"flat","shared":[0,1,4,5,6,8,9,11],"base":3,"name":"Manhattan Civil Courthouse","entrance":3},
+    {"id":"b22-4-11","points":[1073.42,-1180.77,1107.87,-1159.09,1132.35,-1197.47,1098.35,-1219.14],"height":56,"levels":19,"kind":"civic","colour":"#ddd4b5","roof":"flat","shared":[2],"base":3.28,"name":"Manhattan Civil Courthouse","entrance":0},
+    {"id":"b22-4-12","points":[1090.19,-1181.22,1101.07,-1174.44,1106.51,-1182.12,1095.18,-1189.34],"height":62,"levels":21,"kind":"apartments","colour":"#ddd4b5","roof":"flat","base":3.13,"entrance":0},
+    {"id":"b22-4-13","points":[1098.35,-1159.09,1099.26,-1160,1077.95,-1173.54,1077.5,-1172.64],"height":50,"levels":17,"kind":"apartments","colour":"#838175","roof":"flat","shared":[0,1,2],"base":3.36,"entrance":3}
+  ],
+  "roads": [
+    {"id":"r22-4-0","kind":"service","points":[1016,-1285.14,1017.8,-1288],"width":3},
+    {"id":"r22-4-1","kind":"footway","points":[1018.56,-1285.52,1083.39,-1243.98,1095.18,-1234.95,1144,-1203.27],"width":2},
+    {"id":"r22-4-2","kind":"footway","points":[1135.06,-1288,1104.24,-1244.43,1098.8,-1235.4,1048.24,-1160],"width":2},
+    {"id":"r22-4-3","kind":"footway","points":[1036.24,-1182.57,1020.82,-1160],"width":2},
+    {"id":"r22-4-4","kind":"footway","points":[1093.33,-1160,1061.63,-1180.31,1046.22,-1191.15,1016,-1210.54],"width":2},
+    {"id":"r22-4-5","kind":"footway","points":[1060.6,-1160,1060.72,-1165.41,1059.36,-1169.93,1053.47,-1172.64,1038.51,-1182.57,1036.24,-1182.57,1016,-1195.98],"width":2},
+    {"id":"r22-4-6","kind":"footway","points":[1142.78,-1164.96,1144,-1167.11],"width":2},
+    {"id":"r22-4-7","kind":"footway","points":[1144,-1201.83,1120.76,-1160],"width":2},
+    {"id":"r22-4-8","kind":"footway","points":[1144,-1219.19,1034.67,-1288],"width":2},
+    {"id":"r22-4-9","kind":"footway","points":[1111.14,-1288,1043.04,-1190.7,1038.51,-1182.57],"width":2},
+    {"id":"r22-4-10","kind":"footway","points":[1016,-1286.93,1018.56,-1285.52],"width":2},
+    {"id":"r22-4-11","kind":"footway","points":[1019.47,-1284.61,1016,-1279.28],"width":2},
+    {"id":"r22-4-12","kind":"footway","points":[1140,-1160,1142.78,-1164.96],"width":2},
+    {"id":"r22-4-13","kind":"service","points":[1026.72,-1286.87,1027.44,-1288],"width":3,"oneway":true},
+    {"id":"r22-4-14","kind":"minor","points":[1144,-1210.96,1084.75,-1250.3,1026.72,-1286.87,1025.03,-1288],"width":5.5,"oneway":true},
+    {"id":"r22-4-15","kind":"minor","points":[1016,-1202.34,1048.48,-1181.22],"width":5.5,"oneway":true},
+    {"id":"r22-4-16","kind":"secondary","points":[1120.64,-1288,1097.44,-1254.81,1034.37,-1160],"width":7,"oneway":true},
+    {"id":"r22-4-17","kind":"secondary","points":[1133.39,-1160,1144,-1178.78],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"courthouse","at":[1104.24,-1190.7],"name":"Manhattan Civil Courthouse"},
+    {"kind":"community_centre","at":[1117.84,-1251.65],"name":"Downtown Community Television Center"},
+    {"kind":"furniture","at":[1040.32,-1265.65],"name":"White Furniture Industries"},
+    {"kind":"fast_food","at":[1060.27,-1220.95],"name":"Cafe Lafayette"},
+    {"kind":"dormitory","at":[1051.66,-1229.98],"name":"Lafayette Hall"},
+    {"kind":"place_of_worship","at":[1088.83,-1270.62],"name":"New York City Rescue Mission"},
+    {"kind":"art","at":[1062.99,-1225.47],"name":"Todd Merrill Studio"}
+  ]
+}

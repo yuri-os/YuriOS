@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "chunk": [13,28],
+  "buildings": [],
+  "roads": [
+    {"id":"r13-28-0","kind":"pedestrian","points":[-46.11,1912,-44.96,1890.62,-34.89,1784],"width":5},
+    {"id":"r13-28-1","kind":"footway","points":[-8,1813.96,-18.22,1812.93,-17.31,1805.25,-36.8,1804.34],"width":2},
+    {"id":"r13-28-2","kind":"footway","points":[-35.44,1789.89,-24.56,1791.25],"width":2},
+    {"id":"r13-28-3","kind":"footway","points":[-10.51,1813.83,-10.06,1809.76],"width":2}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

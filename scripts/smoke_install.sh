@@ -142,6 +142,7 @@ missing = [n for n in [
     "yurios/forge/characters/yuri.yaml",
     "yurios/forge/templates/selfie.yaml",
     "yurios/characters/assets/default-portrait.png",
+    "yurios/sim/supervisor.py",
     "yurios/blocks/library/slow-burn/BLOCK.md",
     "yurios/blocks/library/slow-burn/overlays/devoted.md",
     "yurios/blocks/library/slow-burn/card/soul.yaml",

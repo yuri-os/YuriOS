@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "id": "horror-room",
+  "scene": "horror-room",
+  "seed": 3,
+  "steps": [
+    {
+      "do": "ticks",
+      "count": 2
+    },
+    {
+      "do": "assert",
+      "path": "cameraZone",
+      "equals": "west-room"
+    },
+    {
+      "do": "capture",
+      "name": "west-room"
+    },
+    {
+      "do": "use",
+      "target": "door",
+      "verb": "unlock",
+      "fails": "LOCKED"
+    },
+    {
+      "do": "use",
+      "target": "key-on-floor",
+      "verb": "collect"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#brass-key/count",
+      "equals": 1
+    },
+    {
+      "do": "use",
+      "target": "typewriter",
+      "verb": "rest"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/hasCheckpoint",
+      "equals": true
+    },
+    {
+      "do": "use",
+      "target": "door",
+      "verb": "unlock"
+    },
+    {
+      "do": "assert",
+      "path": "props/opened/0",
+      "equals": "door"
+    },
+    {
+      "do": "assert",
+      "path": "props/opened/length",
+      "equals": 1
+    },
+    {
+      "do": "until",
+      "path": "packs/gameplay.horror/enemies/#stalker/state",
+      "equals": "chase",
+      "maxTicks": 1200
+    },
+    {
+      "do": "capture",
+      "name": "spotted"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "SelectItem",
+        "item": "pistol"
+      }
+    },
+    {
+      "do": "use",
+      "target": "stalker",
+      "verb": "shoot",
+      "maxTicks": 600
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/enemies/#stalker/health",
+      "equals": 2
+    },
+    {
+      "do": "use",
+      "target": "stalker",
+      "verb": "shoot",
+      "fails": "NO_AMMO",
+      "maxTicks": 600
+    },
+    {
+      "do": "wait",
+      "event": "horror.damaged",
+      "maxTicks": 1800
+    },
+    {
+      "do": "capture",
+      "name": "hurt"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "UseItem",
+        "item": "herb"
+      }
+    },
+    {
+      "do": "wait",
+      "event": "horror.died",
+      "maxTicks": 3000
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/dead",
+      "equals": true
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "Interact",
+        "target": "stalker",
+        "verb": "shoot"
+      },
+      "fails": "INCAPACITATED"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "RestoreCheckpoint"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/dead",
+      "equals": false
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/health/current",
+      "equals": 100
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/enemies/#stalker/state",
+      "equals": "idle"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/enemies/#stalker/health",
+      "equals": 3
+    },
+    {
+      "do": "assert",
+      "path": "props/opened/length",
+      "equals": 0
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#herb/count",
+      "equals": 1
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#bullet/count",
+      "equals": 1
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#brass-key/count",
+      "equals": 1
+    },
+    {
+      "do": "capture",
+      "name": "restored"
+    },
+    {
+      "do": "use",
+      "target": "ammo-on-floor",
+      "verb": "collect"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#bullet/count",
+      "equals": 4
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "SelectItem",
+        "item": "pistol"
+      }
+    },
+    {
+      "do": "use",
+      "target": "door",
+      "verb": "unlock"
+    },
+    {
+      "do": "until",
+      "path": "packs/gameplay.horror/enemies/#stalker/state",
+      "equals": "chase",
+      "maxTicks": 1200
+    },
+    {
+      "do": "use",
+      "target": "stalker",
+      "verb": "shoot",
+      "maxTicks": 600
+    },
+    {
+      "do": "use",
+      "target": "stalker",
+      "verb": "shoot",
+      "maxTicks": 600
+    },
+    {
+      "do": "use",
+      "target": "stalker",
+      "verb": "shoot",
+      "maxTicks": 600
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/enemies/#stalker/state",
+      "equals": "dead"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#bullet/count",
+      "equals": 1
+    },
+    {
+      "do": "save",
+      "slot": "end"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "MoveTo",
+        "x": 5,
+        "z": 3
+      }
+    },
+    {
+      "do": "wait",
+      "event": "action.completed",
+      "where": {
+        "actor": "player"
+      },
+      "maxTicks": 1800
+    },
+    {
+      "do": "assert",
+      "path": "cameraZone",
+      "equals": "east-room"
+    },
+    {
+      "do": "capture",
+      "name": "east-room"
+    },
+    {
+      "do": "load",
+      "slot": "end"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/enemies/#stalker/state",
+      "equals": "dead"
+    },
+    {
+      "do": "assert",
+      "path": "props/opened/length",
+      "equals": 1
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.horror/hasCheckpoint",
+      "equals": true
+    }
+  ]
+}

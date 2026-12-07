@@ -448,3 +448,36 @@ class Config(VoiceConfig):
     # frame itself (WINDOW_* knobs) is inherited from the B2 config;
     # the Live2D rig inside it is the inherited AVATAR_MODEL knob.
     desktop_body: str = "vrm"                   # vrm | live2d
+
+    # --- simulated 3D worlds (SPEC §40.4, §40.8, §40.10) ---
+    # Bounds simultaneous headless Node + Rapier + city world processes.
+    max_running_worlds: int = 2
+    # Explicit Node >=22.18 binary path for non-interactive daemons where nvm is
+    # not on PATH (recorded by install.sh, SPEC §40.13).
+    yurios_node_bin: str = ""
+    # Rate limit (calls/min) for embodied world tools (SPEC §40.8).
+    tool_rate_world: int = 12
+    # Set by CharacterHost, which runs worlds: her tool server registers the world
+    # hands and her Guards hold their buckets whether or not she lives in a World
+    # yet, so a residence given while she runs needs no restart (SPEC §40.8).
+    world_hands: bool = False
+    # Set by CharacterHost when this character has a `residence.world` binding.
+    world_resident: bool = False
+    # Live, flipped by the WorldBridge: her body is in a running World right now.
+    # The one gate on whether her world hands are offered (SPEC §40.8).
+    world_embodied: bool = False
+    # P5 world authoring & asset generation (SPEC §40.10): primary ComfyUI
+    # server + built-in YuriOS `forge/` fallback + local Microsoft TRELLIS (MIT).
+    comfyui_url: str = ""
+    comfyui_unet: str = "qwen-image-Q4_K_M.gguf"
+    comfyui_lora: str = "Qwen-Image-Lightning-8steps-V1.0.safetensors"
+    comfyui_clip: str = "qwen_2.5_vl_7b_fp8_scaled.safetensors"
+    comfyui_vae: str = "qwen_image_vae.safetensors"
+    comfyui_steps: int = 8
+    world_image_fallback: str = "forge"         # forge | off
+    trellis_python: str = ""
+    trellis_setup: str = ""
+    trellis_model: str = "microsoft/TRELLIS-image-large"
+    trellis_faces: int = 16_000
+    trellis_texture_size: int = 1024
+    trellis_min_free_gb: float = 10.0

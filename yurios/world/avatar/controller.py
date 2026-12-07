@@ -80,10 +80,21 @@ class VrmController:
         self._send({"type": "look_at", "mode": "none"})
 
     def look_at(self, x: float, y: float, z: float) -> None:
-        """Channel 5 — aim gaze at an explicit world-space point (the window,
-        when she's rain-gazing — SPEC §8.1; the point is scene canon, §6)."""
+        """Channel 5 — aim gaze at an explicit world-space point (legacy sanctuary canon, §6)."""
         self._send({"type": "look_at",
                     "target": {"x": float(x), "y": float(y), "z": float(z)}})
+
+    def look_at_anchor(self, anchor: str) -> None:
+        """Channel 5 — aim gaze at a semantic anchor in her simulated unit (SPEC §4, §40.8)."""
+        name = str(anchor or "").strip()
+        if name:
+            self._send({"type": "look_at", "anchor": name})
+
+    def look_at_entity(self, entity: str) -> None:
+        """Channel 5 — aim gaze at a named actor/entity in her simulated World (SPEC §4, §40.7)."""
+        name = str(entity or "").strip()
+        if name:
+            self._send({"type": "look_at", "entity": name})
 
     def set_bone(self, name: str, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
         """Channel 6 — override a humanoid bone's local rotation (Euler degrees)."""

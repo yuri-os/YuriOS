@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "chunk": [17,21],
+  "buildings": [
+    {"id":"b17-21-0","points":[-284.98,179.39,-291.06,181.04,-268.39,246.45,-262.86,244.8],"height":5,"levels":1,"kind":"house","roof":"gabled","shared":[0,2],"base":1.66,"entrance":1},
+    {"id":"b17-21-1","points":[-305.98,232.71,-297.14,229.96,-303.77,209.07,-312.62,211.82],"height":2,"levels":1,"kind":"house","roof":"gabled","base":1.85,"entrance":1},
+    {"id":"b17-21-2","points":[-248.49,256.89,-186.02,234.91,-182.15,231.61,-182.15,224.46,-184.36,220.62,-186.57,218.97,-192.65,218.97,-254.57,239.85],"height":7,"levels":2,"kind":"house","roof":"flat","shared":[7],"base":0.4,"entrance":3},
+    {"id":"b17-21-3","points":[-254.02,241.5,-268.39,246.45,-263.97,260.19,-249.04,255.24],"height":7,"levels":1,"kind":"house","roof":"gabled","shared":[3],"base":1.18,"entrance":1}
+  ],
+  "roads": [
+    {"id":"r17-21-0","kind":"footway","points":[-322.57,287.13,-324,287],"width":2},
+    {"id":"r17-21-1","kind":"footway","points":[-266.73,252.5,-196,229.05],"width":2},
+    {"id":"r17-21-2","kind":"pedestrian","points":[-291.67,188,-265.07,267.34],"width":5},
+    {"id":"r17-21-3","kind":"pedestrian","points":[-252.36,264.04,-265.07,267.34,-324,287.57],"width":5},
+    {"id":"r17-21-4","kind":"footway","points":[-278.83,188,-252.36,264.04],"width":2},
+    {"id":"r17-21-5","kind":"footway","points":[-286.1,188,-263.97,251.95],"width":2},
+    {"id":"r17-21-6","kind":"footway","points":[-269.5,253.6,-266.73,252.5],"width":2},
+    {"id":"r17-21-7","kind":"footway","points":[-324,189.75,-323.18,188],"width":2},
+    {"id":"r17-21-8","kind":"pedestrian","points":[-252.36,264.04,-235.77,311.31,-228.79,316],"width":5}
+  ],
+  "water": [
+    {"id":"w17-21-0","kind":"ocean","points":[-196,316,-196,188,-275.94,188,-234.12,309.66,-224.23,316],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"museum","at":[-298.8,221.72],"name":"Hong Kong Maritime Museum"}
+  ]
+}

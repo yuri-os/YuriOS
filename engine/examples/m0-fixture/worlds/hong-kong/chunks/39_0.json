@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "chunk": [39,0],
+  "buildings": [],
+  "roads": [
+    {"id":"r39-0-0","kind":"service","points":[2492,-2469.83,2502.88,-2469.71],"width":4},
+    {"id":"r39-0-1","kind":"footway","points":[2496.98,-2500,2497.23,-2427.94],"width":2},
+    {"id":"r39-0-2","kind":"minor","points":[2502.88,-2500,2502.88,-2427.94],"width":5.5,"oneway":true},
+    {"id":"r39-0-3","kind":"footway","points":[2492,-2374.64,2492.38,-2374.63,2497.36,-2380.68,2497.04,-2427.94],"width":2},
+    {"id":"r39-0-4","kind":"footway","points":[2511.38,-2427.94,2511.71,-2372],"width":2},
+    {"id":"r39-0-5","kind":"minor","points":[2502.88,-2427.94,2502.88,-2376.28,2501.23,-2372],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

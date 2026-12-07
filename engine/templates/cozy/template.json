@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "cozy",
+  "name": "Cozy decorating",
+  "description": "A room to furnish and decorate: place and turn furniture with money to spend, undo, and a simple activity.",
+  "scenario": "cozy-room"
+}

@@ -92,9 +92,11 @@
       <div class="rail-code">YS / 02</div>
       <div class="rail-line"></div>
       <span>character registry</span>
+      <span>simulated worlds</span>
       <span>local operator surface</span>
     </aside>
 
+    <div class="boards-column">
     <section class="board" aria-labelledby="page-title">
       <header class="board-head">
         <div>
@@ -158,6 +160,41 @@
         </button>
       </section>
     </section>
+
+    <!-- Simulated 3D Worlds (SPEC §40.6): supervised headless worlds on this node -->
+    <section class="board board-worlds" aria-labelledby="worlds-title">
+      <header class="board-head">
+        <div>
+          <p class="eyebrow">Simulated places</p>
+          <h2 id="worlds-title" class="neon-sign">
+            <span class="neon-tube">Your worlds</span>
+            <span class="neon-rail" aria-hidden="true"></span>
+          </h2>
+          <p class="intro">Supervised 3D worlds that keep running between visits. Create a city preset, real place, or template, start it, and walk through it.</p>
+        </div>
+        <div class="board-tools">
+          <span id="world-capacity" class="world-capacity">0/2 running</span>
+          <button id="create-world-open" class="button button-primary" type="button">
+            <svg><use href="#i-plus"></use></svg>
+            <span>Create world</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="world-jobs" class="world-jobs" role="status" aria-live="polite" hidden></div>
+      <div id="world-grid" class="world-grid" aria-live="polite" aria-busy="true"></div>
+
+      <section id="world-empty" class="empty-state" hidden>
+        <p class="eyebrow">No worlds yet</p>
+        <h2>Create a place to walk into</h2>
+        <p>Start with New York, Hong Kong Highrise, Hallstatt, or a room template. Worlds stay alive even when every browser tab closes.</p>
+        <button id="create-world-empty" class="button button-primary" type="button">
+          <svg><use href="#i-plus"></use></svg>
+          Create world
+        </button>
+      </section>
+    </section>
+    </div>
   </main>
 
   <div id="drawer-shade" class="drawer-shade" hidden></div>
@@ -451,6 +488,76 @@
         <ul id="restore-kept-list" class="kept-list"></ul>
       </section>
     </div>
+  </dialog>
+
+  <dialog id="create-world-dialog" class="modal" aria-labelledby="create-world-title">
+    <form id="create-world-form" class="modal-card">
+      <header class="modal-head">
+        <div><p class="eyebrow">Simulated world</p><h2 id="create-world-title">Create world</h2></div>
+        <button class="icon-button modal-close" type="button" aria-label="Close create world dialog"><svg><use href="#i-close"></use></svg></button>
+      </header>
+      <div class="field-grid">
+        <label class="field field-wide">
+          <span>World name</span>
+          <input name="name" type="text" maxlength="64" required placeholder="New York">
+        </label>
+        <label class="field field-wide">
+          <span>Source</span>
+          <select name="kind">
+            <option value="city">City preset</option>
+            <option value="template">Template / genre pack</option>
+            <option value="real_place">Real place (OpenFreeMap lat/lon)</option>
+          </select>
+        </label>
+        <label class="field field-wide" data-wizard-kind="city">
+          <span>City preset</span>
+          <select id="world-city-preset" name="city_preset">
+            <option value="cottage">Lakeside Cottage</option>
+            <option value="house-tower">House Tower (Manhattan)</option>
+            <option value="new-york">New York (Manhattan)</option>
+            <option value="highrise">Hong Kong (Kowloon Highrise)</option>
+            <option value="hallstatt">Hallstatt (Lakeside)</option>
+            <option value="apartment">Starter Apartment</option>
+          </select>
+        </label>
+        <div class="field-wide world-geo-row" data-wizard-kind="city" data-tower-opts>
+          <label class="field"><span>Residential floors (1–20)</span><input name="floors" type="number" min="1" max="20" step="1" placeholder="2"></label>
+          <label class="field"><span>Units per floor (2–6)</span><input name="units_per_floor" type="number" min="2" max="6" step="1" placeholder="4"></label>
+        </div>
+        <label class="field field-wide" data-wizard-kind="template" hidden>
+          <span>Template</span>
+          <select id="world-template-preset" name="template_preset">
+            <option value="cozy">Cozy Room</option>
+            <option value="anime-life-sim">Anime Life Sim Village</option>
+            <option value="dating">Dating Route</option>
+            <option value="horror">Atmospheric Horror</option>
+            <option value="empty">Empty Plot</option>
+          </select>
+        </label>
+        <div class="field-wide world-geo-row" data-wizard-kind="real_place" hidden>
+          <label class="field"><span>Latitude</span><input name="lat" type="number" step="0.0001" placeholder="35.6812"></label>
+          <label class="field"><span>Longitude</span><input name="lon" type="number" step="0.0001" placeholder="139.7671"></label>
+          <label class="field"><span>Radius (m)</span><input name="radius" type="number" min="200" max="2000" value="600"></label>
+        </div>
+        <label class="field">
+          <span>Clock mode</span>
+          <select name="clock_mode">
+            <option value="realtime">House clock (realtime)</option>
+            <option value="fixed">Fixed lighting</option>
+            <option value="sim">Simulated</option>
+          </select>
+        </label>
+        <label class="field world-checkbox-field">
+          <input name="start_now" type="checkbox" checked>
+          <span>Start world immediately</span>
+        </label>
+      </div>
+      <div id="create-world-error" class="form-error" role="alert"></div>
+      <footer class="modal-actions">
+        <button class="button button-quiet modal-close" type="button">Cancel</button>
+        <button id="create-world-submit" class="button button-primary" type="submit">Create world</button>
+      </footer>
+    </form>
   </dialog>
 
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>

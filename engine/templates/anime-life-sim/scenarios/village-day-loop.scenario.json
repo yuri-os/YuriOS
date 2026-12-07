@@ -1,0 +1,374 @@
+{
+  "schemaVersion": 1,
+  "id": "village-day-loop",
+  "scene": "village",
+  "seed": 1,
+  "steps": [
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 60
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.time/day",
+      "equals": 1
+    },
+    {
+      "do": "capture",
+      "name": "01-start"
+    },
+    {
+      "do": "use",
+      "target": "npc-vita",
+      "verb": "talk"
+    },
+    {
+      "do": "assert",
+      "path": "conversation/partner",
+      "equals": "npc-vita"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "ChooseDialogue",
+        "choice": 0
+      }
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "ChooseDialogue",
+        "choice": 0
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.quest/quests/#first-harvest/state",
+      "equals": "active"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "Sell",
+        "shop": "stall",
+        "item": "radish-seeds",
+        "count": 1
+      },
+      "fails": "OUT_OF_RANGE"
+    },
+    {
+      "do": "use",
+      "target": "stall",
+      "verb": "shop"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/shop/name",
+      "equals": "Village stall"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "Buy",
+        "shop": "stall",
+        "item": "radish-seeds",
+        "count": 1
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 50
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "Buy",
+        "shop": "stall",
+        "item": "radish-seeds",
+        "count": 99
+      },
+      "fails": "NOT_ENOUGH_MONEY"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#radish-seeds/count",
+      "equals": 4
+    },
+    {
+      "do": "capture",
+      "name": "02-shop"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "CloseShop"
+      }
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "harvest",
+      "fails": "NOT_NOW"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "SelectItem",
+        "item": null
+      }
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "plant",
+      "fails": "NO_SEED_SELECTED"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "SelectItem",
+        "item": "radish-seeds"
+      }
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "plant"
+    },
+    {
+      "do": "use",
+      "target": "plot-1",
+      "verb": "plant"
+    },
+    {
+      "do": "use",
+      "target": "plot-2",
+      "verb": "plant"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#radish-seeds/count",
+      "equals": 1
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "water"
+    },
+    {
+      "do": "use",
+      "target": "plot-1",
+      "verb": "water"
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "water",
+      "fails": "NOT_NOW"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-0/watered",
+      "equals": true
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-2/watered",
+      "equals": false
+    },
+    {
+      "do": "capture",
+      "name": "03-planted-and-watered"
+    },
+    {
+      "do": "use",
+      "target": "bed",
+      "verb": "sleep"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.time/day",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-0/watered",
+      "equals": false
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-0/grown",
+      "equals": false
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "water"
+    },
+    {
+      "do": "use",
+      "target": "plot-1",
+      "verb": "water"
+    },
+    {
+      "do": "use",
+      "target": "bed",
+      "verb": "sleep"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.time/day",
+      "equals": 3
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-0/grown",
+      "equals": true
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-1/grown",
+      "equals": true
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-2/grown",
+      "equals": false
+    },
+    {
+      "do": "capture",
+      "name": "04-grown"
+    },
+    {
+      "do": "use",
+      "target": "plot-0",
+      "verb": "harvest"
+    },
+    {
+      "do": "use",
+      "target": "plot-1",
+      "verb": "harvest"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/items/#radish/count",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.quest/quests/#first-harvest/objectives/0/have",
+      "equals": 2
+    },
+    {
+      "do": "use",
+      "target": "stall",
+      "verb": "shop"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "Sell",
+        "shop": "stall",
+        "item": "radish",
+        "count": 1
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 85
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "CloseShop"
+      }
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "SelectItem",
+        "item": "radish"
+      }
+    },
+    {
+      "do": "use",
+      "target": "npc-vita",
+      "verb": "gift"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.quest/quests/#first-harvest/state",
+      "equals": "done"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 185
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.social/relationships/#npc-vita/points",
+      "equals": 130
+    },
+    {
+      "do": "capture",
+      "name": "05-quest-done"
+    },
+    {
+      "do": "use",
+      "target": "npc-vita",
+      "verb": "talk"
+    },
+    {
+      "do": "assert",
+      "path": "conversation/text",
+      "equals": "The field looks alive again. Thank you."
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "EndDialogue"
+      }
+    },
+    {
+      "do": "save",
+      "slot": "end-of-loop"
+    },
+    {
+      "do": "use",
+      "target": "stall",
+      "verb": "shop"
+    },
+    {
+      "do": "load",
+      "slot": "end-of-loop"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.time/day",
+      "equals": 3
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.inventory/money",
+      "equals": 185
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.quest/quests/#first-harvest/state",
+      "equals": "done"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.farming/plots/#plot-2/crop",
+      "equals": "radish"
+    },
+    {
+      "do": "capture",
+      "name": "06-after-reload"
+    }
+  ]
+}

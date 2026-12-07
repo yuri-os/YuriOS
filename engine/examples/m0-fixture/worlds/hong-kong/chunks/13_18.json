@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "chunk": [13,18],
+  "buildings": [
+    {"id":"b13-18-0","points":[-747.68,-104.78,-749.34,-106.97,-771.46,-112.47,-774.22,-111.37,-791.91,-42.12,-789.15,-37.17,-770.35,-32.22,-765.93,-35.52],"height":10,"levels":3,"kind":"retail","roof":"flat","base":2.99,"name":"Uncle Russ","entrance":5}
+  ],
+  "roads": [
+    {"id":"r13-18-0","kind":"footway","points":[-769.8,-73.45,-771.2,-68],"width":2},
+    {"id":"r13-18-1","kind":"footway","points":[-783.06,-76.74,-757.08,-70.15],"width":2}
+  ],
+  "water": [
+    {"id":"w13-18-0","kind":"ocean","points":[-836,-196,-836,-176.78,-708,-176.78,-708,-196],"level":0},
+    {"id":"w13-18-1","kind":"ocean","points":[-708,-68,-708,-176.78,-836,-176.78,-836,-68],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"restaurant","at":[-765.93,-99.28],"name":"Pier 3 Bar & Restaurant"}
+  ]
+}

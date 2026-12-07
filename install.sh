@@ -812,12 +812,14 @@ install_tray_host() {
 
 node_is_supported() {
     command -v node >/dev/null 2>&1 || return 1
-    node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit((major === 20 && minor >= 19) || (major >= 22) ? 0 : 1)'
+    # SPEC §40.13: the 3D world engine runs TypeScript directly under Node >=22.18.
+    node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit((major === 22 && minor >= 18) || major > 22 ? 0 : 1)'
 }
 
 install_node() {
     if node_is_supported && command -v npm >/dev/null 2>&1; then
         log "Using Node.js $(node --version)"
+        NODE_BIN="$(command -v node)"
         return
     fi
 
@@ -832,6 +834,7 @@ install_node() {
     log "Installing Node.js $NODE_VERSION"
     nvm install "$NODE_VERSION"
     nvm use "$NODE_VERSION"
+    NODE_BIN="$(command -v node)"
 }
 
 install_uv() {
@@ -969,6 +972,19 @@ if [ ! -f vault/soul/soul.yaml ]; then
     "$PYTHON" scripts/seed_vault.py
 else
     log "Keeping existing Vault (already seeded)"
+fi
+
+if [ -n "${NODE_BIN:-}" ] && [ -f "$ROOT_DIR/.env" ] && ! grep -q '^YURIOS_NODE_BIN=' "$ROOT_DIR/.env" 2>/dev/null; then
+    printf '\n# Resolved Node >=22.18 binary for non-interactive daemon world spawns (SPEC §40.13)\nYURIOS_NODE_BIN=%s\n' "$NODE_BIN" >> "$ROOT_DIR/.env"
+fi
+
+if [ -d "$ROOT_DIR/engine" ]; then
+    log "Building the 3D world engine"
+    (
+        cd engine
+        npm ci
+        npm run build
+    )
 fi
 
 log "Building the web application"

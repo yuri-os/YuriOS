@@ -19,7 +19,7 @@ from .hosting import (CharacterHost)
 log = logging.getLogger("world.host")
 
 
-def _html(path):
+def _html(path, *, frame_self: bool = False):
     """Vite entry HTML keeps a stable URL while hashed `/assets/*` names move.
 
     `Cache-Control: no-cache` (SPEC §32.1, revalidate every load) so a rebuild is not stuck
@@ -28,7 +28,7 @@ def _html(path):
     unhashed scripts are stamped with their content on the way out
     (`raw_assets`), so a copy a browser already held cannot outlive an edit.
     """
-    return raw_assets.page(path, WEB_DIR)
+    return raw_assets.page(path, WEB_DIR, frame_self=frame_self)
 
 
 def _entry(*parts: str):
@@ -88,8 +88,15 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.get("/characters/{character_id}/sanctuary")
     @app.get("/characters/{character_id}/sanctuary/")
-    async def sanctuary(character_id: str):
-        require(character_id)
+    async def sanctuary(character_id: str, request: Request):
+        record = require(character_id)
+        # Desktop Pet (?desktop=1, SPEC §6.5) and explicit legacy capture view (?legacy=1)
+        # continue serving the VrmStage page; residents redirect to their World (SPEC §40.6).
+        if "desktop" not in request.query_params and "legacy" not in request.query_params:
+            wid = record.residence.world
+            worlds = getattr(app.state, "worlds", None)
+            if wid and (worlds is None or worlds.registry.get(wid) is not None):
+                return RedirectResponse(f"/worlds/{wid}/?resident={character_id}")
         return _html(DIST_DIR / "index.html")
 
     # The studio's Live2D body preview (SPEC §6.8): the Live2D room's runtime
@@ -106,12 +113,14 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     # The bodyless client (SPEC §6.7): the transcript, the composer and the voice
     # loop with no renderer behind them. Same bundle root, so /assets/* below
-    # serves it; shared/runtime.js reads the character out of this path.
+    # serves it; shared/runtime.js reads the character out of this path. The
+    # world page frames it as the focused resident's panel (`?embed=world`,
+    # SPEC §40.7), so this origin — and only this origin — may frame it.
     @app.get("/characters/{character_id}/text")
     @app.get("/characters/{character_id}/text/")
     async def character_text(character_id: str):
         require(character_id)
-        return _html(DIST_DIR / "text" / "index.html")
+        return _html(DIST_DIR / "text" / "index.html", frame_self=True)
 
     # The mind debug page (SPEC §24.3): not a room — it never speaks to her, it
     # reads her files. Character-scoped by path like the rooms above, so
@@ -121,3 +130,14 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def character_mind(character_id: str):
         require(character_id)
         return _html(DIST_DIR / "mind" / "index.html")
+
+    # The 3D world page (SPEC §40.6): serves the web/world/ Vite entry with
+    # Cache-Control: no-cache and existing CSP. If the world is STOPPED, the
+    # page renders a clean "Start & Enter" gate rather than failing.
+    @app.get("/worlds/{wid}")
+    @app.get("/worlds/{wid}/")
+    async def world_page(wid: str):
+        worlds = getattr(app.state, "worlds", None)
+        if worlds is not None and worlds.registry.get(wid) is None:
+            return JSONResponse({"detail": "no such world"}, 404)
+        return _entry("world")

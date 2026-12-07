@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "chunk": [30,28],
+  "buildings": [
+    {"id":"b30-28-0","points":[1408.31,1099.54,1422.13,1099.54,1419.36,1080.3,1405.54,1080.3],"height":5,"levels":2,"kind":"retail","roof":"flat","shared":[1,3],"base":36.87,"name":"New Forest Restaurant","entrance":0},
+    {"id":"b30-28-1","points":[1434.29,1080.3,1419.36,1080.3,1422.13,1099.54,1435.95,1100.64],"height":5,"levels":2,"kind":"retail","roof":"flat","shared":[1],"base":33.39,"name":"譚仔三哥 TamJai SamGor","entrance":2},
+    {"id":"b30-28-2","points":[1394.49,1100.09,1408.31,1099.54,1405.54,1080.3,1391.72,1080.85],"height":5,"levels":2,"kind":"retail","roof":"flat","shared":[1,3],"base":36.59,"name":"Salvation Army Family Store","entrance":0},
+    {"id":"b30-28-3","points":[1391.72,1080.85,1380.66,1082.5,1377.9,1085.25,1380.66,1102.84,1394.49,1100.09],"height":5,"levels":2,"kind":"retail","roof":"flat","shared":[4],"base":34,"name":"7-Eleven","entrance":2},
+    {"id":"b30-28-4","points":[1416.05,1103.39,1416.05,1127.57,1435.95,1127.57,1435.95,1103.39],"height":5,"levels":2,"kind":"religious","roof":"flat","base":34.23,"name":"Masjid Ammar and Osman Ramju Sadick Islamic Centre","entrance":3},
+    {"id":"b30-28-5","points":[1447.56,1107.23,1445.9,1110.53,1445.34,1126.47,1447.56,1128.67,1453.64,1128.67,1453.64,1105.59],"height":37,"levels":12,"kind":"apartments","roof":"flat","base":32.56,"entrance":1},
+    {"id":"b30-28-6","points":[1333.68,1187.49,1350.81,1193.54,1354.13,1192.44,1376.8,1134.72,1356.89,1127.02],"height":5,"levels":2,"kind":"house","roof":"flat","base":24.61,"name":"Lady Trench Training Centre","entrance":2},
+    {"id":"b30-28-7","points":[1396.14,1157.26,1398.35,1157.26,1398.35,1171,1424.34,1171.55,1424.34,1157.26,1444.79,1157.26,1444.79,1187.49,1468.01,1187.49,1468.01,1158.36,1459.16,1158.36,1459.16,1148.46,1402.22,1147.36,1402.22,1149.56,1396.7,1149.56],"height":5,"levels":2,"kind":"civic","roof":"flat","base":19.59,"entrance":6}
+  ],
+  "roads": [
+    {"id":"r30-28-0","kind":"footway","points":[1468,1143.22,1467.46,1142.41,1464.14,1141.31,1390.06,1140.22,1386.75,1141.86,1384.53,1144.61,1363.53,1202.88,1363.48,1212],"width":2},
+    {"id":"r30-28-1","kind":"footway","points":[1468,1132.24,1466.35,1131.42,1390.62,1130.87,1383.98,1131.42,1379.01,1135.82,1349.71,1210.03,1349.4,1212],"width":2},
+    {"id":"r30-28-2","kind":"footway","points":[1468,1102.06,1447,1105.59,1445.34,1107.23,1444.79,1109.98,1444.79,1131.42],"width":2},
+    {"id":"r30-28-3","kind":"footway","points":[1468,1096.36,1439.82,1101.74,1394.49,1101.74,1379.01,1105.04],"width":2},
+    {"id":"r30-28-4","kind":"footway","points":[1350.81,1206.18,1340,1201.95],"width":2},
+    {"id":"r30-28-5","kind":"footway","points":[1354.13,1197.93,1340,1192.34],"width":2},
+    {"id":"r30-28-6","kind":"footway","points":[1340,1100.13,1343.07,1097.34,1361.87,1085.8,1365.68,1084],"width":2},
+    {"id":"r30-28-7","kind":"footway","points":[1376.22,1084,1381.77,1122.63,1384.53,1127.57,1388.4,1130.87],"width":2},
+    {"id":"r30-28-8","kind":"footway","points":[1368.72,1084,1374.58,1124.82,1377.35,1129.77,1381.22,1134.17],"width":2},
+    {"id":"r30-28-9","kind":"footway","points":[1367.4,1191.34,1468,1192.77],"width":2},
+    {"id":"r30-28-10","kind":"footway","points":[1438.71,1130.87,1438.16,1104.49,1439.82,1101.74],"width":2},
+    {"id":"r30-28-11","kind":"footway","points":[1342.03,1084,1340,1085.85],"width":2},
+    {"id":"r30-28-12","kind":"minor","points":[1358,1203.43,1340,1196.56],"width":5.5},
+    {"id":"r30-28-13","kind":"service","points":[1443.74,1084,1448.11,1102.84],"width":3},
+    {"id":"r30-28-14","kind":"minor","points":[1372.83,1084,1378.45,1123.18,1382.32,1129.77,1388.96,1135.27],"width":5.5,"oneway":true},
+    {"id":"r30-28-15","kind":"minor","points":[1441.47,1134.72,1442.03,1103.94,1468,1099],"width":5.5,"oneway":true},
+    {"id":"r30-28-16","kind":"minor","points":[1355.67,1212,1355.79,1211.13,1358,1203.43,1382.88,1138.57,1388.96,1135.27],"width":5.5,"oneway":true},
+    {"id":"r30-28-17","kind":"minor","points":[1388.96,1135.27,1441.47,1134.72,1464.69,1135.82,1468,1137.23],"width":5.5,"oneway":true},
+    {"id":"r30-28-18","kind":"tertiary","points":[1340,1093.54,1355.19,1084],"width":6.5}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"school","at":[1427.65,1168.25],"name":"Tang Shiu Kin Victoria Government Secondary School"},
+    {"kind":"convenience","at":[1381.22,1085.25],"name":"7-Eleven"},
+    {"kind":"christian","at":[1462.48,1116.58],"name":"Oi Kwan Road Baptist Church"},
+    {"kind":"muslim","at":[1426,1115.48],"name":"Masjid Ammar and Osman Ramju Sadick Islamic Centre"},
+    {"kind":"government","at":[1355.24,1160.55],"name":"Lady Trench Training Centre"},
+    {"kind":"playground","at":[1366.84,1100.09],"name":"Tak Yan Street Children's Playground"},
+    {"kind":"hotel","at":[1453.08,1086.9],"name":"The Charterhouse Causeway Bay"},
+    {"kind":"restaurant","at":[1382.88,1099.54],"name":"元朗合隆潮州粉麵"}
+  ]
+}

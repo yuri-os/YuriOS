@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "chunk": [21,16],
+  "buildings": [],
+  "roads": [],
+  "water": [
+    {"id":"w21-16-0","kind":"ocean","points":[188,-452,188,-324,316,-324,316,-452],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"attraction","at":[272.82,-344.97],"name":"Symphony of Lights"}
+  ]
+}

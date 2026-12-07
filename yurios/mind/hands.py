@@ -173,6 +173,20 @@ HANDS: dict[str, Hand] = {
     "show_picture": Hand(
         "expensive", "make a picture of something she is thinking about",
         '{"subject": "..."}', needs="SELFIE_BACKEND"),
+    # Embodied 3D world hands (SPEC §7.1, §40.8): cheap, local simulation intents
+    # advertised only when she is a resident in a simulated World.
+    "world_go_to": Hand(
+        "cheap", "walk or take the lift to a place or room in her World",
+        '{"place": "window"}', needs="WORLD_RESIDENT"),
+    "world_approach": Hand(
+        "cheap", "walk over to a person in her World",
+        '{"person": "user"}', needs="WORLD_RESIDENT"),
+    "world_use": Hand(
+        "cheap", "interact with an object in her World",
+        '{"object": "coffee-table", "verb": "use"}', needs="WORLD_RESIDENT"),
+    "world_look_around": Hand(
+        "cheap", "look around her current surroundings in her World",
+        '{}', needs="WORLD_RESIDENT"),
 }
 
 #: How much of one result goes back to her in a step of her own work. The tool
@@ -245,8 +259,16 @@ TELL_ARGS = '{"text": "exactly what you want them to hear"}'
 FILE_GOAL = "create_goal"
 
 #: `needs` -> the config attribute that says whether that backend is on.
+#: `WORLD_RESIDENT` reads `world_embodied`: whether her body is in a running World
+#: right now, which the host's WorldBridge flips while she runs (SPEC §40.8).
 _BACKEND_ATTR = {"SEARCH_BACKEND": "search_backend",
-                 "SELFIE_BACKEND": "selfie_backend"}
+                 "SELFIE_BACKEND": "selfie_backend",
+                 "WORLD_RESIDENT": "world_embodied"}
+
+#: Needs that are a live condition rather than a setting. Her Guard is built once,
+#: so it holds these hands' buckets whenever the house can offer them at all
+#: (`world_hands`), and `available` decides per call whether they are offered.
+LIVE_NEEDS = frozenset({"WORLD_RESIDENT"})
 
 
 def klass(tool: str) -> str:
@@ -299,7 +321,10 @@ def available(tool: str, cfg: object) -> bool:
     if not hand.needs:
         return True
     attr = _BACKEND_ATTR[hand.needs]
-    return str(getattr(cfg, attr, "off") or "off") != "off"
+    val = getattr(cfg, attr, "off")
+    if isinstance(val, bool):
+        return val
+    return str(val or "off") != "off"
 
 
 #: `MIND_TOOL_ALLOWLIST=*` — every hand this installation can offer, including
@@ -439,8 +464,10 @@ class Hands:
                            name, ", ".join(HANDS))
                 continue
             if not available(name, self.cfg):
-                self._warn(name, "%s needs %s, which is off — dropping it",
-                           name, hand.needs)
+                # A live need being off is her situation, not a misconfiguration.
+                if hand.needs not in LIVE_NEEDS:
+                    self._warn(name, "%s needs %s, which is off — dropping it",
+                               name, hand.needs)
                 continue
             names.append(name)
         return tuple(dict.fromkeys(names))
@@ -1011,7 +1038,12 @@ def build_guard(cfg, clock: Clock) -> Guard | None:
     an empty object that looks like a capability.
     """
     hands = Hands(cfg=cfg, clock=clock)
-    names = hands.allowlist
+    names = list(hands.allowlist)
+    if getattr(cfg, "world_hands", False) or getattr(cfg, "world_resident", False):
+        listed = configured_names(cfg)
+        names += [name for name, hand in HANDS.items()
+                  if hand.needs in LIVE_NEEDS and name not in names
+                  and (listed is None or name in listed)]
     if not names:
         return None
     rates = {}

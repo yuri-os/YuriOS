@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "chunk": [0,16],
+  "buildings": [],
+  "roads": [
+    {"id":"r0-16-0","kind":"pedestrian","points":[-2500,-334.93,-2476.35,-342.77,-2426.04,-338.92,-2372,-340.41],"width":5},
+    {"id":"r0-16-1","kind":"service","points":[-2414.98,-325.18,-2401.93,-324],"width":4,"oneway":true},
+    {"id":"r0-16-2","kind":"trunk","points":[-2485.95,-324,-2474.69,-328.48],"width":6.3,"oneway":true},
+    {"id":"r0-16-3","kind":"trunk","points":[-2474.69,-328.48,-2458.1,-331.23,-2449.26,-331.78],"width":6.3,"oneway":true},
+    {"id":"r0-16-4","kind":"trunk","points":[-2449.26,-331.78,-2432.12,-329.58,-2414.98,-325.18],"width":6.3,"oneway":true},
+    {"id":"r0-16-5","kind":"trunk","points":[-2414.98,-325.18,-2412.11,-324],"width":6.3,"oneway":true}
+  ],
+  "water": [
+    {"id":"w0-16-0","kind":"ocean","points":[-2500,-452,-2500,-349.24,-2372,-344.9,-2372,-452],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

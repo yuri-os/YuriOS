@@ -16,12 +16,15 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.staticfiles import StaticFiles
 
 from yurios.characters import CharacterRecord, CharacterRegistry
 from yurios.characters.backup import DEFAULT_LIMITS as backup_limits
+from yurios.sim import WorldRegistry, WorldSupervisor
 
 from ..config import Config
 from ..desktop_windows import DesktopWindows
@@ -30,16 +33,29 @@ from . import (backups, bodies, brains, checkpoints, house, modules, pages, stud
                switchboard)
 from . import blocks as block_routes
 from . import debug as debug_routes
+from . import worlds as worlds_routes
 from .hosting import CharacterBusy, CharacterHost, _RuntimeDispatcher, _turn_away
+from .world_assets import WorldAssetService
+from .world_audio import WorldAudioHub
+from .world_bridge import WorldBridge
+
+ENGINE_DIR = Path(__file__).resolve().parents[3] / "engine"
 
 log = logging.getLogger("world.host")
 
 
 def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
-                    embedder=None) -> FastAPI:
+                    embedder=None, worlds: WorldSupervisor | None = None) -> FastAPI:
     if registry is None:
         registry = CharacterRegistry(base.data_dir)
     host = CharacterHost(base, registry, embedder=embedder)
+    if worlds is None:
+        worlds = WorldSupervisor(
+            WorldRegistry(base.data_dir),
+            engine_dir=ENGINE_DIR,
+            max_running_worlds=base.max_running_worlds,
+            node_bin=base.yurios_node_bin,
+        )
     # Her on the desktop from the running house (SPEC §6.5): the switchboard's
     # Desktop button and the tray's menu both spawn through this one object, so
     # either can see a window the other opened.
@@ -48,6 +64,7 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await host.start_all()
+        worlds.start_autostart()
         # After the characters, because the tray's first read should show the
         # house as it actually is rather than an empty one it corrects a beat
         # later. Never fatal: `start()` swallows a missing session bus, a
@@ -71,11 +88,19 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
         # a download's thread is a daemon and its .part file resumes next time;
         # this only stops it writing while the house goes down
         app.state.checkpoint_downloads.stop_all()
+        world_bridge = getattr(app.state, "world_bridge", None)
+        if world_bridge is not None:
+            await world_bridge.close()
+        await worlds.stop_all()
+        proxy_session = getattr(app.state, "world_proxy_session", None)
+        if proxy_session is not None and not proxy_session.closed:
+            await proxy_session.close()
         await host.stop_all()
 
     app = FastAPI(title="YuriOS Host", docs_url=None, redoc_url=None,
                   openapi_url=None, lifespan=lifespan)
     app.state.host = host
+    app.state.worlds = worlds
     app.state.desktop_windows = windows
     app.state.lifecycle_lock = asyncio.Lock()
     app.state.purge_challenges = {}
@@ -125,6 +150,17 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     # …and the local camera's checkpoints from Civitai (SPEC §11.5)
     checkpoints.register(app, host, require)
     modules.register(app, host, require)
+    world_bridge = WorldBridge(host, worlds, app.state.bodies)
+    world_audio = WorldAudioHub(host, world_bridge)
+    world_assets = WorldAssetService(base, worlds, engine_dir=ENGINE_DIR)
+    world_bridge.set_audio_hub(world_audio)
+    app.state.world_bridge = world_bridge
+    app.state.world_audio = world_audio
+    app.state.world_assets = world_assets
+    worlds_routes.register(
+        app, host, worlds, require,
+        bridge=world_bridge, audio_hub=world_audio, asset_service=world_assets,
+    )
     # …and the blocks she runs on herself (SPEC §41.7), beside the night jobs
     # they mirror: editable with her stopped, as the night is.
     block_routes.register(app, host, require)

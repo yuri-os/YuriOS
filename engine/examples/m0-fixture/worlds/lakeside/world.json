@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "lakeside",
+  "name": "Lakeside clearing",
+  "origin": {
+    "lat": 52.4,
+    "lon": 9.2
+  },
+  "bounds": {
+    "min": [-192, -192],
+    "max": [192, 192]
+  },
+  "chunkSize": 128,
+  "terrain": {
+    "file": "terrain.bin",
+    "spacing": 2,
+    "columns": 193,
+    "rows": 193,
+    "min": 94.7,
+    "max": 132.76
+  },
+  "landcover": {
+    "file": "landcover.bin",
+    "cellSize": 1,
+    "columns": 384,
+    "rows": 384
+  },
+  "chunks": [
+    "0_1",
+    "0_2",
+    "1_1",
+    "1_2",
+    "2_1",
+    "2_2"
+  ],
+  "seed": 7,
+  "sources": [
+    {
+      "name": "Yuri3DEngine lakeside generator",
+      "url": "tools/lakeside-world.ts",
+      "attribution": "Made in code by tools/lakeside-world.ts; no map data",
+      "license": "Apache-2.0"
+    }
+  ],
+  "counts": {
+    "buildings": 0,
+    "roads": 0,
+    "water": 6,
+    "waterways": 0,
+    "points": 0
+  }
+}

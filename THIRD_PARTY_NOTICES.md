@@ -1,13 +1,34 @@
 # Third-Party Notices
 
-- Three.js r173, MIT License: <https://github.com/mrdoob/three.js>
-- `@pixiv/three-vrm` 3.5.4, MIT License: <https://github.com/pixiv/three-vrm>
-- `@pixiv/three-vrm-animation` 3.5.4, MIT License: <https://github.com/pixiv/three-vrm>
+- Three.js 0.185.1, MIT License: <https://github.com/mrdoob/three.js>
+- `@pixiv/three-vrm` 3.5.5, MIT License: <https://github.com/pixiv/three-vrm>
+- `@pixiv/three-vrm-animation` 3.5.5, MIT License: <https://github.com/pixiv/three-vrm>
+- `@dimforge/rapier3d-compat` (Rapier physics), Apache-2.0 License: <https://github.com/dimforge/rapier.js>
+- `@sinclair/typebox`, MIT License: <https://github.com/sinclairzx81/typebox>
+- `ws`, MIT License: <https://github.com/websockets/ws>
 - Kokoro-82M, Apache-2.0 model and software: <https://huggingface.co/hexgrad/Kokoro-82M>
 - `AvatarSample_B`, VRoid Project sample model: <https://hub.vroid.com/en/characters/7932226027492445209/models/3535390362223210114>
 - `idle.vrma` (the idle animation clip), from pixiv Inc.'s `ChatVRM` reference implementation
   (`public/idle_loop.vrma`, byte-identical, sha256 `ace95ba6dcc0bdf2ed1081c002332b4184441117c8d543b6f642b3d2c5cf99be`),
   MIT License, Copyright (c) 2023 pixiv Inc.: <https://github.com/pixiv/ChatVRM>
+
+## 3D World Engine assets (`engine/`)
+
+Full per-file provenance and hashes live in `engine/examples/m0-fixture/assets/CREDITS.md` and `sources.json`:
+
+- **Starter VRM fixtures:**
+  - `victoria.vrm`, `darkness.vrm`, `vita.vrm` — pixiv Inc. / VRoid Project, CC0 1.0 (as stated in file metadata).
+  - `seed-san.vrm` — VirtualCast, Inc., [VRM Public License 1.0](https://vrm.dev/licenses/1.0/) (credit required).
+  - `avatar-sample-d.vrm` — pixiv VRoid Project / yomox9, [VRM Public License 1.0](https://vrm.dev/licenses/1.0/).
+  - `yuri-r20.vrm` — derived from VRoid Hub models under VRoid Hub conditions of use (see `engine/examples/m0-fixture/assets/CREDITS.md`).
+- **Motion clips:** `walk.vrma`, `run.vrma`, `interact.vrma` — Quaternius [Universal Animation Library](https://opengameart.org/content/universal-animation-library), CC0 1.0.
+- **Starter CC0 furniture:** `runtime/cc0/kenney-furniture/*.glb` — Kenney [Furniture Kit](https://kenney.nl/assets/furniture-kit), CC0 1.0.
+- **Generated furniture & textures:**
+  - Textures and reference pictures generated with Qwen-Image (Apache-2.0) or drawn in code (Apache-2.0).
+  - Apartment and high-rise furniture GLBs regenerated with **Microsoft TRELLIS** (`microsoft/TRELLIS-image-large`), MIT License: <https://github.com/microsoft/TRELLIS/blob/main/LICENSE>.
+- **Imported real-world map data (`hong-kong`, `new-york`, `hallstatt`):**
+  - **Map data:** © OpenStreetMap contributors, under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/), served as vector tiles by [OpenFreeMap](https://openfreemap.org) in the OpenMapTiles schema (© OpenMapTiles). Derived map databases remain under the ODbL.
+  - **Elevation data:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data (Mapzen / Tilezen joerd: SRTM, GMTED2010, ETOPO1, EU-DEM, NED; European datasets include "Produced using Copernicus data and information funded by the European Union - EU-DEM layers").
 
 Review a model's own license before loading or redistributing it.
 

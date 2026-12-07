@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "chunk": [27,28],
+  "buildings": [
+    {"id":"b27-28-0","points":[1698.56,1801.63,1711.26,1806.6,1719.87,1783.57,1707.18,1779.05],"height":25,"levels":8,"kind":"retail","roof":"flat","shared":[1],"base":15.96,"name":"L L Nail & Spa","entrance":2},
+    {"id":"b27-28-1","points":[1665.47,1790.34,1664.56,1792.15,1663.2,1791.7,1663.66,1789.89,1656.86,1787.18,1654.59,1794.41,1675.9,1802.09,1678.62,1795.31],"height":20,"levels":7,"kind":"apartments","roof":"flat","shared":[7],"base":15.5,"entrance":6},
+    {"id":"b27-28-2","points":[1739.36,1790.79,1719.87,1783.57,1711.26,1806.6,1731.2,1813.83],"height":20,"levels":7,"kind":"retail","roof":"flat","shared":[1],"base":16.18,"name":"Anthropologie","entrance":0}
+  ],
+  "roads": [
+    {"id":"r27-28-0","kind":"footway","points":[1734.85,1784,1784,1801.97],"width":2},
+    {"id":"r27-28-1","kind":"footway","points":[1669.1,1835.51,1670,1826.93,1686.48,1784],"width":2},
+    {"id":"r27-28-2","kind":"footway","points":[1656,1820.59,1672.27,1826.48,1741.18,1852.22,1784,1867.17],"width":2},
+    {"id":"r27-28-3","kind":"footway","points":[1656,1832.49,1666.83,1836.41,1669.1,1835.51,1677.26,1840.48,1784,1879.13],"width":2},
+    {"id":"r27-28-4","kind":"footway","points":[1681.16,1912,1656,1902.96],"width":2},
+    {"id":"r27-28-5","kind":"footway","points":[1699.86,1784,1682.24,1831.9,1656.4,1905.52,1656,1906.63],"width":2},
+    {"id":"r27-28-6","kind":"footway","points":[1784,1800.54,1783.34,1802.09],"width":2},
+    {"id":"r27-28-7","kind":"minor","points":[1656,1886.47,1693.85,1784],"width":5.5,"oneway":true},
+    {"id":"r27-28-8","kind":"minor","points":[1784,1873.8,1656,1827.04],"width":5.5,"oneway":true},
+    {"id":"r27-28-9","kind":"primary","points":[1764.49,1784,1784,1791.08],"width":8}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"beauty","at":[1715.79,1784.92],"name":"L L Nail & Spa"},
+    {"kind":"deli","at":[1742.08,1794.41],"name":"Oriental Pastry & Grocery"},
+    {"kind":"deli","at":[1754.78,1798.92],"name":"Malko Karkanni Bros"},
+    {"kind":"clothes","at":[1729.39,1789.89],"name":"Anthropologie"},
+    {"kind":"hairdresser","at":[1701.74,1798.92],"name":"Color Haven Salon"},
+    {"kind":"travel_agent","at":[1748.43,1796.67],"name":"Oriental Travel"}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "dating-sim",
+  "name": "Dating sim",
+  "description": "A story told with portraits and backgrounds: choices that change how two characters feel, and two endings.",
+  "scenario": "dating-route"
+}

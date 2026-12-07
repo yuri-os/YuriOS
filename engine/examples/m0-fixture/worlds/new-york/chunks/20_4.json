@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "chunk": [20,4],
+  "buildings": [
+    {"id":"b20-4-0","points":[855.36,-1294.55,849.92,-1297.71,840.4,-1278.29,845.84,-1275.58],"height":13,"levels":4,"kind":"retail","roof":"flat","shared":[1,3],"base":2.12,"name":"Billy's Bakeshop","entrance":0},
+    {"id":"b20-4-1","points":[791.44,-1295.9,784.64,-1299.96,769.68,-1274.68,776.48,-1271.07],"height":25,"levels":8,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.12,"entrance":2},
+    {"id":"b20-4-2","points":[797.79,-1292.29,791.44,-1295.9,776.48,-1271.07,782.83,-1267],"height":25,"levels":8,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.12,"entrance":2},
+    {"id":"b20-4-3","points":[868.51,-1286.42,855.36,-1294.55,845.84,-1275.58,847.2,-1275.13,846.29,-1272.87,856.27,-1266.55],"height":24,"levels":8,"kind":"apartments","roof":"flat","shared":[1,5],"base":2.12,"name":"Tow Truck New York","entrance":0},
+    {"id":"b20-4-4","points":[810.93,-1284.61,797.79,-1292.29,782.83,-1267,795.97,-1259.33],"height":26,"levels":9,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.12,"entrance":2},
+    {"id":"b20-4-5","points":[895.25,-1270.6,868.51,-1286.42,862.61,-1276.49,872.59,-1270.17,870.77,-1267.46,895.25,-1252.56],"height":30,"levels":10,"kind":"apartments","roof":"flat","shared":[1,4,5],"base":2.12,"entrance":0},
+    {"id":"b20-4-6","points":[824.99,-1276.04,810.93,-1284.61,795.97,-1259.33,810.03,-1250.75],"height":25,"levels":8,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.15,"name":"Escape Games NYC","entrance":2},
+    {"id":"b20-4-7","points":[830.88,-1273.78,829.97,-1274.23,832.69,-1278.74,828.16,-1281,810.03,-1250.75,816.83,-1246.69],"height":24,"levels":8,"kind":"apartments","roof":"flat","shared":[3,5],"base":2.51,"entrance":4},
+    {"id":"b20-4-8","points":[840.4,-1275.13,833.6,-1278.74,816.83,-1246.69,823.17,-1243.07],"height":27,"levels":9,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.87,"entrance":2},
+    {"id":"b20-4-9","points":[864.43,-1271.07,860.35,-1263.39,895.25,-1242.03,895.25,-1252.5],"height":22,"levels":7,"kind":"apartments","roof":"flat","shared":[1,2,3],"base":3,"entrance":0},
+    {"id":"b20-4-10","points":[850.83,-1269.26,840.4,-1275.13,823.17,-1243.07,836.32,-1234.95],"height":24,"levels":8,"kind":"apartments","roof":"flat","shared":[1],"base":3,"entrance":2},
+    {"id":"b20-4-11","points":[781.01,-1249.4,770.13,-1256.17,755.17,-1231.34,766.05,-1224.56],"height":30,"levels":10,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.12,"entrance":0},
+    {"id":"b20-4-12","points":[852.19,-1250.75,873.04,-1238.11,866.24,-1226.82,883.47,-1215.98,895.25,-1235.79,895.25,-1242.03,860.35,-1263.39],"height":64,"levels":21,"kind":"apartments","colour":"#424242","roof":"flat","shared":[2,4,5],"base":3,"entrance":3},
+    {"id":"b20-4-13","points":[883.47,-1215.98,849.01,-1236.75,850.83,-1239.91,843.57,-1244.43,840.85,-1239.91,842.67,-1239.01,839.49,-1233.14,878.93,-1209.66],"height":45,"levels":15,"kind":"retail","roof":"flat","shared":[0],"base":3,"name":"AT&T","entrance":6},
+    {"id":"b20-4-14","points":[803.23,-1235.85,781.01,-1249.4,766.51,-1225.47,776.48,-1219.6,759.71,-1192.05,772.4,-1184.38],"height":23,"levels":8,"kind":"apartments","roof":"flat","shared":[1,3,5],"base":2.12,"entrance":4},
+    {"id":"b20-4-15","points":[850.37,-1166.77,868.51,-1196.57,803.23,-1235.85,787.81,-1210.57,807.31,-1198.83,802.77,-1192.05,808.21,-1188.44,810.03,-1191.15],"height":71,"levels":24,"kind":"apartments","roof":"flat","shared":[2,4,5,6,7],"base":3,"name":"Fast Park","entrance":1},
+    {"id":"b20-4-16","points":[799.6,-1201.08,786.91,-1208.76,772.4,-1184.38,785.09,-1176.7],"height":23,"levels":8,"kind":"apartments","roof":"flat","shared":[1,3],"base":2.12,"entrance":2},
+    {"id":"b20-4-17","points":[806.4,-1197.47,799.6,-1201.08,796.43,-1195.67,802.32,-1192.05,799.15,-1187.09,845.39,-1159.09,850.37,-1166.77,810.03,-1191.15,808.21,-1188.44,802.77,-1192.05],"height":8,"levels":3,"kind":"retail","roof":"flat","shared":[1,2,3,4,6,7,8,9],"base":3,"name":"Mon Cher Market","entrance":5},
+    {"id":"b20-4-18","points":[845.39,-1159.09,799.15,-1187.09,802.32,-1192.05,796.43,-1195.67,785.09,-1176.7,837.23,-1145.1],"height":48,"levels":16,"kind":"apartments","roof":"flat","shared":[0,1,2,3],"base":2.45,"entrance":4}
+  ],
+  "roads": [
+    {"id":"r20-4-0","kind":"footway","points":[871.05,-1288,888,-1277.89],"width":2},
+    {"id":"r20-4-1","kind":"footway","points":[888,-1219.66,879.39,-1206.95,760,-1279.13],"width":2},
+    {"id":"r20-4-2","kind":"footway","points":[871.31,-1160,888,-1185.69],"width":2},
+    {"id":"r20-4-3","kind":"footway","points":[760,-1173.38,782.71,-1160],"width":2},
+    {"id":"r20-4-4","kind":"service","points":[869.87,-1172.64,887.37,-1160],"width":3,"oneway":true},
+    {"id":"r20-4-5","kind":"footway","points":[760,-1189.77,809.6,-1160],"width":2},
+    {"id":"r20-4-6","kind":"footway","points":[849.26,-1160,879.39,-1206.95,888,-1201.62],"width":2},
+    {"id":"r20-4-7","kind":"footway","points":[888,-1187.66,873.04,-1197.02,760,-1264.78],"width":2},
+    {"id":"r20-4-8","kind":"minor","points":[760,-1181.66,795.53,-1160],"width":5.5},
+    {"id":"r20-4-9","kind":"minor","points":[888,-1194.39,885.28,-1196.12,760,-1271.73],"width":5.5,"oneway":true},
+    {"id":"r20-4-10","kind":"minor","points":[882.1,-1288,888,-1284.37],"width":5.5,"oneway":true},
+    {"id":"r20-4-11","kind":"secondary","points":[869.87,-1172.64,861.55,-1160],"width":7,"oneway":true},
+    {"id":"r20-4-12","kind":"secondary","points":[888,-1200.68,879.84,-1187.99],"width":7,"oneway":true},
+    {"id":"r20-4-13","kind":"secondary","points":[879.84,-1187.99,869.87,-1172.64],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"mobile_phone","at":[878.93,-1213.28],"name":"AT&T"},
+    {"kind":"fast_food","at":[847.2,-1165.87],"name":"Mon Cher Market"},
+    {"kind":"motorcycle_parking","at":[805.49,-1232.69],"name":"Fast Park"},
+    {"kind":"escape_game","at":[800.51,-1263.39],"name":"Escape Games NYC"},
+    {"kind":"gallery","at":[810.93,-1260.68],"name":"81 Leonard Gallery"}
+  ]
+}

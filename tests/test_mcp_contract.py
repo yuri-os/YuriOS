@@ -778,7 +778,8 @@ async def test_the_minds_example_of_every_hand_matches_the_tool(tmp_path):
     srv = server(search=FakeSearch(), fetcher=FakeFetcher(), max_pages=5,
                  workspace=Workspace(tmp_path / "workspace"),
                  skills=SkillStore(tmp_path / "skills"), selfedit=True, goals=True,
-                 blocks=True, settings=ToolServerEnv(vault_dir=str(tmp_path)))
+                 world=True, blocks=True,
+                 settings=ToolServerEnv(vault_dir=str(tmp_path)))
     async with create_connected_server_and_client_session(srv._mcp_server) as s:
         schemas = {t.name: set((t.inputSchema.get("properties") or {}))
                    for t in (await s.list_tools()).tools}

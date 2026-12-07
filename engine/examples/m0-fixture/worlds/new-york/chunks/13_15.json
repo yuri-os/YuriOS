@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "chunk": [13,15],
+  "buildings": [
+    {"id":"b13-15-0","points":[-13.68,123.77,-7.34,125.58,-5.52,117.9,-11.42,116.1],"height":59,"minHeight":54,"levels":2,"kind":"commercial","colour":"#e5dcbb","roof":"flat","base":2.02},
+    {"id":"b13-15-1","points":[-22.75,131.45,-20.94,134.61,-18.67,131.45],"height":55,"minHeight":44,"levels":4,"kind":"commercial","colour":"#e5dcbb","roof":"flat","shared":[1,2],"base":2.68},
+    {"id":"b13-15-2","points":[-112.06,187.45,-110.7,187.45,-110.7,183.84,-120.22,183.38,-120.22,187.9,-121.58,187.9,-122.03,191.06,-112.06,191.51],"height":6,"levels":2,"kind":"house","roof":"flat","base":3.42,"entrance":1}
+  ],
+  "roads": [
+    {"id":"r13-15-0","kind":"footway","points":[-87.27,120,-87.12,122.42,-89.84,150.42],"width":2},
+    {"id":"r13-15-1","kind":"footway","points":[-110.7,185.64,-93.02,185.64],"width":2},
+    {"id":"r13-15-2","kind":"footway","points":[-121.58,201.9,-123.84,195.58,-125.66,193.32,-124.3,190.61,-121.58,189.71],"width":2},
+    {"id":"r13-15-3","kind":"footway","points":[-35.06,248,-25.92,237.12,-20.03,231.7,-12.78,229.9,-8,231.28],"width":2},
+    {"id":"r13-15-4","kind":"footway","points":[-52.22,158.55,-39.42,120],"width":2},
+    {"id":"r13-15-5","kind":"footway","points":[-107.07,149.06,-106.27,120],"width":2},
+    {"id":"r13-15-6","kind":"footway","points":[-8,140.43,-9.6,140.03,-10.51,141.39],"width":2},
+    {"id":"r13-15-7","kind":"footway","points":[-14.59,218.16,-8,216.23],"width":2},
+    {"id":"r13-15-8","kind":"footway","points":[-8,188.7,-22.3,196.03],"width":2},
+    {"id":"r13-15-9","kind":"footway","points":[-8,142.23,-30.46,134.61,-84.64,120],"width":2},
+    {"id":"r13-15-10","kind":"footway","points":[-8,170.78,-52.22,158.55,-89.84,150.42,-98.46,149.51,-115.23,149.51,-136,151.72],"width":2},
+    {"id":"r13-15-11","kind":"footway","points":[-22.82,120,-28.64,137.77,-34.99,163.51,-37.71,168.48,-46.32,174.8,-54.94,177.96,-79.42,181.13,-93.02,185.64,-109.79,193.77,-121.58,201.9,-131.1,211.38,-136,217.31],"width":2},
+    {"id":"r13-15-12","kind":"cycleway","points":[-12.78,229.9,-13.23,235.77],"width":2},
+    {"id":"r13-15-13","kind":"footway","points":[-136,192.34,-130.19,191.51,-125.66,193.32],"width":2,"unpaved":true},
+    {"id":"r13-15-14","kind":"cycleway","points":[-46.32,174.8,-32.72,183.84,-25.02,191.96,-22.3,196.03,-17.76,205.96,-13.68,221.77,-12.78,229.9],"width":2},
+    {"id":"r13-15-15","kind":"cycleway","points":[-136,164.06,-128.38,162.16,-121.12,161.26,-98.91,164.87,-68.99,167.13,-54.03,171.19],"width":2},
+    {"id":"r13-15-16","kind":"cycleway","points":[-14.59,238.93,-21.14,248],"width":2,"oneway":true},
+    {"id":"r13-15-17","kind":"cycleway","points":[-13.23,235.77,-14.59,238.93],"width":2},
+    {"id":"r13-15-18","kind":"cycleway","points":[-136,177.59,-132,177.06,-128.83,175.71,-118.86,168.48,-114.32,166.67,-98.91,164.87],"width":2,"oneway":true},
+    {"id":"r13-15-19","kind":"cycleway","points":[-16.21,248,-14.59,238.93],"width":2,"oneway":true},
+    {"id":"r13-15-20","kind":"cycleway","points":[-54.03,171.19,-46.32,174.8],"width":2},
+    {"id":"r13-15-21","kind":"minor","points":[-94.73,120,-96.19,128.74],"width":5.5,"oneway":true},
+    {"id":"r13-15-22","kind":"minor","points":[-96.19,128.74,-97.1,140.48],"width":5.5,"oneway":true},
+    {"id":"r13-15-23","kind":"secondary","points":[-41.34,152.22,-37.71,141.39],"width":7,"oneway":true},
+    {"id":"r13-15-24","kind":"secondary","points":[-37.71,141.39,-30.74,120],"width":7,"oneway":true},
+    {"id":"r13-15-25","kind":"primary","points":[-37.71,141.39,-72.16,132.35,-96.19,128.74],"width":5.6,"oneway":true},
+    {"id":"r13-15-26","kind":"primary","points":[-136,141.98,-112.51,140.03,-88.94,140.93,-74.43,143.64],"width":5.6,"oneway":true},
+    {"id":"r13-15-27","kind":"primary","points":[-8,150.17,-18.22,146.35,-37.71,141.39],"width":5.6,"oneway":true},
+    {"id":"r13-15-28","kind":"primary","points":[-74.43,143.64,-41.34,152.22],"width":5.6,"oneway":true},
+    {"id":"r13-15-29","kind":"primary","points":[-96.19,128.74,-106.62,128.29,-121.58,129.64,-136,131.19],"width":5.6,"oneway":true},
+    {"id":"r13-15-30","kind":"primary","points":[-41.34,152.22,-8,162.44],"width":5.6,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[-60.83,129.19],"name":"Battery Place & Greenwich Street"},
+    {"kind":"bus_stop","at":[-84.86,122.42],"name":"Battery Place & Washington Street"},
+    {"kind":"bus_stop","at":[-115.23,148.16],"name":"Battery Place & West Street"},
+    {"kind":"artwork","at":[-8.24,187.9],"name":"Netherland Monument"}
+  ]
+}

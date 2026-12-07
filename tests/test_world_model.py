@@ -45,6 +45,20 @@ def test_situation_carries_the_host_lines_and_presence(world):
     assert (w.vault.vault / "world" / "situation.md").read_text() == text
 
 
+def test_live_perception_needs_no_disk_and_arrival_persists_the_place(world, monkeypatch):
+    w, clock = world
+    location = {"unit": "penthouse", "room": "living room", "floor": 36}
+    with monkeypatch.context() as patch:
+        patch.setattr(w, "_state", lambda: pytest.fail("disk read during perception"))
+        patch.setattr(w, "_save", lambda *_: pytest.fail("disk write during perception"))
+        for tick in (30, 60):
+            w.update_perception({"tick": tick, "location": location, "actions": [str(tick)]})
+        assert w.perception_snapshot()["available_actions"] == ["60"]
+        assert w.perception_snapshot()["location"] == location
+    w.observe(_sig("world_arrived", clock, location=location))
+    assert w.snapshot()["location"] == location
+
+
 def test_presence_and_away_arithmetic(world):
     w, clock = world
     w.observe(_sig("user_present", clock))

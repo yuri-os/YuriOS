@@ -1,0 +1,9 @@
+{
+  "name": "@yuri3d/world-host",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@yuri3d/adapter-three": "*", "@yuri3d/adapter-host-yurios": "*", "@yuri3d/authoring": "*", "@yuri3d/runtime": "*", "@yuri3d/schema": "*", "ws": "8.22.1" }
+}

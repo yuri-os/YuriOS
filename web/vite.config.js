@@ -44,6 +44,9 @@ export default defineConfig({
         // served at /settings/. The board's own entry is a character list; the
         // two-hundred-odd knobs underneath every character wanted the room.
         settings: resolve(import.meta.dirname, 'settings/index.html'),
+        // Simulated 3D World page (SPEC §40.3, §40.6): mounts `@yuri3d/view`
+        // (pre-bundled ESM library from `engine/packages/view`) at `/worlds/{wid}/`.
+        world: resolve(import.meta.dirname, 'world/index.html'),
       },
     },
   },

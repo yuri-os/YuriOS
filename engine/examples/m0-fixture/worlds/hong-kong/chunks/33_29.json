@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "chunk": [33,29],
+  "buildings": [
+    {"id":"b33-29-0","points":[1799.7,1247.95,1795.28,1249.6,1799.15,1257.85,1803.02,1256.2],"height":5,"levels":1,"kind":"house","roof":"gabled","base":12.02,"entrance":3},
+    {"id":"b33-29-1","points":[1825.68,1271.04,1843.37,1263.35,1838.95,1252.9,1821.26,1260.6],"height":5,"levels":1,"kind":"house","roof":"gabled","shared":[0],"base":13.33,"name":"Oak Tree","entrance":3},
+    {"id":"b33-29-2","points":[1680.29,1225.97,1694.11,1257.85,1692.45,1257.85,1700.75,1275.99,1706.83,1275.44,1711.8,1303.47,1715.12,1310.62,1744.97,1304.02,1745.52,1307.32,1763.77,1303.47,1757.13,1266.64,1744.42,1230.91,1694.11,1239.71,1685.82,1218.82],"height":15,"levels":5,"kind":"apartments","roof":"flat","base":8.23,"name":"Craigengower Cricket Club","entrance":5},
+    {"id":"b33-29-3","points":[1830.66,1281.49,1847.8,1273.79,1843.37,1263.35,1825.68,1271.04],"height":5,"levels":1,"kind":"house","roof":"gabled","shared":[0,2],"base":13.39,"name":"Perfect Pitch Music Centre","entrance":3},
+    {"id":"b33-29-4","points":[1835.08,1291.93,1852.77,1284.78,1847.8,1273.79,1830.66,1281.49],"height":5,"levels":1,"kind":"house","roof":"hipped","shared":[2],"base":12.71,"entrance":3},
+    {"id":"b33-29-5","points":[1861.06,1306.77,1858.85,1301.27,1861.06,1300.72,1858.85,1294.68,1840.61,1301.82,1845.58,1313.37],"height":5,"levels":1,"kind":"house","roof":"hipped","shared":[5],"base":13.4,"entrance":4}
+  ],
+  "roads": [
+    {"id":"r33-29-0","kind":"footway","points":[1843.65,1340,1826.79,1300.18],"width":2},
+    {"id":"r33-29-1","kind":"footway","points":[1724,1314.95,1770.95,1311.72,1783.67,1308.42,1823.47,1291.93,1824.02,1289.73,1786.6,1212],"width":2},
+    {"id":"r33-29-2","kind":"footway","points":[1724,1320.62,1770.95,1318.86,1780.35,1317.77,1801.91,1310.62,1826.79,1300.18],"width":2},
+    {"id":"r33-29-3","kind":"footway","points":[1798.75,1212,1852,1332.19],"width":2},
+    {"id":"r33-29-4","kind":"footway","points":[1822.37,1286.98,1830.11,1283.68],"width":2},
+    {"id":"r33-29-5","kind":"footway","points":[1822.92,1301.82,1819.6,1293.58],"width":2},
+    {"id":"r33-29-6","kind":"service","points":[1824.02,1283.13,1776.48,1302.37,1771.51,1301.27,1762.66,1296.33],"width":4},
+    {"id":"r33-29-7","kind":"tertiary","points":[1793.23,1212,1829,1294.68],"width":6.5,"oneway":true},
+    {"id":"r33-29-8","kind":"tertiary","points":[1829,1294.68,1849.77,1340],"width":6.5,"oneway":true},
+    {"id":"r33-29-9","kind":"tertiary","points":[1724,1318,1774.27,1313.92,1788.64,1309.52,1829,1294.68],"width":6.5,"oneway":true},
+    {"id":"r33-29-10","kind":"tram","points":[1793.23,1212,1829,1294.68,1849.77,1340],"width":2.6}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[1815.73,1252.9],"name":"Sports Road"},
+    {"kind":"park","at":[1821.81,1243.01],"name":"Wong Nai Chung Road Sitting-out Area"},
+    {"kind":"sports_centre","at":[1770.95,1338.65],"name":"Hong Kong Football Club"},
+    {"kind":"sports_centre","at":[1747.74,1250.7],"name":"Craigengower Cricket Club"},
+    {"kind":"musical_instrument","at":[1832.87,1278.19],"name":"Perfect Pitch Music Centre"},
+    {"kind":"educational_institution","at":[1826.24,1259.5],"name":"Oak Tree"},
+    {"kind":"estate_agent","at":[1821.81,1253.45],"name":"Hong Kong Property"},
+    {"kind":"educational_institution","at":[1828.45,1264.99],"name":"The Genius"},
+    {"kind":"estate_agent","at":[1810.2,1228.17],"name":"Centaline Property"}
+  ]
+}

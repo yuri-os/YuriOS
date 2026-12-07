@@ -276,7 +276,7 @@ CURATED: list[dict] = [
 # connection profile's endpoint — a value in `.env` for any of the four would be
 # ignored at best and confusing at worst.
 HIDDEN = {"character_id", "telegram_bot_token_env", "telegram_chat_id_env",
-          "connection_api_key"}
+          "connection_api_key", "world_resident", "world_hands", "world_embodied"}
 
 # Anything whose name ends one of these is rendered write-only: reported as
 # configured-or-not, never sent back to the browser, blank means keep.
@@ -407,6 +407,7 @@ ENRICHED = {"MIND_TOOL_ALLOWLIST": _hands_field,
             "MIND_SOUL_IN_PROMPTS": _choice("full", "brief", "off"),
             "NOTIFY_BACKEND": _choice("auto", "shell", "libnotify", "off"),
             "DESKTOP_BODY": _choice("vrm", "live2d"),
+            "WORLD_IMAGE_FALLBACK": _choice("forge", "off"),
             "EXPRESSION_DEFAULT": _choice("neutral", "happy", "sad", "surprised",
                                           "shy", "thinking", "playful", "tender")}
 
@@ -875,6 +876,7 @@ PAGES: list[dict] = [
              ("TOOL_RATE_TIMER", "Timer"),
              ("TOOL_RATE_GOAL", "Goal creation"),
              ("TOOL_RATE_SELFEDIT", "Self-edit proposals"),
+             ("TOOL_RATE_WORLD", "World actions"),
              ("TOOL_RATE_BLOCKS", "Blocks"),
              ("TOOL_RATE_EXTERNAL", "Third-party tools"),
          ]},
@@ -1003,6 +1005,23 @@ PAGES: list[dict] = [
          {"title": "The room", "fields": [
              ("RAIN_INTENSITY", "Rain"),
              ("EXPRESSION_DEFAULT", "Resting face"),
+         ]},
+         {"title": "Simulated worlds", "fields": [
+             ("MAX_RUNNING_WORLDS", "Max running worlds"),
+             ("YURIOS_NODE_BIN", "Node.js binary"),
+             ("COMFYUI_URL", "ComfyUI server URL"),
+             ("WORLD_IMAGE_FALLBACK", "Fallback image provider"),
+             ("COMFYUI_UNET", "ComfyUI diffusion model"),
+             ("COMFYUI_LORA", "ComfyUI speed-up LoRA"),
+             ("COMFYUI_CLIP", "ComfyUI text encoder"),
+             ("COMFYUI_VAE", "ComfyUI VAE"),
+             ("COMFYUI_STEPS", "ComfyUI steps"),
+             ("TRELLIS_PYTHON", "TRELLIS Python binary"),
+             ("TRELLIS_SETUP", "TRELLIS setup script"),
+             ("TRELLIS_MODEL", "TRELLIS model ID"),
+             ("TRELLIS_FACES", "TRELLIS target faces"),
+             ("TRELLIS_TEXTURE_SIZE", "TRELLIS texture size"),
+             ("TRELLIS_MIN_FREE_GB", "TRELLIS min free RAM (GiB)"),
          ]},
          {"title": "Idle life", "fields": [
              ("IDLE_SETTLE_S", "Quiet after a turn (s)"),

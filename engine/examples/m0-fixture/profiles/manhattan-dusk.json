@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "manhattan-dusk",
+  "name": "Manhattan dusk",
+  "sky": "#101426",
+  "fog": {
+    "color": "#14182a",
+    "near": 10,
+    "far": 90
+  },
+  "toneMapping": "aces",
+  "exposure": 1.06,
+  "ambient": {
+    "sky": "#6e7ca8",
+    "ground": "#1a151c",
+    "intensity": 0.42
+  },
+  "sun": {
+    "color": "#ff9d66",
+    "intensity": 0.45,
+    "direction": [-0.7, 0.25, 0.6]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "bloom": {
+    "strength": 0.52,
+    "radius": 0.48,
+    "threshold": 1.04
+  },
+  "environment": 0.28,
+  "characters": {
+    "outlines": true,
+    "toneMapped": true,
+    "giEqualization": null
+  }
+}

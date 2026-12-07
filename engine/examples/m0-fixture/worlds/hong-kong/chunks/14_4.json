@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "chunk": [14,4],
+  "buildings": [
+    {"id":"b14-4-0","points":[-581.84,-1964.65,-564.7,-1983.34,-568.02,-1986.64,-570.23,-1985.54,-587.37,-1967.4,-647.07,-1887.16,-642.1,-1883.32],"height":4,"levels":1,"kind":"house","roof":"flat","base":4.69,"name":"Western Harbour Tunnel BBI","entrance":4}
+  ],
+  "roads": [
+    {"id":"r14-4-0","kind":"service","points":[-651.58,-1860,-642.1,-1876.72,-585.71,-1952.01,-580,-1958.56],"width":4,"oneway":true},
+    {"id":"r14-4-1","kind":"service","points":[-613.95,-1988,-662.55,-1921.79],"width":4},
+    {"id":"r14-4-2","kind":"service","points":[-708,-1860.19,-707.75,-1860],"width":4},
+    {"id":"r14-4-3","kind":"footway","points":[-708,-1874.34,-685.22,-1860.23,-685.4,-1860],"width":2},
+    {"id":"r14-4-4","kind":"footway","points":[-708,-1868.01,-695.92,-1860],"width":2},
+    {"id":"r14-4-5","kind":"footway","points":[-673.3,-1860,-668.63,-1870.68,-603.4,-1959.16,-581.16,-1988],"width":2},
+    {"id":"r14-4-6","kind":"footway","points":[-603.4,-1959.16,-595.66,-1953.11],"width":2},
+    {"id":"r14-4-7","kind":"footway","points":[-606.72,-1955.31,-611.69,-1959.16],"width":2},
+    {"id":"r14-4-8","kind":"footway","points":[-580,-1970.76,-595.66,-1953.11,-644.86,-1885.51],"width":2},
+    {"id":"r14-4-9","kind":"footway","points":[-708,-1896.69,-694.61,-1915.74,-676.92,-1903.65],"width":2},
+    {"id":"r14-4-10","kind":"trunk","points":[-667.45,-1860,-666.97,-1861.88,-661.44,-1872.87,-585.16,-1975.65,-580,-1981.75],"width":6.3,"oneway":true},
+    {"id":"r14-4-11","kind":"trunk","points":[-580,-1892.93,-588.47,-1878.92],"width":6.3,"oneway":true},
+    {"id":"r14-4-12","kind":"trunk","points":[-588.47,-1878.92,-600.09,-1860],"width":6.3,"oneway":true},
+    {"id":"r14-4-13","kind":"trunk","points":[-580,-1870.71,-587.33,-1860],"width":6.3,"oneway":true},
+    {"id":"r14-4-14","kind":"trunk","points":[-613.38,-1860,-580,-1915.31],"width":6.3,"oneway":true},
+    {"id":"r14-4-15","kind":"footway","points":[-657.57,-1869.03,-659.23,-1867.1,-660.89,-1865.18,-663.78,-1862.74,-666.67,-1860.29,-667.01,-1860],"width":2,"bridge":true,"heights":[5.79,6.01,6.24,6.58,6.92,6.96]},
+    {"id":"r14-4-16","kind":"footway","points":[-660.89,-1865.18,-658.13,-1865.18,-655.36,-1865.18,-653.7,-1867.38],"width":2,"bridge":true,"heights":[5.99,5.97,5.82,5.51]},
+    {"id":"r14-4-17","kind":"steps","points":[-657.57,-1869.03,-655.46,-1871.78,-653.34,-1874.52,-651.22,-1877.27,-649.1,-1880.02,-646.98,-1882.77,-644.86,-1885.51],"width":2,"bridge":true,"heights":[5.79,5.84,5.84,5.75,5.54,5.23,4.87]}
+  ],
+  "water": [
+    {"id":"w14-4-0","kind":"ocean","points":[-708,-1988,-708,-1860,-708,-1898.02,-645.27,-1988],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[-637.12,-1890.46],"name":"Western Harbour Tunnel BBI"},
+    {"kind":"bus_stop","at":[-626.62,-1904.75],"name":"Western Harbour Tunnel BBI"},
+    {"kind":"bus_stop","at":[-582.94,-1964.1],"name":"Western Harbour Tunnel BBI"},
+    {"kind":"bus_stop","at":[-616.11,-1919.04],"name":"Western Harbour Crossing Bus-Bus Interchange"},
+    {"kind":"bus_stop","at":[-608.93,-1928.93],"name":"Western Harbour Crossing Bus-Bus Interchange"},
+    {"kind":"bus_stop","at":[-593.45,-1949.27],"name":"Western Harbour Crossing Bus-Bus Interchange"},
+    {"kind":"bus_stop","at":[-600.63,-1940.47],"name":"Western Harbour Crossing Bus-Bus Interchange"},
+    {"kind":"bus_stop","at":[-619.98,-1913.54],"name":"Western Harbour Tunnel BBI"}
+  ]
+}

@@ -22,7 +22,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -440,6 +440,13 @@ def config_for_character(base: Config, record: CharacterRecord,
         # only half a running mind can be told about. `start()` seeds the grant
         # from her record before the first tick; this stays the house's word.
         "mind_tools_enabled": base.mind_tools_enabled,
+        # Embodied 3D world hands (SPEC §40.8). This house runs worlds, so every
+        # character's tool server registers them; the WorldBridge offers them live
+        # (`world_embodied`) only while her body is in a running World — a
+        # residence given or taken while she runs needs no restart.
+        "world_hands": True,
+        "world_resident": bool(record.residence.world),
+        "world_embodied": False,
     }
     env = _env_values(base, environ)       # read once; both resolutions want it
     (update["telegram_bot_token"], update["telegram_chat_id"],
@@ -632,6 +639,26 @@ class CharacterHost:
         #: mapped to what is happening. A start while one is listed is refused,
         #: because a mind waking mid-copy writes into the tree being copied.
         self._busy: dict[str, str] = {}
+        #: `(character_id, "started" | "stopped")`, told after her runtime joins
+        #: or leaves `apps`. A restart is a new Runtime, and whatever wired the
+        #: old one (the WorldBridge, SPEC §40.8) has to hear about it to wire it.
+        self._runtime_listeners: list[Callable[[str, str], None]] = []
+
+    def add_runtime_listener(self, cb: Callable[[str, str], None]) -> None:
+        self._runtime_listeners.append(cb)
+
+    def remove_runtime_listener(self, cb: Callable[[str, str], None]) -> None:
+        try:
+            self._runtime_listeners.remove(cb)
+        except ValueError:
+            pass
+
+    def _tell_runtime(self, character_id: str, event: str) -> None:
+        for cb in list(self._runtime_listeners):
+            try:
+                cb(character_id, event)
+            except Exception:  # noqa: BLE001 — a listener must not fail a start
+                log.exception("runtime listener failed on %s %s", event, character_id)
 
     def runtime(self, character_id: str):
         app = self.apps.get(character_id)
@@ -767,6 +794,7 @@ class CharacterHost:
                 self.errors.pop(character_id, None)
                 if self.primary_id not in self.apps:
                     self.primary_id = character_id
+                self._tell_runtime(character_id, "started")
             except Exception as exc:
                 self.states[character_id] = "failed"
                 self.errors[character_id] = str(exc)
@@ -778,6 +806,7 @@ class CharacterHost:
             app = self.apps.pop(character_id, None)
             if app is not None:
                 await app.state.rt.stop_async()
+                self._tell_runtime(character_id, "stopped")
             self.states[character_id] = "offline"
             if self.primary_id == character_id:
                 self.primary_id = next(iter(self.apps), None)
@@ -839,6 +868,7 @@ class CharacterHost:
             "connection_profile": record.connection.profile,
             "body_backend": record.body.backend,
             "body_model": record.body.model,
+            "residence": {"world": record.residence.world, "unit": record.residence.unit},
             "portrait_url": f"/api/characters/{record.id}/portrait",
             "context": rt.context.snapshot() if rt else None,
             "activity": activity,

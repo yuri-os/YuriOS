@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "chunk": [38,24],
+  "buildings": [],
+  "roads": [
+    {"id":"r38-24-0","kind":"footway","points":[2492,580.54,2485.62,572],"width":2},
+    {"id":"r38-24-1","kind":"footway","points":[2410.56,640.56,2429.91,666.94],"width":2},
+    {"id":"r38-24-2","kind":"footway","points":[2404.43,700,2492,636.41],"width":2},
+    {"id":"r38-24-3","kind":"footway","points":[2492,596.53,2488.51,597.68,2474.69,604.28,2463.63,600.98],"width":2},
+    {"id":"r38-24-4","kind":"footway","points":[2419.96,653.75,2412.22,659.8,2416.65,665.84,2424.94,659.8],"width":2},
+    {"id":"r38-24-5","kind":"footway","points":[2379.05,683.98,2386.24,678.49,2390.66,685.08,2383.48,690.03],"width":2},
+    {"id":"r38-24-6","kind":"footway","points":[2364,699.87,2364.68,699.37,2364,698.43],"width":2},
+    {"id":"r38-24-7","kind":"footway","points":[2414.99,692.23,2420.82,700],"width":2},
+    {"id":"r38-24-8","kind":"footway","points":[2388.45,697.17,2369.66,671.34],"width":2},
+    {"id":"r38-24-9","kind":"footway","points":[2392.32,667.49,2397.3,674.64,2405.59,669.14,2399.51,660.9],"width":2},
+    {"id":"r38-24-10","kind":"pedestrian","points":[2492,662.69,2472.48,636.16],"width":5},
+    {"id":"r38-24-11","kind":"pedestrian","points":[2455.9,648.25,2492,698.11],"width":5},
+    {"id":"r38-24-12","kind":"pedestrian","points":[2384.52,700,2472.48,636.16,2492,619.36],"width":5}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"park","at":[2485.19,694.98],"name":"Victoria Park"},
+    {"kind":"drinking_water","at":[2486.3,642.76],"name":"Water Filling Station"}
+  ]
+}

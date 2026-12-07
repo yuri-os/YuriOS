@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "chunk": [19,22],
+  "buildings": [
+    {"id":"b19-22-0","points":[-26.26,434.43,-24.6,429.49,-38.42,423.99,-40.63,428.94],"height":5,"levels":1,"kind":"house","roof":"gabled","base":0.33,"entrance":3}
+  ],
+  "roads": [
+    {"id":"r19-22-0","kind":"pedestrian","points":[-61.59,444,-56.66,426.19],"width":5},
+    {"id":"r19-22-1","kind":"service","points":[-56.66,426.19,-51.69,408.05],"width":4},
+    {"id":"r19-22-2","kind":"pedestrian","points":[-68,425.5,-21.83,444],"width":5},
+    {"id":"r19-22-3","kind":"service","points":[8.02,431.14,-68,400.84],"width":4}
+  ],
+  "water": [
+    {"id":"w19-22-0","kind":"ocean","points":[60,444,60,316,-68,316,-68,395.74,51.67,444],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"park","at":[-57.21,434.98],"name":"Central and Western District Promenade – Central Section"}
+  ]
+}

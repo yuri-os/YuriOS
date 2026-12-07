@@ -38,12 +38,13 @@ async def events(request: Request, presence: bool = Query(default=True),
     block can tell her whether her face is on a screen right now (§2.5)."""
     rt = request.app.state.rt
     q = rt.hub.subscribe(viewer=presence, body=body)
-    # presence is a signal, not a guess (SPEC §16.2): a *room* attaching is
-    # "someone walked in". Telegram, notify, and the mind debug page drain
-    # the same bus and are not company. The mirror lands in the finally below.
+    # presence is a signal, not a guess (SPEC §16.2, §40.7): a non-world room
+    # attaching contributes to combined presence `(non_world_viewers > 0) OR
+    # spatial_near`. Telegram, notify, the mind debug page, and the 3D world
+    # page (`presence=0`) drain the same bus without counting as non-world
+    # presence. Transitions fire through `rt.on_viewer_connected/disconnected`.
     if presence:
-        rt.signals.post("user_present", {"viewers": rt.hub.viewers},
-                        source="frontend")
+        rt.on_viewer_connected()
     # rt.stopping isn't set until lifespan shutdown, which uvicorn runs *after*
     # it drains connections — so during the drain this stream would never learn
     # to stop and would hold shutdown open. server.should_exit flips the instant
@@ -82,12 +83,8 @@ async def events(request: Request, presence: bool = Query(default=True),
             # never read it. Archive moves the character's directory the moment
             # `host.stop` returns, so the write landed in the old path and left
             # a phantom folder for a character no longer in the registry.
-            if (presence and rt.hub.viewers == 0
-                    and not rt.stopping.is_set()):
-                # so a session minted on the way back in is a reconnect, not
-                # an arrival (SPEC §9.8)
-                rt.presence_left_at = rt.clock.now()
-                rt.signals.post("user_absent", {}, source="frontend")
+            if presence:
+                rt.on_viewer_disconnected()
 
     return StreamingResponse(stream(), media_type="text/event-stream")
 

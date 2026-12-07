@@ -824,7 +824,12 @@
     if (failed && (!receipt || receipt === 'received')) receipt = 'no reply';
     // Her name carries `data-char-name`, so the `hello` that brings it renames
     // the rows history drew before it arrived (they would stay "her" otherwise).
-    let html = `<span class="who">${her ? herName() : 'you'}` +
+    // SPEC §40.9: peer residents carry an explicit `speaker` descriptor so their
+    // lines display their own name instead of "you".
+    const peerLabel = !her && m.speaker && m.speaker.is_user === false && m.speaker.name
+      ? esc(m.speaker.name)
+      : 'you';
+    let html = `<span class="who">${her ? herName() : peerLabel}` +
                // Which initiative this was (SPEC §2.6, §15.5). A murmur is
                // said to herself, so it must not wear the greeting's label — a
                // line that reads as "she spoke first" when it was thinking aloud
@@ -1868,8 +1873,15 @@
     // The text room draws no body: say so, and the situation block tells her
     // whether her face is on a screen right now (SPEC §2.5). The sanctuary and
     // the Live2D room are the default.
-    const bodiless = document.documentElement.dataset.room === 'Text';
-    const source = new EventSource(apiPath('/api/events') + (bodiless ? '?body=0' : ''));
+    //
+    // Framed as a resident's panel on her World page (`?embed=world`), the room
+    // has a body after all — the world draws it — and it is not presence: the
+    // world page attaches with `presence=0` and spatial presence decides whether
+    // you are with her (SPEC §40.7).
+    const embedded = document.documentElement.dataset.embed === 'world';
+    const bodiless = !embedded && document.documentElement.dataset.room === 'Text';
+    const query = embedded ? '?presence=0' : (bodiless ? '?body=0' : '');
+    const source = new EventSource(apiPath('/api/events') + query);
     es = source;
     let everOpened = false;
     source.onopen = () => {

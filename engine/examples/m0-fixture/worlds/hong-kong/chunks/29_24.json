@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "chunk": [29,24],
+  "buildings": [
+    {"id":"b29-24-0","points":[1251.31,634.51,1261.81,630.66,1254.62,610.33,1244.12,614.17],"height":5,"levels":1,"kind":"house","roof":"gabled","base":1.43,"entrance":2},
+    {"id":"b29-24-1","points":[1242.46,637.81,1249.09,635.61,1246.33,627.92,1240.25,630.11],"height":5,"levels":1,"kind":"house","roof":"hipped","base":1.11,"entrance":3},
+    {"id":"b29-24-2","points":[1189.94,719.16,1240.8,714.76,1242.46,713.66,1242.46,712.02,1228.64,674.64,1187.18,677.94],"height":32,"levels":11,"kind":"apartments","colour":"#5a81a0","roof":"flat","shared":[5],"base":2.12,"name":"Harbour Road Sports Centre","entrance":3}
+  ],
+  "roads": [
+    {"id":"r29-24-0","kind":"footway","points":[1212,587.65,1236.93,582.29,1277.84,572.4,1278.56,572],"width":2},
+    {"id":"r29-24-1","kind":"footway","points":[1340,579.65,1291.11,597.13,1244.12,611.43,1236.93,614.72,1233.62,617.47,1231.4,625.17,1233.62,635.06,1260.7,700],"width":2},
+    {"id":"r29-24-2","kind":"footway","points":[1238.93,700,1212.61,619.67,1212,618.97],"width":2},
+    {"id":"r29-24-3","kind":"pedestrian","points":[1267.34,582.29,1263.92,572],"width":5},
+    {"id":"r29-24-4","kind":"secondary","points":[1249.89,700,1245.22,688.93,1224.77,626.82],"width":7},
+    {"id":"r29-24-5","kind":"secondary","points":[1340,572.54,1250.75,599.33],"width":7,"oneway":true},
+    {"id":"r29-24-6","kind":"secondary","points":[1281.16,579.55,1306.2,572],"width":7,"oneway":true},
+    {"id":"r29-24-7","kind":"secondary","points":[1214.82,608.13,1213.16,596.04],"width":7,"oneway":true},
+    {"id":"r29-24-8","kind":"secondary","points":[1218.69,620.77,1214.82,608.13],"width":7,"oneway":true},
+    {"id":"r29-24-9","kind":"secondary","points":[1250.75,599.33,1224.77,605.93],"width":7,"oneway":true},
+    {"id":"r29-24-10","kind":"secondary","points":[1214.82,608.13,1212,608.5],"width":7,"oneway":true},
+    {"id":"r29-24-11","kind":"secondary","points":[1222.01,593.84,1270.1,581.74],"width":7,"oneway":true},
+    {"id":"r29-24-12","kind":"secondary","points":[1213.16,596.04,1222.01,593.84],"width":7,"oneway":true},
+    {"id":"r29-24-13","kind":"secondary","points":[1222.01,593.84,1224.77,605.93],"width":7,"oneway":true},
+    {"id":"r29-24-14","kind":"secondary","points":[1224.77,605.93,1214.82,608.13],"width":7,"oneway":true},
+    {"id":"r29-24-15","kind":"secondary","points":[1224.77,605.93,1226.43,620.22],"width":7,"oneway":true},
+    {"id":"r29-24-16","kind":"secondary","points":[1212,596.2,1213.16,596.04],"width":7,"oneway":true},
+    {"id":"r29-24-17","kind":"secondary","points":[1270.1,581.74,1281.16,579.55],"width":7,"oneway":true},
+    {"id":"r29-24-18","kind":"secondary","points":[1226.43,620.22,1224.77,626.82],"width":7,"oneway":true},
+    {"id":"r29-24-19","kind":"secondary","points":[1224.77,626.82,1218.69,620.77],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"stadium","at":[1333.68,697.17],"name":"Wan Chai Sports Ground"},
+    {"kind":"sports_centre","at":[1212.61,697.17],"name":"Harbour Road Sports Centre"}
+  ]
+}

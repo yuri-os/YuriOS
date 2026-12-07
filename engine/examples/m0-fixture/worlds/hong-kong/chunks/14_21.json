@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "chunk": [14,21],
+  "buildings": [
+    {"id":"b14-21-0","points":[-799.1,168.4,-612.24,285.48,-573.55,311.31,-558.07,289.32,-621.09,249.75,-597.87,214.02,-622.19,198.63,-775.32,117.83],"height":30,"levels":10,"kind":"retail","roof":"flat","shared":[0,1,7],"base":2.12,"name":"Hong Kong Station Green Minibus Terminal","entrance":6},
+    {"id":"b14-21-1","points":[-574.65,270.09,-572.99,270.64,-565.25,259.09,-558.62,247,-560.28,245.35,-556.41,235.46,-563.6,228.86,-563.04,226.66,-574.1,219.52,-586.26,212.92,-587.92,214.57,-597.32,209.62,-605.06,217.87,-606.16,217.87,-614.45,228.86,-620.54,240.4,-619.43,241.5,-623.3,251.4,-615.56,259.09,-616.11,260.74,-605.06,268.44,-593.45,274.48,-592.34,273.93,-582.39,277.78],"height":416,"levels":139,"kind":"retail","colour":"#5a81a0","roof":"flat","base":2.8,"name":"Shake Shack","entrance":7}
+  ],
+  "roads": [
+    {"id":"r14-21-0","kind":"service","points":[-680.21,188,-681.35,189.84,-684.45,188],"width":4,"oneway":true},
+    {"id":"r14-21-1","kind":"footway","points":[-689.25,188,-682.45,192.03],"width":2},
+    {"id":"r14-21-2","kind":"service","points":[-681.35,189.84,-686.32,199.73,-705.84,188],"width":4,"oneway":true},
+    {"id":"r14-21-3","kind":"footway","points":[-708,286.81,-660.2,316],"width":2},
+    {"id":"r14-21-4","kind":"footway","points":[-708,231.12,-611.69,290.97,-580,309.97],"width":2},
+    {"id":"r14-21-5","kind":"footway","points":[-677.48,244.8,-679.69,248.65],"width":2},
+    {"id":"r14-21-6","kind":"footway","points":[-707.88,231.06,-708,231.25],"width":2},
+    {"id":"r14-21-7","kind":"footway","points":[-667.53,311.31,-670.36,316],"width":2},
+    {"id":"r14-21-8","kind":"footway","points":[-580,213.05,-580.18,212.92,-597.32,205.78,-610.03,198.63,-620.54,196.43,-636.28,188],"width":2},
+    {"id":"r14-21-9","kind":"footway","points":[-580,202.62,-585.71,200.28,-598.98,192.58,-603.95,194.23,-610.03,198.63],"width":2},
+    {"id":"r14-21-10","kind":"service","points":[-615.01,188.74,-622.19,198.63],"width":4},
+    {"id":"r14-21-11","kind":"service","points":[-615.01,188.74,-616.47,188],"width":4,"oneway":true},
+    {"id":"r14-21-12","kind":"footway","points":[-676.92,243.7,-675.26,244.8],"width":2},
+    {"id":"r14-21-13","kind":"footway","points":[-673.61,237.11,-677.48,244.8],"width":2},
+    {"id":"r14-21-14","kind":"service","points":[-651.99,316,-665.31,308.01,-708,279.97],"width":3,"oneway":true},
+    {"id":"r14-21-15","kind":"footway","points":[-708,215.06,-595.66,284.93,-606.25,316],"width":2},
+    {"id":"r14-21-16","kind":"steps","points":[-675.26,244.8,-670.29,238.21],"width":2},
+    {"id":"r14-21-17","kind":"service","points":[-580,210.39,-594.55,205.23,-607.27,196.43,-615.01,188.74],"width":3,"oneway":true},
+    {"id":"r14-21-18","kind":"service","points":[-580,206.91,-582.94,194.78],"width":3,"oneway":true},
+    {"id":"r14-21-19","kind":"tertiary","points":[-613.67,188,-615.01,188.74],"width":6.5,"oneway":true},
+    {"id":"r14-21-20","kind":"tertiary","points":[-580,196.05,-595.51,188],"width":6.5,"oneway":true},
+    {"id":"r14-21-21","kind":"secondary","points":[-617.77,301.97,-594.9,316],"width":7,"oneway":true},
+    {"id":"r14-21-22","kind":"secondary","points":[-708,245.48,-617.77,301.97],"width":7,"oneway":true},
+    {"id":"r14-21-23","kind":"secondary","points":[-620.85,316,-622.19,315.16],"width":7,"oneway":true},
+    {"id":"r14-21-24","kind":"secondary","points":[-622.19,315.16,-708,262.13],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[-659.23,266.24],"name":"IFC Mall"},
+    {"kind":"mall","at":[-642.65,251.4],"name":"International Finance Centre Mall"},
+    {"kind":"cosmetics","at":[-633.8,205.23],"name":"Bobbi Brown"},
+    {"kind":"beauty","at":[-659.23,191.49],"name":"Estée Lauder"},
+    {"kind":"supermarket","at":[-634.91,256.89],"name":"C!ty'super"},
+    {"kind":"fast_food","at":[-620.54,245.9],"name":"Shake Shack"},
+    {"kind":"cinema","at":[-706.22,200.83],"name":"Broadway Circuit"},
+    {"kind":"subway_entrance","at":[-673.61,237.11],"name":"IFC Mall"},
+    {"kind":"charging_station","at":[-664.76,199.18],"name":"E-Charge"},
+    {"kind":"charging_station","at":[-702.91,200.83],"name":"Tesla Destination Charger"},
+    {"kind":"cafe","at":[-588.47,305.81],"name":"Starbucks"}
+  ]
+}

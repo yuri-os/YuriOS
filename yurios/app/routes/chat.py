@@ -80,9 +80,17 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
             if state.utility is not None and turn_count % state.cfg.summary_every_n == 0:
                 window = state.sessions.window(
                     session_id, state.cfg.summary_every_n * 2)
+
+                def _who(m: dict) -> str:
+                    if m["role"] != "user":
+                        return state.soul_name
+                    sp = m.get("speaker")
+                    if isinstance(sp, dict) and sp.get("is_user") is False:
+                        return str(sp.get("name") or sp.get("id") or "resident")
+                    return state.cfg.user_name
+
                 exchanges = "\n".join(
-                    f"{state.cfg.user_name if m['role'] == 'user' else state.soul_name}: "
-                    f"{m['content']}" for m in window)
+                    f"{_who(m)}: {m['content']}" for m in window)
                 text = await summarise.update_summary(
                     state.utility,
                     prev_summary=state.store.read_summary(),

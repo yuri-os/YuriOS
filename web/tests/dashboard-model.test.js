@@ -10,6 +10,8 @@ import {
   initials,
   needsUserName,
   normalizeBlocks,
+  NEW_HOME,
+  residenceChoices,
   normalizeCharacter,
   normalizeCharacters,
   normalizeDetailItems,
@@ -376,5 +378,35 @@ describe('tags and blocks on switchboard cards', () => {
       .toEqual(['yuri_slow_burn']);
     expect(filterCharacters(all, '', { block: 'slow-burn' }).map((c) => c.id))
       .toEqual(['yuri_slow_burn']);
+  });
+});
+
+describe('residenceChoices', () => {
+  const nyc = { id: 'new-york', name: 'New York', preset: 'new-york', assigned_residents: [{ id: 'yuri' }] };
+  const cottage = (id, residents = []) => ({ id, name: 'Lakeside Cottage', preset: 'cottage', assigned_residents: residents });
+
+  it('offers a new Lakeside Cottage first, and starts on it, when there is none', () => {
+    const { options, selected, newHome } = residenceChoices([nyc], { name: 'Mika' });
+    expect(options.map((o) => o.value)).toEqual(['', NEW_HOME, 'new-york']);
+    expect(options[1].label).toBe('Lakeside Cottage (new home)');
+    expect(selected).toBe(NEW_HOME);
+    expect(newHome).toEqual({ name: 'Lakeside Cottage' });
+  });
+
+  it('starts on a cottage nobody lives in, and makes no new one', () => {
+    const { options, selected, newHome } = residenceChoices([nyc, cottage('lakeside-cottage')], { name: 'Mika' });
+    expect(options.map((o) => o.value)).toEqual(['', 'new-york', 'lakeside-cottage']);
+    expect(selected).toBe('lakeside-cottage');
+    expect(newHome).toBeNull();
+  });
+
+  it('offers a second cottage, named for her, when the first is lived in', () => {
+    const { selected, newHome } = residenceChoices([cottage('lakeside-cottage', [{ id: 'yuri' }])], { name: 'Mika' });
+    expect(selected).toBe(NEW_HOME);
+    expect(newHome).toEqual({ name: "Mika's Cottage" });
+  });
+
+  it('starts on the World she already lives in', () => {
+    expect(residenceChoices([nyc], { name: 'Yuri', residence: { world: 'new-york' } }).selected).toBe('new-york');
   });
 });

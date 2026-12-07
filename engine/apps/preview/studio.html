@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Yuri3D · Character studio</title>
+<style>
+
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#211e2d;color:#f0eaf4;font:14px system-ui,sans-serif}canvas{display:block;outline:none}
+.panel{position:absolute;top:24px;padding:20px;background:#211d2cec;border:1px solid #51435e;border-radius:18px;box-shadow:0 15px 50px #0003;backdrop-filter:blur(16px);max-height:calc(100vh - 48px);overflow:auto;scrollbar-width:thin;scrollbar-color:#594962 transparent}
+#panel{left:24px;width:240px}#companion{right:24px;width:320px;padding:14px 18px}
+.eyebrow{text-transform:uppercase;letter-spacing:.16em;color:#c39bce;font-size:10px}h1{font-weight:500;font-size:32px;letter-spacing:-.04em;margin:6px 0}p{color:#b4a8bf;font-size:12px;line-height:1.6;margin:10px 0}#status{font-size:11px;color:#a9c5b3;margin:12px 0}#error{color:#ffb3b3;font-size:12px;white-space:pre-wrap}
+.row{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0;align-items:center}button,select,input[type=text]{font:inherit;color:inherit;background:#30283d;border:1px solid #594962;border-radius:8px;padding:7px 10px}button,select{cursor:pointer}button:hover,select:hover{background:#44334f}button.on{background:#765080;border-color:#b68fc5}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #dab5ed;outline-offset:2px}
+label,.label{display:block;font-size:11px;letter-spacing:.03em;color:#bdafc8;margin:12px 0 6px}input[type=range]{width:100%;accent-color:#c195d2;margin:0}select{width:100%;font-size:12px}.check{display:flex;align-items:center;gap:7px;margin:7px 0}input[type=checkbox]{accent-color:#b686cc}input[type=color]{width:34px;height:22px;padding:0;border:1px solid #594962;border-radius:6px;background:none;cursor:pointer}#lookbox label{margin:9px 0 4px}#lookbox .label{margin-top:14px;color:#d9c3e6;text-transform:uppercase;letter-spacing:.08em;font-size:10px}hr{border:0;border-top:1px solid #44384f;margin:16px 0}.footnote{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;color:#bcaac6;font-size:11px;letter-spacing:.04em;pointer-events:none;white-space:nowrap}
+details{border-top:1px solid #44384f;padding:2px 0}details:first-of-type{border-top:0}summary{cursor:pointer;padding:9px 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#d9c3e6;list-style:none;display:flex;justify-content:space-between}summary::after{content:'+';color:#8f7d9c}details[open]>summary::after{content:'–'}
+.small button{padding:5px 8px;font-size:12px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pair label{margin-top:8px}.val{float:right;color:#e6d6ef;font-variant-numeric:tabular-nums}
+input[type=text]{flex:1;min-width:0;font-size:12px;cursor:text}#log{height:112px;overflow:auto;background:#19161f;border:1px solid #44384f;border-radius:8px;padding:8px;font-size:12px;line-height:1.5;color:#cfc3d8}#log b{color:#e3b8f2;font-weight:600}#log i{color:#8f8499;font-style:normal}
+#stateline{font-size:12px;color:#a9c5b3;margin:4px 0 8px}#stateline b{color:#f0eaf4}.readout{font-size:11.5px;color:#b4a8bf;line-height:1.7;font-variant-numeric:tabular-nums}.readout b{color:#f0eaf4;font-weight:500}.note{font-size:11px;color:#9a8ea6;line-height:1.5;margin:6px 0}
+@media(max-width:900px){#companion{top:auto;bottom:12px;right:12px;left:12px;width:auto;max-height:46vh}#panel{top:12px;left:12px;width:210px;padding:12px;max-height:44vh}h1{font-size:22px}p{display:none}.footnote{display:none}}
+
+#panel{width:270px}#library select{margin-bottom:6px}.versions{max-height:150px;overflow:auto;border:1px solid #44384f;border-radius:8px;padding:4px 8px;font-size:12px}.versions div{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:3px 0;border-top:1px solid #322a3c}.versions div:first-child{border-top:0}.versions .now{color:#a9c5b3}.versions button{padding:2px 7px;font-size:11px}
+#dirty{color:#ffd9a0;font-size:11px;min-height:15px}#panel input[type=text]{width:100%;margin:3px 0}textarea{font:inherit;font-size:12px;color:inherit;background:#30283d;border:1px solid #594962;border-radius:8px;padding:7px 10px;width:100%;min-height:54px;resize:vertical}
+#animkeys button.on{background:#765080;border-color:#b68fc5}code{color:#e3b8f2}
+</style>
+<script>
+function showError(msg){const e=document.getElementById('error');if(e)e.textContent=String(msg);const s=document.getElementById('status');if(s)s.textContent='The studio could not start';}
+window.addEventListener('error',e=>showError(e.message||'Error'));
+window.addEventListener('unhandledrejection',e=>showError(e.reason?.message||e.reason));
+</script>
+</head><body>
+<aside id="panel" class="panel" aria-label="Character, movement and view"><div class="eyebrow">Yuri3D / Character studio</div><h1 id="charname">…</h1>
+<div id="status" role="status">Loading…</div><div id="error" role="alert"></div>
+<details open id="library"><summary>Character</summary>
+  <label for="character">Editing</label><select id="character"></select>
+  <label for="name">Name</label><input type="text" id="name" maxlength="80" autocomplete="off">
+  <label for="notes">Notes</label><textarea id="notes" maxlength="4000"></textarea>
+  <div class="readout" id="modelinfo"></div>
+  <div id="dirty" role="status"></div>
+  <div class="row small"><button id="save">Save</button><button id="revert" title="Loads the saved character again, dropping what you changed">Revert</button></div>
+  <div class="label">Versions</div>
+  <div class="versions" id="versions"></div>
+  <input type="text" id="versionnote" placeholder="What changed in this version" maxlength="200" autocomplete="off">
+  <div class="row small"><button id="saveversion">Save as a new version</button></div>
+  <div class="label">Library</div>
+  <input type="text" id="newname" placeholder="Name for a clone or a new character" maxlength="80" autocomplete="off">
+  <div class="row small"><button id="clone">Clone this one</button><button id="delete">Delete this one</button></div>
+  <label for="newasset">New character from a model</label><select id="newasset"></select>
+  <div class="row small"><button id="create">Create</button><button id="importnew" title="Imports a .vrm file into the project and makes a character on it">New from a VRM file…</button></div>
+  <div class="row small"><button id="replacemodel" title="Imports a .vrm file as this character's model and saves that as a new version. Earlier versions keep their model.">Replace this model with a VRM file…</button></div>
+  <input type="file" id="vrmfile" accept=".vrm" hidden>
+  <div id="deleted"></div>
+</details>
+<details open><summary>Movement and view</summary>
+<div class="row"><button data-mode="idle" class="on">Stand</button><button data-mode="walk">Walk</button><button data-mode="room">Roam</button></div>
+<label for="speed">Pace <span id="speedv" class="val"></span></label><input id="speed" type="range" min="0.4" max="1.8" step="0.05" value="0.85">
+<div class="row"><button id="pause" aria-pressed="false">Pause</button><button id="follow">Follow camera</button></div>
+<div class="row"><button data-view="front">Front</button><button data-view="quarter">¾</button><button data-view="back">Back</button><button data-view="face">Face</button><button data-view="talk">Talk</button></div>
+<p>Drag to orbit · scroll to zoom<br>Right-drag to pan</p>
+</details>
+</aside>
+
+<aside id="companion" class="panel" aria-label="Companion controls">
+<div id="stateline">She is <b id="activity">idle</b> · <span id="mood">neutral</span></div>
+<details open><summary>Conversation (mock AI)</summary>
+  <div id="log" aria-live="polite"></div>
+  <div class="row"><input type="text" id="usertext" placeholder="Talk to her: type, then Enter" aria-label="What you say to her" autocomplete="off"><button id="send">Send</button></div>
+  <div class="row"><input type="text" id="yuritext" placeholder="Make her say this…" aria-label="Text for her to speak" autocomplete="off"><button id="speak">Speak</button><button id="interrupt" title="Cut her off mid-sentence">Interrupt</button></div>
+  <div class="pair"><div><label for="voice">Voice</label><select id="voice"><option value="mock">Mock voice (synth)</option><option value="silent">Silent, mouth only</option><option value="browser">Browser speech (rough sync)</option></select></div>
+  <div><label for="lipsrc">Lips follow</label><select id="lipsrc"><option value="timing">Phoneme timing</option><option value="audio">The sound itself</option></select></div></div>
+  <div class="row small"><button id="demo">Play demo conversation</button><button id="audiopick">Lip-sync an audio file…</button><input type="file" id="audiofile" accept="audio/*" hidden></div>
+</details>
+<details open><summary>State, emotion, affection</summary>
+  <div class="row small" id="states"><button data-state="idle" class="on">Idle</button><button data-state="listening">Listening</button><button data-state="thinking">Thinking</button><button data-state="speaking">Speaking</button></div>
+  <div class="pair"><div><label for="emotion">Emotion</label><select id="emotion"></select></div><div><label for="emotionw">Strength <span id="emotionwv" class="val"></span></label><input id="emotionw" type="range" min="0" max="1" step="0.05" value="0.8"></div></div>
+  <div class="pair"><div><label for="emotion2">Mixed with</label><select id="emotion2"></select></div><div><label for="emotion2w">Strength <span id="emotion2wv" class="val"></span></label><input id="emotion2w" type="range" min="0" max="1" step="0.05" value="0.5"></div></div>
+  <label for="affection">Affection <span id="affectionv" class="val"></span></label><input id="affection" type="range" min="0" max="100" step="1" value="50">
+  <label for="personality">Personality</label><select id="personality"></select>
+</details>
+<details><summary>Reactions</summary><div class="row small" id="reactions"></div><div class="note" id="reactionnote">Wink, paw and heart need some affection first.</div></details>
+<details><summary>Context: music, screen, camera</summary>
+  <label class="check"><input type="checkbox" id="music"> Music is playing</label>
+  <div class="pair"><div><label for="bpm">Tempo <span id="bpmv" class="val"></span></label><input id="bpm" type="range" min="70" max="160" step="1" value="112"></div><div><label for="musicenergy">Energy <span id="musicenergyv" class="val"></span></label><input id="musicenergy" type="range" min="0.1" max="1" step="0.05" value="0.5"></div></div>
+  <label class="check"><input type="checkbox" id="beat" checked> Play a beat to dance to</label>
+  <label class="check"><input type="checkbox" id="screen"> Sharing a screen with her</label>
+  <label class="check"><input type="checkbox" id="gaze" checked> Camera on: your pointer is your face</label>
+  <label for="userexp">Your expression (what the camera sees)</label><select id="userexp"><option value="neutral">Neutral</option><option value="smile">Smiling</option><option value="sad">Sad</option><option value="surprised">Surprised</option></select>
+</details>
+<details><summary>Outfit</summary><div id="pieces"></div>
+  <label class="check"><input type="checkbox" id="hideskin"> Hide skin under clothing</label>
+  <div class="note" id="outfitnote">Off: the whole body is drawn under the clothes. On: skin covered by a worn piece is not drawn, so it can never poke through; from some angles you can see into an opening.</div>
+</details>
+<details><summary>Look: skin, light, camera</summary>
+  <label for="lookpreset">Preset</label><select id="lookpreset"></select>
+  <div id="lookbox"></div>
+  <div class="row small"><button id="lookreset">Reset look</button><button id="lookcopy" title="Writes the current settings to the conversation log and the clipboard">Copy settings</button></div>
+  <div class="note">Nothing here changes the model file. The look is saved with the character.</div>
+</details>
+<details><summary>Physics</summary>
+  <div id="springs"></div>
+  <div class="row small"><button id="physreset">Reset physics</button><button id="jolt" title="A small hop, to see the springs move">Hop</button></div>
+</details>
+<details id="animpanel"><summary>Animations</summary>
+  <div class="pair"><div><label for="anim">Animation</label><select id="anim"></select></div><div><label for="animname">Name</label><input type="text" id="animname" maxlength="80" autocomplete="off" style="width:100%"></div></div>
+  <div class="row small"><button id="animnew">New</button><button id="animcopy">Duplicate</button><button id="animdel">Delete</button><button id="animplay">Play</button><button id="animstop">Stop</button></div>
+  <div class="pair"><div><label for="animdur">Length <span id="animdurv" class="val"></span></label><input id="animdur" type="range" min="0.2" max="20" step="0.1" value="2"></div><div><label for="animfade">Blend in and out <span id="animfadev" class="val"></span></label><input id="animfade" type="range" min="0" max="2" step="0.05" value="0.25"></div></div>
+  <label class="check"><input type="checkbox" id="animloop"> Repeats until stopped</label>
+  <label class="check"><input type="checkbox" id="animadd"> Adds to her pose (off: replaces it)</label>
+  <label class="check"><input type="checkbox" id="animedit"> Edit: hold her at the time below</label>
+  <label for="animtime">Time <span id="animtimev" class="val"></span></label><input id="animtime" type="range" min="0" max="2" step="0.01" value="0">
+  <div class="label">Keys</div><div class="row small" id="animkeys"></div>
+  <div class="row small"><button id="keyadd">Add key at this time</button><button id="keydel">Delete key</button><button id="keycapture" title="Fills this key with the pose she is in now">Capture her pose</button></div>
+  <div class="pair"><div><label for="keytime">Key time <span id="keytimev" class="val"></span></label><input id="keytime" type="range" min="0" max="2" step="0.01" value="0"></div><div><label for="keyease">Arrives</label><select id="keyease"><option value="smooth">Eased</option><option value="linear">Even speed</option><option value="hold">Jumps (holds until then)</option></select></div></div>
+  <div class="label">Bone</div><select id="bone" aria-label="Bone"></select>
+  <label for="bonex">Pitch (X) <span id="bonexv" class="val"></span></label><input id="bonex" type="range" min="-180" max="180" step="1" value="0">
+  <label for="boney">Turn (Y) <span id="boneyv" class="val"></span></label><input id="boney" type="range" min="-180" max="180" step="1" value="0">
+  <label for="bonez">Roll (Z) <span id="bonezv" class="val"></span></label><input id="bonez" type="range" min="-180" max="180" step="1" value="0">
+  <div class="row small"><button id="boneclear">Take this bone out of the key</button></div>
+  <div class="note" id="bonesin"></div>
+  <div class="label">Face</div>
+  <div class="pair"><div><select id="shape" aria-label="Face shape"></select></div><div><input id="shapew" type="range" min="0" max="1" step="0.05" value="0" aria-label="Weight"></div></div>
+  <div class="note" id="shapesin"></div>
+  <div class="note">Animations are saved with the character. A host plays one with the <code>animation</code> command.</div>
+</details>
+<details><summary>Performance</summary>
+  <label for="quality">Quality</label><select id="quality"><option value="auto">Automatic</option><option value="2">High: physics every frame</option><option value="1">Medium: physics at half rate</option><option value="0">Low: physics at a third, no finger or eye detail</option></select>
+  <div class="readout" id="perf">…</div>
+</details>
+</aside>
+<div class="footnote">YURI3D · CHARACTER STUDIO · AI LAYER MOCKED</div>
+<script type="module" src="./src/studio/main.ts"></script></body></html>

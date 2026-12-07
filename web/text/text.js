@@ -15,6 +15,20 @@
  *     never knew about a body in the first place (js/chat.js, js/mind.js);
  *   - the context gauge (js/context.js), shared with the sanctuary so the two
  *     masthead readouts cannot disagree.
+ *
+ * `?embed=world` (SPEC §40.7) is this same room framed as the focused resident's
+ * panel on her World page, so the world gets every feature here rather than a
+ * second, thinner chat. Three things change and nothing else:
+ *
+ *   - no enter card: the world page is the room, and the first click anywhere in
+ *     it (or in here) is the gesture that wakes the audio;
+ *   - her voice plays through the world page's spatial mixer, not a VisemeDriver
+ *     of our own: `YuriWorldEmbed.voiceGraph(id)` hands back the same three
+ *     members voice.js uses (`context()`, `analyser`, `setMuted`), backed by her
+ *     speaker's analyser → panner chain over there — so she is heard from where
+ *     she stands and the analyser drives her body's mouth (§40.9);
+ *   - the voice switch also tells the world page whether to listen to the
+ *     world's other voices at all, so one switch governs every voice you hear.
  */
 import { renderContext } from '../js/context.js';
 import { VisemeDriver } from '../js/viseme.js';
@@ -44,7 +58,15 @@ if (id) {
   document.getElementById('way-live2d').href = `${scoped}/live2d`;
 }
 
-const viseme = new VisemeDriver();
+const embedded = document.documentElement.dataset.embed === 'world';
+// Same origin by construction (the host serves both pages); anything else, or a
+// world page without the hook, falls back to a room of our own.
+let worldHost = null;
+if (embedded) {
+  try { worldHost = window.parent !== window ? window.parent.YuriWorldEmbed || null : null; }
+  catch (_) { worldHost = null; }
+}
+const viseme = (worldHost && id && worldHost.voiceGraph(id)) || new VisemeDriver();
 
 // The local speaker switch is shared with the body rooms. It starts muted, and
 // voice.js does not open the heavy audio socket until it is unmuted or the mic
@@ -52,6 +74,23 @@ const viseme = new VisemeDriver();
 window.WorldControls.init({
   setMuted: (m) => viseme.setMuted(m),
 });
+
+if (worldHost) {
+  addEventListener('voice-mute-change', (e) => {
+    worldHost.setVoiceWanted?.(!e.detail?.muted);
+  });
+  // A click in here is a user gesture for the world page too (activation reaches
+  // the parent), so this is where a world entered without one finds its sound.
+  const wake = () => { try { viseme.context().resume(); } catch (_) { /* closed */ } };
+  addEventListener('pointerdown', wake, { capture: true });
+  addEventListener('keydown', wake, { capture: true });
+  // Escape hands the keyboard back to the world, so walking on needs no click.
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (document.querySelector('dialog[open]')) return;
+    worldHost.returnFocus?.();
+  });
+}
 
 function enter() {
   viseme.context().resume();                   // she can speak now
@@ -67,11 +106,17 @@ function enter() {
   });
 
   initVoice({ viseme, els });
-  els.text.focus();                            // a text room opens on the cursor
+  if (!embedded) els.text.focus();             // a text room opens on the cursor
+                                               // (a panel must not take the world's keys)
 }
 
-els.enterBtn.addEventListener('click', () => {
-  els.enter.classList.add('leaving');
-  setTimeout(() => els.enter.remove(), 500);
+if (embedded) {
+  els.enter.remove();
   enter();
-}, { once: true });
+} else {
+  els.enterBtn.addEventListener('click', () => {
+    els.enter.classList.add('leaving');
+    setTimeout(() => els.enter.remove(), 500);
+    enter();
+  }, { once: true });
+}

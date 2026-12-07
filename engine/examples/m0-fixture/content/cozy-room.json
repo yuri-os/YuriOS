@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "cozy-room",
+  "packs": [
+    "inventory",
+    "building",
+    "activities"
+  ],
+  "items": [
+    {
+      "id": "tea",
+      "name": "Pot of tea",
+      "sellPrice": 5
+    }
+  ],
+  "building": {
+    "area": {
+      "min": [-5, -5],
+      "max": [5, 5]
+    },
+    "grid": 0.5,
+    "furnishings": [
+      {
+        "id": "lamp",
+        "name": "Lamp",
+        "price": 15,
+        "halfExtents": [0.25, 0.75, 0.25],
+        "color": "#e8c872"
+      },
+      {
+        "id": "sofa",
+        "name": "Sofa",
+        "price": 60,
+        "halfExtents": [1, 0.45, 0.5],
+        "color": "#7f9fb5"
+      },
+      {
+        "id": "piano",
+        "name": "Piano",
+        "price": 500,
+        "halfExtents": [0.9, 0.7, 0.5],
+        "color": "#2c2826"
+      }
+    ]
+  },
+  "activities": [
+    {
+      "id": "brew-tea",
+      "name": "Brew tea",
+      "durationTicks": 1800,
+      "sweepTicks": 120,
+      "window": 0.25,
+      "tries": 3,
+      "reward": {
+        "money": 10,
+        "item": "tea",
+        "count": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "chunk": [25,27],
+  "buildings": [
+    {"id":"b25-27-0","points":[1489.58,1651.67,1482.78,1649.41,1477.79,1662.96,1484.59,1665.67],"height":13,"levels":4,"kind":"retail","roof":"gabled","shared":[1,3],"base":12.48,"name":"High Class Cigars","entrance":2},
+    {"id":"b25-27-1","points":[1497.28,1654.38,1489.58,1651.67,1484.59,1665.67,1492.3,1668.38],"height":14,"levels":4,"kind":"apartments","roof":"gabled","shared":[1,3],"base":13.16,"entrance":2},
+    {"id":"b25-27-2","points":[1504.08,1657.09,1497.28,1654.38,1492.3,1668.38,1499.1,1670.64],"height":14,"levels":5,"kind":"apartments","roof":"flat","shared":[1,3],"base":13.59,"entrance":2},
+    {"id":"b25-27-3","points":[1512.7,1656.64,1507.26,1654.38,1504.99,1660.25,1503.18,1659.35,1499.1,1670.64,1506.35,1673.35],"height":9,"levels":2,"kind":"house","roof":"gabled","shared":[3,5],"base":14,"entrance":4},
+    {"id":"b25-27-4","points":[1521.76,1659.8,1512.7,1656.64,1506.35,1673.35,1515.42,1676.52],"height":12,"levels":3,"kind":"house","roof":"gabled","shared":[1,3],"base":14.24,"entrance":2},
+    {"id":"b25-27-5","points":[1530.83,1663.42,1521.76,1659.8,1515.42,1676.52,1524.48,1680.13],"height":12,"levels":3,"kind":"house","roof":"gabled","shared":[1,3],"base":14.43,"name":"Timothy P. Alnwick Attorney at Law","entrance":2},
+    {"id":"b25-27-6","points":[1463.28,1690.52,1454.22,1687.36,1446.51,1708.59,1455.58,1711.75],"height":16,"levels":5,"kind":"retail","roof":"flat","shared":[1,3],"base":11.77,"name":"Espresso Me","entrance":0},
+    {"id":"b25-27-7","points":[1470.54,1693.23,1463.28,1690.52,1456.48,1710.39,1463.28,1712.65],"height":13,"levels":4,"kind":"apartments","roof":"flat","shared":[1,3],"base":12.03,"entrance":0},
+    {"id":"b25-27-8","points":[1477.79,1695.94,1470.54,1693.23,1462.83,1714.01,1470.08,1716.72],"height":16,"levels":5,"kind":"apartments","roof":"gabled","shared":[1,3],"base":12.5,"entrance":0},
+    {"id":"b25-27-9","points":[1485.04,1698.2,1477.79,1695.94,1470.54,1715.81,1477.79,1718.52],"height":15,"levels":5,"kind":"apartments","roof":"flat","shared":[1,3],"base":12.86,"name":"Robert Lechtenberg, M.D.","entrance":0},
+    {"id":"b25-27-10","points":[1492.3,1700.91,1485.04,1698.2,1477.79,1718.52,1485.04,1720.78],"height":15,"levels":5,"kind":"apartments","roof":"flat","shared":[1,3],"base":13.09,"entrance":0},
+    {"id":"b25-27-11","points":[1499.55,1703.62,1492.3,1700.91,1485.04,1720.78,1492.3,1723.49],"height":15,"levels":4,"kind":"apartments","roof":"gabled","shared":[1,3],"base":13.27,"entrance":0},
+    {"id":"b25-27-12","points":[1417.04,1677.42,1398.91,1727.56,1462.38,1750.14,1469.18,1731.17,1465.55,1729.81,1468.72,1721.68,1445.15,1713.1,1453.31,1690.07],"height":28,"levels":9,"kind":"civic","roof":"flat","shared":[6],"base":10.57,"name":"NYU Langone Health Cobble Hill","entrance":1},
+    {"id":"b25-27-13","points":[1509.98,1707.23,1499.55,1703.62,1491.84,1724.85,1502.27,1728.91],"height":15,"levels":4,"kind":"apartments","roof":"gabled","shared":[1,3],"base":13.57,"entrance":0},
+    {"id":"b25-27-14","points":[1515.87,1709.49,1509.98,1707.23,1502.27,1728.91,1508.16,1730.72],"height":15,"levels":5,"kind":"apartments","roof":"flat","shared":[1,3],"base":13.86,"entrance":0},
+    {"id":"b25-27-15","points":[1521.31,1711.3,1515.87,1709.49,1508.16,1730.72,1513.6,1732.52],"height":14,"levels":5,"kind":"apartments","roof":"flat","shared":[1,3],"base":14.3,"entrance":0},
+    {"id":"b25-27-16","points":[1512.7,1735.69,1513.6,1736.14,1513.15,1737.95,1522.67,1741.11,1532.19,1715.36,1521.31,1711.3],"height":15,"levels":5,"kind":"retail","roof":"flat","shared":[5],"base":14.38,"name":"The Long Island Bar","entrance":3}
+  ],
+  "roads": [
+    {"id":"r25-27-0","kind":"footway","points":[1405.1,1656,1403.44,1660.71,1403.44,1663.87,1412.96,1668.38,1415.23,1668.84,1528,1710.66],"width":2},
+    {"id":"r25-27-1","kind":"footway","points":[1519.92,1784,1520.86,1781.31,1524.48,1774.53,1528,1764.17],"width":2},
+    {"id":"r25-27-2","kind":"footway","points":[1513.15,1767.76,1523.12,1771.82,1524.94,1773.18,1528,1774.29],"width":2},
+    {"id":"r25-27-3","kind":"footway","points":[1508.62,1779.95,1518.59,1782.66,1522.28,1784],"width":2},
+    {"id":"r25-27-4","kind":"footway","points":[1400,1710.75,1415.23,1668.84,1416.59,1667.03,1418.39,1656],"width":2},
+    {"id":"r25-27-5","kind":"footway","points":[1507.22,1784,1528,1727.83],"width":2},
+    {"id":"r25-27-6","kind":"footway","points":[1528,1685.64,1448.39,1656],"width":2},
+    {"id":"r25-27-7","kind":"footway","points":[1400,1662.72,1403.44,1663.87],"width":2},
+    {"id":"r25-27-8","kind":"minor","points":[1528,1780.27,1517.23,1776.34],"width":5.5,"oneway":true},
+    {"id":"r25-27-9","kind":"minor","points":[1400,1733.3,1480.06,1762.34],"width":5.5},
+    {"id":"r25-27-10","kind":"minor","points":[1528,1746.02,1514.08,1784],"width":5.5,"oneway":true},
+    {"id":"r25-27-11","kind":"tertiary","points":[1400,1690.71,1412.26,1656],"width":6.5,"oneway":true},
+    {"id":"r25-27-12","kind":"primary","points":[1415.08,1656,1528,1697.72],"width":8}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"clinic","at":[1429.74,1717.17],"name":"NYU Langone Health Cobble Hill"},
+    {"kind":"park","at":[1503.63,1752.85],"name":"Long Island College Hospital Park"},
+    {"kind":"tobacco","at":[1481.87,1662.06],"name":"High Class Cigars"},
+    {"kind":"bar","at":[1474.62,1660.25],"name":"The Black Bull"},
+    {"kind":"lawyer","at":[1524.94,1664.77],"name":"Timothy P. Alnwick Attorney at Law"},
+    {"kind":"company","at":[1521.76,1672.9],"name":"Anthony L. Caraballo Business Licensing Services"},
+    {"kind":"accountant","at":[1523.58,1668.84],"name":"Del Prete & Cheng LLP"},
+    {"kind":"restaurant","at":[1527.2,1717.17],"name":"The Long Island Bar"},
+    {"kind":"doctors","at":[1480.06,1700.91],"name":"Robert Lechtenberg, M.D."},
+    {"kind":"cafe","at":[1455.58,1690.52],"name":"Espresso Me"},
+    {"kind":"estate_agent","at":[1467.82,1657.54],"name":"Brick Real Estate"}
+  ]
+}

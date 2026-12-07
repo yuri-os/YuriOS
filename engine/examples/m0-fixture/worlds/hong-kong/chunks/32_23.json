@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "chunk": [32,23],
+  "buildings": [],
+  "roads": [
+    {"id":"r32-23-0","kind":"footway","points":[1596,561.64,1693.01,525.13,1724,506.46],"width":2},
+    {"id":"r32-23-1","kind":"minor","points":[1596,568.84,1630.54,553.16,1688.58,531.72,1700.19,526.23,1724,512.52],"width":5.5},
+    {"id":"r32-23-2","kind":"service","points":[1724,527.05,1717.33,516.33],"width":4},
+    {"id":"r32-23-3","kind":"service","points":[1596.34,572,1599.03,567.45],"width":4,"oneway":true},
+    {"id":"r32-23-4","kind":"trunk","points":[1712.91,530.08,1724,524.95],"width":6.3,"oneway":true},
+    {"id":"r32-23-5","kind":"trunk","points":[1685.82,543.27,1712.91,530.08],"width":6.3,"oneway":true},
+    {"id":"r32-23-6","kind":"trunk","points":[1672.55,549.86,1685.82,543.27],"width":6.3,"oneway":true},
+    {"id":"r32-23-7","kind":"trunk","points":[1638.28,563.6,1672.55,549.86],"width":6.3,"oneway":true},
+    {"id":"r32-23-8","kind":"trunk","points":[1623.9,569.65,1638.28,563.6],"width":6.3,"oneway":true},
+    {"id":"r32-23-9","kind":"trunk","points":[1618.82,572,1623.9,569.65],"width":6.3,"oneway":true},
+    {"id":"r32-23-10","kind":"trunk","points":[1706.9,572,1715.67,558.66,1724,548.31],"width":6.3,"oneway":true},
+    {"id":"r32-23-11","kind":"trunk","points":[1724,571.91,1723.9,572],"width":6.3,"oneway":true}
+  ],
+  "water": [
+    {"id":"w32-23-0","kind":"ocean","points":[1596,444,1596,543.24,1638.28,528.43,1724,483.03,1724,444],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"park","at":[1616.17,463.02],"name":"Wan Chai Temporary Promenade"}
+  ]
+}

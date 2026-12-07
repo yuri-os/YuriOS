@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "chunk": [13,13],
+  "buildings": [],
+  "roads": [],
+  "water": [
+    {"id":"w13-13-0","kind":"ocean","points":[-836,-836,-836,-708,-708,-708,-708,-836],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

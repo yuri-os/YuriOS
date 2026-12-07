@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "cozy-painted",
+  "name": "Cozy painted",
+  "sky": "#f4dcc0",
+  "fog": {
+    "color": "#f4dcc0",
+    "near": 24,
+    "far": 70
+  },
+  "toneMapping": "agx",
+  "exposure": 1.25,
+  "ambient": {
+    "sky": "#fff1dc",
+    "ground": "#a98f72",
+    "intensity": 1.7
+  },
+  "sun": {
+    "color": "#ffd9a8",
+    "intensity": 2.4,
+    "direction": [9, 10, 5]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "characters": {
+    "outlines": true,
+    "toneMapped": false,
+    "giEqualization": null
+  }
+}

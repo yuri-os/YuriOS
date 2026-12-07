@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "chunk": [1,2],
+  "buildings": [
+    {"id":"b1-2-0","points":[-1651.58,-1480.57,-1647.5,-1480.11,-1645.24,-1496.82,-1649.32,-1497.27],"height":5,"levels":1,"kind":"house","roof":"gabled","base":2.31,"name":"Harborside Financial Center","entrance":0}
+  ],
+  "roads": [
+    {"id":"r1-2-0","kind":"footway","points":[-1620.76,-1438.58,-1544,-1426.01],"width":2},
+    {"id":"r1-2-1","kind":"footway","points":[-1647.5,-1442.64,-1671.98,-1446.25,-1672,-1446.26],"width":2},
+    {"id":"r1-2-2","kind":"footway","points":[-1654.3,-1443.99,-1653.85,-1451.22,-1639.18,-1544],"width":2},
+    {"id":"r1-2-3","kind":"footway","points":[-1658.84,-1537.45,-1661.1,-1538.81,-1672,-1540.46],"width":2},
+    {"id":"r1-2-4","kind":"footway","points":[-1672,-1447.99,-1658.84,-1537.45,-1658.24,-1544],"width":2},
+    {"id":"r1-2-5","kind":"footway","points":[-1622.26,-1544,-1633,-1474.7,-1637.08,-1441.29,-1640.73,-1416],"width":2},
+    {"id":"r1-2-6","kind":"footway","points":[-1647.5,-1442.64,-1620.76,-1438.58],"width":2},
+    {"id":"r1-2-7","kind":"service","points":[-1672,-1482.65,-1660.2,-1481.02],"width":3},
+    {"id":"r1-2-8","kind":"minor","points":[-1672,-1543.67,-1650.68,-1540.16],"width":5.5},
+    {"id":"r1-2-9","kind":"minor","points":[-1647.69,-1416,-1628.65,-1544],"width":5.5,"oneway":true},
+    {"id":"r1-2-10","kind":"minor","points":[-1649.96,-1544,-1650.68,-1540.16],"width":5.5,"oneway":true},
+    {"id":"r1-2-11","kind":"minor","points":[-1650.68,-1540.16,-1670.26,-1416],"width":5.5,"oneway":true},
+    {"id":"r1-2-12","kind":"tram","points":[-1644.19,-1544,-1663.1,-1416],"width":2.6},
+    {"id":"r1-2-13","kind":"tram","points":[-1654.61,-1416,-1652.94,-1425.48,-1634.89,-1544],"width":2.6}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"station","at":[-1647.96,-1487.79],"name":"Harborside Financial Center"},
+    {"kind":"fast_food","at":[-1557.74,-1488.24],"name":"Jerrell's BETR BRGR"},
+    {"kind":"fast_food","at":[-1613.5,-1511.27],"name":"Harry's Pizza"},
+    {"kind":"fast_food","at":[-1610.33,-1527.97],"name":"Box & Bird"},
+    {"kind":"restaurant","at":[-1555.48,-1498.63],"name":"Mala Town"},
+    {"kind":"restaurant","at":[-1569.53,-1512.62],"name":"Chin Xi'an Style Restaurant"},
+    {"kind":"restaurant","at":[-1584.49,-1518.49],"name":"Mr. Fried Rice"},
+    {"kind":"restaurant","at":[-1593.1,-1471.54],"name":"The Belgian Plate"},
+    {"kind":"cafe","at":[-1559.1,-1469.28],"name":"Simple Coffee"}
+  ]
+}

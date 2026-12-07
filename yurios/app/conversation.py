@@ -118,7 +118,7 @@ INTERNAL_FIELDS = ("alts",)
 #: exactly these (`world/main.py`), and a line missing them was never drawn.
 _DRAWN_ONLY = ("text", "ts", "role", "image_url", "proactive", "origin",
                "channel", "client_id", "selfie_id", "report_path",
-               "report_title", "report_job", "unheard")
+               "report_title", "report_job", "unheard", "speaker")
 
 GITIGNORE = (
     "# the conversation itself: one line per sentence either of you says, plus\n"
@@ -233,7 +233,8 @@ class ConversationLog:
                     and r.get("w") and not r.get("unwound")]
         return [{"role": r.get("role", "assistant"),
                  "content": r.get("raw") or r.get("text") or "",
-                 "ts": r.get("ts", "")}
+                 "ts": r.get("ts", ""),
+                 **({"speaker": r["speaker"]} if isinstance(r.get("speaker"), dict) else {})}
                 for r in mine[-n:]]
 
     def pending(self, session_id: str, role: str) -> dict | None:

@@ -741,3 +741,18 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 .il-go{ border-color:var(--acid); color:var(--acid); }
 .il-go:hover{ background:var(--acid); color:#10140a; }
 .il-stop:disabled,.il-go:disabled{ opacity:.45; cursor:wait; }
+
+/* ---- framed as a resident's panel on her World page (`?embed=world`, SPEC §40.7) ----
+   The world page's panel head already says who she is and is the way back out,
+   so the room keeps its readouts, its gear and everything below them, and drops
+   the parts that would say it twice. The enter card never shows: the world page
+   is the room. */
+html[data-embed="world"]{ --bar-h:42px; --gutter:14px; }
+html[data-embed="world"] .leave,
+html[data-embed="world"] .mast-id,
+html[data-embed="world"] .ways,
+html[data-embed="world"] .enter{ display:none; }
+html[data-embed="world"] .masthead{ gap:10px; }
+html[data-embed="world"] .mast-state{ margin-left:0; flex:1; min-width:0; gap:12px; }
+html[data-embed="world"] .msg{ max-width:94%; }
+html[data-embed="world"] #messages{ padding-top:16px; padding-bottom:18px; }

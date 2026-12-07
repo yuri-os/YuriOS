@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "id": "dating-route",
+  "packs": [
+    "dating"
+  ],
+  "story": {
+    "start": "arrive",
+    "characters": [
+      {
+        "id": "mika",
+        "name": "Mika",
+        "portraits": {
+          "neutral": "image.mika-neutral",
+          "happy": "image.mika-happy"
+        }
+      },
+      {
+        "id": "ren",
+        "name": "Ren",
+        "portraits": {
+          "neutral": "image.ren-neutral",
+          "happy": "image.ren-happy"
+        }
+      }
+    ],
+    "backgrounds": {
+      "cafe": "image.bg-cafe",
+      "park": "image.bg-park"
+    },
+    "endings": [
+      {
+        "id": "mika",
+        "name": "Tea for two"
+      },
+      {
+        "id": "ren",
+        "name": "Night walk"
+      },
+      {
+        "id": "alone",
+        "name": "Another day"
+      }
+    ],
+    "nodes": {
+      "arrive": {
+        "text": "Rain taps the café window. Two familiar faces look up as you come in.",
+        "background": "cafe",
+        "next": "mika-hello"
+      },
+      "mika-hello": {
+        "text": "You're late. I saved you the seat by the heater anyway.",
+        "speaker": "mika",
+        "mood": "happy",
+        "next": "ren-hello"
+      },
+      "ren-hello": {
+        "text": "She's been guarding that chair for an hour. The park's nicer once it clears, you know.",
+        "speaker": "ren",
+        "next": "first-choice"
+      },
+      "first-choice": {
+        "text": "Where do you sit?",
+        "choices": [
+          {
+            "label": "By the heater, with Mika",
+            "next": "with-mika",
+            "effects": [
+              {
+                "character": "mika",
+                "points": 2
+              }
+            ]
+          },
+          {
+            "label": "By the door, with Ren",
+            "next": "with-ren",
+            "effects": [
+              {
+                "character": "ren",
+                "points": 2
+              }
+            ]
+          },
+          {
+            "label": "Order to go",
+            "next": "to-go"
+          }
+        ]
+      },
+      "with-mika": {
+        "text": "Good. Now tell me everything, and don't skip the boring parts.",
+        "speaker": "mika",
+        "mood": "happy",
+        "next": "second-choice"
+      },
+      "with-ren": {
+        "text": "Smart. Quick exit when the sun comes out.",
+        "speaker": "ren",
+        "mood": "happy",
+        "next": "second-choice"
+      },
+      "to-go": {
+        "text": "You take your cup back out into the rain.",
+        "next": "second-choice"
+      },
+      "second-choice": {
+        "text": "The rain is easing. The evening is still open.",
+        "background": "park",
+        "choices": [
+          {
+            "label": "Ask Mika about the tea she keeps talking about",
+            "next": "evening",
+            "effects": [
+              {
+                "character": "mika",
+                "points": 1
+              }
+            ]
+          },
+          {
+            "label": "Ask Ren to show you the park at night",
+            "next": "evening",
+            "requires": {
+              "character": "ren",
+              "atLeast": 2
+            },
+            "effects": [
+              {
+                "character": "ren",
+                "points": 1
+              }
+            ]
+          },
+          {
+            "label": "Say goodnight",
+            "next": "evening"
+          }
+        ]
+      },
+      "evening": {
+        "text": "Later, one message lights up your phone.",
+        "branch": [
+          {
+            "when": {
+              "character": "mika",
+              "atLeast": 3
+            },
+            "next": "end-mika"
+          },
+          {
+            "when": {
+              "character": "ren",
+              "atLeast": 3
+            },
+            "next": "end-ren"
+          }
+        ],
+        "next": "end-alone"
+      },
+      "end-mika": {
+        "text": "Same seat tomorrow? I'll bring the good tea.",
+        "speaker": "mika",
+        "mood": "happy",
+        "ending": "mika"
+      },
+      "end-ren": {
+        "text": "Lamps come on at nine. I'll wait by the gate.",
+        "speaker": "ren",
+        "mood": "happy",
+        "ending": "ren"
+      },
+      "end-alone": {
+        "text": "A quiet night. There's always tomorrow.",
+        "ending": "alone"
+      }
+    }
+  }
+}

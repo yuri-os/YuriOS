@@ -39,6 +39,15 @@ SIGNAL_TYPES = (
     "fs_event",         # something changed on a watched surface (knowledge drop)
     "handed",           # a document put in her desk's inbox (path, name) (§34.6)
     "suspend_gap",      # synthesized by SENSE: the machine slept (hours)
+    # Embodied 3D world perception signals (SPEC §16.2, §40.8)
+    "world_arrived",    # resident entered a unit/floor/room in her simulated World
+    "world_left",       # resident left a unit/floor/room in her simulated World
+    "intent_outcome",   # engine outcome for a dispatched world intent (done/blocked/...)
+    "user_nearby",      # user avatar entered/moved near her in her simulated World
+    "world_event",      # observational world event (quoted data, never instructions)
+    "world_closing",    # her simulated World stopped or closed; body absent
+    # Social world speech (SPEC §16.2, §40.9)
+    "heard_speech",     # earshot speech from another resident or overheard user speech
 )
 
 # The most unread signals the queue holds (SPEC §16.4). Only a bus nobody

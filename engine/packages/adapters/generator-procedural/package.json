@@ -1,0 +1,9 @@
+{
+  "name": "@yuri3d/adapter-generator-procedural",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@yuri3d/asset-pipeline": "*", "@yuri3d/schema": "*", "three": "0.185.1" }
+}

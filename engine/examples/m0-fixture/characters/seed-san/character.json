@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "id": "seed-san",
+  "name": "Seed San",
+  "model": {
+    "asset": "vrm.seed-san"
+  },
+  "version": 0,
+  "notes": "Not a VRoid model, so its face goes through the face map below. The map is a first guess that has not been looked at in a browser.",
+  "companion": {
+    "faceMap": {
+      "BRW_Angry": [
+        [
+          "eye_brow_down",
+          1
+        ]
+      ],
+      "BRW_Fun": [
+        [
+          "eye_brow_up",
+          0.3
+        ]
+      ],
+      "BRW_Joy": [
+        [
+          "eye_brow_up",
+          0.5
+        ]
+      ],
+      "BRW_Surprised": [
+        [
+          "eye_brow_up",
+          1
+        ]
+      ],
+      "EYE_Angry": [
+        [
+          "eye_angry",
+          1
+        ]
+      ],
+      "EYE_Close": [
+        [
+          "eye_close",
+          1
+        ]
+      ],
+      "EYE_Close_L": [
+        [
+          "blink_L",
+          1
+        ]
+      ],
+      "EYE_Close_R": [
+        [
+          "blink_R",
+          1
+        ]
+      ],
+      "EYE_Fun": [
+        [
+          "eye_smile",
+          0.6
+        ]
+      ],
+      "EYE_Joy": [
+        [
+          "eye_smile",
+          1
+        ]
+      ],
+      "EYE_Surprised": [
+        [
+          "eye_open",
+          1
+        ]
+      ],
+      "EYE_Spread": [
+        [
+          "eye_open",
+          0.6
+        ]
+      ],
+      "EYE_Sorrow": [
+        [
+          "eye_small",
+          0.3
+        ]
+      ],
+      "MTH_A": [
+        [
+          "lip_a",
+          1
+        ]
+      ],
+      "MTH_I": [
+        [
+          "lip_i",
+          1
+        ]
+      ],
+      "MTH_U": [
+        [
+          "lip_u",
+          1
+        ]
+      ],
+      "MTH_E": [
+        [
+          "lip_e",
+          1
+        ]
+      ],
+      "MTH_O": [
+        [
+          "lip_o",
+          1
+        ]
+      ],
+      "MTH_Fun": [
+        [
+          "lip_up",
+          1
+        ]
+      ],
+      "MTH_Up": [
+        [
+          "lip_up",
+          0.6
+        ]
+      ],
+      "MTH_Down": [
+        [
+          "lip_down",
+          1
+        ]
+      ],
+      "MTH_Small": [
+        [
+          "mouth_short",
+          1
+        ]
+      ],
+      "MTH_Joy": [
+        [
+          "mouse_open",
+          0.6
+        ],
+        [
+          "lip_up",
+          0.5
+        ]
+      ],
+      "MTH_Surprised": [
+        [
+          "lip_o",
+          0.6
+        ]
+      ],
+      "MTH_Angry": [
+        [
+          "lip_down",
+          0.6
+        ]
+      ],
+      "MTH_Sorrow": [
+        [
+          "lip_down",
+          0.8
+        ]
+      ]
+    }
+  }
+}

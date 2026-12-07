@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "chunk": [20,10],
+  "buildings": [
+    {"id":"b20-10-0","points":[266.18,-1201.27,58.32,-1157.85,62.19,-1139.17,270.05,-1182.59],"height":15,"levels":5,"kind":"commercial","roof":"flat","shared":[3],"base":0.4,"name":"Pacific Club","entrance":0},
+    {"id":"b20-10-1","points":[265.63,-1204.57,51.14,-1159.5,56.67,-1134.77,270.61,-1179.29],"height":15,"levels":5,"kind":"commercial","roof":"flat","shared":[3],"base":0.4,"name":"Pacific Club","entrance":0}
+  ],
+  "roads": [],
+  "water": [
+    {"id":"w20-10-0","kind":"ocean","points":[60,-1220,60,-1092,188,-1092,188,-1220],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"sports_centre","at":[161.15,-1169.4],"name":"Pacific Club"}
+  ]
+}

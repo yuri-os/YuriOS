@@ -146,6 +146,19 @@ else
     missing 'install Node (install.sh does this via nvm)'
 fi
 
+# --- the 3D world engine (SPEC §27.5, §40.13) -------------------------------------
+# Typecheck, architecture boundary rules, vitest unit/integration suite, and
+# production build. Playwright e2e tests remain opt-in outside the gate.
+start "engine"
+if [ ! -d engine/node_modules ]; then
+    missing 'cd engine && npm ci'
+elif ! command -v npm >/dev/null 2>&1; then
+    missing 'install Node >=22.18 (install.sh does this via nvm)'
+else
+    ( cd engine && npm run check )
+    verdict $?
+fi
+
 if [ "$RELEASE" = true ]; then
     start "install smoke test"
     ./scripts/smoke_install.sh --python 3.11

@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "id": "village",
+  "packs": [
+    "time",
+    "inventory",
+    "farming",
+    "social",
+    "quest"
+  ],
+  "time": {
+    "ticksPerMinute": 45,
+    "dayStart": 360,
+    "dayEnd": 1560
+  },
+  "items": [
+    {
+      "id": "watering-can",
+      "name": "Watering can",
+      "tool": "watering"
+    },
+    {
+      "id": "radish-seeds",
+      "name": "Radish seeds",
+      "sellPrice": 5
+    },
+    {
+      "id": "radish",
+      "name": "Radish",
+      "sellPrice": 35
+    }
+  ],
+  "shops": [
+    {
+      "id": "village-stall",
+      "name": "Village stall",
+      "sells": [
+        {
+          "item": "radish-seeds",
+          "price": 10
+        }
+      ]
+    }
+  ],
+  "crops": [
+    {
+      "id": "radish",
+      "name": "Radish",
+      "seedItem": "radish-seeds",
+      "produceItem": "radish",
+      "daysToGrow": 2,
+      "yield": 1,
+      "sproutModel": "prop.crop-sprout",
+      "grownModel": "prop.crop-grown"
+    }
+  ],
+  "quests": [
+    {
+      "id": "first-harvest",
+      "name": "First harvest",
+      "start": {
+        "event": "dialogue.chose",
+        "where": {
+          "partner": "npc-vita",
+          "choiceId": "accept"
+        }
+      },
+      "objectives": [
+        {
+          "text": "Harvest radishes",
+          "match": {
+            "event": "farming.harvested",
+            "where": {
+              "item": "radish"
+            }
+          },
+          "count": 2
+        },
+        {
+          "text": "Sell a radish at the stall",
+          "match": {
+            "event": "shop.sold",
+            "where": {
+              "item": "radish"
+            }
+          },
+          "count": 1
+        },
+        {
+          "text": "Give Vita a radish",
+          "match": {
+            "event": "social.gifted",
+            "where": {
+              "to": "npc-vita",
+              "item": "radish"
+            }
+          },
+          "count": 1
+        }
+      ],
+      "reward": {
+        "money": 100,
+        "friendship": {
+          "with": "npc-vita",
+          "points": 50
+        }
+      }
+    }
+  ]
+}

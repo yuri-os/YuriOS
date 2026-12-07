@@ -1,0 +1,9 @@
+{
+  "name": "@yuri3d/authoring",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@yuri3d/runtime": "*", "@yuri3d/schema": "*", "@yuri3d/structures": "*" }
+}

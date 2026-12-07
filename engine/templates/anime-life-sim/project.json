@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "anime-life-sim",
+  "name": "Anime life-sim",
+  "entryScene": "village",
+  "scenes": {
+    "village": "scenes/village.scene.json"
+  },
+  "content": {
+    "village": "content/village.json"
+  },
+  "assetManifest": "assets/manifest.json",
+  "artProfile": "anime-life-sim",
+  "artProfiles": {
+    "anime-life-sim": "profiles/anime-life-sim.json"
+  },
+  "seed": 1,
+  "materials": {
+    "plaster": {
+      "name": "Plaster",
+      "color": "#ffffff",
+      "texture": "texture.plaster",
+      "tileSize": 2,
+      "roughness": 0.95
+    },
+    "wood-floor": {
+      "name": "Wooden floor",
+      "color": "#ffffff",
+      "texture": "texture.wood-floor",
+      "tileSize": 1,
+      "roughness": 0.7
+    },
+    "brick": {
+      "name": "Brick",
+      "color": "#ffffff",
+      "texture": "texture.brick",
+      "tileSize": 0.6,
+      "roughness": 0.9
+    },
+    "tiles": {
+      "name": "Tiles",
+      "color": "#ffffff",
+      "texture": "texture.tiles",
+      "tileSize": 1.2,
+      "roughness": 0.4
+    },
+    "wallpaper": {
+      "name": "Striped wallpaper",
+      "color": "#ffffff",
+      "texture": "texture.wallpaper",
+      "tileSize": 0.5,
+      "roughness": 0.85
+    }
+  }
+}

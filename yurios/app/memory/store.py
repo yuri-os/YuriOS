@@ -51,6 +51,14 @@ class Record:
     reply: str
     ts: datetime.datetime = field(
         default_factory=lambda: datetime.datetime.now(datetime.UTC))
+    #: Optional speaker descriptor `{id, name, is_user}` (SPEC §40.9).
+    #: None defaults to the human user (`is_user=True`).
+    speaker: dict | None = None
+
+
+def is_peer_journal_line(line: str) -> bool:
+    """True when an episodic journal line records speech from a non-user resident (SPEC §40.9)."""
+    return line.startswith("### ") and "  [peer] " in line
 
 
 @dataclass
@@ -185,6 +193,16 @@ class FileMemoryStore:
 
     # -- remember (§6.2) --------------------------------------------------------
 
+    def _speaker_of(self, record: Record) -> tuple[str, bool]:
+        """Return `(speaker_name, is_user)` for `record` (SPEC §40.9)."""
+        sp = record.speaker
+        if not isinstance(sp, dict):
+            return self.user_name, True
+        is_user = bool(sp.get("is_user", True))
+        name = str(sp.get("name") or "").strip() or (
+            self.user_name if is_user else str(sp.get("id") or "resident"))
+        return name, is_user
+
     def _journal_append(self, record: Record) -> tuple[str, str]:
         """Step 1: append the exchange to memory/episodic/<today>.md as a dated
         prose event. Append-only. Returns (vault-relative path, line span)."""
@@ -199,7 +217,10 @@ class FileMemoryStore:
         day = when.strftime("%Y-%m-%d")
         rel = f"memory/episodic/{day}.md"
         path = self.vault / rel
-        entry = self._journal_line(when, record.user_msg, record.reply) + "\n"
+        speaker_name, is_user = self._speaker_of(record)
+        entry = self._journal_line(
+            when, record.user_msg, record.reply,
+            speaker_name=speaker_name, is_user=is_user) + "\n"
         before = path.read_text(encoding="utf-8").count("\n") if path.exists() else 0
         if not path.exists():
             vaultgit.atomic_write(path, f"# Journal — {day}\n\n")
@@ -207,18 +228,26 @@ class FileMemoryStore:
         vaultgit.atomic_append(path, entry)
         return rel, f"{before + 1}-{before + 1}"
 
-    def _journal_prefix(self, when: datetime.datetime, user_msg: str) -> str:
+    def _journal_prefix(self, when: datetime.datetime, user_msg: str, *,
+                        speaker_name: str | None = None,
+                        is_user: bool = True) -> str:
         """Everything an exchange's journal line says before her reply."""
+        who = speaker_name or self.user_name
+        tag = "" if is_user else "[peer] "
         return (f"### {when.strftime('%H:%M')}  "
-                f"{self.user_name}: {_one_line(user_msg)}  ⇄  {self.char_name}: ")
+                f"{tag}{who}: {_one_line(user_msg)}  ⇄  {self.char_name}: ")
 
     def _journal_line(self, when: datetime.datetime, user_msg: str,
-                      reply: str) -> str:
-        return self._journal_prefix(when, user_msg) + _one_line(reply)
+                      reply: str, *, speaker_name: str | None = None,
+                      is_user: bool = True) -> str:
+        return self._journal_prefix(
+            when, user_msg, speaker_name=speaker_name, is_user=is_user
+        ) + _one_line(reply)
 
     def _exchange_text(self, record: Record) -> str:
         """What the index embeds for one exchange."""
-        return f"{self.user_name}: {record.user_msg}\n{self.char_name}: {record.reply}"
+        speaker_name, _is_user = self._speaker_of(record)
+        return f"{speaker_name}: {record.user_msg}\n{self.char_name}: {record.reply}"
 
     async def refile(self, record: Record) -> WriteResult:
         """The same exchange, with a different reply of hers (SPEC §39.3).
@@ -263,8 +292,12 @@ class FileMemoryStore:
         same file without the Vault lock, and the window between the two is
         what a line of hers could fall into."""
         path = self.vault / rel
-        prefix = self._journal_prefix(when, record.user_msg)
-        line = self._journal_line(when, record.user_msg, record.reply)
+        speaker_name, is_user = self._speaker_of(record)
+        prefix = self._journal_prefix(
+            when, record.user_msg, speaker_name=speaker_name, is_user=is_user)
+        line = self._journal_line(
+            when, record.user_msg, record.reply,
+            speaker_name=speaker_name, is_user=is_user)
         lines = path.read_text(encoding="utf-8").split("\n") \
             if path.exists() else []
         for i in range(len(lines) - 1, -1, -1):
@@ -274,13 +307,14 @@ class FileMemoryStore:
                 return f"{i + 1}-{i + 1}"
         moved = Record(session_id=record.session_id,
                        turn_index=record.turn_index, user_msg=record.user_msg,
-                       reply=record.reply, ts=when)
+                       reply=record.reply, ts=when, speaker=record.speaker)
         return self._journal_append(moved)[1]
 
     async def remember(self, record: Record) -> WriteResult:
-        """journal → index → partner model (§6.2). Tolerant by contract: a
+        """journal → index → partner model (§6.2, §40.9). Tolerant by contract: a
         malformed utility reply is logged and dropped, never fatal to the turn."""
         rel, span = self._journal_append(record)
+        _speaker_name, is_user = self._speaker_of(record)
 
         # 2. embed + upsert one chunk row, traceable back to the journal line
         text = self._exchange_text(record)
@@ -294,9 +328,12 @@ class FileMemoryStore:
             embedding=vec,
             created_at=record.ts.isoformat(), salience=1.0)
 
-        # 3. partner model — this is where USER.md grows (§2.1)
+        # 3. partner model — this is where USER.md grows (§2.1).
+        # SPEC §40.9: non-user speakers (other residents in a shared World)
+        # MUST NOT trigger USER.md extraction so peer dialogue never pollutes
+        # the human partner model.
         applied, held = 0, 0
-        if self.utility is not None:
+        if self.utility is not None and is_user:
             try:
                 raw, ops = await partner.extract_ops(
                     self.utility, self.read_user_md(), text)
@@ -376,8 +413,26 @@ class FileMemoryStore:
                 {"rules": partner.CLASSIFY_FINGERPRINT, "labels": keep}, indent=2))
         return keep
 
+    def user_journal_days(self) -> int:
+        """Count episodic journal days with at least one non-peer line (SPEC §40.9)."""
+        episodic = self.vault / "memory" / "episodic"
+        if not episodic.exists():
+            return 0
+        total = 0
+        for p in episodic.glob("*.md"):
+            try:
+                lines = p.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            # Count days that have any exchange line not tagged as [peer], or
+            # non-exchange prose (existing tests/legacy journals).
+            entry_lines = [ln for ln in lines if ln.startswith("### ")]
+            if not entry_lines or any(not is_peer_journal_line(ln) for ln in entry_lines):
+                total += 1
+        return total
+
     async def evolve_partner(self, *, days_together: int = 0) -> bool:
-        """DREAM rewrite of USER.md (§2.1, §21): one bullet per topic, phase
+        """DREAM rewrite of USER.md (§2.1, §21, §40.9): one bullet per topic, phase
         from evidence, Who filled if it was still an empty slot. Returns True
         when the file changed.
 
@@ -389,7 +444,7 @@ class FileMemoryStore:
         if not current.strip():
             return False
         if days_together <= 0:
-            days_together = sum(1 for _ in (self.vault / "memory" / "episodic").glob("*.md"))
+            days_together = self.user_journal_days()
         _, sections = partner.parse_user_md(current)
         bullets = partner.all_bullets(sections)
         # Every night is a DREAM, and most nights the bullets are yesterday's.

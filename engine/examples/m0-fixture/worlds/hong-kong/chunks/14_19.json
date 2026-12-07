@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "chunk": [14,19],
+  "buildings": [
+    {"id":"b14-19-0","points":[-655.36,-82.24,-675.26,-87.74,-677.48,-87.19,-679.13,-85.54,-696.27,-19.58,-691.3,-11.34,-672.5,-6.39,-653.7,-78.94,-653.7,-81.14],"height":10,"levels":3,"kind":"apartments","roof":"flat","base":0.4,"entrance":3}
+  ],
+  "roads": [
+    {"id":"r14-19-0","kind":"footway","points":[-708,8.4,-614.45,35.38,-602.85,35.38,-580,43.07],"width":2},
+    {"id":"r14-19-1","kind":"footway","points":[-685.22,-9.69,-691.3,12.85],"width":2},
+    {"id":"r14-19-2","kind":"footway","points":[-642.1,17.25,-644.86,26.59],"width":2},
+    {"id":"r14-19-3","kind":"footway","points":[-650.39,49.68,-619.11,60],"width":2},
+    {"id":"r14-19-4","kind":"footway","points":[-590.13,17.25,-596.21,37.58],"width":2},
+    {"id":"r14-19-5","kind":"pedestrian","points":[-580,26.1,-611.69,15.6,-665.87,0.21,-708,-10.71],"width":5},
+    {"id":"r14-19-6","kind":"steps","points":[-639.88,10.1,-642.1,17.25],"width":2},
+    {"id":"r14-19-7","kind":"footway","points":[-639.88,7.9,-639.88,10.1],"width":2},
+    {"id":"r14-19-8","kind":"service","points":[-690.19,30.44,-673.61,27.69,-659.79,30.44,-580,56.31],"width":4,"oneway":true},
+    {"id":"r14-19-9","kind":"service","points":[-702.91,38.13,-696.82,33.19,-690.19,30.44],"width":4,"oneway":true},
+    {"id":"r14-19-10","kind":"service","points":[-690.19,30.44,-598.29,60],"width":4,"oneway":true},
+    {"id":"r14-19-11","kind":"footway","points":[-675.26,-48.71,-685.22,-9.69],"width":2},
+    {"id":"r14-19-12","kind":"footway","points":[-662,-45.41,-687.98,-52.01],"width":2},
+    {"id":"r14-19-13","kind":"footway","points":[-580,-16.33,-590.13,17.25],"width":2},
+    {"id":"r14-19-14","kind":"footway","points":[-580,-21.77,-590.68,-25.08],"width":2},
+    {"id":"r14-19-15","kind":"tertiary","points":[-702.91,51.87,-704.01,47.48,-702.91,38.13],"width":6.5,"oneway":true},
+    {"id":"r14-19-16","kind":"tertiary","points":[-685.36,60,-702.91,51.87],"width":6.5,"oneway":true},
+    {"id":"r14-19-17","kind":"tertiary","points":[-702.91,51.87,-708,49.74],"width":6.5,"oneway":true},
+    {"id":"r14-19-18","kind":"tertiary","points":[-702.91,38.13,-643.06,60],"width":6.5,"oneway":true},
+    {"id":"r14-19-19","kind":"tertiary","points":[-708,36.24,-702.91,38.13],"width":6.5,"oneway":true}
+  ],
+  "water": [
+    {"id":"w14-19-0","kind":"ocean","points":[-580,-68,-708,-68,-708,-14.59,-652.6,0.76,-652.05,-0.34,-637.67,2.41,-623.85,7.35,-623.85,8.45,-580,22.37],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[-644.31,51.87],"name":"Cheung Chau & Lamma Island Ferry"},
+    {"kind":"bus_stop","at":[-637.67,54.07],"name":"Central Ferry Pier No.5"},
+    {"kind":"bus_stop","at":[-613.9,50.77],"name":"Cheung Chau & Lamma Island Ferry"},
+    {"kind":"bus_stop","at":[-594.55,56.82],"name":"Cheung Chau & Lamma Island Ferry"},
+    {"kind":"convenience","at":[-582.39,11.75],"name":"Kk Store"}
+  ]
+}

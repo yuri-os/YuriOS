@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "chunk": [30,11],
+  "buildings": [],
+  "roads": [
+    {"id":"r30-11-0","kind":"pedestrian","points":[1340,-1047.67,1389.71,-1092],"width":5},
+    {"id":"r30-11-1","kind":"pedestrian","points":[1343.07,-1050.13,1340,-1053.71],"width":5},
+    {"id":"r30-11-2","kind":"primary","points":[1356.89,-1092,1350.81,-1087.5,1340,-1079],"width":5.6,"oneway":true}
+  ],
+  "water": [
+    {"id":"w30-11-0","kind":"ocean","points":[1340,-964,1468,-964,1468,-1092,1396.16,-1092,1340,-1041.76],"level":0}
+  ],
+  "waterways": [],
+  "points": []
+}

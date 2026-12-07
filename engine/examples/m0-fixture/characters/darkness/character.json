@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "darkness",
+  "name": "Darkness",
+  "model": {
+    "asset": "vrm.darkness"
+  },
+  "version": 0
+}

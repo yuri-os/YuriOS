@@ -677,7 +677,7 @@ def test_every_hand_is_described_and_shaped():
         assert hand.klass in ("cheap", "expensive"), name
         assert hand.does and not hand.does.endswith("."), name
         assert hand.args.startswith("{") and hand.args.endswith("}"), name
-        assert hand.needs in ("", "SEARCH_BACKEND", "SELFIE_BACKEND"), name
+        assert hand.needs in ("", "SEARCH_BACKEND", "SELFIE_BACKEND", "WORLD_RESIDENT"), name
     assert set(CHEAP) | set(EXPENSIVE) == set(HANDS), "the classes partition it"
     assert not set(CHEAP) & set(EXPENSIVE)
 

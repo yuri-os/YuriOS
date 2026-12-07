@@ -1,0 +1,16 @@
+{
+  "name": "@yuri3d/gameplay-environment",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@yuri3d/core": "*",
+    "@yuri3d/schema": "*",
+    "@yuri3d/gameplay-time": "*",
+    "@yuri3d/world": "*"
+  }
+}

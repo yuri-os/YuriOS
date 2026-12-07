@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "chunk": [16,6],
+  "buildings": [],
+  "roads": [
+    {"id":"r16-6-0","kind":"footway","points":[-324,-1644.84,-452,-1644.29],"width":2},
+    {"id":"r16-6-1","kind":"service","points":[-380.06,-1652.49,-372.87,-1644.8,-358.5,-1637.1,-339.15,-1631.61,-324,-1629.93],"width":4},
+    {"id":"r16-6-2","kind":"service","points":[-411.57,-1685.47,-412.12,-1701.4],"width":4},
+    {"id":"r16-6-3","kind":"footway","points":[-452,-1696.75,-412.12,-1696.46,-324,-1698.3],"width":2},
+    {"id":"r16-6-4","kind":"minor","points":[-324,-1651.36,-343.57,-1650.84],"width":5.5,"oneway":true},
+    {"id":"r16-6-5","kind":"secondary","points":[-387.25,-1686.02,-371.77,-1675.57],"width":7,"oneway":true},
+    {"id":"r16-6-6","kind":"secondary","points":[-350.21,-1664.03,-380.06,-1652.49],"width":7,"oneway":true},
+    {"id":"r16-6-7","kind":"minor","points":[-344.13,-1687.66,-324,-1688.55],"width":5.5,"oneway":true},
+    {"id":"r16-6-8","kind":"minor","points":[-387.25,-1686.02,-344.13,-1687.66],"width":5.5,"oneway":true},
+    {"id":"r16-6-9","kind":"minor","points":[-343.57,-1650.84,-380.06,-1652.49],"width":5.5,"oneway":true},
+    {"id":"r16-6-10","kind":"tertiary","points":[-402.17,-1650.84,-426.5,-1649.19,-452,-1648.88],"width":6.5,"oneway":true},
+    {"id":"r16-6-11","kind":"tertiary","points":[-452,-1684.06,-402.17,-1685.47],"width":6.5,"oneway":true},
+    {"id":"r16-6-12","kind":"tertiary","points":[-402.17,-1685.47,-387.25,-1686.02],"width":6.5,"oneway":true},
+    {"id":"r16-6-13","kind":"tertiary","points":[-390.56,-1651.94,-402.17,-1650.84],"width":6.5,"oneway":true},
+    {"id":"r16-6-14","kind":"tertiary","points":[-380.06,-1652.49,-390.56,-1651.94],"width":6.5,"oneway":true},
+    {"id":"r16-6-15","kind":"secondary","points":[-402.17,-1673.38,-371.77,-1675.57],"width":7,"oneway":true},
+    {"id":"r16-6-16","kind":"secondary","points":[-324,-1664.03,-344.13,-1664.03],"width":7,"oneway":true},
+    {"id":"r16-6-17","kind":"secondary","points":[-350.21,-1664.03,-402.73,-1660.74],"width":7,"oneway":true},
+    {"id":"r16-6-18","kind":"secondary","points":[-402.73,-1660.74,-417.65,-1659.64,-452,-1660.18],"width":7,"oneway":true},
+    {"id":"r16-6-19","kind":"secondary","points":[-371.77,-1675.57,-344.13,-1676.67],"width":7,"oneway":true},
+    {"id":"r16-6-20","kind":"secondary","points":[-344.13,-1676.67,-324,-1677.09],"width":7,"oneway":true},
+    {"id":"r16-6-21","kind":"secondary","points":[-452,-1672.93,-443.08,-1672.28,-402.17,-1673.38],"width":7,"oneway":true},
+    {"id":"r16-6-22","kind":"secondary","points":[-344.13,-1664.03,-350.21,-1664.03],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

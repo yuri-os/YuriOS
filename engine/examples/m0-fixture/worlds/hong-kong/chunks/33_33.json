@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "chunk": [33,33],
+  "buildings": [
+    {"id":"b33-33-0","points":[1725.07,1720.15,1718.99,1726.74,1739.44,1739.39,1746.63,1745.98,1747.74,1743.78,1754.37,1750.93,1763.77,1770.72,1769.3,1768.52,1771.51,1774.02,1778.69,1770.72,1760.45,1738.84,1731.15,1709.7,1723.41,1717.4],"height":5,"levels":2,"kind":"house","roof":"flat","base":4.91,"entrance":1},
+    {"id":"b33-33-1","points":[1730.6,1832.29,1733.92,1834.49,1727.83,1841.63,1740.55,1847.13,1753.26,1833.94,1740,1820.74],"height":5,"levels":2,"kind":"house","roof":"flat","shared":[0,1,5],"base":23.19,"entrance":2}
+  ],
+  "roads": [
+    {"id":"r33-33-0","kind":"footway","points":[1724,1839.35,1751.03,1852],"width":2},
+    {"id":"r33-33-1","kind":"footway","points":[1841.94,1724,1852,1740.67],"width":2},
+    {"id":"r33-33-2","kind":"service","points":[1724,1739.83,1837.64,1852],"width":4},
+    {"id":"r33-33-3","kind":"service","points":[1742.76,1850.43,1748.84,1849.88,1758.24,1845.48,1763.77,1844.93,1766.53,1846.58,1772.19,1852],"width":4,"oneway":true},
+    {"id":"r33-33-4","kind":"tertiary","points":[1724,1840.77,1734.47,1846.58,1746.81,1852],"width":6.5,"oneway":true},
+    {"id":"r33-33-5","kind":"tertiary","points":[1731,1852,1730.05,1851.53,1724,1848.89],"width":6.5,"oneway":true},
+    {"id":"r33-33-6","kind":"tram","points":[1737.05,1852,1724,1846.07],"width":2.6}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"soccer","at":[1808.55,1743.23],"name":"Artificial Turf Soccer / Hockey Pitch No. 9-10"},
+    {"kind":"soccer;field_hockey","at":[1824.58,1762.47],"name":"Artificial Turf Soccer / Hockey Pitch No. 10"}
+  ]
+}

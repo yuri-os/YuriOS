@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "chunk": [20,5],
+  "buildings": [
+    {"id":"b20-5-0","points":[895.25,-1149.85,878.03,-1162.25,859.44,-1133.81,884.83,-1117.55,895.25,-1133.75],"height":50,"levels":17,"kind":"apartments","roof":"flat","shared":[3,4],"base":3,"entrance":2},
+    {"id":"b20-5-1","points":[810.03,-1103.11,827.25,-1130.2,820,-1135.16,819.55,-1134.26,800.51,-1146.45,793.25,-1135.16,796.88,-1132.91,786.91,-1117.55],"height":25,"levels":8,"kind":"retail","roof":"flat","shared":[7],"base":3.42,"name":"Burger King","entrance":0},
+    {"id":"b20-5-2","points":[785.55,-1118.46,776.93,-1105.36,801.87,-1090.46,810.03,-1103.11],"height":28,"levels":9,"kind":"retail","roof":"flat","shared":[1,3],"base":3.11,"name":"Dunkin'","entrance":2},
+    {"id":"b20-5-3","points":[774.21,-1107.17,769.68,-1100.4,797.33,-1083.69,801.87,-1090.46],"height":21,"levels":7,"kind":"retail","roof":"flat","shared":[3],"base":2.12,"name":"Pret A Manger","entrance":1},
+    {"id":"b20-5-4","points":[785.55,-1068.34,789.17,-1074.66,763.33,-1090.46,759.25,-1084.14],"height":10,"levels":3,"kind":"house","roof":"gabled","shared":[2,3],"base":2.12,"entrance":1},
+    {"id":"b20-5-5","points":[785.55,-1068.34,763.33,-1081.88,756.99,-1071.5,779.2,-1058.4],"height":25,"levels":8,"kind":"apartments","roof":"flat","shared":[0,2],"base":2.12,"entrance":3},
+    {"id":"b20-5-6","points":[860.8,-1090.91,854.91,-1094.98,839.04,-1070.14,834.96,-1072.85,826.35,-1059.31,830.43,-1057.05,813.65,-1031.31,819.55,-1027.7],"height":10,"levels":3,"kind":"apartments","roof":"flat","base":3,"entrance":3},
+    {"id":"b20-5-7","points":[779.2,-1058.4,756.08,-1072.4,750.19,-1062.92,773.76,-1048.92],"height":22,"levels":7,"kind":"retail","roof":"flat","shared":[0,2],"base":3.22,"name":"7-Eleven","entrance":3},
+    {"id":"b20-5-8","points":[865.79,-1086.85,826.35,-1024.09,863.52,-1000.61,895.25,-1050.17,895.25,-1068.11],"height":179,"levels":60,"kind":"apartments","colour":"#837f76","roof":"flat","shared":[2,3],"base":3,"name":"Javits Federal Building","entrance":0}
+  ],
+  "roads": [
+    {"id":"r20-5-0","kind":"footway","points":[760,-1105.04,798.69,-1081.88],"width":2},
+    {"id":"r20-5-1","kind":"footway","points":[760,-1094.07,809.12,-1064.27],"width":2},
+    {"id":"r20-5-2","kind":"footway","points":[814.56,-1073.31,798.24,-1080.98],"width":2},
+    {"id":"r20-5-3","kind":"footway","points":[888,-1091.87,845.84,-1120.71,788.46,-1032],"width":2},
+    {"id":"r20-5-4","kind":"footway","points":[888,-1112.6,854,-1133.36,871.31,-1160],"width":2},
+    {"id":"r20-5-5","kind":"footway","points":[782.71,-1160,801.87,-1148.71,830.43,-1130.65,766.91,-1032],"width":2},
+    {"id":"r20-5-6","kind":"service","points":[887.37,-1160,888,-1159.55],"width":3,"oneway":true},
+    {"id":"r20-5-7","kind":"footway","points":[809.6,-1160,854,-1133.36,845.84,-1120.71,830.43,-1130.65,849.26,-1160],"width":2},
+    {"id":"r20-5-8","kind":"footway","points":[816.37,-1075.56,830.88,-1066.53],"width":2},
+    {"id":"r20-5-9","kind":"footway","points":[840.85,-1060.66,846.75,-1056.6],"width":2},
+    {"id":"r20-5-10","kind":"pedestrian","points":[795.07,-1160,775.12,-1127.04,774.67,-1120.71,761.52,-1099.04],"width":5},
+    {"id":"r20-5-11","kind":"minor","points":[804.59,-1072.4,761.52,-1099.04,760,-1099.95],"width":5.5,"oneway":true},
+    {"id":"r20-5-12","kind":"minor","points":[795.53,-1160,834.05,-1136.52,850.37,-1128.39,888,-1105.45],"width":5.5},
+    {"id":"r20-5-13","kind":"secondary","points":[843.12,-1132,778.63,-1032],"width":7,"oneway":true},
+    {"id":"r20-5-14","kind":"secondary","points":[861.55,-1160,843.12,-1132],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"bus_stop","at":[823.63,-1114.39],"name":"Broadway & Worth Street"},
+    {"kind":"bus_stop","at":[805.04,-1087.3],"name":"Broadway & Thomas Street"},
+    {"kind":"bus_stop","at":[771.95,-1037.63],"name":"Broadway & Thomas Street"},
+    {"kind":"convenience","at":[774.21,-1056.6],"name":"7-Eleven"},
+    {"kind":"fast_food","at":[795.52,-1089.11],"name":"Pret A Manger"},
+    {"kind":"fast_food","at":[807.31,-1101.75],"name":"Dunkin'"},
+    {"kind":"fast_food","at":[819.09,-1121.17],"name":"Burger King"},
+    {"kind":"fast_food","at":[805.95,-1141.48],"name":"Subway"},
+    {"kind":"fast_food","at":[772.4,-1053.89],"name":"Atomic Wings"},
+    {"kind":"fast_food","at":[823.63,-1127.94],"name":"Sophie's Cuban Cuisine"},
+    {"kind":"government","at":[870.32,-1040.34],"name":"Javits Federal Building"},
+    {"kind":"government","at":[867.6,-1076.01],"name":"Federal Bureau of Investigation New York Field Office"},
+    {"kind":"lawyer","at":[797.33,-1115.3],"name":"Feiner & Lavy P.C., Attorneys at Law"},
+    {"kind":"company","at":[766.51,-1038.54],"name":"Globe Language Services"},
+    {"kind":"pharmacy","at":[761.07,-1032.67],"name":"Duane Reade"}
+  ]
+}

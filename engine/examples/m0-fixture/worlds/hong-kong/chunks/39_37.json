@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "chunk": [39,37],
+  "buildings": [],
+  "roads": [
+    {"id":"r39-37-0","kind":"service","points":[2508.41,2320.99,2492,2323.47],"width":4},
+    {"id":"r39-37-1","kind":"service","points":[2511.18,2313.29,2510.26,2315.86,2509.33,2318.42,2508.41,2320.99],"width":4,"bridge":true,"heights":[44.38,44.58,44.63,44.55]}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

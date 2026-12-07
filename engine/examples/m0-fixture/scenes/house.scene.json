@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "id": "house",
+  "controlled": "player",
+  "camera": "lifeSim",
+  "cameras": [
+    "lifeSim",
+    "thirdPerson",
+    "firstPerson"
+  ],
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [15, 0.5, 15],
+      "color": "#8aa07a"
+    }
+  ],
+  "models": [
+    {
+      "id": "tree-west",
+      "asset": "prop.tree",
+      "position": [-8, 0, 5],
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    },
+    {
+      "id": "tree-east",
+      "asset": "prop.tree",
+      "position": [8, 0, -4],
+      "yaw": 1.2,
+      "collider": {
+        "offset": [0, 1.1, 0],
+        "halfExtents": [0.3, 1.1, 0.3]
+      }
+    }
+  ],
+  "structures": {
+    "walls": [
+      {
+        "id": "wall-south",
+        "from": [-4, 3],
+        "to": [4, 3],
+        "materials": {
+          "left": "plaster",
+          "right": "brick"
+        },
+        "openings": [
+          {
+            "id": "window-sw",
+            "kind": "window",
+            "offset": 0.9,
+            "width": 1.2,
+            "height": 1.2
+          },
+          {
+            "id": "front-door",
+            "kind": "door",
+            "offset": 3.3,
+            "width": 1,
+            "height": 2.1
+          },
+          {
+            "id": "window-se",
+            "kind": "window",
+            "offset": 5.9,
+            "width": 1.2,
+            "height": 1.2
+          }
+        ]
+      },
+      {
+        "id": "wall-east",
+        "from": [4, 3],
+        "to": [4, -3],
+        "materials": {
+          "left": "wallpaper",
+          "right": "brick"
+        },
+        "openings": [
+          {
+            "id": "window-e",
+            "kind": "window",
+            "offset": 2.4,
+            "width": 1.2,
+            "height": 1.2
+          }
+        ]
+      },
+      {
+        "id": "wall-north",
+        "from": [4, -3],
+        "to": [-4, -3],
+        "materials": {
+          "left": "plaster",
+          "right": "brick"
+        },
+        "openings": [
+          {
+            "id": "window-n",
+            "kind": "window",
+            "offset": 4.6,
+            "width": 1.6,
+            "height": 1.2
+          }
+        ]
+      },
+      {
+        "id": "wall-west",
+        "from": [-4, -3],
+        "to": [-4, 3],
+        "materials": {
+          "left": "plaster",
+          "right": "brick"
+        }
+      },
+      {
+        "id": "wall-inner",
+        "from": [1, 3],
+        "to": [1, -3],
+        "thickness": 0.1,
+        "materials": {
+          "left": "plaster",
+          "right": "wallpaper"
+        },
+        "openings": [
+          {
+            "id": "bedroom-door",
+            "kind": "door",
+            "offset": 3.6,
+            "width": 0.9,
+            "height": 2.1
+          }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "id": "floor-living",
+        "points": [
+          [-4, -3],
+          [1, -3],
+          [1, 3],
+          [-4, 3]
+        ],
+        "material": "wood-floor"
+      },
+      {
+        "id": "floor-bedroom",
+        "points": [
+          [1, -3],
+          [4, -3],
+          [4, 3],
+          [1, 3]
+        ],
+        "material": "tiles"
+      }
+    ],
+    "ceilings": [
+      {
+        "id": "ceiling",
+        "points": [
+          [-4, -3],
+          [4, -3],
+          [4, 3],
+          [-4, 3]
+        ],
+        "y": 2.7,
+        "material": "plaster"
+      }
+    ]
+  },
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 7],
+          "yaw": 3.14
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        }
+      }
+    }
+  ]
+}

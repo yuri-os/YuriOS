@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "chunk": [26,10],
+  "buildings": [],
+  "roads": [
+    {"id":"r26-10-0","kind":"footway","points":[1645.98,-468.69,1645.52,-472.76],"width":2},
+    {"id":"r26-10-1","kind":"footway","points":[1637.82,-437.09,1638.72,-433.92],"width":2},
+    {"id":"r26-10-2","kind":"footway","points":[1568.46,-420.83,1568.91,-419.47],"width":2},
+    {"id":"r26-10-3","kind":"footway","points":[1588.86,-425.34,1589.31,-423.54],"width":2},
+    {"id":"r26-10-4","kind":"footway","points":[1588.4,-456.95,1587.5,-461.47],"width":2},
+    {"id":"r26-10-5","kind":"footway","points":[1556.22,-440.25,1558.94,-429.86,1558.94,-417.67],"width":2},
+    {"id":"r26-10-6","kind":"footway","points":[1538.99,-426.25,1544.43,-432.57,1546.24,-437.99,1543.07,-443.41,1533.55,-450.63],"width":2},
+    {"id":"r26-10-7","kind":"footway","points":[1546.24,-437.99,1558.03,-440.7],"width":2},
+    {"id":"r26-10-8","kind":"footway","points":[1541.71,-413.6,1656,-437.47],"width":2},
+    {"id":"r26-10-9","kind":"footway","points":[1528,-449.52,1656,-474.83],"width":2},
+    {"id":"r26-10-10","kind":"footway","points":[1528,-480.49,1533.1,-453.79,1545.96,-392],"width":2},
+    {"id":"r26-10-11","kind":"footway","points":[1528,-397.81,1554.4,-402.77,1563.92,-402.77,1656,-421.84],"width":2},
+    {"id":"r26-10-12","kind":"footway","points":[1566,-392,1563.92,-402.77],"width":2},
+    {"id":"r26-10-13","kind":"footway","points":[1656,-490.02,1528,-463.96],"width":2},
+    {"id":"r26-10-14","kind":"service","points":[1530.38,-409.54,1528,-409.05],"width":4,"oneway":true},
+    {"id":"r26-10-15","kind":"minor","points":[1531.74,-404.57,1656,-429.62],"width":5.5,"oneway":true},
+    {"id":"r26-10-16","kind":"minor","points":[1560.28,-392,1556.22,-409.54],"width":5.5,"oneway":true},
+    {"id":"r26-10-17","kind":"minor","points":[1531.74,-404.57,1534.24,-392],"width":5.5,"oneway":true},
+    {"id":"r26-10-18","kind":"minor","points":[1555.31,-462.82,1528,-457.45],"width":5.5,"oneway":true},
+    {"id":"r26-10-19","kind":"minor","points":[1656,-482.55,1555.31,-462.82],"width":5.5,"oneway":true},
+    {"id":"r26-10-20","kind":"minor","points":[1528,-419.77,1531.74,-404.57],"width":5.5,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"park","at":[1544.43,-432.57],"name":"Catherine Slip Malls"},
+    {"kind":"park","at":[1633.74,-451.53],"name":"Tanahey Playground"},
+    {"kind":"playground","at":[1570.72,-436.63],"name":"Tanahey Playground"}
+  ]
+}

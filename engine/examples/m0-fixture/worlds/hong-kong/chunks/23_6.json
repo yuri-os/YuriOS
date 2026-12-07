@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "chunk": [23,6],
+  "buildings": [
+    {"id":"b23-6-0","points":[481.23,-1696.46,481.78,-1687.12,505.55,-1688.76,504.45,-1715.14,501.13,-1715.14,501.13,-1717.89,433.69,-1714.04,433.69,-1711.3,431.48,-1711.3,432.03,-1693.71],"height":92,"levels":31,"kind":"retail","roof":"flat","shared":[0,9],"base":19.15,"name":"Hon Po","entrance":5},
+    {"id":"b23-6-1","points":[466.3,-1675.57,433.13,-1673.38,434.24,-1656.89,483.44,-1659.64,481.23,-1696.46,465.2,-1695.36],"height":41,"levels":14,"kind":"apartments","roof":"flat","shared":[1,3,4],"base":18.02,"entrance":0},
+    {"id":"b23-6-2","points":[484.55,-1640.4,481.23,-1696.46,432.03,-1693.71,435.35,-1637.65],"height":30,"levels":10,"kind":"apartments","roof":"flat","shared":[0,1],"base":16.95,"name":"Bus to Shenzhen","entrance":2}
+  ],
+  "roads": [
+    {"id":"r23-6-0","kind":"footway","points":[445.24,-1732,444.19,-1728.88,444.19,-1716.79],"width":2},
+    {"id":"r23-6-1","kind":"footway","points":[507.21,-1722.06,444,-1716.67],"width":2},
+    {"id":"r23-6-2","kind":"footway","points":[446.4,-1625.56,455.8,-1632.71,497.81,-1634.9,507.21,-1635.9],"width":2},
+    {"id":"r23-6-3","kind":"steps","points":[444,-1621.38,446.4,-1625.56],"width":2},
+    {"id":"r23-6-4","kind":"secondary","points":[444,-1729.24,472.71,-1732],"width":7,"oneway":true},
+    {"id":"r23-6-5","kind":"secondary","points":[507.21,-1726.64,490.63,-1725.59,444,-1721.17],"width":7,"oneway":true},
+    {"id":"r23-6-6","kind":"pedestrian","points":[527.13,-1604,523.8,-1637.65,564.71,-1639.3],"width":5},
+    {"id":"r23-6-7","kind":"footway","points":[572,-1725.53,507.21,-1722.06],"width":2},
+    {"id":"r23-6-8","kind":"footway","points":[545.91,-1723.94,545.4,-1732],"width":2},
+    {"id":"r23-6-9","kind":"footway","points":[507.21,-1636.25,523.8,-1637.65],"width":2},
+    {"id":"r23-6-10","kind":"service","points":[572,-1636.02,571.89,-1636,566.36,-1637.65,563.6,-1641.5,563.05,-1644.25,564.15,-1649.19,570.23,-1653.04,572,-1652.85],"width":4,"oneway":true},
+    {"id":"r23-6-11","kind":"minor","points":[540.72,-1732,540.93,-1728.88],"width":5.5,"oneway":true},
+    {"id":"r23-6-12","kind":"secondary","points":[572,-1730.3,507.21,-1726.19],"width":7,"oneway":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"restaurant","at":[445.3,-1705.25],"name":"Hon Po"},
+    {"kind":"hotel","at":[461.88,-1698.66],"name":"B.P. International House"},
+    {"kind":"ngo","at":[463.54,-1711.3],"name":"Hong Kong Scout Centre"}
+  ]
+}

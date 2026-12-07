@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "chunk": [21,10],
+  "buildings": [
+    {"id":"b21-10-0","points":[288.3,-1096.85,283.32,-1119.93,251.81,-1113.34,256.79,-1090.25],"height":7,"levels":2,"kind":"commercial","roof":"flat","base":2.12,"entrance":0}
+  ],
+  "roads": [
+    {"id":"r21-10-0","kind":"footway","points":[290.67,-1092,264.2,-1220],"width":2},
+    {"id":"r21-10-1","kind":"service","points":[295.71,-1092,268.76,-1220],"width":4},
+    {"id":"r21-10-2","kind":"service","points":[287.74,-1208.42,309.3,-1102.34],"width":3,"oneway":true},
+    {"id":"r21-10-3","kind":"service","points":[275.03,-1217.76,286.64,-1212.81,287.74,-1208.42],"width":3,"oneway":true},
+    {"id":"r21-10-4","kind":"service","points":[269.62,-1220,275.03,-1217.76],"width":3,"oneway":true},
+    {"id":"r21-10-5","kind":"service","points":[309.3,-1102.34,309.86,-1097.4,303.59,-1092],"width":3,"oneway":true},
+    {"id":"r21-10-6","kind":"footway","points":[270.61,-1180.94,274.48,-1181.85,278.35,-1182.77,282.22,-1183.69],"width":2,"bridge":true,"heights":[2.05,2.15,2.04,1.72]},
+    {"id":"r21-10-7","kind":"footway","points":[284.98,-1112.24,288.67,-1113.15,292.35,-1114.07,296.04,-1114.99],"width":2,"bridge":true,"heights":[2.1,2.28,2.26,2.05]}
+  ],
+  "water": [
+    {"id":"w21-10-0","kind":"ocean","points":[188,-1220,188,-1092,288.86,-1092,262.05,-1220],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"supermarket","at":[304.88,-1215.01],"name":"City'super-Harbour City"},
+    {"kind":"financial","at":[314.83,-1166.65],"name":"Transunion"},
+    {"kind":"restaurant","at":[307.09,-1110.59],"name":"Duck Victoria"}
+  ]
+}

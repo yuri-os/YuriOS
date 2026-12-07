@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "chunk": [15,8],
+  "buildings": [
+    {"id":"b15-8-0","points":[154.96,-779.81,125.49,-795.16,140,-751.36],"height":417,"levels":139,"kind":"apartments","colour":"#5d8bd5","roof":"flat","shared":[1],"base":1.69,"entrance":0},
+    {"id":"b15-8-1","points":[125.04,-722.47,140,-751.36,95.57,-737.37],"height":417,"levels":139,"kind":"apartments","colour":"#5d8bd5","roof":"flat","shared":[1],"base":2.12,"entrance":0},
+    {"id":"b15-8-2","points":[157.68,-707.11,203.92,-695.37,215.71,-740.98,169.01,-752.72],"height":9,"levels":3,"kind":"retail","colour":"#5a5a5a","roof":"flat","shared":[0,1,2,3],"base":2,"name":"Perelman Performing Arts Center"},
+    {"id":"b15-8-3","points":[157.68,-707.11,203.92,-695.37,215.71,-740.98,169.01,-752.72],"height":42,"minHeight":8,"levels":11,"kind":"commercial","colour":"#fffdd0","roof":"flat","shared":[0,1,2,3],"base":2,"name":"Perelman Performing Arts Center"},
+    {"id":"b15-8-4","points":[210.27,-715.69,212.99,-714.79,213.89,-717.95,210.72,-718.85],"height":8,"levels":2,"kind":"house","colour":"#5a81a0","roof":"gabled","base":1.65,"name":"Greenwich St & Vesey St","entrance":1}
+  ],
+  "roads": [
+    {"id":"r15-8-0","kind":"footway","points":[164.55,-776,165.84,-775.3,210.27,-748.2,223.87,-743.24,242.45,-733.3,248,-737.72],"width":2},
+    {"id":"r15-8-1","kind":"footway","points":[218.5,-648,219.33,-651.12,224.32,-660.6],"width":2},
+    {"id":"r15-8-2","kind":"footway","points":[221.83,-648,218.88,-649.31,203.01,-661.06,120,-706.71],"width":2},
+    {"id":"r15-8-3","kind":"footway","points":[199.3,-648,203.92,-664.22,203.47,-675.5,222.96,-746.85,222.51,-759.94,225.65,-776],"width":2},
+    {"id":"r15-8-4","kind":"footway","points":[138.05,-648,159.04,-684.99],"width":2},
+    {"id":"r15-8-5","kind":"footway","points":[165.38,-704.86,162.21,-698.98],"width":2},
+    {"id":"r15-8-6","kind":"footway","points":[144.53,-708.92,174,-770.33],"width":2},
+    {"id":"r15-8-7","kind":"footway","points":[136.82,-712.98,170.37,-772.59],"width":2},
+    {"id":"r15-8-8","kind":"footway","points":[125.49,-719.3,141.81,-750.46],"width":2},
+    {"id":"r15-8-9","kind":"footway","points":[140,-751.36,154.05,-743.69],"width":2},
+    {"id":"r15-8-10","kind":"footway","points":[120,-721.82,162.21,-698.98,205.28,-676.41,219.79,-666.93],"width":2},
+    {"id":"r15-8-11","kind":"footway","points":[199.63,-776,234.29,-755.88,248,-745.64],"width":2},
+    {"id":"r15-8-12","kind":"footway","points":[165.84,-775.3,166.23,-776],"width":2},
+    {"id":"r15-8-13","kind":"footway","points":[248,-774.33,245.63,-763.56],"width":2},
+    {"id":"r15-8-14","kind":"footway","points":[243.17,-776,239.28,-756.33],"width":2},
+    {"id":"r15-8-15","kind":"footway","points":[217.07,-740.08,218.43,-745.04],"width":2},
+    {"id":"r15-8-16","kind":"footway","points":[214.8,-731.5,215.71,-733.3,219.33,-732.85],"width":2},
+    {"id":"r15-8-17","kind":"footway","points":[222.96,-746.85,234.29,-755.88],"width":2},
+    {"id":"r15-8-18","kind":"footway","points":[211.63,-715.24,211.17,-711.63,212.99,-710.73],"width":2},
+    {"id":"r15-8-19","kind":"footway","points":[248,-766.44,237.01,-754.07],"width":2},
+    {"id":"r15-8-20","kind":"cycleway","points":[232.03,-759.94,231.57,-754.07,233.39,-746.85],"width":2},
+    {"id":"r15-8-21","kind":"minor","points":[212.53,-663.76,247.63,-648],"width":5.5,"oneway":true},
+    {"id":"r15-8-22","kind":"steps","points":[216.16,-735.11,217.07,-740.08],"width":2},
+    {"id":"r15-8-23","kind":"steps","points":[213.44,-726.53,214.8,-731.5],"width":2},
+    {"id":"r15-8-24","kind":"service","points":[193.04,-770.78,186.69,-758.14],"width":3,"oneway":true},
+    {"id":"r15-8-25","kind":"service","points":[206.64,-746.4,213.44,-758.59],"width":3,"oneway":true},
+    {"id":"r15-8-26","kind":"cycleway","points":[233.39,-746.85,235.65,-736.91],"width":2,"oneway":true},
+    {"id":"r15-8-27","kind":"minor","points":[235.08,-776,232.03,-759.94],"width":5.5},
+    {"id":"r15-8-28","kind":"minor","points":[248,-738.06,240.19,-742.78],"width":5.5,"oneway":true},
+    {"id":"r15-8-29","kind":"minor","points":[212.53,-663.76,208.11,-648],"width":5.5},
+    {"id":"r15-8-30","kind":"minor","points":[227.49,-716.6,212.53,-663.76],"width":5.5,"oneway":true},
+    {"id":"r15-8-31","kind":"minor","points":[248,-751.2,240.19,-742.78],"width":5.5,"oneway":true},
+    {"id":"r15-8-32","kind":"minor","points":[240.19,-742.78,184.73,-776],"width":5.5},
+    {"id":"r15-8-33","kind":"minor","points":[240.19,-742.78,235.65,-736.91],"width":5.5,"oneway":true},
+    {"id":"r15-8-34","kind":"minor","points":[235.65,-736.91,231.57,-728.79,227.49,-716.6],"width":5.5,"oneway":true},
+    {"id":"r15-8-35","kind":"minor","points":[212.53,-663.76,120,-713.98],"width":5.5,"oneway":true}
+  ],
+  "water": [
+    {"id":"w15-8-0","kind":"lake","points":[120,-648,130.31,-648,149.06,-680.92,120,-697.19],"level":-1.62}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"viewpoint","at":[123.22,-760.39],"name":"One World Observatory"},
+    {"kind":"theatre","at":[188.05,-729.69],"name":"Perelman Performing Arts Center"},
+    {"kind":"subway_entrance","at":[213.44,-726.53],"name":"Greenwich St & Vesey St"},
+    {"kind":"subway_entrance","at":[216.16,-735.11],"name":"Greenwich St & Vesey St"},
+    {"kind":"subway_entrance","at":[211.63,-715.24],"name":"Greenwich St & Vesey St"},
+    {"kind":"restaurant","at":[182.16,-711.18],"name":"Metropolis by Marcus Samuelsson"},
+    {"kind":"artwork","at":[237.92,-759.94],"name":"Brushstrokes"}
+  ]
+}

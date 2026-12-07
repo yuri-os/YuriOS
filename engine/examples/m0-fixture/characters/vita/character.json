@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "vita",
+  "name": "Vita",
+  "model": {
+    "asset": "vrm.vita"
+  },
+  "version": 0
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "chunk": [21,14],
+  "buildings": [],
+  "roads": [
+    {"id":"r21-14-0","kind":"footway","points":[304.88,-667.05,316,-680.23],"width":2},
+    {"id":"r21-14-1","kind":"footway","points":[303.78,-673.1,301.01,-669.8,309.3,-663.75,312.62,-667.6],"width":2},
+    {"id":"r21-14-2","kind":"footway","points":[303.78,-673.1,308.2,-678.04],"width":2,"oneway":true},
+    {"id":"r21-14-3","kind":"footway","points":[312.62,-667.6,315.94,-672],"width":2,"oneway":true},
+    {"id":"r21-14-4","kind":"footway","points":[313.17,-684.09,315.38,-686.84,316,-687.6],"width":2,"bridge":true,"heights":[-1.57,-1.43,-1.47]},
+    {"id":"r21-14-5","kind":"footway","points":[312.62,-688.48,315.38,-686.84],"width":2,"bridge":true,"heights":[-1.49,-1.57]},
+    {"id":"r21-14-6","kind":"footway","points":[315.94,-672,316,-672.08],"width":2,"bridge":true,"heights":[-1.57,-1.56],"oneway":true},
+    {"id":"r21-14-7","kind":"footway","points":[308.2,-678.04,310.69,-681.06,313.17,-684.09],"width":2,"bridge":true,"heights":[-1.57,-1.41,-1.57],"oneway":true}
+  ],
+  "water": [
+    {"id":"w21-14-0","kind":"ocean","points":[188,-708,188,-580,316,-580,316,-666.79,310.41,-659.9,307.09,-658.8,304.33,-658.8,301.01,-659.9,298.8,-662.1,297.69,-664.85,297.69,-669.8,310.41,-686.84,310.96,-686.29,314.28,-690.68,313.17,-691.23,316,-694.67,316,-708],"level":0}
+  ],
+  "waterways": [],
+  "points": [
+    {"kind":"ferry_terminal","at":[307.65,-669.25],"name":"Tsim Sha Tsui Star Ferry Pier"}
+  ]
+}

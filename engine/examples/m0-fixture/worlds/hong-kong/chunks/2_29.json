@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "chunk": [2,29],
+  "buildings": [
+    {"id":"b2-29-0","points":[-2120.88,1306.22,-2114.25,1305.12,-2119.22,1282.58,-2126.41,1283.68],"height":5,"levels":2,"kind":"industrial","roof":"flat","base":527,"entrance":0},
+    {"id":"b2-29-1","points":[-2179.48,1297.98,-2170.64,1297.43,-2171.19,1291.93,-2180.03,1292.48],"height":5,"levels":2,"kind":"industrial","roof":"flat","base":525.9,"entrance":0},
+    {"id":"b2-29-2","points":[-2128.62,1310.07,-2125.31,1310.07,-2125.31,1305.67,-2128.62,1305.67],"height":5,"levels":1,"kind":"shed","roof":"gabled","base":527.11,"entrance":0}
+  ],
+  "roads": [
+    {"id":"r2-29-0","kind":"service","points":[-2140.78,1331.51,-2116,1320.79],"width":4},
+    {"id":"r2-29-1","kind":"minor","points":[-2159.9,1340,-2140.78,1331.51],"width":5.5}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

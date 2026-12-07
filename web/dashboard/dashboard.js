@@ -1,6 +1,7 @@
 import { $, $$, element, errorMessage, setBusy, showToast } from "../shared/dom.js";
-import { backupsApi, charactersApi } from "./api.js";
+import { backupsApi, charactersApi, worldsApi } from "./api.js";
 import { startDownloadBanner } from "./downloads.js";
+import { initWorldsBoard } from "./worlds.js";
 import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
 import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
@@ -22,6 +23,9 @@ import {
   normalizeDetailItems,
   normalizeJournalDay,
   normalizeJournalDays,
+  NEW_HOME,
+  HOME_PRESET,
+  residenceChoices,
   normalizeSnapshots,
   normalizeTags,
   normalizeUserName,
@@ -720,11 +724,78 @@ function syncDrawer() {
   // does not take an "updated" in front of it.
   const seen = character.updatedAt
     ? `updated ${formatRelativeTime(character.updatedAt)}` : formatRelativeTime(null);
+  const worlds = worldsBoard ? worldsBoard.listWorlds() : [];
+  const residenceRow = element("div", { className: "drawer-residence-row" });
+  const currentWorldObj = worlds.find((w) => w.id === character.residence?.world);
+  const residenceLabel = character.residence?.world
+    ? `Lives in: ${currentWorldObj?.name || character.residence.world}${character.residence.unit ? ` · ${character.residence.unit}` : ""}`
+    : "Not placed in a world";
+  const moveToggle = element("button", {
+    className: "drawer-residence-toggle",
+    attrs: { type: "button" },
+  }, character.residence?.world ? "Move" : "Assign");
+  const moveForm = element("form", { className: "drawer-residence-form" });
+  moveForm.hidden = true;
+  const choices = residenceChoices(worlds, character);
+  const worldSelect = element("select", { attrs: { "aria-label": "World" } },
+    ...choices.options.map((option) => element("option", {
+      attrs: { value: option.value, ...(option.value === choices.selected ? { selected: "selected" } : {}) },
+    }, option.label)));
+  const unitInput = element("input", {
+    attrs: {
+      type: "text",
+      placeholder: "Auto unit",
+      value: choices.selected === character.residence?.world ? character.residence?.unit || "" : "",
+      "aria-label": "Unit",
+    },
+  });
+  // A unit is named within one World: choosing another drops it, so the new World picks her one of its own.
+  worldSelect.addEventListener("change", () => {
+    unitInput.value = worldSelect.value === character.residence?.world ? character.residence?.unit || "" : "";
+  });
+  const saveMove = element("button", { className: "button button-primary", attrs: { type: "submit" } }, "Save");
+  moveForm.append(worldSelect, unitInput, saveMove);
+  moveToggle.addEventListener("click", () => {
+    moveForm.hidden = !moveForm.hidden;
+  });
+  moveForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    setBusy(saveMove, true, "Saving...");
+    try {
+      let world = worldSelect.value;
+      if (world === NEW_HOME) {
+        // Her home does not exist yet: make it as the World wizard would, then move her in.
+        const made = await worldsApi.create({ name: choices.newHome.name, preset: HOME_PRESET, clock_mode: "realtime", start: true });
+        world = made?.world?.id || "";
+        if (!world) throw new Error("The cottage was not made");
+        if (made?.warning) toast(`${choices.newHome.name}: ${made.warning}`);
+      }
+      const res = await worldsApi.setResidence(character.id, world, unitInput.value.trim());
+      character.residence = {
+        world: res?.residence?.world || "",
+        unit: res?.residence?.unit || "",
+      };
+      syncDrawer();
+      worldsBoard?.refresh?.();
+      toast(character.residence.world
+        ? `${character.name} moved to ${character.residence.world}${character.residence.unit ? ` · ${character.residence.unit}` : ""}`
+        : `${character.name} removed from world`);
+    } catch (err) {
+      toast(errorMessage(err), "error");
+    } finally {
+      setBusy(saveMove, false, "Saving...");
+    }
+  });
+  residenceRow.append(
+    element("small", { className: "drawer-residence", text: residenceLabel }),
+    ...(worlds.length > 0 || character.residence?.world ? [moveToggle, moveForm] : []),
+  );
   elements.drawerIdentity.replaceChildren(
     portrait(character),
     element("div", { className: "drawer-meta" },
       statusChip(character),
-      element("small", { text: `${seen} / ${character.model}` })));
+      element("small", { text: `${seen} / ${character.model}` }),
+      residenceRow));
   renderDrawerMetaChips(character);
 }
 
@@ -2415,3 +2486,4 @@ wireEvents();
 setView(state.view);
 loadCharacters();
 loadUserNameAsk();
+const worldsBoard = initWorldsBoard({ toast });

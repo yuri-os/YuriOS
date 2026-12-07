@@ -305,8 +305,16 @@ def test_shared_frontend_scripts_are_served_raw(client):
         # classic IIFEs on purpose — a bare `import` would not run as a raw
         # <script> on the un-bundled page (see the file headers)
         assert not re.search(r"^\s*(import|export)\s", r.text, re.M)
-    assert "/api/events" in client.get("/js/chat.js").text
-    assert "?presence=0" not in client.get("/js/chat.js").text
+    chat = client.get("/js/chat.js").text
+    assert "/api/events" in chat
+    # A room attaching is presence (SPEC §16.2), so chat.js drains only when it
+    # is framed in a World's resident panel, where the world page owns presence
+    # spatially (SPEC §40.7). The URL each room opens is pinned by behaviour in
+    # web/tests/chat-presence.test.js; this is the cheap guard that the drain
+    # stays behind that one frame.
+    assert chat.count("?presence=0") == 1
+    assert "embedded ? '?presence=0'" in chat
+    assert "dataset.embed === 'world'" in chat
 
 
 def test_the_mind_debug_page_attaches_without_presence():

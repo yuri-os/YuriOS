@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "saved": "2026-11-13T12:50:28.478Z",
+  "note": "Revision 20 of the model, with the Recommended look",
+  "character": {
+    "schemaVersion": 1,
+    "id": "yuri",
+    "name": "Yuri",
+    "model": {
+      "asset": "vrm.yuri-r20"
+    },
+    "version": 1,
+    "notes": "Yuri, the cat-eared companion. Built outside the engine by the YuriCharacterGeneration pipeline; docs/yuri-character.md says how, and how to bring in a new build as the next version.",
+    "look": {
+      "preset": "recommended",
+      "set": {
+        "shadeColor": "#ec9f8e",
+        "soft": 0.6,
+        "reach": 0.06,
+        "rim": 0.3,
+        "rimColor": "#ffb9a2",
+        "keyColor": "#fff3e6",
+        "ambientColor": "#fff1ea",
+        "back": 1.8,
+        "bloom": 0.15,
+        "sat": 1.05
+      }
+    },
+    "outfit": {
+      "pieces": {
+        "top": {
+          "label": "Top",
+          "meshes": [
+            "^Outfit_Top"
+          ],
+          "wipe": "up",
+          "covers": "top"
+        },
+        "shorts": {
+          "label": "Shorts",
+          "meshes": [
+            "^Outfit_Shorts"
+          ],
+          "wipe": "down",
+          "covers": "shorts"
+        },
+        "belt": {
+          "label": "Belt",
+          "meshes": [
+            "^Outfit_Belt"
+          ],
+          "wipe": "down"
+        },
+        "boots": {
+          "label": "Boots",
+          "meshes": [
+            "^Yuri_Boot_leather_mesh$",
+            "^Yuri_Rubber_sole_mesh",
+            "^Yuri_Rib_knit_mesh"
+          ],
+          "wipe": "down",
+          "covers": "boots",
+          "floor": true
+        },
+        "strap": {
+          "label": "Thigh strap",
+          "meshes": [
+            "^Yuri_Boot_leather_mesh_strap$",
+            "^Yuri_Hardware_silver_mesh"
+          ],
+          "wipe": "down"
+        },
+        "tail": {
+          "label": "Tail",
+          "meshes": [
+            "^Yuri_Tail"
+          ],
+          "wipe": "down"
+        },
+        "ears": {
+          "label": "Cat ears",
+          "meshes": [
+            "^CatParts"
+          ],
+          "wipe": "up"
+        }
+      }
+    },
+    "companion": {
+      "personality": "playful",
+      "affection": 50
+    },
+    "animations": [
+      {
+        "id": "bow",
+        "name": "Bow",
+        "duration": 2.4,
+        "additive": true,
+        "fade": 0.3,
+        "keys": [
+          {
+            "t": 0,
+            "bones": {
+              "spine": [0, 0, 0],
+              "chest": [0, 0, 0],
+              "neck": [0, 0, 0],
+              "head": [0, 0, 0]
+            }
+          },
+          {
+            "t": 0.8,
+            "bones": {
+              "spine": [22, 0, 0],
+              "chest": [14, 0, 0],
+              "neck": [6, 0, 0],
+              "head": [8, 0, 0]
+            },
+            "face": {
+              "EYE_Close": 0.7,
+              "MTH_Fun": 0.4
+            }
+          },
+          {
+            "t": 1.5,
+            "bones": {
+              "spine": [22, 0, 0],
+              "chest": [14, 0, 0],
+              "neck": [6, 0, 0],
+              "head": [8, 0, 0]
+            },
+            "face": {
+              "EYE_Close": 0.7,
+              "MTH_Fun": 0.4
+            }
+          },
+          {
+            "t": 2.4,
+            "bones": {
+              "spine": [0, 0, 0],
+              "chest": [0, 0, 0],
+              "neck": [0, 0, 0],
+              "head": [0, 0, 0]
+            },
+            "face": {
+              "EYE_Close": 0,
+              "MTH_Fun": 0.5
+            }
+          }
+        ]
+      },
+      {
+        "id": "head-tilt-sway",
+        "name": "Head tilt sway",
+        "duration": 3.2,
+        "loop": true,
+        "additive": true,
+        "fade": 0.4,
+        "keys": [
+          {
+            "t": 0,
+            "bones": {
+              "head": [0, 0, 9],
+              "neck": [0, 0, 4],
+              "chest": [0, 3, -2]
+            }
+          },
+          {
+            "t": 1.6,
+            "bones": {
+              "head": [0, 0, -9],
+              "neck": [0, 0, -4],
+              "chest": [0, -3, 2]
+            }
+          }
+        ]
+      }
+    ],
+    "provenance": {
+      "source": "YuriCharacterGeneration/output/v10_experimental/build/yuri_experimental.vrm, revision 20. Base model: VRoid Hub 8198873441527358294 (redistribution and modification allowed, credit not required).",
+      "recipe": "docs/yuri-character.md",
+      "sha256": "b9656c152e8c1ae53ab11e62a159a6496f386b40dab5e296d5de27b7687b93fb"
+    }
+  }
+}

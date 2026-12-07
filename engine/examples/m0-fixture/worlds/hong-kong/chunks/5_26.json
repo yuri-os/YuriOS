@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "chunk": [5,26],
+  "buildings": [],
+  "roads": [
+    {"id":"r5-26-0","kind":"path","points":[-1849.33,956,-1842.26,949.48,-1829,945.08,-1814.62,943.43,-1802.46,949.48,-1774.27,955.52,-1772.61,945.63,-1757.13,950.76],"width":1.5,"unpaved":true},
+    {"id":"r5-26-1","kind":"path","points":[-1818.49,920.89,-1804.12,928.04],"width":1.5,"unpaved":true},
+    {"id":"r5-26-2","kind":"path","points":[-1859.19,828,-1846.69,838.99,-1812.96,846.69,-1776.48,871.97,-1759.34,874.72,-1757.13,876.75],"width":1.5,"unpaved":true},
+    {"id":"r5-26-3","kind":"path","points":[-1757.13,885.64,-1761,889.01,-1765.97,900.55,-1773.16,906.05,-1778.69,930.24],"width":1.5,"unpaved":true},
+    {"id":"r5-26-4","kind":"path","points":[-1757.13,941.19,-1761.55,937.38,-1796.38,923.09,-1804.12,928.04,-1819.04,931.89,-1829,945.08],"width":1.5,"unpaved":true},
+    {"id":"r5-26-5","kind":"footway","points":[-1757.13,915.65,-1776.48,931.34],"width":2},
+    {"id":"r5-26-6","kind":"footway","points":[-1740.54,902.2,-1757.13,915.65],"width":2},
+    {"id":"r5-26-7","kind":"path","points":[-1757.13,876.75,-1752.15,881.32,-1732,916.49],"width":1.5,"unpaved":true},
+    {"id":"r5-26-8","kind":"path","points":[-1752.15,881.32,-1757.13,885.64],"width":1.5,"unpaved":true},
+    {"id":"r5-26-9","kind":"path","points":[-1753.26,944.53,-1757.13,941.19],"width":1.5,"unpaved":true},
+    {"id":"r5-26-10","kind":"path","points":[-1757.13,950.76,-1756.02,951.12,-1753.26,944.53,-1744.97,941.78,-1734.46,946.18,-1732,948.47],"width":1.5,"unpaved":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"climbing","at":[-1821.26,920.89],"name":"Central Crag - Cave"},
+    {"kind":"climbing","at":[-1790.85,929.69],"name":"Central Crag - Austin Powers"},
+    {"kind":"climbing","at":[-1816.28,929.14],"name":"Central Crag - Lost Crag"},
+    {"kind":"climbing","at":[-1769.29,950.57],"name":"Central Crag - Soho"},
+    {"kind":"climbing","at":[-1747.18,941.23],"name":"Central Crag - Entrance Wall"}
+  ]
+}

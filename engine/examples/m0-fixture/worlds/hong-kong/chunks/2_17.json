@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "chunk": [2,17],
+  "buildings": [
+    {"id":"b2-17-0","points":[-2257.43,-305.94,-2259.09,-264.72,-2173.4,-261.42,-2171.74,-302.65],"height":5,"levels":2,"kind":"house","roof":"flat","base":2.12,"name":"Sun Yat Sen Memorial Park Sports Centre","entrance":2},
+    {"id":"b2-17-1","points":[-2084.95,-238.34,-2084.4,-249.88,-2096.01,-249.88,-2095.45,-266.37,-2075.55,-265.82,-2075,-292.75,-2107.62,-293.85,-2107.06,-310.34,-2167.32,-311.99,-2168.98,-258.12,-2165.66,-258.12,-2166.21,-240.54],"height":5,"levels":2,"kind":"house","roof":"flat","base":1.82,"name":"Sun Yat Sen Memorial Park Swimming Pool","entrance":2}
+  ],
+  "roads": [
+    {"id":"r2-17-0","kind":"service","points":[-2191.64,-226.25,-2171.74,-230.09,-2116,-228.32],"width":4},
+    {"id":"r2-17-1","kind":"footway","points":[-2244,-252.9,-2189.99,-236.69,-2185.01,-233.94,-2180.03,-228.44,-2173.95,-218.55,-2168.43,-198.21,-2167.03,-196],"width":2},
+    {"id":"r2-17-2","kind":"footway","points":[-2171.74,-230.09,-2168.98,-314.74],"width":2},
+    {"id":"r2-17-3","kind":"footway","points":[-2168.16,-324,-2168.98,-314.74],"width":2},
+    {"id":"r2-17-4","kind":"footway","points":[-2116,-316.97,-2204.36,-312.54],"width":2},
+    {"id":"r2-17-5","kind":"pedestrian","points":[-2218.88,-324,-2214.31,-313.09,-2204.36,-312.54],"width":5},
+    {"id":"r2-17-6","kind":"pedestrian","points":[-2244,-321.39,-2231.09,-324],"width":5},
+    {"id":"r2-17-7","kind":"service","points":[-2234.21,-241.09,-2230.89,-252.63,-2199.94,-250.98,-2174.51,-250.43],"width":3},
+    {"id":"r2-17-8","kind":"service","points":[-2204.36,-231.74,-2199.94,-250.98],"width":3},
+    {"id":"r2-17-9","kind":"minor","points":[-2180.59,-202.06,-2180.43,-196],"width":5.5,"oneway":true},
+    {"id":"r2-17-10","kind":"minor","points":[-2185.56,-218,-2188.33,-222.95,-2191.64,-226.25,-2207.12,-232.84,-2222.05,-236.69,-2244,-245.1],"width":5.5},
+    {"id":"r2-17-11","kind":"primary","points":[-2185.56,-218,-2176.72,-207.56,-2174.51,-197.66,-2173.71,-196],"width":5.6,"oneway":true},
+    {"id":"r2-17-12","kind":"minor","points":[-2186.66,-196,-2186.12,-202.61],"width":5.5,"oneway":true},
+    {"id":"r2-17-13","kind":"minor","points":[-2186.12,-202.61,-2185.56,-218],"width":5.5,"oneway":true},
+    {"id":"r2-17-14","kind":"minor","points":[-2185.56,-218,-2180.59,-207.01,-2180.59,-202.06],"width":5.5,"oneway":true},
+    {"id":"r2-17-15","kind":"trunk","points":[-2236.98,-199.86,-2244,-202.24],"width":6.3,"oneway":true},
+    {"id":"r2-17-16","kind":"trunk","points":[-2244,-216.57,-2232.55,-213.6],"width":6.3,"oneway":true},
+    {"id":"r2-17-17","kind":"footway","points":[-2167.87,-291.1,-2171.19,-291.1],"width":2,"bridge":true,"heights":[1.82,2.06]}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": [
+    {"kind":"sports_centre","at":[-2215.42,-283.41],"name":"Sun Yat Sen Memorial Park Sports Centre"},
+    {"kind":"sports_centre","at":[-2121.99,-279.01],"name":"Sun Yat Sen Memorial Park Swimming Pool"}
+  ]
+}

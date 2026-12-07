@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "id": "plot",
+  "controlled": "player",
+  "camera": "lifeSim",
+  "cameras": [
+    "lifeSim",
+    "thirdPerson",
+    "firstPerson"
+  ],
+  "staticBoxes": [
+    {
+      "id": "ground",
+      "center": [0, -0.5, 0],
+      "halfExtents": [15, 0.5, 15],
+      "color": "#8aa07a"
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [0, 0.02, 7],
+          "yaw": 3.14
+        },
+        "avatar": {
+          "asset": "vrm.vita"
+        }
+      }
+    }
+  ],
+  "structures": {
+    "walls": [
+      {
+        "id": "room-1-north",
+        "from": [1.5, 3],
+        "to": [9.5, 3],
+        "materials": {
+          "left": "brick",
+          "right": "plaster"
+        },
+        "openings": [
+          {
+            "id": "room-1-north-window-1",
+            "kind": "window",
+            "offset": 3.49,
+            "width": 1.2,
+            "height": 1.1
+          }
+        ]
+      },
+      {
+        "id": "room-1-east",
+        "from": [9.5, 3],
+        "to": [9.5, 8.5],
+        "materials": {
+          "left": "brick",
+          "right": "wallpaper"
+        },
+        "openings": [
+          {
+            "id": "room-1-east-window-1",
+            "kind": "window",
+            "offset": 1.547,
+            "width": 1.2,
+            "height": 1.1
+          }
+        ]
+      },
+      {
+        "id": "room-1-south",
+        "from": [9.5, 8.5],
+        "to": [1.5, 8.5],
+        "materials": {
+          "left": "brick",
+          "right": "plaster"
+        },
+        "openings": [
+          {
+            "id": "room-1-south-window-1",
+            "kind": "window",
+            "offset": 2.952,
+            "width": 1.2,
+            "height": 1.1
+          }
+        ]
+      },
+      {
+        "id": "room-1-west",
+        "from": [1.5, 8.5],
+        "to": [1.5, 3],
+        "materials": {
+          "left": "brick",
+          "right": "plaster"
+        },
+        "openings": [
+          {
+            "id": "room-1-west-window-2",
+            "kind": "window",
+            "offset": 0.55,
+            "width": 1.2,
+            "height": 1.1
+          },
+          {
+            "id": "room-1-west-door-1",
+            "kind": "door",
+            "offset": 2.465,
+            "width": 0.9,
+            "height": 2.1
+          },
+          {
+            "id": "room-1-west-window-1",
+            "kind": "window",
+            "offset": 3.866,
+            "width": 1.2,
+            "height": 1.1
+          }
+        ]
+      }
+    ],
+    "floors": [
+      {
+        "id": "room-1-floor",
+        "points": [
+          [1.5, 3],
+          [9.5, 3],
+          [9.5, 8.5],
+          [1.5, 8.5]
+        ],
+        "material": "marble-floor"
+      }
+    ],
+    "ceilings": [
+      {
+        "id": "room-1-ceiling",
+        "points": [
+          [1.5, 3],
+          [9.5, 3],
+          [9.5, 8.5],
+          [1.5, 8.5]
+        ],
+        "y": 2.7,
+        "material": "plaster"
+      }
+    ]
+  },
+  "models": [
+    {
+      "id": "well-1",
+      "asset": "prop.well",
+      "position": [3.272, 0, -3.493],
+      "collider": {
+        "offset": [0, 1.325, 0],
+        "halfExtents": [0.849, 1.325, 0.8]
+      }
+    },
+    {
+      "id": "pink-couch-d315b5-1",
+      "asset": "prop.pink-couch-d315b5",
+      "position": [8.459, 0.451, 4.072],
+      "yaw": 4.7124,
+      "collider": {
+        "offset": [0.007, -0.002, -0.004],
+        "halfExtents": [0.512, 0.428, 0.994]
+      }
+    }
+  ]
+}

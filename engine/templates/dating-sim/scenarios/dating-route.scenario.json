@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "id": "dating-route",
+  "scene": "dating-route",
+  "seed": 1,
+  "steps": [
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/node",
+      "equals": "arrive"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/background",
+      "equals": "image.bg-cafe"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      }
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/speaker",
+      "equals": "Ren"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      }
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      },
+      "fails": "CHOICE_NEEDED"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryChoose",
+        "choice": 0
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/relationships/#mika/points",
+      "equals": 2
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/node",
+      "equals": "second-choice"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/choices/length",
+      "equals": 2
+    },
+    {
+      "do": "save",
+      "slot": "mid"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryChoose",
+        "choice": 0
+      }
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/ending/id",
+      "equals": "mika"
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      },
+      "fails": "STORY_ENDED"
+    },
+    {
+      "do": "load",
+      "slot": "mid"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/node",
+      "equals": "second-choice"
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/relationships/#mika/points",
+      "equals": 2
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/ending",
+      "equals": null
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryChoose",
+        "choice": 1
+      }
+    },
+    {
+      "do": "act",
+      "command": {
+        "type": "StoryAdvance"
+      }
+    },
+    {
+      "do": "assert",
+      "path": "packs/gameplay.dating/ending/id",
+      "equals": "alone"
+    }
+  ]
+}

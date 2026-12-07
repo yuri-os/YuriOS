@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "atmospheric-horror",
+  "name": "Atmospheric horror",
+  "sky": "#10141c",
+  "fog": {
+    "color": "#10141c",
+    "near": 4,
+    "far": 26
+  },
+  "toneMapping": "aces",
+  "exposure": 0.9,
+  "ambient": {
+    "sky": "#3b4a63",
+    "ground": "#14161b",
+    "intensity": 0.7
+  },
+  "sun": {
+    "color": "#9db4d8",
+    "intensity": 1.1,
+    "direction": [-5, 14, -7]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "characters": {
+    "outlines": false,
+    "toneMapped": true,
+    "giEqualization": 0.3
+  }
+}

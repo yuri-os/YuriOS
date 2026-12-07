@@ -139,6 +139,10 @@ export function normalizeCharacter(raw, index = 0) {
     model: text(source.model ?? source.model_id ?? source.settings?.model, "node default"),
     voice: text(source.voice ?? source.voice_id ?? source.settings?.voice, "default"),
     connectionProfile: text(source.connection_profile ?? source.settings?.connection_profile, "default"),
+    residence: {
+      world: text(source.residence?.world),
+      unit: text(source.residence?.unit),
+    },
     updatedAt: source.updated_at ?? source.last_active_at ?? source.last_seen ?? null,
     raw: source,
   };
@@ -423,4 +427,27 @@ export function describeBackup(summary) {
   const bodies = Array.isArray(row.bodies) ? row.bodies.map((body) => text(body?.title)).filter(Boolean) : [];
   if (bodies.length) parts.push(`wearing ${bodies.join(" and ")}`);
   return parts.join(" / ");
+}
+
+/** The preset of the home a character is offered first: one cottage, one home in it (SPEC §40.7). */
+export const HOME_PRESET = "cottage";
+/** The picker's value for a cottage World not made yet, made when the choice is saved. */
+export const NEW_HOME = "new:cottage";
+
+/**
+ * What a character's "where she lives" picker offers, and which it starts on. Her own World, when she has
+ * one. Otherwise a Lakeside Cottage: one with its home free, or, when there is none, a new one, made
+ * when she moves in. A cottage has one home, so one somebody lives in is not free.
+ */
+export function residenceChoices(worlds, character) {
+  const list = Array.isArray(worlds) ? worlds : [];
+  const current = character?.residence?.world || "";
+  const freeCottage = list.find((w) => w.preset === HOME_PRESET && !(w.assigned_residents || []).length);
+  const options = [{ value: "", label: "None (no world)" }, ...list.map((w) => ({ value: w.id, label: w.name }))];
+  const newHome = freeCottage ? null : {
+    // The first is the Lakeside Cottage; another, for a second character, is named for her.
+    name: list.some((w) => w.preset === HOME_PRESET) ? `${character?.name || "Her"}'s Cottage` : "Lakeside Cottage",
+  };
+  if (newHome) options.splice(1, 0, { value: NEW_HOME, label: `${newHome.name} (new home)` });
+  return { options, selected: current || (freeCottage ? freeCottage.id : NEW_HOME), newHome };
 }

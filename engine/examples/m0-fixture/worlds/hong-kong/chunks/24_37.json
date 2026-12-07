@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "chunk": [24,37],
+  "buildings": [],
+  "roads": [
+    {"id":"r24-37-0","kind":"path","points":[637.68,2255.57,642.98,2236],"width":1.5,"unpaved":true},
+    {"id":"r24-37-1","kind":"path","points":[700,2333.7,680.8,2324.29,667.53,2312.19],"width":1.5,"unpaved":true}
+  ],
+  "water": [],
+  "waterways": [],
+  "points": []
+}

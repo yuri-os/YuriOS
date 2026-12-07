@@ -203,6 +203,9 @@ asyncio_mode = "auto"
 [tool.ruff]
 target-version = "py311"        # the floor in requires-python
 line-length = 100               # what the code already does; E501 is off regardless
+# engine/ is a TypeScript workspace whose Python helper scripts (TRELLIS worker)
+# target their own dedicated CUDA conda environment, not YuriOS's ruff rules.
+extend-exclude = ["engine"]
 
 [tool.ruff.lint]
 # Ruff's default set (E4 imports, E7 statements, E9 syntax/IO, F pyflakes) minus the

@@ -88,6 +88,7 @@ class FakeBrain:
         self.abandon_calls: list[str] = []                    # …and every one rolled back
         self.cold: str | None = None      # set it to be a first-ever arrival (§5.4)
         self.images: list[str | None] = []                    # …and every picture shown
+        self.speakers: list[dict | None] = []                 # …and every speaker (§40.9)
         self.tool_outcomes: list[dict] = []
         self._gate: asyncio.Event | None = None
         self.again_calls: list[tuple[str, str]] = []          # replies said again
@@ -105,11 +106,13 @@ class FakeBrain:
         return self._gate
 
     async def stream_reply(self, session_id: str, text: str,
-                           image: str | None = None):
+                           image: str | None = None,
+                           speaker: dict | None = None):
         # `image` is the data url of a picture sent with the line (SPEC §35);
         # recorded rather than read, which is what lets a route test assert that
         # the bytes reached the brain without a model being anywhere near it.
         self.images.append(image)
+        self.speakers.append(speaker)
         self.tokens_emitted = 0
         # tokenize into word-ish tokens so a mid-stream cancel is observable
         for tok in _wordish(self.reply):
@@ -120,11 +123,12 @@ class FakeBrain:
             await asyncio.sleep(0)      # a real await point — cancellation lands here
 
     async def stream_again(self, session_id: str, text: str,
-                           image: str | None = None):
+                           image: str | None = None,
+                           speaker: dict | None = None):
         """Another reply to the line just answered (SPEC §39) — the same script
         with a spy, so a route test can tell which door a stream came through."""
         self.again_calls.append((session_id, text))
-        async for tok in self.stream_reply(session_id, text, image):
+        async for tok in self.stream_reply(session_id, text, image, speaker=speaker):
             yield tok
 
     async def refile(self, session_id: str, user_text: str, reply: str) -> None:
@@ -139,7 +143,8 @@ class FakeBrain:
         return session_id or "0" * 32
 
     async def persist(self, session_id: str, user_text: str,
-                      reply: str) -> list[dict]:
+                      reply: str,
+                      speaker: dict | None = None) -> list[dict]:
         self.persisted = (session_id, user_text, reply)
         self.persist_calls.append((session_id, user_text, reply))
         outcomes, self.tool_outcomes = self.tool_outcomes, []

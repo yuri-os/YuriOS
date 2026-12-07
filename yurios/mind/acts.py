@@ -1043,7 +1043,10 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
 
     if decision.outcome == "SUGGEST":
         # a soft line in the chat — waiting when they next look, never spoken
-        text = drawn(say) if say else await loop._compose(cue)
+        # Her words were lifted out of a call's arguments, past her reasoning:
+        # a `<think>` in them is one she wrote about (§18.2b), and read as a
+        # pass it cut her message off there, with everything after it.
+        text = drawn(say, strip_reasoning=False) if say else await loop._compose(cue)
         if not text and not shot:
             # Nothing to post is nothing delivered: no interrupt spent, the
             # goal still open, and the journal saying so. This used to close

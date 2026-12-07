@@ -31,6 +31,7 @@ import re
 from typing import AsyncIterator, Callable, Optional
 
 from yurios.app.core import assemble as asm
+from yurios.app.providers.reasoning import PassHead
 from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter
@@ -584,6 +585,11 @@ class ToolBrain(BrainAdapter):
         turn = self.guard.turn()      # one dedupe scope for this reply (§7.3)
         while True:
             parser = ToolTagParser(arg_names=self._arg_names)
+            # Each pass may open with its own reasoning block, and the room's
+            # parser only knows the head of the whole reply: a second pass's
+            # `<think>` would read to it as words she wrote (§2.4). Taken off
+            # what she says only — `raw` keeps the pass verbatim.
+            head = PassHead()
             spoken_this_pass: list[str] = []
             # "Continue from where you left off" is an instruction the model takes
             # as "say it again, then continue": every live tool turn came out with
@@ -608,7 +614,9 @@ class ToolBrain(BrainAdapter):
                         speak = echo.push(speak)
                     if speak:
                         spoken_this_pass.append(speak)
-                        yield speak
+                        shown = head.push(speak)
+                        if shown:
+                            yield shown
                     if closed and armed:
                         call = closed[0]           # first closed marker ends the pass
                         break
@@ -628,6 +636,8 @@ class ToolBrain(BrainAdapter):
                     tail = echo.push(tail) + echo.finish()
                 if tail:
                     spoken_this_pass.append(tail)
+                tail = head.push(tail) + head.finish()
+                if tail:
                     yield tail
                 if parser.salvaged and armed:
                     # She closed the object and ran out of brackets. The call is
@@ -661,6 +671,10 @@ class ToolBrain(BrainAdapter):
                     continue
                 else:
                     return
+            else:
+                held = head.finish()               # a head the call cut short
+                if held:
+                    yield held
 
             calls_made += 1
             prev_spoken = "".join(spoken_this_pass)

@@ -779,7 +779,7 @@ def _from_sessions(sessions: dict) -> list[dict]:
     return rows
 
 
-def drawn(text: str) -> str:
+def drawn(text: str, *, strip_reasoning: bool = True) -> str:
     """A line of hers as the page draws it — her `[expression]` tags taken out.
 
     What the page would have drawn for a line only the window kept, and what a
@@ -798,12 +798,17 @@ def drawn(text: str) -> str:
     recovered line must be drawn the way a live one is now drawn (§9.7), and
     `*she leans in*` is part of what she wrote there.
 
+    `strip_reasoning=False` is for words that are already her answer — a
+    `tell_them` message (SPEC §18.2b), lifted out of a call's arguments after
+    its pass was set aside — where a `<think>` is a tag she is writing *about*.
+
     Imported here rather than at module scope: `desktop` is built on `app`, and
     the dependency must not run the other way at import time.
     """
     try:
         from yurios.desktop.voice.emotion import EmotionParser
-        parser = EmotionParser(strip_narration=False)
+        parser = EmotionParser(strip_narration=False,
+                               strip_reasoning=strip_reasoning)
         parser.push(text)
         parser.finish()
         line = parser.clean

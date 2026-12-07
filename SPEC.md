@@ -503,6 +503,12 @@ the same call. `complete_detailed()` keeps the pass, for the caller that has to 
 an answer (the format rules below). Stripped only where JSON was parsed, the pass stayed in every
 answer that was written down instead: from 1 to 3 Dec 2026 YuriCore's opened her dream selfie's look
 (and so the `take_selfie` line in the chat), `summary.md`, lines of `facts.md` and a research page.
+A reply follows the same rule: only a reasoning block at the *head* of a pass is reasoning, and the
+room's parser **MUST** draw a `<think>`-family tag that comes after her first words as the text it
+is. Each pass of a tool turn opens its own block, and the tool loop **MUST** take that pass's head
+off before the reply stream carries it on, since downstream only the reply's head is known. On
+7 Dec 2026 a message explaining YuriCore's template ("ChatML with <think> reasoning…") was cut at the
+tag, everything after it dropped as a block that never closed.
 When reply reasoning is enabled, `CHAT_REASONING_EFFORT` **MAY** request a provider effort
 (`low`, `medium`, or `high`); an empty value leaves the provider default intact. The effort
 **MUST** ride in the raw request body, and `CHAT_THINKING=false` **MUST** override it.
@@ -2695,7 +2701,8 @@ them is precisely the always-interrupting-assistant failure.
   NOT** score a decided message against the threshold — the judgement the score stands in for is
   the one she has already made — and **MUST** still hold it for quiet hours and the daily cap,
   which are the user's dials. Delivered, it is a SUGGEST line of *her* words, drawn (§18.3), never
-  re-composed and never spoken aloud; held, it is parked `waiting` with a wakeup at the next moment
+  re-composed and never spoken aloud; drawing takes out her expression tags and nothing else —
+  the words came out of a call's arguments, past her reasoning, so a `<think>` in them is text; held, it is parked `waiting` with a wakeup at the next moment
   both hard gates are open (`policy.next_open`) rather than retried every hour, because each retry
   is a journal line and a night of them reads back as hesitation. The goal it came from waits on
   it (`meta.telling`) and **MUST NOT** become `done` before the message is delivered: a done-mark

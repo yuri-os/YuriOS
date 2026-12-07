@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from yurios.characters.bodylib import BodyLibrary
+from yurios.sim.registry import PRESET_BY_ID
 from yurios.kernel.clock import Clock
 from yurios.sim import (
     ArbiterConfig,
@@ -222,6 +223,11 @@ class WorldBridge:
         """Resolve or auto-assign a free unit in `world_id`, expanding tower units if full (SPEC §40.7)."""
         requested = requested_unit.strip()
         if requested:
+            # A named unit must be one of this World's: a name carried over from another
+            # World (a penthouse in a cottage) would put her in a home that is not there.
+            known = self.worlds.units_for_world(world_id)
+            if known and requested not in known:
+                raise ValueError(f"{world_id} has no unit {requested!r}; its units are {', '.join(known)}")
             return requested
         if occupied is None:
             occupied = {
@@ -249,7 +255,8 @@ class WorldBridge:
             return
         wrec = self.worlds.registry.get(world_id)
         wname = wrec.name if wrec is not None else world_id
-        rt.set_world_residence(world_id, wname, unit_id)
+        preset = PRESET_BY_ID.get(wrec.preset) if wrec is not None else None
+        rt.set_world_residence(world_id, wname, unit_id, preset.description if preset else "")
         st = self.worlds.status(world_id)
         if st.weather:
             rt.set_world_weather(st.weather)

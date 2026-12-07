@@ -432,6 +432,7 @@ class Runtime:
         # Embodied simulated World hooks (SPEC §40.8–§40.9): populated by WorldBridge
         # and forwarded into MindLoop/WorldModelStore even if mind boots later.
         self._world_residence: tuple[str, str, str] | None = None
+        self._world_about = ""
         self.world_weather: str | None = None
         self._world_driver_cb: Callable[[str], None] | None = None
         self._world_on_spoken: Callable[[dict], None] | None = None
@@ -496,12 +497,14 @@ class Runtime:
         """`(world_id, world_name, unit_id)` the WorldBridge last wired, or None."""
         return self._world_residence
 
-    def set_world_residence(self, world_id: str, world_name: str, unit_id: str) -> None:
+    def set_world_residence(self, world_id: str, world_name: str, unit_id: str,
+                            about: str = "") -> None:
         """Record this character's simulated World residence on her WorldModelStore (SPEC §40.8)."""
         self._world_residence = (world_id, world_name, unit_id) if world_id else None
+        self._world_about = about if world_id else ""
         if self.mind is not None:
             self.mind.world.set_residence(
-                world_id=world_id, world_name=world_name, unit_id=unit_id,
+                world_id=world_id, world_name=world_name, unit_id=unit_id, about=about,
             )
 
     def set_world_weather(self, weather: str | None) -> None:
@@ -1744,7 +1747,8 @@ class Runtime:
         mind.set_hands_boot(self.tools_settled)
         if self._world_residence is not None:
             wid, wname, uid = self._world_residence
-            mind.world.set_residence(world_id=wid, world_name=wname, unit_id=uid)
+            mind.world.set_residence(world_id=wid, world_name=wname, unit_id=uid,
+                                     about=self._world_about)
         if self.world_weather is not None:
             mind.world.update_world_weather(self.world_weather)
         if self._world_driver_cb is not None:

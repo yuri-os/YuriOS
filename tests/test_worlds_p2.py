@@ -338,3 +338,27 @@ def test_p2_residents_presentation_relay_auto_expand_and_sanctuary_redirect(tmp_
         assert len(world_after["active_residents"]) == 8
         assert len(world_after["dormant_residents"]) == 2
         assert len(fw.residents) == 8
+
+
+def test_a_unit_carried_over_from_another_world_is_refused(tmp_path: Path) -> None:
+    """SPEC §40.7: a named unit must be one of the World's own — a penthouse is not a cottage's."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    base = Config(data_dir=data_dir, vault_dir=data_dir / "vault", mind_enabled=False, voice_preload=False,
+                  selfie_backend="off", search_backend="off", tray_enabled=False)
+    char_reg = CharacterRegistry(data_dir)
+    _seed_character(char_reg, data_dir, "char-0", "Mika")
+    worlds = WorldSupervisor(
+        WorldRegistry(data_dir), engine_dir=ENGINE_DIR, max_running_worlds=2,
+        runner_factory=lambda rec, _p, autosave, on_msg: FakeWorld(rec, port=41001, autosave_path=autosave, on_message=on_msg),
+    )
+    with TestClient(create_host_app(base, registry=char_reg, worlds=worlds)) as client:
+        wid = client.post("/api/worlds", json={"name": "Lakeside Cottage", "preset": "cottage"}).json()["world"]["id"]
+        refused = client.put("/api/characters/char-0/residence", json={"world": wid, "unit": "penthouse"})
+        assert refused.status_code == 409
+        assert "cottage" in refused.json()["detail"]
+        assert char_reg.get("char-0").residence.world == ""
+        bulk = client.put(f"/api/worlds/{wid}/residents", json={"residents": [{"id": "char-0", "unit": "penthouse"}]})
+        assert bulk.status_code == 409
+        moved = client.put("/api/characters/char-0/residence", json={"world": wid, "unit": "cottage"})
+        assert moved.json()["residence"] == {"world": wid, "unit": "cottage"}

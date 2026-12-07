@@ -51,6 +51,16 @@ class WorldPreset:
 
 
 WORLD_PRESETS: tuple[WorldPreset, ...] = (
+    # First, so the Create World wizard offers it by default: the home that replaces the
+    # sanctuary apartment, one unit for a person and their companion (SPEC §40.7).
+    WorldPreset(
+        id="cottage",
+        label="Lakeside Cottage",
+        kind="city",
+        scene="cottage",
+        description="Log cabin in a woodland clearing above a lake, with a porch, garden, fire pit and jetty.",
+        source_kind="library",
+    ),
     WorldPreset(
         id="house-tower",
         label="House Tower (Manhattan)",
@@ -174,7 +184,7 @@ def scaffold_world_project(
         _atomic_write_json(proj_path, proj)
         return preset.scene
 
-    # Library-backed preset (new-york, highrise, hallstatt, apartment, plot).
+    # Library-backed preset (cottage, new-york, highrise, hallstatt, apartment, plot).
     lib_proj_path = library_dir / "project.json"
     if not lib_proj_path.is_file():
         raise ValueError(f"engine library project.json missing at {lib_proj_path}")

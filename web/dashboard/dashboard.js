@@ -23,6 +23,9 @@ import {
   normalizeDetailItems,
   normalizeJournalDay,
   normalizeJournalDays,
+  NEW_HOME,
+  HOME_PRESET,
+  residenceChoices,
   normalizeSnapshots,
   normalizeTags,
   normalizeUserName,
@@ -733,18 +736,22 @@ function syncDrawer() {
   }, character.residence?.world ? "Move" : "Assign");
   const moveForm = element("form", { className: "drawer-residence-form" });
   moveForm.hidden = true;
+  const choices = residenceChoices(worlds, character);
   const worldSelect = element("select", { attrs: { "aria-label": "World" } },
-    element("option", { attrs: { value: "" } }, "None (no world)"),
-    ...worlds.map((w) => element("option", {
-      attrs: { value: w.id, ...(w.id === character.residence?.world ? { selected: "selected" } : {}) },
-    }, w.name)));
+    ...choices.options.map((option) => element("option", {
+      attrs: { value: option.value, ...(option.value === choices.selected ? { selected: "selected" } : {}) },
+    }, option.label)));
   const unitInput = element("input", {
     attrs: {
       type: "text",
       placeholder: "Auto unit",
-      value: character.residence?.unit || "",
+      value: choices.selected === character.residence?.world ? character.residence?.unit || "" : "",
       "aria-label": "Unit",
     },
+  });
+  // A unit is named within one World: choosing another drops it, so the new World picks her one of its own.
+  worldSelect.addEventListener("change", () => {
+    unitInput.value = worldSelect.value === character.residence?.world ? character.residence?.unit || "" : "";
   });
   const saveMove = element("button", { className: "button button-primary", attrs: { type: "submit" } }, "Save");
   moveForm.append(worldSelect, unitInput, saveMove);
@@ -755,7 +762,15 @@ function syncDrawer() {
     event.preventDefault();
     setBusy(saveMove, true, "Saving...");
     try {
-      const res = await worldsApi.setResidence(character.id, worldSelect.value, unitInput.value.trim());
+      let world = worldSelect.value;
+      if (world === NEW_HOME) {
+        // Her home does not exist yet: make it as the World wizard would, then move her in.
+        const made = await worldsApi.create({ name: choices.newHome.name, preset: HOME_PRESET, clock_mode: "realtime", start: true });
+        world = made?.world?.id || "";
+        if (!world) throw new Error("The cottage was not made");
+        if (made?.warning) toast(`${choices.newHome.name}: ${made.warning}`);
+      }
+      const res = await worldsApi.setResidence(character.id, world, unitInput.value.trim());
       character.residence = {
         world: res?.residence?.world || "",
         unit: res?.residence?.unit || "",

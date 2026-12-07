@@ -102,9 +102,9 @@ def test_worlds_crud_residence_and_world_page_csp(tmp_path, monkeypatch):
         assert patched.status_code == 200
         assert patched.json()["world"]["clock_mode"] == "fixed"
 
-        moved = client.put("/api/characters/yuri/residence", json={"world": wid, "unit": "unit_1a"})
+        moved = client.put("/api/characters/yuri/residence", json={"world": wid, "unit": "penthouse"})
         assert moved.status_code == 200
-        assert moved.json()["residence"] == {"world": wid, "unit": "unit_1a"}
+        assert moved.json()["residence"] == {"world": wid, "unit": "penthouse"}
         assert char_reg.require("yuri").residence.world == wid
 
         residents = client.get(f"/api/worlds/{wid}/residents").json()

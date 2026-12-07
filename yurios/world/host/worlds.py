@@ -468,12 +468,12 @@ def register(
         claimed: set[str] = {u for u in wanted.values() if u}
         planned: dict[str, str] = {}
         for cid, req_unit in wanted.items():
-            if req_unit:
+            if req_unit and bridge is None:
                 planned[cid] = req_unit
             elif bridge is not None:
                 try:
                     unit = await asyncio.to_thread(
-                        bridge.assign_unit_for, wid, cid, "", occupied=set(claimed)
+                        bridge.assign_unit_for, wid, cid, req_unit, occupied=set(claimed)
                     )
                 except ValueError as exc:
                     raise HTTPException(409, str(exc)) from exc
@@ -519,9 +519,9 @@ def register(
         prev_world = record.residence.world
         if world_id:
             _require_world(world_id)
-            if not unit and bridge is not None:
+            if bridge is not None:
                 try:
-                    unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, "")
+                    unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, unit)
                 except ValueError as exc:
                     raise HTTPException(409, str(exc)) from exc
         record.residence = ResidenceBinding(world=world_id, unit=unit if world_id else "")

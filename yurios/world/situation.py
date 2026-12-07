@@ -215,11 +215,13 @@ def _world_weather_line(weather: str) -> str:
         return _rain_line(0.95)
     if kind == "snow":
         return "Snow is falling outside the window."
+    # A dry sky says outright that it is not raining. "Dry" alone lost to a card whose room has
+    # rain on the window and to her own last reply that said so: she kept the rain going.
     if kind == "fog":
-        return "A low fog hangs outside the window."
+        return "A low fog hangs outside the window. It is not raining; the glass is dry."
     if kind in ("cloudy", "overcast"):
-        return "The sky outside is overcast and dry."
-    return "The weather outside is clear and dry."
+        return "The sky outside is overcast. It is not raining; the glass is dry."
+    return "The weather outside is clear. It is not raining; the glass is dry."
 
 
 def _world_weather_fragment(weather: str) -> str:

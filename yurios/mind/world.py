@@ -57,6 +57,13 @@ class Fact:
     kind: str = "belief"     # belief | expectation
 
 
+#: The line a resident's situation adds while her World is running (SPEC §2.5, §40.8).
+RESIDENT_HOME = ("{world} is your home now, and you are there in your body. Where your "
+                 "SCENARIO describes another room, that is where you lived before: you "
+                 "moved to {world}, you know you did, and you speak of it as home. That "
+                 "room's weather stayed with it: the weather here is only what this block "
+                 "says, whatever you or the SCENARIO said earlier.")
+
 class WorldModelStore:
     def __init__(self, vault: MindVault, clock: Clock, *,
                  controller: VrmController, timers: TimerBoard,
@@ -84,11 +91,14 @@ class WorldModelStore:
     # ------------------------------------------------------------ embodied world
 
     def set_residence(self, *, world_id: str = "", world_name: str = "",
-                      unit_id: str = "") -> None:
-        """Record which simulated World and unit she lives in (SPEC §40.5, §40.8)."""
+                      unit_id: str = "", about: str = "") -> None:
+        """Record which simulated World and unit she lives in (SPEC §40.5, §40.8).
+
+        `about` is the World's one-line description (its preset's), so the place she is
+        told she lives in is a place and not only a name."""
         self._residence = (
             {"world_id": world_id, "world_name": world_name or world_id,
-             "unit_id": unit_id}
+             "unit_id": unit_id, "about": about.strip()}
             if world_id else {}
         )
         st = self._state()
@@ -174,15 +184,18 @@ class WorldModelStore:
         unit = str(loc.get("unit") or "").strip()
         room = str(loc.get("room") or "").strip()
         floor = loc.get("floor")
-        home_part = f"You live in {world_name}" + (f" ({home_unit})" if home_unit else "") + "."
+        about = (self._residence.get("about") or "").rstrip(".")
+        home_part = (f"You live in {world_name}" + (f" ({home_unit})" if home_unit else "")
+                     + (f": {about[:1].lower()}{about[1:]}" if about else "") + ".")
+        # A floor is worth naming in a building of several; a one-storey home's is 0.
+        storey = f" on Floor {floor}" if floor is not None and str(floor) not in ("", "0") else ""
         if unit:
             where = f"{room} ({unit})" if room and room != unit else unit
-            if floor is not None and str(floor) != "":
-                where += f" on Floor {floor}"
-            return f"{home_part} Right now you are in {where}."
+            return f"{home_part} Right now you are in {where}{storey}."
+        if room == "outside":
+            return f"{home_part} Right now you are outside, out of doors."
         if room:
-            where = room + (f" on Floor {floor}" if floor is not None and str(floor) != "" else "")
-            return f"{home_part} Right now you are in the {where}."
+            return f"{home_part} Right now you are in the {room}{storey}."
         return home_part
 
     # ------------------------------------------------------------------ state
@@ -352,6 +365,13 @@ class WorldModelStore:
                                   place=place,
                                   body=body_now,
                                   world_weather=self._world_weather if world_embodied else None)]
+        if resident_place:
+            # Her card's SCENARIO, far above, still describes the room she came from, at
+            # length; a place clause inside the body paragraph lost to it, and she denied
+            # the home she was standing in. So the World says once, on a line of its own,
+            # that it wins (SPEC §2.5).
+            lines.append(RESIDENT_HOME.format(world=self._residence.get("world_name")
+                                              or self._residence.get("world_id")))
         who = refer_user(self.user_name, sentence=True)
         if st["user_present"]:
             lines.append(f"{who} is here right now.")

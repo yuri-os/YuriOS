@@ -426,3 +426,33 @@ async def test_bridge_outcomes_budget_exhaustion_and_schedule_fallback(
         await bridge.close()
         await supervisor.stop_all()
         await host.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_a_resident_is_told_her_world_is_home_over_her_cards_room(cfg, seeded_vault, clock) -> None:
+    """SPEC §2.5, §40.8: a running World names itself, says what it is, and outranks the card's room."""
+    rig = make_mind(
+        cfg.model_copy(update={"world_resident": True, "mind_tools_enabled": False}),
+        seeded_vault, clock, chat=CannedChat("unused"),
+    )
+    world = rig.mind.world
+    world.set_residence(world_id="lakeside-cottage", world_name="Lakeside Cottage", unit_id="cottage",
+                        about="Log cabin in a woodland clearing above a lake.")
+    world.update_perception({"tick": 1, "location": {"building": "cottage", "floor": 0, "unit": "cottage",
+                                                     "room": "Lakeside Cottage"}})
+    sit = world.situation()
+    assert "You live in Lakeside Cottage (cottage): log cabin in a woodland clearing above a lake." in sit
+    assert "Right now you are in Lakeside Cottage (cottage)." in sit  # a one-storey home has no Floor 0
+    assert "Lakeside Cottage is your home now" in sit
+    assert "SCENARIO" in sit
+    assert "whatever you or the SCENARIO said earlier" in sit
+    world.update_world_weather("cloudy")
+    assert "The sky outside is overcast. It is not raining; the glass is dry." in world.situation()
+
+    world.update_perception({"tick": 2, "location": {"building": "cottage", "room": "outside"}})
+    assert "Right now you are outside, out of doors." in world.situation()
+
+    # The World closing takes the line away with it: the card's room is hers again.
+    world.observe(Signal("s0", "world_closing", "2026-01-01T00:00:00", {"detail": "stopped"}))
+    world.body_visible = lambda: False
+    assert "is your home now" not in world.situation()

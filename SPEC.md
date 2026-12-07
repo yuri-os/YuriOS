@@ -5252,6 +5252,10 @@ Two boundary rules are invariant across every phase:
     (409, saying why) and **MUST NOT** hand out a unit id with no building behind it.
   - New units written while the World runs **MUST** reach it before the resident given one is
     added: the host sends `scene.reload` and waits for the engine's `scene_changed`.
+  - A residence that names its unit **MUST** name one of that World's units (the live welcome list,
+    else the scene's), and is otherwise refused with 409 naming the World's units. A unit is named
+    within one World: the switchboard **MUST** drop the unit when another World is chosen, so a
+    character moved out of a tower is not filed in a cottage under her penthouse.
 - **Dynamic residents and body rendering.**
   - `WorldHost` **MUST** support runtime `resident.add` and `resident.remove` (spawning/despawning
     capsule, avatar, and driver in a live Rapier world and updating attached views).
@@ -5309,9 +5313,21 @@ Two boundary rules are invariant across every phase:
     `presence=1`.
   - A resident's effective presence is `(non_world_viewers > 0) OR spatial_near`; `user_present`
     and `user_absent` signals fire only on transitions of that combined state.
+- **The home World: Lakeside Cottage.** The `cottage` preset is the World that replaces the
+  sanctuary room for one person and their companion, and **MUST** be the first preset the Create
+  World wizard offers. Its scene (`engine/examples/m0-fixture/scenes/cottage.scene.json`, written by
+  `engine/tools/make-cottage.ts`) stands on the `lakeside` world, a small terrain made in code rather
+  than imported, so it carries no map-data attribution. It has exactly one unit, `cottage`, whose
+  anchors include `bed`, `window`, `desk`, `seat` and `door` plus `hearth`, `armchair`, `kitchen`,
+  `table`, `porch`, `garden`, `firepit` and `jetty`. Being one unit, it does not auto-expand: a
+  second resident is refused as any full non-tower World refuses one. A character not placed in any
+  World **MUST** be offered a Lakeside Cottage first in the switchboard's residence picker: one
+  whose unit is free, or, when there is none, a new one, created and started when the choice is
+  saved.
 - **Sanctuary retirement gate.** `SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, and the room
   branch of `web/js/main.js` **MUST NOT** be deleted until:
-  1. a person approves side-by-side captures of the apartment replacing the room,
+  1. a person approves side-by-side captures of the home World (the Lakeside Cottage below)
+     replacing the room,
   2. a verified low/mobile quality preset (`worldQualityMode`) holds frame budgets on constrained
      viewports,
   3. Yuri's cat (`Cat.js`, §6.1 and §27's promise scenario) is ported as a procedural apartment
@@ -5330,6 +5346,14 @@ Two boundary rules are invariant across every phase:
   the Vault on the view proxy event loop. The mind records the location on `world_arrived`.
   For a resident, `situation()` derives her place from her residence and current perceived
   location. `setting.md` remains authored prose for text-only and non-resident contexts.
+  - Her place names her World and says what it is (its preset's description), and a floor only
+    where there is more than one. Between units the engine reports a lobby or a corridor only in a
+    scene with lifts; anywhere else between units (a cottage's lawn, its jetty) is `outside`.
+  - Her card's SCENARIO still describes the room she came from, at length and far above the
+    situation; a place clause inside the body paragraph lost to it, and a resident denied the home
+    she stood in. So while her World runs, `situation()` **MUST** add a line of its own
+    (`RESIDENT_HOME`) saying the World is her home now and outranks the room the scenario
+    describes. It goes when the World closes, with the rest of the resident place.
 - **World hands (native MCP split, §7.5).** Four new Guard-governed, rate-limited tools are added:
   `world_go_to(place)`, `world_approach(person)`, `world_use(object, verb)`, and
   `world_look_around()`.
@@ -5358,7 +5382,10 @@ Two boundary rules are invariant across every phase:
 - **Reflexes and weather.** REGULATE gaze reflexes use semantic anchors (`{anchor: "window"}`),
   retiring the hard-coded sanctuary `WINDOW_TARGET`. Weather belongs to the World: the
   per-character `rain` op is retired for residents and rain state is derived from world weather at
-  her location.
+  her location. A dry World sky **MUST** say outright that it is not raining: a bare "dry" lost to a
+  card whose room has rain on the window and to her own earlier replies saying so, and she kept the
+  rain falling in a World where none fell. `RESIDENT_HOME` says the same of the card's room: its
+  weather stayed with it.
 
 ### §40.9 Social life and spatial speech
 

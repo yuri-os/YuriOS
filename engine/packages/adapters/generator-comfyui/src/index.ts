@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { GeneratorError, type GeneratorContext, type GeneratorOutput, type GeneratorProvider } from '@yuri3d/asset-pipeline';
-import { decodePng, encodePng, makeTileable, shrinkTo } from '@yuri3d/asset-pipeline/png';
+import { decodePng, encodePng, quiltTileable, shrinkTo } from '@yuri3d/asset-pipeline/png';
 import { Type, validate, type AssetLicense, type GenerationRequest } from '@yuri3d/schema';
 
 /**
@@ -232,9 +232,9 @@ export function comfyProvider(config: ComfyConfig): GeneratorProvider {
       const png = await client.run(qwenImageWorkflow(prompt, seed, DRAW_SIZE, config), context.signal, context.progress);
       // Decoded and written again, which also drops the graph ComfyUI stores inside its PNGs.
       let image = decodePng(png);
-      if (texture) image = makeTileable(image);
-      image = shrinkTo(image, checked.value.size ?? (texture ? 512 : DRAW_SIZE));
-      return { bytes: encodePng(image), seed, model: settings.unet, workflow: `qwen-image ${settings.steps} steps${texture ? ', made tileable' : ''}`, license: QWEN_IMAGE_LICENSE };
+      // A texture's edges are cut together along the seams where they match, so nothing near them is doubled.
+      image = texture ? quiltTileable(image, checked.value.size ?? 512) : shrinkTo(image, checked.value.size ?? DRAW_SIZE);
+      return { bytes: encodePng(image), seed, model: settings.unet, workflow: `qwen-image ${settings.steps} steps${texture ? ', quilted to tile' : ''}`, license: QWEN_IMAGE_LICENSE };
     },
   };
 }

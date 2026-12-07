@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { grassDensity, insidePolygon, insideRing, type WorldModel } from '@yuri3d/world';
+import { grassDensity, grassLength, insidePolygon, insideRing, type WorldModel } from '@yuri3d/world';
 import { NOISE_GLSL, type WorldUniforms } from './materials.ts';
 import { NO_GRASS } from './meshes.ts';
 
@@ -27,6 +27,8 @@ const COVER_CELL = 1;
 export class NearMaps {
   readonly height: THREE.DataTexture;
   readonly density: THREE.DataTexture;
+  /** How long the blades grow in each cell, 0 to 1: short on a mown lawn. */
+  readonly length: THREE.DataTexture;
   readonly cover: THREE.DataTexture;
   /** x0, z0 of the height and density maps, and their cell size. */
   readonly info = { value: new THREE.Vector3() };
@@ -36,7 +38,7 @@ export class NearMaps {
   private centreX = Infinity;
   private centreZ = Infinity;
   /** A rebuild under way, a few rows a frame into spare arrays, shown when it is done. */
-  private job: { cx: number; cz: number; row: number; heights: Float32Array; density: Uint8Array } | null = null;
+  private job: { cx: number; cz: number; row: number; heights: Float32Array; density: Uint8Array; length: Uint8Array } | null = null;
 
   constructor(world: WorldModel, exclusions: readonly GrassFootprint[] = []) {
     this.world = world;
@@ -45,6 +47,9 @@ export class NearMaps {
     this.density = new THREE.DataTexture(new Uint8Array(MAP_CELLS * MAP_CELLS), MAP_CELLS, MAP_CELLS, THREE.RedFormat, THREE.UnsignedByteType);
     this.density.magFilter = THREE.LinearFilter;
     this.density.minFilter = THREE.LinearFilter;
+    this.length = new THREE.DataTexture(new Uint8Array(MAP_CELLS * MAP_CELLS).fill(255), MAP_CELLS, MAP_CELLS, THREE.RedFormat, THREE.UnsignedByteType);
+    this.length.magFilter = THREE.LinearFilter;
+    this.length.minFilter = THREE.LinearFilter;
     this.cover = new THREE.DataTexture(new Float32Array(COVER_CELLS * COVER_CELLS), COVER_CELLS, COVER_CELLS, THREE.RedFormat, THREE.FloatType);
   }
 
@@ -76,7 +81,7 @@ export class NearMaps {
     if (!this.job || this.job.cx !== cx || this.job.cz !== cz) {
       // A job for a place already left is started again for the new one.
       this.dirty = false;
-      this.job = { cx, cz, row: 0, heights: new Float32Array(MAP_CELLS * MAP_CELLS), density: new Uint8Array(MAP_CELLS * MAP_CELLS) };
+      this.job = { cx, cz, row: 0, heights: new Float32Array(MAP_CELLS * MAP_CELLS), density: new Uint8Array(MAP_CELLS * MAP_CELLS), length: new Uint8Array(MAP_CELLS * MAP_CELLS).fill(255) };
     }
     const job = this.job;
     const first = this.centreX === Infinity && !deferFirst;
@@ -134,6 +139,7 @@ export class NearMaps {
         continue;
       }
       job.density[i] = density;
+      job.length[i] = Math.round(255 * grassLength(cls));
     }
     job.row = end;
     if (job.row < MAP_CELLS) return false;
@@ -142,9 +148,11 @@ export class NearMaps {
     this.centreZ = cz;
     this.height.image.data = job.heights;
     this.density.image.data = job.density;
+    this.length.image.data = job.length;
     this.info.value.set(x0, z0, MAP_CELL);
     this.height.needsUpdate = true;
     this.density.needsUpdate = true;
+    this.length.needsUpdate = true;
     this.revision++;
     this.makeCover(cx, cz);
     return true;
@@ -187,6 +195,7 @@ export class NearMaps {
   dispose(): void {
     this.height.dispose();
     this.density.dispose();
+    this.length.dispose();
     this.cover.dispose();
   }
 }
@@ -287,6 +296,7 @@ export class GrassLayer {
     const extra = {
       uNearHeight: { value: maps.height },
       uNearDensity: { value: maps.density },
+      uNearLength: { value: maps.length },
       uNearInfo: maps.info,
       uSpan: { value: span },
       uRadius: { value: radius },
@@ -300,6 +310,7 @@ export class GrassLayer {
 attribute vec4 aOffset;
 attribute float bladeT;
 uniform sampler2D uNearDensity;
+uniform sampler2D uNearLength;
 uniform float uSpan;
 uniform float uRadius;
 uniform vec3 uPlayer;
@@ -321,7 +332,7 @@ ${NEAR_HEIGHT_GLSL}`)
   // Thinner far out, and gone at the edge, so its end is never a line.
   float keep = density * (1.0 - smoothstep(uRadius * 0.55, uRadius * 0.98, d) * 0.85);
   float grow = step(aOffset.z, keep);
-  float tall = (0.24 + 0.44 * aOffset.w) * (0.62 + 0.78 * yNoise(world * 0.14)) * (1.0 - uWeather.y * 0.7) * mix(0.65, 1.0, density);
+  float tall = (0.24 + 0.44 * aOffset.w) * (0.62 + 0.78 * yNoise(world * 0.14)) * (1.0 - uWeather.y * 0.7) * mix(0.65, 1.0, density) * texture(uNearLength, dc).r;
   float shrink = smoothstep(uRadius, uRadius * 0.72, d);
   float scale = grow * shrink;
   float yaw = aOffset.z * 40.0;

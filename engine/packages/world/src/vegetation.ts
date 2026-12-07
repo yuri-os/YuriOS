@@ -114,6 +114,11 @@ export function treesInChunk(world: WorldModel, cx: number, cz: number): TreeIns
   return trees;
 }
 
+/** How long the grass grows, 0 to 1 of a meadow's: a park's lawn, garden or green is mown short. */
+export function grassLength(cls: number): number {
+  return cls === LAND.park ? 0.3 : 1;
+}
+
 /** How thick the grass grows at a point, 0 to 1, for the view's grass. */
 export function grassDensity(cls: number): number {
   switch (cls) {

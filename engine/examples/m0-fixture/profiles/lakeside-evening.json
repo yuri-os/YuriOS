@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "lakeside-evening",
+  "name": "Lakeside evening",
+  "sky": "#a9c6e0",
+  "fog": {
+    "color": "#c8d3d4",
+    "near": 60,
+    "far": 460
+  },
+  "toneMapping": "aces",
+  "exposure": 1.02,
+  "ambient": {
+    "sky": "#d6e2f5",
+    "ground": "#4e5a3c",
+    "intensity": 0.62
+  },
+  "sun": {
+    "color": "#ffd7a3",
+    "intensity": 2.1,
+    "direction": [-0.55, 0.45, 0.7]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 2048
+  },
+  "bloom": {
+    "strength": 0.32,
+    "radius": 0.5,
+    "threshold": 1.12
+  },
+  "environment": 0.35,
+  "characters": {
+    "outlines": true,
+    "toneMapped": true,
+    "giEqualization": null
+  }
+}

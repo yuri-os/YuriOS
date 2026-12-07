@@ -33,7 +33,7 @@ describe('art profiles in a project', () => {
   it('loads the shipped profiles, and the default one keeps the look M1 was reviewed in', async () => {
     const data = await loadProject(PROJECT, 'm1');
     expect(data.artProfile).toBe('anime-life-sim');
-    expect(data.artProfiles.map((profile) => profile.id).sort()).toEqual(['anime-life-sim', 'atmospheric-horror', 'cozy-painted', 'kowloon-night', 'manhattan-dusk', 'neon-night']);
+    expect(data.artProfiles.map((profile) => profile.id).sort()).toEqual(['anime-life-sim', 'atmospheric-horror', 'cozy-painted', 'kowloon-night', 'lakeside-evening', 'manhattan-dusk', 'neon-night']);
     const { id: _a, name: _b, ...anime } = data.artProfiles.find((profile) => profile.id === 'anime-life-sim')!;
     const { id: _c, name: _d, ...fallback } = DEFAULT_ART_PROFILE;
     expect(anime).toEqual(fallback);

@@ -411,6 +411,33 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
     bridge.dispose();
   }, 20_000);
 
+  it('places a cottage resident at home indoors and outside on the jetty, never in a corridor (SPEC §40.8)', async () => {
+    const data = await loadProject(FIXTURE, 'cottage');
+    const host = await WorldHost.create({ data, assetBase: '/worlds/lc/world/', personaBound: true });
+    hosts.push(host);
+    host.pause();
+    const bridge = createYuriOSHostBridge({ host, statusIntervalMs: 0 });
+    const received: EngineMsg[] = [];
+    const conn = bridge.attach((msg) => received.push(msg));
+    conn.receive({ type: 'resident.add', actorId: 'yuri', characterId: 'yuri', name: 'Yuri', unitId: 'cottage', vrmUrl: '/api/bodies/vrm/yuri.vrm', driver: 'external' });
+    const where = () => {
+      const perception = [...received].reverse().find((m) => m.type === 'perception' && m.actorId === 'yuri');
+      return perception?.type === 'perception' ? perception.location : undefined;
+    };
+    expect(where()).toMatchObject({ unit: 'cottage', room: 'Lakeside Cottage' });
+
+    conn.receive({ type: 'intent', id: 'to-jetty', actorId: 'yuri', kind: 'moveTo', target: 'jetty' });
+    let outcome: EngineMsg | undefined;
+    for (let step = 0; step < 6000 && !outcome; step++) {
+      host.stepTicks(1);
+      outcome = received.find((m) => m.type === 'outcome' && m.intent_id === 'to-jetty');
+    }
+    expect(outcome?.type === 'outcome' ? [outcome.status, (outcome as { reason?: string }).reason] : outcome).toEqual(['done', undefined]);
+    host.stepTicks(30);
+    expect(where()?.room).toBe('outside');
+    expect(where()?.unit).toBeUndefined();
+  }, 60000);
+
   it('routes earshot speech only to residents within earshot and excludes distant units (SPEC §40.9)', async () => {
     const data = await loadProject(FIXTURE, 'house-tower');
     const host = await WorldHost.create({ data, assetBase: '/worlds/ht/world/', personaBound: true });

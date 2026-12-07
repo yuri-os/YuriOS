@@ -394,8 +394,14 @@ export interface MultiLevelNavOptions {
   headroom?: number;
   /** Optional ground-level NavigationService (e.g. WorldNav for city terrain). */
   groundNav?: NavigationService;
-  /** Ground elevation handled by `groundNav` when present. */
+  /** Ground elevation handled by `groundNav` when present, for ground that is flat. */
   groundElevation?: number;
+  /**
+   * Where the ground is under a point, for ground that is not flat, such as a world's terrain. With it,
+   * a point is on a storey when that storey's floor is under it, and otherwise on the ground when it is
+   * near the ground under it, whatever its height; `groundElevation` is not used.
+   */
+  groundHeight?: (x: number, z: number) => number;
   /** Explicit storey floor elevations to register alongside slab-derived floors. */
   elevations?: readonly number[];
   /** Stair and lift portals joining storey levels (SPEC §40.8). */
@@ -403,6 +409,8 @@ export interface MultiLevelNavOptions {
 }
 
 const LEVEL_TOLERANCE = 0.55;
+/** The level that stands for sloping ground, far from any storey. */
+const SLOPING_GROUND = -1e6;
 
 function clusterElevations(raw: readonly number[]): number[] {
   const sorted = [...raw].filter((y) => Number.isFinite(y)).sort((a, b) => a - b);
@@ -436,6 +444,7 @@ export class MultiLevelNav implements NavigationService {
   private readonly headroom: number;
   private readonly groundNav: NavigationService | undefined;
   private readonly groundElevation: number;
+  private readonly groundHeight: ((x: number, z: number) => number) | undefined;
   private readonly explicitElevations: readonly number[];
   private boxes: readonly StaticBox[];
   private portals: readonly NavPortal[];
@@ -447,7 +456,8 @@ export class MultiLevelNav implements NavigationService {
     this.cellSize = options.cellSize ?? 0.25;
     this.headroom = options.headroom ?? 2.0;
     this.groundNav = options.groundNav;
-    this.groundElevation = options.groundElevation ?? 0;
+    this.groundHeight = options.groundNav ? options.groundHeight : undefined;
+    this.groundElevation = this.groundHeight ? SLOPING_GROUND : options.groundElevation ?? 0;
     this.explicitElevations = options.elevations ?? [];
     this.portals = options.portals ?? [];
     this.boxes = boxes;
@@ -476,15 +486,16 @@ export class MultiLevelNav implements NavigationService {
   }
 
   findPath(from: Waypoint, to: Waypoint, avoid: readonly { x: number; z: number; radius: number }[] = []): Waypoint[] | null {
+    if (this.groundHeight) return this.groundNav!.findPath(from, to, avoid);
     return this.findPath3D([from[0], this.groundElevation, from[1]], [to[0], this.groundElevation, to[1]], avoid);
   }
 
   findPath3D(from: Vec3, to: Vec3, avoid: readonly { x: number; z: number; radius: number }[] = []): Waypoint[] | null {
     if (Math.abs(from[1] - to[1]) > 1.2) return null;
-    if (this.groundNav && Math.abs(from[1] - this.groundElevation) <= LEVEL_TOLERANCE) {
+    const level = this.levelOf(from);
+    if (this.groundNav && Math.abs(level - this.groundElevation) <= LEVEL_TOLERANCE) {
       return this.groundNav.findPath([from[0], from[2]], [to[0], to[2]], avoid);
     }
-    const level = this.nearestLevel(from[1]);
     return this.gridFor(level).findPath([from[0], from[2]], [to[0], to[2]], avoid);
   }
 
@@ -493,8 +504,8 @@ export class MultiLevelNav implements NavigationService {
    * Returns an ordered list of walk/stair/lift legs, or null if unreachable.
    */
   planMultiLevel(from: Vec3, to: Vec3, options: { snapTarget?: boolean } = {}): MultiLevelLeg[] | null {
-    const startLevel = this.nearestLevel(from[1]);
-    const goalLevel = this.nearestLevel(to[1]);
+    const startLevel = this.levelOf(from);
+    const goalLevel = this.levelOf(to);
     const goalPoint = this.resolvePointOnLevel(goalLevel, [to[0], to[2]], options.snapTarget ?? false);
     if (!goalPoint) return null;
 
@@ -534,8 +545,8 @@ export class MultiLevelNav implements NavigationService {
 
     for (const portal of this.portals) {
       if (portal.kind === 'stair') {
-        const aLevel = this.nearestLevel(portal.from[1]);
-        const bLevel = this.nearestLevel(portal.to[1]);
+        const aLevel = this.levelOf(portal.from);
+        const bLevel = this.levelOf(portal.to);
         const aIdx = addPortalNode(aLevel, portal.from);
         const bIdx = addPortalNode(bLevel, portal.to);
         const cost = Math.hypot(
@@ -546,8 +557,8 @@ export class MultiLevelNav implements NavigationService {
         edges[aIdx]!.push({ to: bIdx, cost, leg: { kind: 'stair', id: portal.id, from: portal.from, to: portal.to } });
         edges[bIdx]!.push({ to: aIdx, cost, leg: { kind: 'stair', id: portal.id, from: portal.to, to: portal.from } });
       } else {
-        const aLevel = this.nearestLevel(portal.callPos[1]);
-        const bLevel = this.nearestLevel(portal.exitPos[1]);
+        const aLevel = this.levelOf(portal.callPos);
+        const bLevel = this.levelOf(portal.exitPos);
         const aIdx = addPortalNode(aLevel, portal.callPos);
         const bIdx = addPortalNode(bLevel, portal.exitPos);
         const vertical = Math.abs(portal.exitPos[1] - portal.callPos[1]);
@@ -638,26 +649,63 @@ export class MultiLevelNav implements NavigationService {
 
   private rebuildLevels(): void {
     const ys: number[] = [this.groundElevation, ...this.explicitElevations];
+    // An end of a stair or lift on sloping ground is on the ground, not on a storey of its own.
+    const storey = (at: Vec3) => {
+      if (!this.groundHeight || this.hasFloor(at[1], at[0], at[2]) || Math.abs(at[1] - this.groundHeight(at[0], at[2])) > LEVEL_TOLERANCE) ys.push(at[1]);
+    };
     for (const portal of this.portals) {
       if (portal.kind === 'stair') {
-        ys.push(portal.from[1], portal.to[1]);
+        storey(portal.from);
+        storey(portal.to);
       } else {
-        ys.push(portal.callPos[1], portal.exitPos[1]);
+        storey(portal.callPos);
+        storey(portal.exitPos);
       }
     }
     for (const box of this.boxes) {
-      // Wide, thin horizontal slabs are floor decks.
+      // Wide, thin horizontal slabs are floor decks, but not ones lying on sloping ground, such as a bed of soil.
       if (box.halfExtents[0] >= 0.8 && box.halfExtents[2] >= 0.8 && box.halfExtents[1] <= 0.4) {
-        ys.push(box.center[1] + box.halfExtents[1]);
+        const top = box.center[1] + box.halfExtents[1];
+        if (!this.groundHeight || Math.abs(top - this.groundHeight(box.center[0], box.center[2])) > LEVEL_TOLERANCE) ys.push(top);
       }
     }
     this.elevations = clusterElevations(ys);
   }
 
-  private nearestLevel(y: number): number {
-    let best = this.elevations[0] ?? 0;
+  /**
+   * The level a point is on: the nearest storey when its floor is under the point, or else, on sloping
+   * ground, the ground when the point is near it. A porch a step above the grass is a storey on its
+   * deck and ground beside it.
+   */
+  private levelOf(at: Vec3): number {
+    if (!this.groundHeight) return this.nearestLevel(at[1]);
+    const storey = this.nearestLevel(at[1], true);
+    if (storey !== null && Math.abs(at[1] - storey) <= LEVEL_TOLERANCE && this.hasFloor(storey, at[0], at[2])) return storey;
+    if (Math.abs(at[1] - this.groundHeight(at[0], at[2])) <= LEVEL_TOLERANCE) return this.groundElevation;
+    return storey ?? this.groundElevation;
+  }
+
+  /**
+   * Whether a box whose top a person at `y` stands on, as a storey's grid counts its floors, is under a
+   * point or within a stride of it: a stair's climb ends on its top step, short of the floor it leads to.
+   */
+  private hasFloor(y: number, x: number, z: number): boolean {
+    const reach = this.radius + 0.25;
+    return this.boxes.some((box) => {
+      const top = box.center[1] + box.halfExtents[1];
+      return top >= y - 0.35 && top <= y + 0.25 && Math.abs(x - box.center[0]) <= box.halfExtents[0] + reach && Math.abs(z - box.center[2]) <= box.halfExtents[2] + reach;
+    });
+  }
+
+  /** The storey nearest a height; with `storeysOnly`, not the sloping ground, and null when there is no storey. */
+  private nearestLevel(y: number): number;
+  private nearestLevel(y: number, storeysOnly: true): number | null;
+  private nearestLevel(y: number, storeysOnly = false): number | null {
+    const levels = storeysOnly ? this.elevations.filter((level) => level !== SLOPING_GROUND) : this.elevations;
+    if (!levels.length) return null;
+    let best = levels[0]!;
     let bestDiff = Math.abs(y - best);
-    for (const level of this.elevations) {
+    for (const level of levels) {
       const diff = Math.abs(y - level);
       if (diff < bestDiff) {
         best = level;

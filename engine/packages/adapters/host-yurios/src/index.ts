@@ -81,7 +81,7 @@ interface ActivePlan {
   kind: 'moveTo' | 'approach' | 'interact' | 'sayTo' | 'goHome';
   legs: MultiLevelLeg[];
   legIndex: number;
-  subphase: 'start' | 'walking' | 'stair_approach' | 'stair_climb' | LiftSubphase | 'final_interact';
+  subphase: 'start' | 'walking' | 'stair_approach' | 'stair_align' | 'stair_climb' | LiftSubphase | 'final_interact';
   pendingReqId: string | null;
   moveActionId: string | null;
   waitUntilTick: number;
@@ -92,6 +92,9 @@ interface ActivePlan {
   approachActorId?: string;
   approachRange?: number;
 }
+
+/** How near a flight's foot or top she must be to step onto it directly when the path finder cannot take her the last bit. */
+const STAIR_STEP_IN_M = 1.0;
 
 function insideUnit(pos: Vec3, unit: SceneUnit): boolean {
   return (
@@ -228,7 +231,8 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
     const location: { building?: string; floor?: string | number; unit?: string; room?: string } = {
       building: host.data.scene.id,
       ...(floorVal !== undefined ? { floor: floorVal } : {}),
-      ...(unit ? { unit: unit.id, room: unit.label } : { room: floorVal === 'G' ? 'lobby' : 'corridor' }),
+      // Between homes: a tower's lobby or corridor, which only a scene with lifts has; anywhere else (a cottage's lawn, its jetty) is outside.
+      ...(unit ? { unit: unit.id, room: unit.label } : { room: floorVal === undefined ? 'outside' : floorVal === 'G' ? 'lobby' : 'corridor' }),
     };
 
     const nearby_actors: { id: string; name?: string; distance: number }[] = [];
@@ -732,7 +736,23 @@ export function createYuriOSHostBridge(options: YuriOSHostOptions): YuriOSHostBr
       if (plan.subphase === 'stair_approach') {
         const state = pollWalk(leg.from[0], leg.from[2], 0.65);
         if (state === 'done') plan.subphase = 'stair_climb';
-        else if (state === 'blocked') finishPlan(plan, 'blocked', 'could not reach stairs');
+        else if (state === 'blocked') {
+          // A flight's top can sit on a deck's very edge, nearer a rail than a body fits, where the
+          // path finder will not go; from close by she steps the rest of the way, as she climbs.
+          if (horizDist(loco.position, [leg.from[0], leg.from[2]]) <= STAIR_STEP_IN_M) plan.subphase = 'stair_align';
+          else finishPlan(plan, 'blocked', 'could not reach stairs');
+        }
+        return;
+      }
+      if (plan.subphase === 'stair_align') {
+        const dx = leg.from[0] - loco.position[0];
+        const dz = leg.from[2] - loco.position[2];
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.3) {
+          plan.subphase = 'stair_climb';
+          return;
+        }
+        host.submit({ type: 'Move', actor: plan.actorId, x: dx / dist, z: dz / dist } as never);
         return;
       }
       if (plan.subphase === 'stair_climb') {

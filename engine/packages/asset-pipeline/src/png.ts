@@ -178,6 +178,146 @@ export function makeTileable(image: Rgba, bandFraction = 0.25): Rgba {
   return wrapAxis(wrapAxis(image, 'x', image.width * bandFraction), 'y', image.height * bandFraction);
 }
 
+/**
+ * Joins a picture's right edge to its left along the seam where they differ least, as image
+ * quilting does, so nothing is blended and nothing looks doubled. The overlap is cut away, so the
+ * result is narrower by `overlap`. The seam starts and ends at the same place, so the picture still
+ * tiles the other way once that axis is done too.
+ */
+function quiltAxisX(image: Rgba, overlap: number): Rgba {
+  const { width, height, data } = image;
+  const w = Math.max(2, Math.min(Math.floor(width / 2), Math.round(overlap)));
+  const base = width - w;
+  const feather = 2;
+  // How unlike the right band is to the left band at each row and column of the overlap. A seam on the
+  // band's edge would blend nothing and leave the tile's edges unmatched, so the edges are ruled out,
+  // and where seams cost the same, as across a smooth gradient, the one nearest the middle wins.
+  const middle = (w - 1) / 2;
+  const edgeCost = (s: number) => (s <= feather || s >= w - 1 - feather ? 1e9 : ((s - middle) / (middle || 1)) ** 2);
+  const cost = new Float64Array(height * w);
+  for (let y = 0; y < height; y++) {
+    for (let s = 0; s < w; s++) {
+      const a = (y * width + base + s) * 4;
+      const b = (y * width + s) * 4;
+      let sum = 0;
+      for (let c = 0; c < 3; c++) {
+        const d = data[a + c]! - data[b + c]!;
+        sum += d * d;
+      }
+      cost[y * w + s] = sum + edgeCost(s);
+    }
+  }
+  // The cheapest path down the overlap that moves at most one column a row and ends where it began.
+  const total = new Float64Array(height * w);
+  const from = new Int16Array(height * w);
+  let best = Infinity;
+  let bestPath: Int16Array | null = null;
+  const stride = Math.max(1, Math.floor(w / 48));
+  for (let start = 0; start < w; start += stride) {
+    total.fill(Infinity);
+    total[start] = cost[start]!;
+    for (let y = 1; y < height; y++) {
+      for (let s = 0; s < w; s++) {
+        let pick = -1;
+        let low = Infinity;
+        for (let d = -1; d <= 1; d++) {
+          const p = s + d;
+          if (p < 0 || p >= w) continue;
+          const v = total[(y - 1) * w + p]!;
+          if (v < low) {
+            low = v;
+            pick = p;
+          }
+        }
+        if (pick < 0 || low === Infinity) continue;
+        total[y * w + s] = low + cost[y * w + s]!;
+        from[y * w + s] = pick;
+      }
+    }
+    let end = -1;
+    let low = Infinity;
+    for (let s = Math.max(0, start - 1); s <= Math.min(w - 1, start + 1); s++) {
+      if (total[(height - 1) * w + s]! < low) {
+        low = total[(height - 1) * w + s]!;
+        end = s;
+      }
+    }
+    if (end < 0 || low >= best) continue;
+    best = low;
+    const path = new Int16Array(height);
+    let s = end;
+    for (let y = height - 1; y >= 0; y--) {
+      path[y] = s;
+      s = from[y * w + s]!;
+    }
+    bestPath = path;
+  }
+  const path = bestPath ?? new Int16Array(height).fill(Math.floor(w / 2));
+  const out = new Uint8Array(base * height * 4);
+  for (let y = 0; y < height; y++) {
+    const seam = path[y]!;
+    for (let x = 0; x < base; x++) {
+      const at = (y * base + x) * 4;
+      const own = (y * width + x) * 4;
+      if (x >= w) {
+        for (let c = 0; c < 4; c++) out[at + c] = data[own + c]!;
+        continue;
+      }
+      // Left of the seam the next tile's right band shows, right of it this one's left band, with a soft step a few pixels wide.
+      const right = (y * width + base + x) * 4;
+      const t = smoothstep((x - seam + feather) / (2 * feather));
+      for (let c = 0; c < 4; c++) out[at + c] = Math.round(data[right + c]! * (1 - t) + data[own + c]! * t);
+    }
+  }
+  return { width: base, height, data: out };
+}
+
+function transpose(image: Rgba): Rgba {
+  const { width, height, data } = image;
+  const out = new Uint8Array(data.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let c = 0; c < 4; c++) out[(x * height + y) * 4 + c] = data[(y * width + x) * 4 + c]!;
+  return { width: height, height: width, data: out };
+}
+
+/** Resamples a picture to a size by averaging the area each new pixel covers. Wraps at the edges, so a tiling picture keeps tiling. */
+export function resampleTo(image: Rgba, width: number, height: number): Rgba {
+  const out = new Uint8Array(width * height * 4);
+  const sx = image.width / width;
+  const sy = image.height / height;
+  for (let y = 0; y < height; y++) {
+    const y0 = y * sy;
+    const y1 = y0 + sy;
+    for (let x = 0; x < width; x++) {
+      const x0 = x * sx;
+      const x1 = x0 + sx;
+      const sum = [0, 0, 0, 0];
+      let weight = 0;
+      for (let py = Math.floor(y0); py < Math.ceil(y1); py++) {
+        const wy = Math.min(y1, py + 1) - Math.max(y0, py);
+        for (let px = Math.floor(x0); px < Math.ceil(x1); px++) {
+          const wx = Math.min(x1, px + 1) - Math.max(x0, px);
+          const at = ((py % image.height) * image.width + (px % image.width)) * 4;
+          for (let c = 0; c < 4; c++) sum[c]! += image.data[at + c]! * wx * wy;
+          weight += wx * wy;
+        }
+      }
+      for (let c = 0; c < 4; c++) out[(y * width + x) * 4 + c] = Math.round(sum[c]! / weight);
+    }
+  }
+  return { width, height, data: out };
+}
+
+/**
+ * Makes a picture tile by cutting its opposite edges together along the seams where they differ
+ * least, rather than blending them, so detail near the edges is never doubled. A share
+ * `overlapFraction` of each side is used up finding the seam; the result is resampled to `size`.
+ */
+export function quiltTileable(image: Rgba, size: number, overlapFraction = 0.2): Rgba {
+  const across = quiltAxisX(image, image.width * overlapFraction);
+  const both = transpose(quiltAxisX(transpose(across), image.height * overlapFraction));
+  return resampleTo(both, size, size);
+}
+
 /** Halves a picture until neither side is over `largest`, averaging each 2 x 2 block, which keeps a tiling picture tiling. */
 export function shrinkTo(image: Rgba, largest: number): Rgba {
   let current = image;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePng, encodePng, makeTileable, shrinkTo, type Rgba } from './png.ts';
+import { decodePng, encodePng, makeTileable, quiltTileable, shrinkTo, type Rgba } from './png.ts';
 
 /** A picture with a hard left-to-right and top-to-bottom ramp, so its edges are far apart. */
 function ramp(width: number, height: number, alpha = 255): Rgba {
@@ -51,6 +51,43 @@ describe('making a picture tile', () => {
     // The middle is left as it was.
     const middle = (32 * 64 + 32) * 4;
     expect([...tiled.data.subarray(middle, middle + 3)]).toEqual([...image.data.subarray(middle, middle + 3)]);
+  });
+
+  it('cuts the edges together where they match, without doubling anything, when quilting', () => {
+    // Boards: stripes whose spacing does not divide the picture, so its two edges do not meet as drawn.
+    const width = 96;
+    const data = new Uint8Array(width * width * 4);
+    for (let y = 0; y < width; y++) {
+      for (let x = 0; x < width; x++) {
+        const v = Math.round(128 + 100 * Math.sin((2 * Math.PI * x) / 9.3) + 20 * Math.sin((2 * Math.PI * y) / 13.7));
+        data.set([v, v, v, 255], (y * width + x) * 4);
+      }
+    }
+    const image = { width, height: width, data };
+    /** The average step between neighbouring columns, inside and across the wrap. */
+    const steps = (picture: Rgba) => {
+      let inside = 0;
+      let across = 0;
+      for (let y = 0; y < picture.height; y++) {
+        const row = y * picture.width * 4;
+        for (let x = 1; x < picture.width; x++) inside += Math.abs(picture.data[row + x * 4]! - picture.data[row + (x - 1) * 4]!);
+        across += Math.abs(picture.data[row]! - picture.data[row + (picture.width - 1) * 4]!);
+      }
+      return { inside: inside / (picture.height * (picture.width - 1)), across: across / picture.height };
+    };
+    expect(steps(image).across).toBeGreaterThan(steps(image).inside * 1.5);
+    const tiled = quiltTileable(image, 64);
+    expect([tiled.width, tiled.height]).toEqual([64, 64]);
+    // Across the wrap, a step no bigger than one between neighbours inside.
+    expect(steps(tiled).across).toBeLessThan(steps(tiled).inside * 1.3);
+    // The stripes keep their full contrast: nothing was faded into a blend of two.
+    let low = 255;
+    let high = 0;
+    for (let x = 0; x < 64; x++) {
+      low = Math.min(low, tiled.data[(32 * 64 + x) * 4]!);
+      high = Math.max(high, tiled.data[(32 * 64 + x) * 4]!);
+    }
+    expect(high - low).toBeGreaterThan(150);
   });
 
   it('keeps a tiling picture tiling when it is shrunk', () => {

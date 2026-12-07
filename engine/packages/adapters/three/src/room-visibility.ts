@@ -4,7 +4,15 @@ import { structureBoxes } from '@yuri3d/structures';
 
 type Rect = [number, number, number, number];
 type Portal = { bounds: Box3; corners: Vector3[]; outward: Plane };
-type Cell = { bounds: Box3; portals: Portal[] };
+type Cell = { bounds: Box3; reach: Box3; portals: Portal[] };
+
+/**
+ * How far past a room's bounds a piece still counts as part of it. A floor laid with its top on the
+ * bounds' bottom ends a hair below it once measured from its mesh, whose vertices are 32-bit (a 0.06
+ * half height is 0.0599999987), and without this the room stood on nothing whenever no window or door
+ * was in view: look down, and the floor went.
+ */
+const TOUCHING_M = 0.05;
 
 function subtract(rect: Rect, cover: Rect): Rect[] {
   const [x, y, X, Y] = rect;
@@ -37,7 +45,7 @@ function cellOf(unit: SceneUnit, solids: Box3[]): Cell {
       portals.push({ corners, bounds: new Box3().setFromPoints(corners), outward: new Plane(normal, -at * sign) });
     }
   }
-  return { bounds: shell, portals };
+  return { bounds: shell, reach: shell.clone().expandByScalar(TOUCHING_M), portals };
 }
 
 export class RoomVisibility {
@@ -98,7 +106,7 @@ export class RoomVisibility {
 
   sees(box: Box3): boolean {
     for (const cell of this.hiddenCells) if (cell.containsBox(box)) return false;
-    if (!this.cell || this.cell.bounds.intersectsBox(box)) return true;
+    if (!this.cell || this.cell.reach.intersectsBox(box)) return true;
     for (let i = 0; i < this.active; i++) {
       if (this.cones[i]!.every(p => {
         this.corner.set(p.normal.x < 0 ? box.min.x : box.max.x, p.normal.y < 0 ? box.min.y : box.max.y, p.normal.z < 0 ? box.min.z : box.max.z);

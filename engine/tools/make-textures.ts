@@ -7,7 +7,8 @@
  *   with a flat colour where one is missing, so they are optional.
  * - `apartment`: the surfaces and pictures of the example apartment (`scenes/apartment.scene.json`).
  * Textures that already exist are skipped, so the run can be stopped and started again.
- * Usage: node tools/make-textures.ts <project-dir> [--set world|apartment|highrise] [--only <id>,<id>] [--replace]
+ * - `cottage`: the lakeside cottage's logs, boards, shingles, stone and rug (`scenes/cottage.scene.json`).
+ * Usage: node tools/make-textures.ts <project-dir> [--set world|apartment|highrise|cottage] [--only <id>,<id>] [--replace]
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -73,7 +74,24 @@ export const HIGHRISE_TEXTURES: TextureOrder[] = [
   { id: 'texture.holo-ad', prompt: 'A glowing hologram graphic filling the whole image edge to edge: a translucent cyan and violet stylised lotus flower in the middle over a deep navy background with faint horizontal scan lines, small abstract glyphs in the four corners, digital noise. Flat, front on, no screen frame, no room, no ceiling, no floor, no readable words, no people.', seed: 6217, picture: true },
 ];
 
-const SETS: Record<string, TextureOrder[]> = { world: WORLD_TEXTURES, apartment: APARTMENT_TEXTURES, highrise: HIGHRISE_TEXTURES };
+/** The lakeside cottage: a log cabin in the woods with a fieldstone chimney, plank floors and a jetty. */
+export const COTTAGE_TEXTURES: TextureOrder[] = [
+  // The wood, stone and limewash are drawn in code (tools/world-patterns.ts), because the picture model
+  // draws them as clip art, in perspective or cut into tiles, and never with straight, even rows.
+  { id: 'texture.cottage-logs', prompt: 'Log cabin wall: horizontal round pine logs with pale chinking', seed: 7101, pattern: 'log-wall' },
+  { id: 'texture.cottage-pine-boards', prompt: 'Knotty pine boards standing vertically, with V-grooves', seed: 7102, pattern: 'pine-boards' },
+  { id: 'texture.cottage-oak-floor', prompt: 'Oak floorboards with staggered end joints', seed: 7103, pattern: 'oak-planks' },
+  { id: 'texture.cottage-shingles', prompt: 'Weathered cedar shingles in staggered rows, with moss in the laps', seed: 7104, pattern: 'shingles' },
+  { id: 'texture.cottage-fieldstone', prompt: 'Rounded grey, beige and rust fieldstones in pale mortar', seed: 7105, pattern: 'fieldstone' },
+  { id: 'texture.cottage-deck', prompt: 'Weathered deck boards with gaps and nail heads', seed: 7106, pattern: 'deck-boards' },
+  { id: 'texture.cottage-plaster', prompt: 'Cream limewash with soft trowel clouds', seed: 7107, pattern: 'limewash' },
+  { id: 'texture.cottage-tiles', prompt: 'Handmade glazed ceramic wall tiles in soft cream and sage green, small square tiles with slightly uneven glaze and thin white grout lines, seen straight on', seed: 7108 },
+  { id: 'texture.cottage-wool', prompt: 'Chunky cream and oatmeal wool knit blanket texture close up, soft cable knit pattern, cosy', seed: 7109 },
+  { id: 'texture.cottage-soil', prompt: 'Rich dark tilled garden soil seen from directly above, crumbly moist earth with tiny pebbles and bits of straw', seed: 7110 },
+  { id: 'texture.cottage-rug', prompt: 'A rectangular handwoven wool rug photographed from directly above, filling the whole image edge to edge: a warm folk pattern of terracotta red, mustard yellow, deep teal and cream stripes and diamonds with a fringed border, soft wool texture. No floor visible, no furniture, no shadows, flat and square on, no perspective.', seed: 7211, picture: true },
+];
+
+const SETS: Record<string, TextureOrder[]> = { world: WORLD_TEXTURES, apartment: APARTMENT_TEXTURES, highrise: HIGHRISE_TEXTURES, cottage: COTTAGE_TEXTURES };
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { set: { type: 'string', default: 'world' }, only: { type: 'string' }, replace: { type: 'boolean', default: false } } });
 const set = SETS[values.set];

@@ -365,7 +365,8 @@ export async function createSimulation(data: WorldData, seed: number, save?: Sav
     : multiLevel
       ? new MultiLevelNav(boxes, {
         radius: DEFAULT_CAPSULE_RADIUS,
-        ...(world ? { groundNav: new WorldNav(world, boxes, { radius: DEFAULT_CAPSULE_RADIUS }) } : {}),
+        // A world's ground slopes: the ground level is wherever a person stands on it, not one height.
+        ...(world ? { groundNav: new WorldNav(world, boxes, { radius: DEFAULT_CAPSULE_RADIUS }), groundHeight: (x: number, z: number) => world.standingHeight(x, z) } : {}),
         elevations: unitElevations,
         portals,
       })

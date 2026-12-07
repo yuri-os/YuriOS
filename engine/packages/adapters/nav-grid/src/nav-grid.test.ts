@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StaticBox } from '@yuri3d/schema';
+import type { NavigationService, Waypoint } from '@yuri3d/core';
 import { MultiLevelNav, NavGrid, type NavPortal } from './index.ts';
 
 const ground: StaticBox = { id: 'ground', center: [0, -0.5, 0], halfExtents: [10, 0.5, 10] };
@@ -132,5 +133,43 @@ describe('MultiLevelNav (SPEC §40.8)', () => {
     // Without portals, another floor is unreachable.
     const isolated = new MultiLevelNav([floor0, floor1]);
     expect(isolated.planMultiLevel([0, 0, 0], [0, 3.3, 0])).toBeNull();
+  });
+
+  it('walks sloping ground through the ground service, and climbs from it to a floor raised a little above it', () => {
+    // A hillside a hundred metres up, rising one metre in ten toward +x, and a deck 0.45 m above the
+    // ground at x = 0, as a cabin's floor is: its steps run up from the ground at x = 6.
+    const groundHeight = (x: number) => 100 + 0.1 * x;
+    const asked: [Waypoint, Waypoint][] = [];
+    const groundNav: NavigationService = {
+      findPath(from, to) {
+        asked.push([from, to]);
+        return [to];
+      },
+      setBoxes() {},
+    };
+    const deck: StaticBox = { id: 'deck', center: [0, 100.25, 0], halfExtents: [3, 0.2, 3] };
+    // A bed of soil on the ground beside it, wide and thin like a floor, is still the ground.
+    const soil: StaticBox = { id: 'soil', center: [-6, 99.45, 0], halfExtents: [2, 0.05, 2] };
+    const portals: NavPortal[] = [{ kind: 'stair', id: 'steps', from: [6, 100.6, 0], to: [2.8, 100.45, 0] }];
+    const nav = new MultiLevelNav([deck, soil], { groundNav, groundHeight: (x) => groundHeight(x), elevations: [100.45], portals });
+
+    // On the hillside, well up it and well down it, the ground service plans.
+    expect(nav.findPath3D([12, 101.2, 0], [20, 102, 0])).toEqual([[20, 0]]);
+    expect(nav.findPath3D([-12, 98.8, 0], [-20, 98, 0])).toEqual([[-20, 0]]);
+    expect(asked).toHaveLength(2);
+
+    // On the deck, nearer it than the ground under it, the deck's own grid does.
+    expect(nav.findPath3D([0, 100.45, -1], [0, 100.45, 1])).not.toBeNull();
+    expect(asked).toHaveLength(2);
+
+    expect(nav.getLevels().filter((level) => level > 0)).toEqual([100.45]);
+
+    // On the top step, short of the deck's edge and above the ground under it, the deck's grid plans.
+    expect(nav.findPath3D([3.3, 100.38, 0], [0, 100.45, 0])).not.toBeNull();
+    expect(asked).toHaveLength(2);
+
+    // From the hillside to the deck: along the ground to the steps, up them, and across.
+    const legs = nav.planMultiLevel([14, 101.4, 0], [-1, 100.45, 0]);
+    expect(legs?.map((leg) => leg.kind)).toEqual(['walk', 'stair', 'walk']);
   });
 });

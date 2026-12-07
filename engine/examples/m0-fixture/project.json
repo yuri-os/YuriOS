@@ -22,7 +22,8 @@
     "apartment": "scenes/apartment.scene.json",
     "highrise": "scenes/highrise.scene.json",
     "new-york": "scenes/new-york.scene.json",
-    "house-tower": "scenes/house-tower.scene.json"
+    "house-tower": "scenes/house-tower.scene.json",
+    "cottage": "scenes/cottage.scene.json"
   },
   "content": {
     "village": "content/village.json",
@@ -38,7 +39,8 @@
     "cozy-painted": "profiles/cozy-painted.json",
     "neon-night": "profiles/neon-night.json",
     "kowloon-night": "profiles/kowloon-night.json",
-    "manhattan-dusk": "profiles/manhattan-dusk.json"
+    "manhattan-dusk": "profiles/manhattan-dusk.json",
+    "lakeside-evening": "profiles/lakeside-evening.json"
   },
   "seed": 1,
   "materials": {
@@ -302,11 +304,115 @@
       "emissive": "#ffdfb8",
       "emissiveIntensity": 0.65,
       "roughness": 0.6
+    },
+    "cottage-logs": {
+      "name": "Pine logs",
+      "color": "#f4e9dc",
+      "texture": "texture.cottage-logs",
+      "tileSize": 1.4,
+      "roughness": 0.85
+    },
+    "pine-boards": {
+      "name": "Knotty pine boards",
+      "color": "#f6ebdc",
+      "texture": "texture.cottage-pine-boards",
+      "tileSize": 1.2,
+      "roughness": 0.72
+    },
+    "oak-floor": {
+      "name": "Oak floorboards",
+      "color": "#f2e6d6",
+      "texture": "texture.cottage-oak-floor",
+      "tileSize": 1.4,
+      "roughness": 0.55
+    },
+    "fieldstone": {
+      "name": "Fieldstone",
+      "color": "#f0ebe4",
+      "texture": "texture.cottage-fieldstone",
+      "tileSize": 1.6,
+      "roughness": 0.92
+    },
+    "deck-boards": {
+      "name": "Weathered deck boards",
+      "color": "#efe6da",
+      "texture": "texture.cottage-deck",
+      "tileSize": 1.8,
+      "roughness": 0.85
+    },
+    "limewash": {
+      "name": "Limewash plaster",
+      "color": "#fbf4e8",
+      "texture": "texture.cottage-plaster",
+      "tileSize": 2,
+      "roughness": 0.9
+    },
+    "kitchen-tiles": {
+      "name": "Cream and sage tiles",
+      "color": "#ffffff",
+      "texture": "texture.cottage-tiles",
+      "tileSize": 0.6,
+      "roughness": 0.35
+    },
+    "folk-rug": {
+      "name": "Folk wool rug",
+      "color": "#ffffff",
+      "texture": "texture.cottage-rug",
+      "tileSize": 2.6,
+      "roughness": 1
+    },
+    "knit-wool": {
+      "name": "Chunky knit wool",
+      "color": "#ffffff",
+      "texture": "texture.cottage-wool",
+      "tileSize": 0.9,
+      "roughness": 1
+    },
+    "garden-soil": {
+      "name": "Garden soil",
+      "color": "#ffffff",
+      "texture": "texture.cottage-soil",
+      "tileSize": 1.2,
+      "roughness": 1
+    },
+    "trim-cream": {
+      "name": "Cream painted trim",
+      "color": "#e9dfca",
+      "roughness": 0.7
+    },
+    "dark-oak": {
+      "name": "Dark oak",
+      "color": "#4a3222",
+      "roughness": 0.75
+    },
+    "honey-wood": {
+      "name": "Honey wood",
+      "color": "#a46f3d",
+      "roughness": 0.7
+    },
+    "iron-black": {
+      "name": "Black iron",
+      "color": "#1e1c1b",
+      "roughness": 0.5,
+      "metalness": 0.6
+    },
+    "bulb-warm": {
+      "name": "Warm bulb",
+      "color": "#000000",
+      "emissive": "#ffcb78",
+      "emissiveIntensity": 3.2
+    },
+    "shade-glow": {
+      "name": "Lit linen shade",
+      "color": "#f3e3c8",
+      "emissive": "#ffd59a",
+      "emissiveIntensity": 1.4
     }
   },
   "worlds": {
     "hallstatt": "worlds/hallstatt/world.json",
     "hong-kong": "worlds/hong-kong/world.json",
-    "new-york": "worlds/new-york/world.json"
+    "new-york": "worlds/new-york/world.json",
+    "lakeside": "worlds/lakeside/world.json"
   }
 }

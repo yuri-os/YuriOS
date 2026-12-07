@@ -13,14 +13,21 @@ These files are under the terms below. The engine's Apache-2.0 licence covers on
 | `runtime/generated/texture.world-*/*.png` | Generated on this machine by `tools/make-textures.ts --set world`: sixteen with Qwen-Image (Q4 GGUF with the Lightning LoRA) through ComfyUI, and asphalt, paving, farmland and roof-flat drawn in code by `tools/world-patterns.ts`. Each one's prompt, seed and model are in `sources.json`, with its earlier revisions | Made with Qwen-Image (Apache-2.0), or Apache-2.0 the same as the engine for the four drawn in code | None beyond those licences |
 | `runtime/generated/texture.{metal-deck,wall-panels,fabric,city-night,neon-sign,terminal}/*.png` | Generated on this machine by `tools/make-textures.ts --set apartment`: the first five with Qwen-Image through ComfyUI, and the terminal screen drawn in code by `tools/world-patterns.ts`. Prompts, seeds and earlier revisions are in `sources.json` | Made with Qwen-Image (Apache-2.0), or Apache-2.0 the same as the engine for the terminal | None beyond those licences |
 | `runtime/generated/texture.{tower-facade,lobby-floor,polished-concrete,stairwell-wall,neon-vertical,neon-koi,holo-ad}/*.png` | Generated on this machine by `tools/make-textures.ts --set highrise`: the stairwell wall and the three signs with Qwen-Image through ComfyUI, and the tower's glass, the terrazzo and the concrete drawn in code by `tools/world-patterns.ts`. Prompts, seeds and earlier revisions are in `sources.json` | Made with Qwen-Image (Apache-2.0), or Apache-2.0 the same as the engine for those drawn in code | None beyond those licences |
+| `runtime/generated/texture.cottage-{logs,pine-boards,oak-floor,shingles,fieldstone,deck,plaster}/*.png` | The Yuri3DEngine contributors, drawn in code by `tools/world-patterns.ts` (run by `tools/make-textures.ts --set cottage`) | Apache-2.0, the same as the engine | None |
+| `runtime/generated/texture.cottage-{tiles,wool,soil,rug}/*.png` | Generated on this machine by `tools/make-textures.ts --set cottage` with Qwen-Image through ComfyUI: the kitchen tiles, the knit wool, the garden soil and the folk rug. Prompts, seeds and earlier revisions are in `sources.json` | Made with Qwen-Image (Apache-2.0) | None beyond that licence |
+| `runtime/props/cottage-roof.glb` | The Yuri3DEngine contributors, built in code by `tools/make-cottage.ts` (`tools/cottage-roof.ts`) with the shingle, log and pine-board textures above stored inside it | Apache-2.0, the same as the engine | None beyond those licences |
 | `runtime/generated/reference.*/*.png` | Generated on this machine by `tools/make-props.ts` with Qwen-Image through ComfyUI, as the picture each furniture model is made from. Prompts and seeds are in `sources.json` | Made with Qwen-Image (Apache-2.0) | None beyond that licence |
 | `runtime/cc0/kenney-furniture/*.glb` | Kenney ([Furniture Kit](https://kenney.nl/assets/furniture-kit)) | CC0 1.0 | None |
-| `runtime/generated/prop.*/*.glb` (the apartment's and the high-rise's furniture, and the pink couch) | Regenerated from the `reference.*` Qwen-Image pictures using Microsoft TRELLIS (`microsoft/TRELLIS-image-large`) | [MIT License](https://github.com/microsoft/TRELLIS/blob/main/LICENSE) | None beyond the MIT notice; no territorial restrictions |
+| `runtime/generated/prop.*/*.glb` (the apartment's, the high-rise's and the cottage's furniture, and the pink couch) | Regenerated from the `reference.*` Qwen-Image pictures using Microsoft TRELLIS (`microsoft/TRELLIS-image-large`) | [MIT License](https://github.com/microsoft/TRELLIS/blob/main/LICENSE) | None beyond the MIT notice; no territorial restrictions |
 | `runtime/story/*.svg` | The Yuri3DEngine contributors, drawn by hand as stand-in portraits and backgrounds | Apache-2.0, the same as the engine | None beyond that licence |
 | `runtime/idle.vrma` | pixiv Inc., ChatVRM | MIT, reproduced below | Keep this notice |
 | `runtime/walk.vrma`, `runtime/run.vrma`, `runtime/interact.vrma` | Quaternius, [Universal Animation Library](https://opengameart.org/content/universal-animation-library), converted by `tools/convert-clips.ts` | CC0 1.0 | None |
 
 Pinned hashes and source URLs are in `sources.json`. `manifest.json` is generated from it by `npm run assets:import -- examples/m0-fixture`.
+
+## Made worlds
+
+`../worlds/lakeside/` was made in code by `tools/lakeside-world.ts` (run by `tools/make-cottage.ts`), from no map data. It is Apache-2.0, the same as the engine, and needs no attribution.
 
 ## Imported worlds
 

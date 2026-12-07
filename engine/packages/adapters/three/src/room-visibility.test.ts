@@ -52,6 +52,20 @@ describe('room visibility', () => {
     expect(rooms.sees(boxAt(0, 1.5, 0))).toBe(true);
   });
 
+  it('keeps the floor the room stands on when no window is in view, though its top ends a hair below the bounds', () => {
+    const raised: SceneUnit = { ...unit, bounds: { min: [-2, 100.45, -2], max: [2, 103, 2] } };
+    const floor = solid('floor', [0, 100.39, 0], [2.2, 0.06, 2.2]);
+    // Its bounds as the renderer takes them, from a mesh whose vertices are 32-bit: 0.06 is 0.0599999987 there.
+    const top = floor.center[1] + Math.fround(floor.halfExtents[1]);
+    expect(top).toBeLessThan(100.45);
+    const rooms = new RoomVisibility();
+    rooms.configure([raised], [floor, ...walls.slice(1).map((w) => ({ ...w, center: [w.center[0], w.center[1] + 100.45, w.center[2]] as StaticBox['center'] }))]);
+    look(rooms, new Vector3(0, 102, 0), new Vector3(0, -1, 0.01));
+    expect(rooms.culling).toBe(true);
+    const seen = new Box3(new Vector3(-2.2, 100.33, -2.2), new Vector3(2.2, top, 2.2));
+    expect(rooms.sees(seen)).toBe(true);
+  });
+
   it('lets light and sight past invisible collision boxes', () => {
     const rooms = new RoomVisibility();
     rooms.configure([unit], [...walls, { ...solid('collider', [0, 1.5, -2.1], [2.2, 1.5, .1]), invisible: true }]);

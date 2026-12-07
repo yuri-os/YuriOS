@@ -5,7 +5,7 @@
  * The pictures come first, so a bad one can be drawn again (`--pictures --replace --only ...`)
  * before ten minutes go into its model. Assets that already exist are skipped, so a stopped run can
  * be started again.
- * Usage: node tools/make-props.ts <project-dir> [--set apartment|highrise] [--pictures | --models] [--only <name>,<name>] [--replace]
+ * Usage: node tools/make-props.ts <project-dir> [--set apartment|highrise|cottage] [--pictures | --models] [--only <name>,<name>] [--replace]
  */
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -51,7 +51,44 @@ export const HIGHRISE_PROPS: PropOrder[] = [
   { name: 'bar-stool', prompt: 'A modern bar stool with a round black leather seat, a thin black metal stem, a round base and a footrest ring', seed: 6110 },
 ];
 
-const SETS: Record<string, PropOrder[]> = { apartment: APARTMENT_PROPS, highrise: HIGHRISE_PROPS };
+/** The lakeside cottage: warm wood, cream linen, wool and brass inside; a garden, a fire pit and a jetty outside. */
+export const COTTAGE_PROPS: PropOrder[] = [
+  // Inside
+  { name: 'cottage-bed', prompt: 'A cosy wooden double bed with a carved honey pine headboard and footboard, a thick white duvet, plump pillows and a colourful handmade patchwork quilt folded across the foot of the bed', seed: 7301 },
+  { name: 'wood-stove', prompt: 'A black cast iron wood burning stove on short curved legs with a small glass door showing glowing orange flames and logs inside, a short black flue pipe on top', seed: 7302 },
+  { name: 'armchair', prompt: 'A deep cosy wingback armchair upholstered in soft mustard yellow wool with wooden feet and a chunky cream knitted throw draped over one arm', seed: 7303 },
+  { name: 'sofa', prompt: 'A plump three seat sofa in sage green linen with rolled arms, wooden feet, soft cushions and two patterned throw pillows', seed: 7304 },
+  { name: 'rustic-coffee-table', prompt: 'A low rustic coffee table made of a thick slab of reclaimed oak with chunky square legs, a few books and a candle on top', seed: 7305 },
+  { name: 'cottage-bookcase', prompt: 'A tall wooden bookcase in warm oak with five shelves filled with old books, small potted plants, candles and ceramic jars', seed: 7306 },
+  { name: 'farmhouse-table', prompt: 'A rustic farmhouse dining table of pale scrubbed pine with turned legs, nothing on it', seed: 7307 },
+  { name: 'windsor-chair', prompt: 'A wooden spindle back Windsor dining chair in honey coloured wood with a saddle seat', seed: 7308 },
+  { name: 'kitchen-counter', prompt: 'A farmhouse kitchen counter unit: cream painted wooden cabinets with brass knobs, a thick butcher block wooden worktop, a white ceramic farmhouse sink with a brass tap', seed: 7309 },
+  { name: 'range-cooker', prompt: 'A vintage cream enamel kitchen range cooker with two oven doors, chrome handles and four burners on top, a copper kettle on one burner', seed: 7310 },
+  { name: 'kitchen-dresser', prompt: 'A painted sage green kitchen dresser: closed cupboards below and open plate rack shelves above holding white plates, mugs and jars', seed: 7311 },
+  { name: 'writing-desk', prompt: 'A small antique writing desk in walnut with one drawer and slender legs, a green glass banker lamp, an open notebook and a mug on top', seed: 7312 },
+  { name: 'reading-lamp', prompt: 'A floor reading lamp with a slim antique brass stand and a pleated cream linen shade', seed: 7313 },
+  { name: 'pine-wardrobe', prompt: 'A tall antique pine wardrobe with two panelled doors, a carved top and small brass handles', seed: 7314 },
+  { name: 'fiddle-fig', prompt: 'A tall fiddle leaf fig plant with big glossy green leaves in a woven seagrass basket', seed: 7315 },
+  { name: 'pothos-pot', prompt: 'A trailing pothos plant with long green and cream vines in a terracotta pot', seed: 7316 },
+  { name: 'record-player', prompt: 'A vintage record player with its lid open on a small mid century walnut cabinet with tapered legs, a few records leaning beside it', seed: 7317 },
+  { name: 'bedside-table', prompt: 'A small wooden bedside table with one drawer, a small brass oil lamp style table lamp and a stack of books on top', seed: 7318 },
+  // Outside
+  { name: 'rowboat', prompt: 'A small wooden rowboat painted white with a faded blue stripe, two wooden oars resting inside it', seed: 7401 },
+  { name: 'adirondack-chair', prompt: 'A weathered wooden Adirondack chair painted soft white, slatted back and wide arms', seed: 7402 },
+  { name: 'fire-pit', prompt: 'A round fire pit ring of stacked grey stones with split logs burning with low orange flames inside', seed: 7403 },
+  { name: 'woodpile', prompt: 'A neat stack of split firewood logs piled on a low wooden rack, pale cut ends facing out', seed: 7404 },
+  { name: 'raised-bed', prompt: 'A rectangular raised wooden garden bed filled with dark soil and rows of lettuces, herbs, carrots and a few tomato plants on canes', seed: 7405 },
+  { name: 'hydrangea', prompt: 'A round blooming hydrangea bush with big clusters of soft blue and pink flowers and green leaves', seed: 7406 },
+  { name: 'lantern-post', prompt: 'A short freestanding wooden garden lantern post about as tall as a person, a square dark wood post standing on the ground with a small iron arm at its top from which a black iron lantern with glass panes and a glowing candle hangs; the whole post from its foot to its top fully in view, small in the frame with space all round', seed: 7417 },
+  { name: 'garden-bench', prompt: 'A weathered wooden garden bench with a slatted seat and back and simple arms', seed: 7408 },
+  { name: 'wheelbarrow', prompt: 'An old wooden wheelbarrow with a single wheel, filled with orange pumpkins and a few sunflowers', seed: 7409 },
+  { name: 'picket-fence', prompt: 'A straight section of white wooden picket fence with pointed pickets, two posts and two rails, about two metres long, seen from the front', seed: 7410 },
+  { name: 'flower-barrel', prompt: 'A half wooden barrel planter overflowing with pink geraniums, white daisies and trailing ivy', seed: 7411 },
+  { name: 'porch-rocker', prompt: 'A wooden porch rocking chair in natural honey wood with a spindle back and a plaid wool cushion on the seat', seed: 7412 },
+  { name: 'window-box', prompt: 'A long narrow wooden window flower box planter overflowing with red geraniums, small white flowers and trailing green ivy', seed: 7413 },
+];
+
+const SETS: Record<string, PropOrder[]> = { apartment: APARTMENT_PROPS, highrise: HIGHRISE_PROPS, cottage: COTTAGE_PROPS };
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,

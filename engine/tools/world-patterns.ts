@@ -3,12 +3,17 @@
  * even: road asphalt, stone setts, ploughed furrows and the granules of a flat roof. Each tiles
  * exactly, because every pattern repeats on the picture's own size. Also a computer screen's
  * contents, which a picture model always draws with the computer around them.
+ *
+ * The cottage's wood and stone are drawn here too — logs, boards, planks, decking, shingles,
+ * fieldstone and limewash — because the picture model draws them as clip art, in perspective or
+ * cut into tiles, and never with straight, even rows.
  */
 import type { GeneratorProvider } from '@yuri3d/asset-pipeline';
 import { encodePng, type Rgba } from '@yuri3d/asset-pipeline/png';
 
-export type PatternName = 'asphalt' | 'setts' | 'furrows' | 'granules' | 'terminal' | 'curtain-wall' | 'terrazzo' | 'concrete';
-export const PATTERNS: readonly PatternName[] = ['asphalt', 'setts', 'furrows', 'granules', 'terminal', 'curtain-wall', 'terrazzo', 'concrete'];
+export type PatternName = 'asphalt' | 'setts' | 'furrows' | 'granules' | 'terminal' | 'curtain-wall' | 'terrazzo' | 'concrete'
+  | 'log-wall' | 'pine-boards' | 'oak-planks' | 'deck-boards' | 'shingles' | 'fieldstone' | 'limewash';
+export const PATTERNS: readonly PatternName[] = ['asphalt', 'setts', 'furrows', 'granules', 'terminal', 'curtain-wall', 'terrazzo', 'concrete', 'log-wall', 'pine-boards', 'oak-planks', 'deck-boards', 'shingles', 'fieldstone', 'limewash'];
 const SIZE = 512;
 
 function hash(x: number, y: number, seed: number): number {
@@ -309,6 +314,255 @@ function concrete(seed: number): Rgba {
   });
 }
 
+// --- The cottage's wood and stone
+
+/** A wrapping distance across the picture. */
+const wrapped = (d: number) => d - SIZE * Math.round(d / SIZE);
+
+/**
+ * Wood grain at a point, as a factor on the wood's tint: growth rings drawn as lines running along
+ * `u`, wavering, bunched and bent round a knot or two. `u` is in pixels along the grain and wraps
+ * at the picture's size; `v` is across it; `id` picks a piece of wood.
+ */
+function woodGrain(u: number, v: number, id: number, seed: number, knots = 1.2): number {
+  const s = seed + id * 101;
+  let w = v + (fbm(u, v + id * 37, 6, s, 3) - 0.5) * 36 + (noise(u, v, 2, s + 1) - 0.5) * 30;
+  let core = Infinity;
+  const count = Math.floor(knots + hash(id, 11, seed));
+  for (let k = 0; k < count; k++) {
+    const ku = hash(id, 12 + k, seed) * SIZE;
+    const kv = (hash(id, 14 + k, seed) - 0.5) * 30;
+    const r = 3 + hash(id, 16 + k, seed) * 5;
+    const du = wrapped(u - ku) / 2.4;
+    const d = Math.hypot(du, v - kv);
+    // The rings swell round the knot, so the lines near it bow out.
+    w += Math.sign(v - kv || 1) * r * 2.2 * Math.exp(-((d / (r * 2.6)) ** 2));
+    core = Math.min(core, d / r);
+  }
+  const spacing = 6 + noise(u, v + id * 53, 3, s + 2) * 5;
+  const line = ((w / spacing) % 1 + 1) % 1;
+  const late = ease(0.62, 0.9, line) * (1 - ease(0.93, 1, line));
+  const fibre = (hash(Math.floor(v * 2), Math.floor(u / 16) % (SIZE / 16), s + 3) - 0.5) * 0.06;
+  let f = 1.06 - late * 0.26 + fibre + (fbm(u, v + id * 71, 4, s + 4, 3) - 0.5) * 0.16;
+  if (core < 1) f *= 0.42 + 0.3 * core + 0.12 * Math.sin(core * 14);
+  else if (core < 1.35) f *= 0.82;
+  return f;
+}
+
+/** Stone at a point, as a factor on its tint: cloudy, speckled and with the odd spot of lichen. */
+function stoneGrain(x: number, y: number, seed: number): { f: number; lichen: number } {
+  const cloud = fbm(x, y, 16, seed, 5);
+  const speck = hash(x, y, seed + 5);
+  let f = 0.86 + (cloud - 0.5) * 0.36 + (noise(x, y, 128, seed + 6) - 0.5) * 0.12;
+  if (speck > 0.985) f += 0.14;
+  else if (speck < 0.02) f -= 0.16;
+  const lichen = Math.max(0, fbm(x, y, 24, seed + 7, 3) - 0.66) * 5;
+  return { f, lichen };
+}
+
+/** A tint laid over grain. */
+const lay = (tint: readonly number[], f: number): [number, number, number] => [tint[0]! * f, tint[1]! * (0.97 * f + 0.03), tint[2]! * (0.93 * f + 0.07)];
+const shadeBy = (rgb: readonly number[], k: number): [number, number, number] => [rgb[0]! * k, rgb[1]! * k, rgb[2]! * k];
+const mix = (a: readonly number[], b: readonly number[], t: number): [number, number, number] => [0, 1, 2].map((c) => a[c]! + (b[c]! - a[c]!) * t) as [number, number, number];
+const ease = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Board edges across the picture, of roughly equal width, the last ending where the first begins. */
+function boardEdges(count: number, seed: number, wobble = 0.12): number[] {
+  const edges = [0];
+  for (let i = 1; i < count; i++) edges.push(Math.round((SIZE * i) / count + (hash(i, 0, seed) - 0.5) * wobble * (SIZE / count)));
+  edges.push(SIZE);
+  return edges;
+}
+/** Which board a point across the boards is on, how far into it, and how wide it is. */
+function boardAt(x: number, edges: readonly number[]): { index: number; into: number; width: number } {
+  for (let i = 0; i < edges.length - 1; i++) if (x >= edges[i]! && x < edges[i + 1]!) return { index: i, into: x - edges[i]!, width: edges[i + 1]! - edges[i]! };
+  return { index: 0, into: 0, width: 1 };
+}
+
+/** Limewash: soft clouds of cream and pale ochre from the trowel, and faint brush marks. */
+function limewash(seed: number): Rgba {
+  return paint((x, y) => {
+    const cloud = fbm(x, y, 6, seed, 5);
+    const ochre = ease(0.45, 0.75, fbm(x, y, 3, seed + 2, 3));
+    const brush = (noise(x, y, 64, seed + 4) - 0.5) * 0.03 + (noise(x, y, 160, seed + 5) - 0.5) * 0.02;
+    const v = 0.9 + (cloud - 0.5) * 0.12 + brush;
+    return lay(mix([0.95, 0.9, 0.8], [0.93, 0.84, 0.68], ochre * 0.6), v);
+  });
+}
+
+/** Round pine logs laid horizontally, rounded by light from above, with pale chinking between them and the odd check. */
+function logWall(seed: number): Rgba {
+  const logs = 6;
+  const h = SIZE / logs;
+  return paint((x, y) => {
+    const k = Math.floor(y / h);
+    const t = (y - k * h) / h; // 0 at the log's top, 1 at its bottom
+    const chink = 0.07 + 0.025 * (noise(x, k * 31, 40, seed + 7) - 0.5) * 2;
+    const tint = mix([0.74, 0.5, 0.3], [0.84, 0.6, 0.36], hash(k, 1, seed));
+    const g = woodGrain(x, (t - 0.5) * h, k, seed, 1.4);
+    if (t < chink || t > 1 - chink) {
+      const c = 0.86 + (fbm(x, y, 64, seed + 11, 3) - 0.5) * 0.12;
+      const deep = Math.min(t, 1 - t) / chink; // darker where it meets the logs
+      return shadeBy([0.92 * c, 0.88 * c, 0.78 * c], 0.72 + 0.28 * deep);
+    }
+    const across = ((t - chink) / (1 - 2 * chink)) * 2 - 1; // -1 top, 1 bottom
+    const round = Math.sqrt(Math.max(0, 1 - across * across));
+    const light = 0.3 + 0.66 * Math.pow(round, 0.7) + 0.12 * Math.max(0, -across) * round;
+    let rgb = shadeBy(lay(tint, g), light);
+    // A check: a thin crack along some logs.
+    const checkAt = 0.35 + hash(k, 4, seed) * 0.3;
+    const wobbleY = (noise(x, k * 7, 12, seed + 13) - 0.5) * 0.06;
+    if (hash(k, 5, seed) > 0.4 && Math.abs(t - checkAt - wobbleY) < 0.006 && noise(x, k, 6, seed + 17) > 0.45) rgb = shadeBy(rgb, 0.5);
+    return rgb;
+  });
+}
+
+/** Narrow knotty pine boards standing vertically, with a V-groove at each edge. */
+function pineBoards(seed: number): Rgba {
+  const edges = boardEdges(9, seed, 0);
+  return paint((x, y) => {
+    const board = boardAt(x, edges);
+    const tint = mix([0.84, 0.6, 0.35], [0.9, 0.68, 0.4], hash(board.index, 1, seed));
+    const g = woodGrain(y, board.into - board.width / 2, board.index, seed, 1.6);
+    let rgb = lay(tint, g);
+    const edge = Math.min(board.into, board.width - board.into);
+    if (edge < 3.5) rgb = shadeBy(rgb, 0.45 + 0.55 * ease(0, 3.5, edge));
+    if (board.into >= 3.5 && board.into < 5) rgb = shadeBy(rgb, 1.06);
+    return rgb;
+  });
+}
+
+/** Wide oak planks running lengthwise, each cut across once or twice at staggered joints. */
+function oakPlanks(seed: number): Rgba {
+  const edges = boardEdges(6, seed);
+  return paint((x, y) => {
+    const board = boardAt(x, edges);
+    const joints = [hash(board.index, 4, seed) * SIZE, (hash(board.index, 4, seed) * SIZE + SIZE * (0.45 + hash(board.index, 5, seed) * 0.2)) % SIZE].sort((a, b) => a - b);
+    // Which of the two lengths of plank this is, so each has its own grain and tone; past the second joint is the first again.
+    const piece = joints.filter((j) => y >= j).length % 2;
+    const tint = mix([0.62, 0.42, 0.25], [0.74, 0.52, 0.31], hash(board.index * 3 + piece, 6, seed));
+    const g = woodGrain(y, board.into - board.width / 2, board.index * 3 + piece, seed, 0.8);
+    let rgb = lay(tint, g);
+    rgb = shadeBy(rgb, 0.96 + (fbm(x, y, 8, seed + 19, 3) - 0.5) * 0.12);
+    const edge = Math.min(board.into, board.width - board.into);
+    if (edge < 2) rgb = shadeBy(rgb, 0.4 + 0.3 * edge);
+    for (const j of joints) if (Math.abs(y - j) < 1.2) rgb = shadeBy(rgb, 0.45);
+    return rgb;
+  });
+}
+
+/** Weathered deck boards running across, with dark gaps between them and nails over the joists. */
+function deckBoards(seed: number): Rgba {
+  const rows = 10;
+  const h = SIZE / rows;
+  return paint((x, y) => {
+    const k = Math.floor(y / h);
+    const into = y - k * h;
+    // Two joints a row, so the length of board running off one side is the one coming in at the other.
+    const joints = [hash(k, 4, seed) * SIZE, (hash(k, 4, seed) * SIZE + SIZE * (0.4 + hash(k, 5, seed) * 0.2)) % SIZE].sort((a, b) => a - b);
+    const piece = joints.filter((j) => x >= j).length % 2;
+    const tint = mix([0.58, 0.52, 0.45], [0.7, 0.6, 0.48], hash(k * 2 + piece, 1, seed));
+    const g = woodGrain(x, into - h / 2, k * 2 + piece, seed, 0.9);
+    let rgb = lay(tint, g);
+    if (into < 3 || into > h - 1.5) return shadeBy(rgb, 0.18);
+    if (into < 5) rgb = shadeBy(rgb, 0.8);
+    for (const joint of joints) if (Math.abs(x - joint) < 1.2) rgb = shadeBy(rgb, 0.35);
+    // Nails in pairs over each joist, and either side of the joints.
+    for (const nx of [32, 160, 288, 416, ...joints.flatMap((joint) => [joint - 6, joint + 6])]) {
+      for (const ny of [h * 0.3, h * 0.72]) {
+        const d = Math.hypot(((x - nx + SIZE * 1.5) % SIZE) - SIZE / 2, into - ny);
+        if (d < 1.8) rgb = shadeBy(rgb, 0.4);
+        else if (d < 2.6) rgb = shadeBy(rgb, 1.1);
+      }
+    }
+    return rgb;
+  });
+}
+
+/** Cedar shingles in staggered rows, each lap shadowing the row below, with moss gathered in the laps. */
+function shingles(seed: number): Rgba {
+  const rows = 8;
+  const h = SIZE / rows;
+  // Each row's joints: shingles of varied width filling the picture's width exactly.
+  const rowJoints = Array.from({ length: rows }, (_, r) => {
+    const joints: number[] = [];
+    let at = hash(r, 9, seed) * 60;
+    while (at < SIZE + 60) {
+      joints.push(at % SIZE);
+      at += 34 + hash(joints.length, r, seed) * 40;
+    }
+    return joints.sort((a, b) => a - b);
+  });
+  return paint((x, y) => {
+    const r = Math.floor(y / h);
+    const into = (y - r * h) / h; // 0 at the top of the exposed part, 1 at the butt
+    const joints = rowJoints[r]!;
+    let index = joints.findIndex((j) => j > x);
+    if (index < 0) index = joints.length;
+    const left = joints[index - 1] ?? joints[joints.length - 1]! - SIZE;
+    const right = joints[index] ?? joints[0]! + SIZE;
+    const id = r * 31 + index;
+    const tint = mix([0.5, 0.42, 0.34], [0.66, 0.53, 0.4], hash(id, 1, seed));
+    const g = woodGrain(y, x - (left + right) / 2, id, seed, 0.3);
+    let rgb = lay(tint, g);
+    // The lap above casts a shadow on the top of the row; the butt is a little lighter.
+    rgb = shadeBy(rgb, 0.62 + 0.38 * ease(0, 0.35, into) + 0.06 * ease(0.85, 1, into));
+    if (into > 0.96) rgb = shadeBy(rgb, 0.55);
+    const gap = Math.min(x - left, right - x);
+    if (gap < 1.4) rgb = shadeBy(rgb, 0.3);
+    // Moss, in patches, thickest in the shade of the laps.
+    const moss = fbm(x, y, 12, seed + 21, 4) + 0.18 * (1 - ease(0, 0.4, into)) - 0.62;
+    if (moss > 0) rgb = mix(rgb, lay([0.36, 0.45, 0.2], 0.85 + (g - 1) * 0.6), Math.min(0.85, moss * 6));
+    return rgb;
+  });
+}
+
+/** Rounded fieldstones of grey, beige and rust, set in pale mortar, with light from above. */
+function fieldstone(seed: number): Rgba {
+  const cells = 6;
+  const cell = SIZE / cells;
+  const points: [number, number][] = [];
+  for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) points.push([(i + 0.15 + hash(i, j, seed) * 0.7) * cell, (j + 0.15 + hash(i, j, seed + 1) * 0.7) * cell]);
+  const palette = [[0.62, 0.61, 0.58], [0.72, 0.66, 0.55], [0.62, 0.52, 0.44], [0.5, 0.5, 0.5], [0.7, 0.69, 0.64]];
+  const wrap = (d: number) => d - SIZE * Math.round(d / SIZE);
+  /** How far inside its stone a point is: from the edge shared with a neighbour, and from the stone's rounded outline. */
+  const edgeDistance = (x: number, y: number): { d: number; nearest: number } => {
+    let d1 = Infinity;
+    let d2 = Infinity;
+    let nearest = 0;
+    for (let n = 0; n < points.length; n++) {
+      // Stones are a little wider than tall, as they are laid.
+      const d = Math.hypot(wrap(x - points[n]![0]) * 0.85, wrap(y - points[n]![1]));
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+        nearest = n;
+      } else if (d < d2) d2 = d;
+    }
+    const radius = cell * (0.66 + hash(nearest, 6, seed) * 0.14);
+    return { d: Math.min((d2 - d1) / 2, (radius - d1) * 0.9), nearest };
+  };
+  return paint((x, y) => {
+    const { d, nearest } = edgeDistance(x, y);
+    const mortar = 5 + (noise(x, y, 48, seed + 3) - 0.5) * 4;
+    const g = stoneGrain(x, y, seed + nearest * 13);
+    if (d < mortar) {
+      const m = 0.8 + (fbm(x, y, 96, seed + 5, 3) - 0.5) * 0.14;
+      return shadeBy([0.93 * m, 0.89 * m, 0.8 * m], 0.74 + 0.26 * ease(0, mortar, d));
+    }
+    const tint = palette[Math.floor(hash(nearest, 4, seed) * palette.length)]!;
+    // Rounded: darker toward the edge, lit from above by comparing with a point a little higher.
+    const above = edgeDistance(x, y - 3).d;
+    const round = 0.62 + 0.38 * ease(mortar, mortar + 16, d);
+    const lit = 1 + Math.max(-0.12, Math.min(0.12, (above - d) * 0.05));
+    const stone = mix(tint, [0.72, 0.74, 0.5], Math.min(0.6, g.lichen));
+    return shadeBy(lay(stone, g.f), round * lit);
+  });
+}
+
 export function makePattern(name: PatternName, seed: number): Rgba {
   switch (name) {
     case 'asphalt': return asphalt(seed);
@@ -319,6 +573,13 @@ export function makePattern(name: PatternName, seed: number): Rgba {
     case 'curtain-wall': return curtainWall(seed);
     case 'terrazzo': return terrazzo(seed);
     case 'concrete': return concrete(seed);
+    case 'log-wall': return logWall(seed);
+    case 'pine-boards': return pineBoards(seed);
+    case 'oak-planks': return oakPlanks(seed);
+    case 'deck-boards': return deckBoards(seed);
+    case 'shingles': return shingles(seed);
+    case 'fieldstone': return fieldstone(seed);
+    case 'limewash': return limewash(seed);
   }
 }
 

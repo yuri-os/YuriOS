@@ -4,7 +4,7 @@ A scene stands on one of three things:
 
 - **A flat ground** of static boxes. This is the default.
 - **Rooms built from data:** walls with doors and windows, floors, ceilings, boxes painted from the project's material library, and lights. The example is the apartment (`npm run preview -- --scene apartment`).
-- **An imported world:** a square of the real world with its heights, roads, buildings you can walk into, water, trees and land cover, under a sky with time of day and weather. The example is Hallstatt (`npm run preview -- --scene hallstatt`).
+- **An imported world:** a square of the real world with its heights, roads, buildings you can walk into, water, trees and land cover, under a sky with time of day and weather. The example is Hallstatt (`npm run preview -- --scene hallstatt`). A world can also be written in code in the same files, as the [lakeside cottage](#a-lakeside-cottage)'s is.
 
 All three are scene data. The simulation runs each of them headless, and a view draws whatever the welcome message describes. A host such as YuriOS can therefore show any scene of a project in place of a fixed 3D room. That embedding is the on-hold H1 milestone in [SPEC.md](../SPEC.md).
 
@@ -31,7 +31,7 @@ The radius must be between 50 m and 10 km. Up to 1.5 km, the ground has a height
 | --- | --- |
 | `world.json` | Origin, bounds, grid sizes, the list of chunks, counts, and the sources with their attribution and licence |
 | `terrain.bin` | Heights as 16-bit steps between the world's lowest and highest points. Roads and water are cut and levelled into it at import |
-| `landcover.bin` | One class per cell, such as grass, forest, scrub, farmland, meadow, park, sand, rock, wetland, ice, paving, water, road, path, rail or building. It decides the ground's texture, where grass grows and where trees stand |
+| `landcover.bin` | One class per cell, such as grass, forest, scrub, farmland, meadow, park, sand, rock, wetland, ice, paving, water, road, path, rail or building. It decides the ground's texture, where grass grows and how long (a park's lawn is mown short), and where trees stand |
 | `chunks/<x>_<z>.json` | The buildings, roads, water and points of each 128 m square |
 
 **Map data is © OpenStreetMap contributors under the ODbL.** A game that shows an imported world must show the attribution its `world.json` lists. `examples/m0-fixture/assets/CREDITS.md` has the wording.
@@ -129,6 +129,24 @@ Without either flag, both steps run. Every picture and model is an asset with it
 `node tools/make-apartment.ts <project>` then writes the scene, its materials and the art profile. It scales each model to a set size (a desk 0.76 m high), turns it to face into the room and stands it against its wall. Things that stand on a piece, such as the kettle on the fridge, go on that piece's top, measured from its model, so after a model is made again the scene is rewritten with the same command. `--dry-run` names the files it would change. Hunyuan3D-2's licence does not cover the European Union, the United Kingdom or South Korea; `assets/CREDITS.md` has its terms.
 
 Its art profile is `neon-night`.
+
+## A lakeside cottage
+
+The cottage scene (`scenes/cottage.scene.json`) is a home for a person and their companion: a log cabin in a clearing in the woods, above a lake. It is the first home YuriOS offers when a World is made.
+
+It stands on the `lakeside` world, which is not imported. `tools/lakeside-world.ts` writes the same files an import does, from code: a 384 m square of ground that rises gently away from the lake, with low hills at the edges so the woods climb out of sight before the world ends. The land cover puts a mown lawn round the cottage (the `park` class, whose grass the view grows short), then long grass, meadow, scrub and forest, a beach below the porch and reeds in the lake's western bay. The lake is one shoreline cut into the chunks it crosses. Because the world is drawn like any other, it has textured ground, water that reflects the sky, trees that sway, grass, and the clock and weather.
+
+| What | Where |
+| --- | --- |
+| The cottage | Log walls (`structures.walls`) on a fieldstone plinth, an oak floor and a pine ceiling. Five windows with cream frames and glazing bars. A fieldstone chimney on the west gable with the stove's hearth inside it |
+| The roof | `prop.cottage-roof`, built in code by `tools/cottage-roof.ts` because boxes cannot slope: shingles, log gables, board soffits, and a porch roof running on from the south eave. Its textures are stored in the model |
+| Inside | A wood stove with a sofa, an armchair, a rug and a reading lamp; a bookcase and a record player; a writing desk under the west window; the bed under the north window, with a bedside table and a wardrobe; a kitchen of counter, range cooker and dresser on the east side, and a farmhouse table under a lit pendant |
+| Outside | A porch with railings, rocking chairs, window boxes and festoon lights; a kitchen garden of raised beds behind a picket fence; a fire pit with a bench; lanterns down the path; a jetty with two chairs, a lantern and a rowboat; and a track into the woods |
+| The home | One unit, `cottage`, with the anchors `bed`, `window`, `desk`, `seat`, `door`, `hearth`, `armchair`, `kitchen`, `table`, `porch`, `garden`, `firepit` and `jetty` |
+
+Its art profile is `lakeside-evening`, and the scene starts at about half past five on a late-summer afternoon. Unseen walls keep people on the jetty and inside the hills.
+
+`node tools/make-cottage.ts <project>` writes the world, the roof, the scene, its materials and the profile; `--leave-out-missing` leaves out furniture not made yet. The surfaces come from `node tools/make-textures.ts <project> --set cottage`: the logs, boards, floor, shingles, fieldstone, decking and limewash are drawn in code (`tools/world-patterns.ts`), because the picture model will not draw them with straight, even rows, and the tiles, wool, soil and rug are Qwen-Image pictures. The furniture comes from `node tools/make-props.ts <project> --set cottage`: a Qwen-Image picture of each piece, then a TRELLIS model from it. `tests/integration/cottage.test.ts` walks it headless: up the porch steps and in, to every anchor inside, down to the end of the jetty, and back to the bed by the planner.
 
 ## A high-rise
 

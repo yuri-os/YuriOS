@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { WALL_DEPTH_OFFSET, yieldToBoxes } from './index.ts';
 import { BATCHED_LAYER, StaticBatches, freezeTransforms } from './static-batches.ts';
 
 function box(scene: THREE.Object3D, color: string, x: number, parent: THREE.Object3D = scene): THREE.Mesh {
@@ -80,6 +81,20 @@ describe('static batches', () => {
     batches.dispose();
     expect(second.layers.isEnabled(0)).toBe(true);
     expect(scene.getObjectByName('structures')).toBeUndefined();
+  });
+
+  it('keeps a wall behind a box laid in its plane once batched, and never batches the two together', () => {
+    const scene = new THREE.Scene();
+    const slab = box(scene, '#808080', 0);
+    const wall = box(scene, '#808080', 3);
+    yieldToBoxes(wall.material as THREE.Material);
+    const batches = new StaticBatches(scene, 'pieces');
+    batches.build([slab, wall]);
+    const drawn = (scene.getObjectByName('pieces')!.children as THREE.BatchedMesh[]).filter((batch) => batch.name !== 'pieces: shadows');
+    expect(drawn).toHaveLength(2);
+    const offsets = drawn.map((batch) => batch.material as THREE.Material).map((m) => [m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits]);
+    expect(offsets).toContainEqual([true, WALL_DEPTH_OFFSET.factor, WALL_DEPTH_OFFSET.units]);
+    expect(offsets).toContainEqual([false, 0, 0]);
   });
 
   it('builds batches whose own transforms are frozen', () => {

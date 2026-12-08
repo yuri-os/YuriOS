@@ -46,15 +46,17 @@ interface Piece {
   y1: number;
 }
 
-/** The solid parts of a wall: full-height columns between openings, and the parts above and below them. */
-function piecesOf(wall: Wall, frame: WallFrame): Piece[] {
-  const half = frame.thickness / 2;
+/**
+ * The solid parts of a wall: full-height columns between openings, and the parts above and below them.
+ * They run from `start` to `end` along it, half its thickness past each end unless a joint says otherwise.
+ */
+function piecesOf(wall: Wall, frame: WallFrame, start = -frame.thickness / 2, end = frame.length + frame.thickness / 2): Piece[] {
   const openings = [...(wall.openings ?? [])].sort((a, b) => a.offset - b.offset);
   const pieces: Piece[] = [];
   const push = (piece: Piece) => {
     if (piece.s1 - piece.s0 > EPSILON && piece.y1 - piece.y0 > EPSILON) pieces.push(piece);
   };
-  let cursor = -half;
+  let cursor = start;
   for (const opening of openings) {
     const start = opening.offset;
     const end = opening.offset + opening.width;
@@ -64,7 +66,7 @@ function piecesOf(wall: Wall, frame: WallFrame): Piece[] {
     push({ s0: start, s1: end, y0: Math.min(frame.height, sill + opening.height), y1: frame.height });
     cursor = end;
   }
-  push({ s0: cursor, s1: frame.length + half, y0: 0, y1: frame.height });
+  push({ s0: cursor, s1: end, y0: 0, y1: frame.height });
   return pieces;
 }
 
@@ -315,49 +317,241 @@ class GroupBuilder {
   }
 }
 
+/** Appends one face of the box from `min` to `max`: the one on `axis` facing `sign`. `uvOf` maps a corner to texture coordinates. */
+function addFace(builder: GroupBuilder, min: Vec3, max: Vec3, axis: number, sign: number, material: string | null, uvOf: (point: Vec3, axis: number) => [number, number]): void {
+  const group = builder.group(material);
+  const b = (axis + 1) % 3;
+  const c = (axis + 2) % 3;
+  // Counter-clockwise seen from outside: (b, c, axis) is right-handed for +axis, so reverse for -axis.
+  const corners: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  if (sign < 0) corners.reverse();
+  const base = group.positions.length / 3;
+  for (const [cb, cc] of corners) {
+    const point: Vec3 = [0, 0, 0];
+    point[axis] = sign > 0 ? max[axis]! : min[axis]!;
+    point[b] = cb ? max[b]! : min[b]!;
+    point[c] = cc ? max[c]! : min[c]!;
+    group.positions.push(...point);
+    const normal: Vec3 = [0, 0, 0];
+    normal[axis] = sign;
+    group.normals.push(...normal);
+    group.uvs.push(...uvOf(point, axis));
+  }
+  group.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
 /** Appends one box's faces. `uvOf` maps a corner to texture coordinates, given the face's normal axis. */
 function addBox(builder: GroupBuilder, min: Vec3, max: Vec3, materialOf: (axis: number, sign: number) => string | null, uvOf: (point: Vec3, axis: number) => [number, number]): void {
   for (let axis = 0; axis < 3; axis++) {
-    for (const sign of [1, -1]) {
-      const group = builder.group(materialOf(axis, sign));
-      const b = (axis + 1) % 3;
-      const c = (axis + 2) % 3;
-      // Counter-clockwise seen from outside: (b, c, axis) is right-handed for +axis, so reverse for -axis.
-      const corners: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
-      if (sign < 0) corners.reverse();
-      const base = group.positions.length / 3;
-      for (const [cb, cc] of corners) {
-        const point: Vec3 = [0, 0, 0];
-        point[axis] = sign > 0 ? max[axis]! : min[axis]!;
-        point[b] = cb ? max[b]! : min[b]!;
-        point[c] = cc ? max[c]! : min[c]!;
-        group.positions.push(...point);
-        const normal: Vec3 = [0, 0, 0];
-        normal[axis] = sign;
-        group.normals.push(...normal);
-        group.uvs.push(...uvOf(point, axis));
-      }
-      group.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
+    for (const sign of [1, -1]) addFace(builder, min, max, axis, sign, materialOf(axis, sign), uvOf);
   }
 }
 
-function wallPart(wall: Wall): StructurePart | null {
-  const frame = wallFrame(wall);
-  if (!frame) return null;
+/** What a wall's face pointing along `sign` on world axis `axis` is dressed in, its ends taking its left side. */
+function faceMaterial(wall: Wall, frame: WallFrame, axis: number, sign: number): string | null {
   const across = frame.axis === 0 ? 2 : 0;
   // The left side, walking from `from` to `to`, faces along cross(up, direction).
   const leftSign = frame.axis === 0 ? -frame.sign : frame.sign;
   const left = wall.materials?.left ?? null;
   const right = wall.materials?.right ?? null;
+  return axis === across ? (sign === leftSign ? left : right) : left ?? right;
+}
+
+/** How one end of a wall is drawn: how far past its end point its pieces run, and what its end face is dressed in. */
+interface WallEnd {
+  past: number;
+  cap?: string | null;
+  /** The end lies flat against another wall's face, which covers it: nothing can see it, so it is not drawn. */
+  covered?: boolean;
+}
+
+/**
+ * How a wall's end meets the walls it touches. Left as boxes that each run half their thickness past
+ * their ends, two walls at a corner fill the same square: each one's end lay in the plane of the other's
+ * face, in another material, and the two flickered for the same pixels. So at a corner one wall runs
+ * through, to the other's outer face, and its end is dressed as that face; the other stops at the
+ * through wall's inner face. A wall ending against the middle of another stops at its face, and one
+ * carrying on another in a line starts where that one's end stops. The taller runs through, then the
+ * one listed first, and a wall only stops against one that stands as high. Stopping against any wall
+ * wins over running through another, so three walls meeting at a point still fill it once.
+ */
+function wallEnd(wall: Wall, frame: WallFrame, index: number, atEnd: boolean, walls: readonly Wall[]): WallEnd {
+  const point = atEnd ? wall.to : wall.from;
+  const outward = atEnd ? frame.sign : -frame.sign;
+  const y0 = wall.y ?? 0;
+  const y1 = y0 + frame.height;
+  let through: WallEnd | null = null;
+  for (const [i, other] of walls.entries()) {
+    if (i === index) continue;
+    const of = wallFrame(other);
+    if (!of) continue;
+    const across = of.axis === 0 ? 1 : 0;
+    const otherAt = of.axis === 0 ? 0 : 1;
+    if (Math.abs(point[across] - other.from[across]) > EPSILON) continue;
+    const along = (point[otherAt] - other.from[otherAt]) * of.sign;
+    if (along < -EPSILON || along > of.length + EPSILON) continue;
+    const oy0 = other.y ?? 0;
+    const oy1 = oy0 + of.height;
+    const otherCovers = oy0 <= y0 + EPSILON && oy1 >= y1 - EPSILON;
+    const coversOther = y0 <= oy0 + EPSILON && y1 >= oy1 - EPSILON;
+    const otherEndsHere = along < EPSILON || along > of.length - EPSILON;
+    const yields = otherCovers && (!coversOther || i < index);
+    if (of.axis === frame.axis) {
+      // In a line: the other runs on from here, the way this one points, half its thickness back over the joint.
+      const away = (along < EPSILON ? of.sign : -of.sign) === outward;
+      if (otherEndsHere && away && yields) return { past: -of.thickness / 2, covered: of.thickness >= frame.thickness - EPSILON };
+      continue;
+    }
+    const half = of.thickness / 2;
+    if (!otherEndsHere || yields) {
+      if (otherCovers) return { past: -half, covered: true };
+      continue;
+    }
+    if (coversOther) through ??= { past: half, cap: faceMaterial(other, of, frame.axis, outward) };
+  }
+  return through ?? { past: frame.thickness / 2 };
+}
+
+/**
+ * A wall's surface, drawn as one watertight shell. Its solid pieces are cut on one grid — every place
+ * along it where a piece starts or stops, and every height — and a face is drawn only where a solid
+ * cell meets an empty one or the outside. Drawn as a box for each piece, the column beside a window
+ * and the parts above and below it met along edges whose corners did not match, and the rasteriser
+ * left a line of pixels between them that glittered as the view moved.
+ */
+/** How far along a wall a ground point is, when it lies on the wall's centre line; null when not. */
+function onWall(wall: Wall, frame: WallFrame, point: readonly [number, number]): number | null {
+  const at = frame.axis === 0 ? 0 : 1;
+  const across = frame.axis === 0 ? 1 : 0;
+  if (Math.abs(point[across] - wall.from[across]) > EPSILON) return null;
+  const s = (point[at] - wall.from[at]) * frame.sign;
+  return s < -EPSILON || s > frame.length + EPSILON ? null : s;
+}
+
+/**
+ * Where each wall's grid must also be cut so that touching walls share their corners: along a wall,
+ * the faces of each wall ending on it, and up it, every height any wall joined to it — directly or
+ * through others — is cut at. Heights are shared through the whole cluster, because each wall passes
+ * its cuts along a seam it shares with the next.
+ */
+function seamsOf(walls: readonly Wall[]): { ss: number[]; ys: number[] }[] {
+  const frames = walls.map(wallFrame);
+  const group = walls.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+  const seams = walls.map(() => ({ ss: [] as number[], ys: [] as number[] }));
+  for (const [i, wall] of walls.entries()) {
+    const frame = frames[i];
+    if (!frame) continue;
+    for (const [j, other] of walls.entries()) {
+      const of = frames[j];
+      if (j === i || !of) continue;
+      for (const point of [other.from, other.to]) {
+        const s = onWall(wall, frame, point);
+        if (s === null) continue;
+        // A wall across this one shows its two faces here; one carrying it on in a line shows none.
+        if (of.axis !== frame.axis) seams[i]!.ss.push(s - of.thickness / 2, s + of.thickness / 2);
+        group[root(j)] = root(i);
+      }
+    }
+  }
+  const heights = new Map<number, number[]>();
+  for (const [i, wall] of walls.entries()) {
+    const frame = frames[i];
+    if (!frame) continue;
+    const list = heights.get(root(i)) ?? [];
+    for (const piece of piecesOf(wall, frame)) list.push((wall.y ?? 0) + piece.y0, (wall.y ?? 0) + piece.y1);
+    heights.set(root(i), list);
+  }
+  for (const [i, wall] of walls.entries()) seams[i]!.ys = (heights.get(root(i)) ?? []).map((y) => y - (wall.y ?? 0));
+  // Walls stacked on one line, storey on storey, meet along a level seam: there they share every cut along it, the stack through.
+  const stack = walls.map((_, i) => i);
+  const top = (i: number): number => (stack[i] === i ? i : (stack[i] = top(stack[i]!)));
+  const at = (frame: WallFrame) => (frame.axis === 0 ? 0 : 1);
+  for (const [i, wall] of walls.entries()) {
+    const frame = frames[i];
+    if (!frame) continue;
+    for (const [j, other] of walls.entries()) {
+      const of = frames[j];
+      if (j <= i || !of || of.axis !== frame.axis || Math.abs(other.from[1 - at(of)]! - wall.from[1 - at(frame)]!) > EPSILON) continue;
+      const [a0, a1] = [wall.from[at(frame)], wall.to[at(frame)]].sort((p, q) => p - q) as [number, number];
+      const [b0, b1] = [other.from[at(of)], other.to[at(of)]].sort((p, q) => p - q) as [number, number];
+      const y0 = wall.y ?? 0;
+      const oy0 = other.y ?? 0;
+      const level = Math.abs(oy0 - (y0 + frame.height)) < EPSILON || Math.abs(y0 - (oy0 + of.height)) < EPSILON;
+      if (level && Math.min(a1, b1) > Math.max(a0, b0) + EPSILON) stack[top(j)] = top(i);
+    }
+  }
+  const along = new Map<number, number[]>();
+  for (const [i, wall] of walls.entries()) {
+    const frame = frames[i];
+    if (!frame) continue;
+    const list = along.get(top(i)) ?? [];
+    const base = wall.from[at(frame)];
+    for (const s of [...piecesOf(wall, frame).flatMap((piece) => [piece.s0, piece.s1]), ...seams[i]!.ss]) list.push(base + frame.sign * s);
+    along.set(top(i), list);
+  }
+  for (const [i, wall] of walls.entries()) {
+    const frame = frames[i];
+    if (!frame || top(i) === i && (along.get(i)?.length ?? 0) === 0) continue;
+    const base = wall.from[at(frame)];
+    seams[i]!.ss = (along.get(top(i)) ?? []).map((x) => (x - base) * frame.sign);
+  }
+  return seams;
+}
+
+function wallPart(wall: Wall, index: number, walls: readonly Wall[], seams: { ss: number[]; ys: number[] }): StructurePart | null {
+  const frame = wallFrame(wall);
+  if (!frame) return null;
+  const across = frame.axis === 0 ? 2 : 0;
+  const first = wallEnd(wall, frame, index, false, walls);
+  const last = wallEnd(wall, frame, index, true, walls);
+  const start = -first.past;
+  const end = frame.length + last.past;
+  const pieces = piecesOf(wall, frame, start, end);
+  // The pieces' own cuts, and a seam's where it is not within a tenth of a millimetre of one: a sliver cell would only add a crack of its own.
+  const cuts = (own: number[], extra: number[], lo: number, hi: number) => {
+    const kept = [...new Set(own)];
+    for (const v of extra) if (v > lo && v < hi && kept.every((k) => Math.abs(k - v) > 1e-4)) kept.push(v);
+    return kept.sort((a, b) => a - b);
+  };
+  const ss = cuts(pieces.flatMap((piece) => [piece.s0, piece.s1]), seams.ss, start, end);
+  const ys = cuts(pieces.flatMap((piece) => [piece.y0, piece.y1]), seams.ys, 0, frame.height);
+  const solid = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= ss.length - 1 || j >= ys.length - 1) return false;
+    const s = (ss[i]! + ss[i + 1]!) / 2;
+    const y = (ys[j]! + ys[j + 1]!) / 2;
+    return pieces.some((piece) => s > piece.s0 && s < piece.s1 && y > piece.y0 && y < piece.y1);
+  };
+  const origin: Vec3 = [wall.from[0], wall.y ?? 0, wall.from[1]];
+  const half = frame.thickness / 2;
+  /** The box of cells i0..i1 along and j0..j1 up, through the wall's thickness. */
+  const cellBox = (i0: number, i1: number, j0: number, j1: number): [Vec3, Vec3] => {
+    const a = origin[frame.axis]! + frame.sign * ss[i0]!;
+    const b = origin[frame.axis]! + frame.sign * ss[i1]!;
+    const min: Vec3 = [0, origin[1] + ys[j0]!, 0];
+    const max: Vec3 = [0, origin[1] + ys[j1]!, 0];
+    min[frame.axis] = Math.min(a, b);
+    max[frame.axis] = Math.max(a, b);
+    min[across] = origin[across]! - half;
+    max[across] = origin[across]! + half;
+    return [min, max];
+  };
+  const uvOf = (point: Vec3, axis: number): [number, number] => (axis === across ? [point[frame.axis]!, point[1]] : axis === 1 ? [point[frame.axis]!, point[across]!] : [point[across]!, point[1]]);
   const builder = new GroupBuilder();
-  for (const piece of piecesOf(wall, frame)) {
-    const { center, halfExtents } = pieceBox(wall, frame, piece);
-    const min: Vec3 = [center[0] - halfExtents[0], center[1] - halfExtents[1], center[2] - halfExtents[2]];
-    const max: Vec3 = [center[0] + halfExtents[0], center[1] + halfExtents[1], center[2] + halfExtents[2]];
-    addBox(builder, min, max,
-      (axis, sign) => (axis === across ? (sign === leftSign ? left : right) : left ?? right),
-      (point, axis) => (axis === across ? [point[frame.axis], point[1]] : axis === 1 ? [point[frame.axis], point[across]] : [point[across], point[1]]));
+  for (let i = 0; i < ss.length - 1; i++) {
+    for (let j = 0; j < ys.length - 1; j++) {
+      if (!solid(i, j)) continue;
+      const [min, max] = cellBox(i, i + 1, j, j + 1);
+      for (const sign of [1, -1]) addFace(builder, min, max, across, sign, faceMaterial(wall, frame, across, sign), uvOf);
+      if (!solid(i, j + 1)) addFace(builder, min, max, 1, 1, faceMaterial(wall, frame, 1, 1), uvOf);
+      if (!solid(i, j - 1)) addFace(builder, min, max, 1, -1, faceMaterial(wall, frame, 1, -1), uvOf);
+      // Along the wall: `ahead` is the next cell towards `to`, which lies on the world's axis towards frame.sign.
+      for (const [neighbour, sign, end, atEnd] of [[i + 1, frame.sign, last, i + 1 === ss.length - 1], [i - 1, -frame.sign, first, i === 0]] as const) {
+        if (solid(neighbour, j) || (atEnd && end.covered)) continue;
+        const cap = end.cap;
+        addFace(builder, min, max, frame.axis, sign, atEnd && cap !== undefined ? cap : faceMaterial(wall, frame, frame.axis, sign), uvOf);
+      }
+    }
   }
   return { id: wall.id, kind: 'wall', bounds: wallBounds(wall)!, groups: builder.list() };
 }
@@ -409,7 +603,10 @@ function stairPart(stair: Stair): StructurePart | null {
 export function structureParts(structures: Structures | undefined): StructurePart[] {
   if (!structures) return [];
   return [
-    ...structures.walls.map(wallPart),
+    ...(() => {
+      const seams = seamsOf(structures.walls);
+      return structures.walls.map((wall, index) => wallPart(wall, index, structures.walls, seams[index]!));
+    })(),
     ...(structures.floors ?? []).map((surface) => surfacePart(surface, 'floor')),
     ...(structures.ceilings ?? []).map((surface) => surfacePart(surface, 'ceiling')),
     ...(structures.stairs ?? []).map(stairPart),

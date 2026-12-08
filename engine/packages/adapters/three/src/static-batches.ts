@@ -67,6 +67,9 @@ export class StaticBatches {
         emissiveIntensity: look.emissiveIntensity,
         emissiveMap: look.emissiveMap,
         side: look.side,
+        polygonOffset: look.polygonOffset,
+        polygonOffsetFactor: look.polygonOffsetFactor,
+        polygonOffsetUnits: look.polygonOffsetUnits,
       });
       this.materials.push(material);
       let vertices = 0;
@@ -221,6 +224,7 @@ function lookOf(mesh: THREE.Mesh): string | null {
     material.emissiveIntensity,
     material.emissiveMap?.uuid ?? '',
     material.side,
+    material.polygonOffset ? `${material.polygonOffsetFactor},${material.polygonOffsetUnits}` : '',
     mesh.receiveShadow,
     Object.keys(mesh.geometry.attributes).sort().join(','),
   ].join('|');

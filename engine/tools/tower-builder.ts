@@ -594,8 +594,9 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
     const sill = storey === null ? 0 : floorY(storey) - y0;
     const kind = sill > 1e-6 ? 'window' as const : 'door' as const;
     const opening = (id: string, offset: number, width: number): Opening[] => storey === null ? [] : [{ id, kind, offset, width, height: 2.3, ...(kind === 'window' ? { sill } : {}) }];
-    wall(`stair-south-${i + 1}`, [7.475, CORE_SOUTH], [1.85, CORE_SOUTH], y0, y1 - y0, INSIDE, 'stairwell', opening('stair-door', 7.475 - 7.3, 1.1));
-    wall(`lift-south-${i + 1}`, [9.9, CORE_SOUTH], [7.475, CORE_SOUTH], y0, y1 - y0, INSIDE, 'lift-steel', opening('lift-door', 9.9 - 9.25, 1.2));
+    // Both run from the centre line of the core wall they end against, so the joint stops them at its face.
+    wall(`stair-south-${i + 1}`, [7.475, CORE_SOUTH], [1.925, CORE_SOUTH], y0, y1 - y0, INSIDE, 'stairwell', opening('stair-door', 7.475 - 7.3, 1.1));
+    wall(`lift-south-${i + 1}`, [9.825, CORE_SOUTH], [7.475, CORE_SOUTH], y0, y1 - y0, INSIDE, 'lift-steel', opening('lift-door', 9.825 - 9.25, 1.2));
   });
   box('core-cap', [1.85, 9.9], [CORE_TOP, CORE_TOP + 0.3], [0, CORE_OUT], 'dark-metal');
 
@@ -672,9 +673,9 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
   box('corridor-floor', [1.85, 24.075], [H30 - SLAB, H30], [STAIR.south, 6.0], 'polished-concrete');
   ceilings.push({ id: 'corridor-ceiling', points: plan([[1.85, CORE_OUT], [24.075, CORE_OUT], [24.075, 6], [1.85, 6]]), y: round(CORRIDOR_TOP), material: 'dark-metal', light: false });
   wall('corridor-west', [1.925, CORE_OUT], [1.925, 6.075], H30, 3, INSIDE, INSIDE);
-  wall('corridor-north', [24.075, CORE_SOUTH], [9.9, CORE_SOUTH], H30, 3, INSIDE, INSIDE);
+  wall('corridor-north', [24.075, CORE_SOUTH], [9.825, CORE_SOUTH], H30, 3, INSIDE, INSIDE);
   wall('corridor-east', [24, CORE_SOUTH], [24, 6.075], H30, 3, INSIDE, INSIDE);
-  wall('corridor-south', [1.85, 6.075], [8, 6.075], H30, 3, INSIDE, INSIDE);
+  wall('corridor-south', [1.925, 6.075], [8, 6.075], H30, 3, INSIDE, INSIDE);
   box('neighbour-door', [3.8, 4.9], [H30, H30 + 2.2], [5.98, 6.0], 'dark-metal');
   box('corridor-neon', [2.0, 23.9], [CORRIDOR_TOP - 0.05, CORRIDOR_TOP - 0.02], [3.0, 3.04], theme.neonPrimary);
 
@@ -809,7 +810,7 @@ export async function buildTowerScene(options: TowerSceneOptions): Promise<Built
         light: { color: '#cfe0ff', intensity: 0.7 },
       });
       wall(`res-corr-north-w-${rf}`, [IN, CORE_SOUTH], [1.925, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
-      wall(`res-corr-north-e-${rf}`, [W - IN, CORE_SOUTH], [9.9, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
+      wall(`res-corr-north-e-${rf}`, [W - IN, CORE_SOUTH], [9.825, CORE_SOUTH], y, STOREY - SLAB, INSIDE, INSIDE);
       box(`res-corr-neon-${rf}`, [1.9, W - 0.3], [ceilY - 0.07, ceilY - 0.04], [3.0, 3.04], theme.neonPrimary);
 
       // North apartment partition wall along v = 6.075 with one 1.2m door into each unit.

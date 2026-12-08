@@ -127,6 +127,21 @@ export function flickerLevel(seconds: number, phase: number, amount: number): nu
   return 1 - amount * Math.min(1, 0.25 * hum + 0.15 * buzz + 0.6 * dip);
 }
 
+/** One step of depth slope and two of the buffer's least steps: a millimetre or so at 20 m, under any trim's stand-off. */
+export const WALL_DEPTH_OFFSET = { factor: 1, units: 2 } as const;
+
+/**
+ * Sets a wall a hair back in the depth buffer, so a box laid in its plane draws over it. Boxes are what
+ * a scene dresses its walls with — a slab running into one, a frame, a door, a skirting — and a face of
+ * one in a wall's plane fought the wall for the same pixels: which won changed with the angle, or with
+ * the order the cutaway drew them in, and the surface flickered between their two textures.
+ */
+export function yieldToBoxes(material: THREE.Material): void {
+  material.polygonOffset = true;
+  material.polygonOffsetFactor = WALL_DEPTH_OFFSET.factor;
+  material.polygonOffsetUnits = WALL_DEPTH_OFFSET.units;
+}
+
 /** A material from the library as three.js draws it. A textured material glows in its texture's colours. */
 function libraryMaterial(authored: SurfaceMaterial | undefined, map: THREE.Texture | null, transparent: boolean, fallback: string): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
@@ -907,6 +922,7 @@ export class ThreeStage {
         this.structureDisposables.push(geometry);
         // Walls are always transparent, because switching it later would recompile the shader mid-frame.
         const material = materialFor(group.material, part.kind === 'wall');
+        if (part.kind === 'wall') yieldToBoxes(material);
         partMaterials.push(material);
         const mesh = new THREE.Mesh(geometry, material);
         mesh.name = part.id;

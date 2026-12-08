@@ -151,6 +151,10 @@ WORLD_PRESETS: tuple[WorldPreset, ...] = (
 
 PRESET_BY_ID: dict[str, WorldPreset] = {p.id: p for p in WORLD_PRESETS}
 
+#: The home a character who lives in no World is given when she is entered (SPEC §40.7): her
+#: sanctuary is a World now, and this is the one she starts in until somebody moves her.
+HOME_PRESET = "cottage"
+
 
 def scaffold_world_project(
     project_dir: Path,

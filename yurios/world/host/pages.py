@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from .. import raw_assets
@@ -90,14 +90,24 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.get("/characters/{character_id}/sanctuary/")
     async def sanctuary(character_id: str, request: Request):
         record = require(character_id)
-        # Desktop Pet (?desktop=1, SPEC §6.5) and explicit legacy capture view (?legacy=1)
-        # continue serving the VrmStage page; residents redirect to their World (SPEC §40.6).
-        if "desktop" not in request.query_params and "legacy" not in request.query_params:
-            wid = record.residence.world
-            worlds = getattr(app.state, "worlds", None)
-            if wid and (worlds is None or worlds.registry.get(wid) is not None):
-                return RedirectResponse(f"/worlds/{wid}/?resident={character_id}")
-        return _html(DIST_DIR / "index.html")
+        # Desktop Pet (?desktop=1, SPEC §6.5) is the one way in left on the VrmStage page: her
+        # body alone, with the desktop for a room.
+        if "desktop" in request.query_params:
+            return _html(DIST_DIR / "index.html")
+        # Every other way in is her World (SPEC §40.6–§40.7): the one she lives in, or the home
+        # she is given now. The procedural room it replaced is retired.
+        home = getattr(app.state, "world_home", None)
+        if home is None:
+            return RedirectResponse(f"/characters/{character_id}/text/")
+        try:
+            wid = await home(record)
+        except (ValueError, HTTPException) as exc:
+            # No World to show (the engine library is missing, say): the room that needs no
+            # body (§6.7) rather than an error page.
+            log.warning("sanctuary: no home World for %s (%s); opening her text room",
+                        character_id, getattr(exc, "detail", exc))
+            return RedirectResponse(f"/characters/{character_id}/text/")
+        return RedirectResponse(f"/worlds/{wid}/?resident={character_id}")
 
     # The studio's Live2D body preview (SPEC §6.8): the Live2D room's runtime
     # on a bare page the studio frames, so Pixi's `unsafe-eval` stays on a

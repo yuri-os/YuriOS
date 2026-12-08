@@ -123,7 +123,12 @@ def test_host_preserves_dashboard_and_sanctuary_routes(tmp_path, monkeypatch):
         asset = client.get("/assets/dashboard-test.js")
         assert asset.status_code == 200
         assert "ready = true" in asset.text
-        assert client.get("/characters/yuri/sanctuary/").status_code == 200
+        # Her sanctuary is her World (SPEC §40.7); the body page is the desktop window's.
+        sanctuary = client.get("/characters/yuri/sanctuary/", follow_redirects=False)
+        assert sanctuary.status_code == 307
+        assert sanctuary.headers["location"].startswith("/worlds/")
+        desktop = client.get("/characters/yuri/sanctuary/?desktop=1")
+        assert desktop.status_code == 200 and desktop.text == "sanctuary"
         assert client.get("/characters/unknown/sanctuary/").status_code == 404
         assert client.get("/api/health").json() == {"character": "Yuri"}
 

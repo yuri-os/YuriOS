@@ -1,6 +1,5 @@
-/* Boot for the text room (SPEC §6.7) — the sanctuary's js/main.js with the whole
- * middle removed. There is no stage, no VRM, no SanctuaryScene and no
- * ControlBridge here: `avatar` events still arrive on the bus and this page
+/* Boot for the text room (SPEC §6.7) — the body page's js/main.js with the
+ * whole middle removed. There is no stage, no VRM and no ControlBridge here: `avatar` events still arrive on the bus and this page
  * simply has nothing to realise them on, which is what makes it cheap.
  *
  * What is kept is everything that isn't a body:

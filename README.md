@@ -21,7 +21,7 @@ she makes in conversation, reads whatever you drop on her shelf, and — only wh
 genuinely welcome — reaches out *first*. Everything she does lands in a journal you can
 read, so "what did you do while I was gone?" is a page you open, not a vibe.
 
-![The sanctuary in the browser: Yuri's VRM body in her room, the chat column beside her.](docs/img/browser-mode.png)
+![Her World in the browser: Yuri in her Lakeside Cottage by the wood stove, another resident by the window.](docs/img/browser-mode.png)
 
 ![The desktop variant: the same companion floating transparently on your desktop.](docs/img/desktop-mode.png)
 
@@ -29,7 +29,7 @@ read, so "what did you do while I was gone?" is a page you open, not a vibe.
 
 | | |
 |---|---|
-| **[A body](docs/bodies.md)** | A VRM body in a procedural cyberpunk sanctuary, with visemes, gaze and expression — or a Live2D body, or just her, floating transparently on your desktop |
+| **[A body](docs/bodies.md)** | A VRM body that lives in a 3D World — a lakeside cottage by default — with visemes, gaze and expression; or a Live2D body, or just her, floating transparently on your desktop |
 | **[A voice](docs/voice.md)** | A real-time loop with barge-in: faster-whisper ears, the kokoro voice, silero turn-taking — all CPU-only, all local |
 | **[A mind](docs/mind.md)** | SENSE → APPRAISE → DECIDE → ACT → REFLECT → REGULATE, forever. Activity states, a budget governor, salience gates, a DREAM pipeline that consolidates and keeps a diary, a desk and skills she writes herself, goals with provenance, gated self-edits |
 | **[Hands](docs/tools.md)** | Tools over real MCP — timer, `take_selfie`, `show_picture`, and the web hands `web_search` / `read_page` / `research` — behind an allowlist, rate limits and a JSONL audit of every call |

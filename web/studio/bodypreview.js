@@ -42,7 +42,7 @@ export function createBodyPreview() {
     const [{ VrmStage }, { DirectionalLight, HemisphereLight }] = await Promise.all([
       import('../js/stage/VrmStage.js'), import('three')]);
     const div = host('vrm');
-    const stage = new VrmStage(div, { transparent: true, frameBody: true });
+    const stage = new VrmStage(div, { transparent: true });
     // the desktop window's neutral rig (js/main.js): an unlit MToon face shades to black
     const key = new DirectionalLight(0xfff0dc, 1.15);
     key.position.set(-1.2, 1.9, -1.6);

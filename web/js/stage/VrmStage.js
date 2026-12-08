@@ -1,13 +1,11 @@
 /* The VRM stage (SPEC §3; CS §4, §8) — port of the vrm-viewer VrmStage.ts to
  * no-build ES modules, with Build #4's changes:
  *
- *   - No OrbitControls: the camera is fixed and cinematic with subtle mouse
- *     parallax (SPEC §6.3) — this is a place she lives in, not a model viewer.
+ *   - No OrbitControls: the camera is fixed with subtle mouse parallax
+ *     (SPEC §6.3) — she is somebody here, not an asset to inspect.
  *   - Step 9 of the update loop is the viseme driver (SPEC §5): the mouth follows
  *     the RMS of the audio actually playing, with the `mouth` command as the
  *     scripted override (max of the two wins).
- *   - An environment hook: the sanctuary scene (SanctuaryScene.js) registers
- *     itself and gets update(dt) inside the same frame.
  *
  * The per-frame update order is CS §4, verbatim, and `vrm.update()` is never
  * called — the manual order is the whole point (spring bones LAST, or physics
@@ -28,23 +26,18 @@ import { QUALITY } from './quality.js';
 import { getLoader, loadVrm } from './VrmLoader.js';
 
 export class VrmStage {
-  /** `transparent` + `frameBody` are desktop mode (SPEC §6.5): the renderer
-   *  clears to alpha 0 so the OS desktop shows through the frameless window,
-   *  and the camera frames the whole body instead of head-and-torso-in-a-room. */
-  constructor(container, { transparent = false, frameBody = false } = {}) {
+  /** `transparent` (SPEC §6.5): the renderer clears to alpha 0, so the OS
+   *  desktop shows through the frameless window, or the page behind the canvas.
+   *  The camera frames her whole body; there is no room around her to frame. */
+  constructor(container, { transparent = false } = {}) {
     this.scene = new Scene();
     this.container = container;
-    this.frameBody = frameBody;
     this.q = QUALITY;
 
-    // MSAA is antialiasing nothing when the room's post chain owns the
-    // framebuffer — only a full-screen quad ever reaches it, and the AA happens
-    // inside the chain (stage/Post.js). It costs a multisampled backbuffer all
-    // the same, which on a phone is bandwidth spent on a lie. Desktop mode is
-    // the one path that renders straight to the framebuffer, and it is the same
-    // branch as `transparent`, so that is the one that keeps it.
+    // Every frame goes straight to the framebuffer (there is no post chain since
+    // the sanctuary room was retired), so MSAA is the only antialiasing she gets.
     this.renderer = new WebGLRenderer({
-      antialias: transparent, alpha: transparent, powerPreference: 'high-performance',
+      antialias: true, alpha: transparent, powerPreference: 'high-performance',
     });
     if (transparent) this.renderer.setClearColor(0x000000, 0);
     // How many pixels she is worth (→ quality.js): the LLM and this renderer
@@ -69,15 +62,10 @@ export class VrmStage {
 
     this.vrm = undefined;
     this.group = undefined;
-    // The room's post chain (stage/Post.js), registered by main.js when the
-    // sanctuary is built. Desktop mode (SPEC §6.5) leaves it undefined and the
-    // renderer draws straight to the transparent framebuffer.
-    this.post = undefined;
     this.mixer = undefined;
     this.emote = undefined;
     this.gaze = undefined;
     this.blink = new Blink();
-    this.environment = undefined;                     // SanctuaryScene (SPEC §6)
 
     // Channel: direct bone overrides (CS §5.6 seam — generic pose input).
     this.boneOverrides = new Map();
@@ -106,7 +94,7 @@ export class VrmStage {
   /** The tier's ratio cap, a ceiling on total drawn pixels, and the adaptive
    *  scale on top of both — then clamped to what the display actually has. The
    *  pixel budget is what keeps a 6" screen at devicePixelRatio 3 from asking for
-   *  3 megapixels of neon; the clamp is what stops a device with headroom from
+   *  3 megapixels of her; the clamp is what stops a device with headroom from
    *  being handed more resolution than its own panel can show. */
   _pixelRatio() {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
@@ -122,12 +110,11 @@ export class VrmStage {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(this._pixelRatio());
     this.renderer.setSize(w, h);
-    this.post?.setSize(w, h);
   }
 
   /** Give resolution back until the frame fits, and take it back when the device
    *  turns out to have room. A tier is a guess about a device; this is the
-   *  measurement. Everything else in the room is a fixed cost decided at boot —
+   *  measurement. Everything else is a fixed cost decided at boot —
    *  the render scale is the one dial that can still move once we know what this
    *  phone actually is, and phones vary by an order of magnitude.
    *
@@ -191,24 +178,15 @@ export class VrmStage {
     for (const [name, hex] of this.materialColors)
       this.applyMaterialColor(name, hex);
 
-    // Cinematic framing (SPEC §6.3): head-and-torso in frame, pulled back enough
-    // that the room reads around her. Fixed; only parallax moves it.
-    // Desktop mode (SPEC §6.5) has no room to read, so the whole body is the
-    // frame — head to feet, centred, like a figure standing on the taskbar.
+    // Framing (SPEC §6.5): there is no room to read around her, so the whole
+    // body is the frame — head to feet, centred, like a figure standing on the
+    // taskbar. Fixed; only parallax moves it.
     const headY = loaded.eyeHeight || loaded.modelCenter.y;
-    const hipsY = this.vrm.humanoid?.getNormalizedBoneNode('hips')
-      ?.getWorldPosition(new Vector3()).y ?? headY - 0.55;
-    const top = headY + (this.frameBody ? 0.16 : 0.22);
-    const bottom = this.frameBody ? -0.02 : hipsY - 0.55;
+    const top = headY + 0.16;
+    const bottom = -0.02;
     const mid = (top + bottom) / 2;
-    // The margin is what leaves room for the room: at 0.25 the sanctuary's
-    // window wall was cropped to a strip behind her head. Half a metre back and
-    // the whole picture window, the seat and the desk edge are in frame, and she
-    // still reads head-and-torso rather than as a figure on a set.
-    const dist = ((top - bottom) / 2) / Math.tan(MathUtils.degToRad(this.camera.fov / 2))
-      + (this.frameBody ? 0.25 : 0.5);
-    if (this.frameBody) this.cameraHome.set(0, mid, -dist);
-    else this.cameraHome.set(0.18, headY - 0.06, -dist);   // slightly off-axis: a room, not a lineup
+    const dist = ((top - bottom) / 2) / Math.tan(MathUtils.degToRad(this.camera.fov / 2)) + 0.25;
+    this.cameraHome.set(0, mid, -dist);
     this.cameraTarget.set(0, mid, 0);
     this.camera.position.copy(this.cameraHome);
     this.camera.lookAt(this.cameraTarget);
@@ -344,8 +322,7 @@ export class VrmStage {
       this.lastTime = now;
       this._adapt(interval);
       this.update(delta);
-      if (this.post) this.post.render(delta);     // bloom + grade (SPEC §6.2)
-      else this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.camera);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -362,9 +339,6 @@ export class VrmStage {
       + ((this.cameraHome.y - this.parallax.y * 0.04) - this.camera.position.y) * 0.05;
     this.camera.position.z = this.cameraHome.z;
     this.camera.lookAt(this.cameraTarget);
-
-    // the room lives too (rain, flicker) — same frame, outside the CS §4 order
-    this.environment?.update(delta);
 
     const vrm = this.vrm;
     if (!vrm) return;

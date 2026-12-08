@@ -221,18 +221,27 @@ def test_the_framed_fallback_reaches_both_pages():
 
 def test_vrm_page_carries_the_desktop_hooks():
     # source-scanned: the flag the window opens with must be the flag the page
-    # reads, or desktop mode silently renders the full sanctuary in a
+    # reads, or desktop mode keeps its chrome and its enter gate in a
     # transparent frame.
     index = (WEB / "index.html").read_text()
     assert '"desktop"' in index and "pywebview-drag-region" in index
     main_js = (WEB / "js" / "main.js").read_text()
     assert "classList.contains('desktop')" in main_js
-    assert "SanctuaryScene" in main_js             # still built in browser mode
     css = (WEB / "sanctuary.css").read_text()
     assert ":root.desktop" in css
     stage = (WEB / "js" / "stage" / "VrmStage.js").read_text()
     assert "alpha: transparent" in stage           # the see-through renderer seam
-    assert "frameBody" in stage                    # full-body framing, no room
+
+
+def test_the_sanctuary_room_is_retired():
+    # SPEC §40.7: her room is her World. The procedural room is gone from the
+    # tree, and nothing left on the body page reaches for it.
+    stage_dir = WEB / "js" / "stage"
+    for gone in ("SanctuaryScene.js", "Rain.js", "Post.js", "sanctuary"):
+        assert not (stage_dir / gone).exists(), gone
+    for page in (WEB / "js" / "main.js", WEB / "js" / "bridge.js", stage_dir / "VrmStage.js"):
+        text = page.read_text()
+        assert "SanctuaryScene" not in text and "Post.js" not in text, page
 
 
 # ---- the second body: the Live2D client (§6.6) --------------------------------

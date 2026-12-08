@@ -968,48 +968,43 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 
 ## §6 — The sanctuary scene
 
-*(Amended by §40.7: for residents of a simulated World, §6.1–§6.4 are superseded by the 3D World view at `/worlds/{wid}/` (§40.6–§40.7), with the cat ported as a procedural actor inside the World; §6.5–§6.8 remain normative, and the legacy sanctuary assets stay on disk until the §40.7 retirement gate is approved.)*
+*(Amended by §40.7: the procedural room §6.1–§6.2 described was retired on 2026-12-08. Her room is her World: `/characters/<id>/sanctuary/` opens `/worlds/{wid}/` for every way in but the desktop window (§40.6), giving her a home first when she has none (§40.7), and the cat lives on there as a procedural actor. What this section still governs is the page that is her body alone — the desktop window (§6.5) — the other bodies (§6.6–§6.8), and the chrome, gate, rain bed and resolution tiers they share.)*
 
-- §6.1 The room is canonical and its elements are normative: a **small room** — one unit high in
-  a stacked block over the Sprawl — with **low warm light** (a lamp), a **window with rain**, a
-  **window seat** under it, and a **single plant** on the sill. The window is the room's hero and
-  faces the camera, so the **city beyond the glass** is her backdrop: neon, hoardings, hover
-  traffic, weather. She **MUST NOT** stand in a void or a default grey scene. The rest of the
-  set — desk and terminal, holo table, the cat, the cove neon, the block's dying fixtures — is
-  furnishing, free to change; the five elements above are not. The cat (`web/js/stage/sanctuary/Cat.js`,
-  lorebook "The cat") is furnishing that decides where to be: it chooses among the room's perches,
-  walks a path around the furniture and jumps at the end of it, on the same reduced tier as the
-  rest of §6.2. It is unnamed on purpose — naming it is {{user}}'s, and §27's promise scenario
-  already assumes she has cat names to sleep on.
-- §6.2 The set **MUST** be procedural three.js geometry and shader work — no binary scene assets
-  in git under `web/` (world-engine assets under `engine/` are governed by §40.3): surfaces are canvases drawn at boot, the city is a baked canvas plus a small animated
-  overlay, and the weather is a shader. Rain **MUST** respond to the `rain` command (§4): a
-  glass streak-and-bead shader, falling drops outside, the far rain over the city, and a
-  synthesized rain-noise bed (client-side) whose gain follows intensity. The rain **MUST** be
-  off by default: `RAIN_INTENSITY` defaults to 0, at which the host sends no `rain` scene at all
-  — the room starts dry, her situation and selfie prompts say nothing of weather, and the
-  options bar's rain switch stays hidden until a `rain` command above 0 arrives. The room renders
-  through a post chain (bloom → tone-map → grade) — without it the neon does not leave the
-  surface it is painted on. Cost is a first-class constraint: this GPU is usually also holding
-  her model (§3), and on a handset it is also holding the browser. The room therefore **MUST**
-  carry reduced tiers, decided in one place (`web/js/stage/quality.js`) and forceable with
-  `?fx=full|low|phone`: `low` — a narrow window or a large touch display — drops the planar
-  floor reflection, the shadow map, the area lights and the post-AA; `phone` — a coarse pointer
-  on a small screen — additionally caps the drawn pixels, halves the resolution the bloom is
-  built at, folds the tone-map into the grade so one full-screen pass comes off, cuts the room's
-  nine lights to four, and thins everything that moves, is redrawn or is uploaded per frame. A
-  tier is a guess about a device, so the client **MUST** also measure: it watches the frame
-  clock and gives render resolution back until the frame fits.
+- §6.1 *Retired on 2026-12-08 (§40.7).* The room was a small unit high in a stacked block over
+  the Sprawl — a lamp, a rain-struck window facing the camera with the city beyond it, a window
+  seat, a single plant on the sill, and furnishing around them — built as procedural three.js in
+  `web/js/stage/SanctuaryScene.js` and `web/js/stage/sanctuary/`. Her room is now the World she
+  lives in (§40.6–§40.7), a Lakeside Cottage unless somebody has placed her elsewhere. The cat
+  (lorebook "The cat") is `ProceduralCat` (`engine/packages/adapters/three/src/cat.ts`), which the
+  World view mounts in a World's first unit, choosing among its perches as it did among the room's.
+  It is unnamed on purpose — naming it is {{user}}'s, and §27's promise scenario already assumes
+  she has cat names to sleep on. The room survives only as the shipped companion's lore (her card's
+  SCENARIO and `HOUSE_PLACE` in `world/situation.py`), which a resident's World line outranks
+  (§40.7).
+- §6.2 The procedural set this section specified — canvases drawn at boot, the baked city, the
+  glass shader, the post chain — went with §6.1. What remains holds for the body page (§6.5):
+  there are no binary scene assets in git under `web/` (world-engine assets under `engine/` are
+  governed by §40.3). Rain **MUST** respond to the `rain` command (§4) as a synthesized rain-noise
+  bed (client-side, `web/js/rain-sound.js`) whose gain follows intensity; the page draws no rain.
+  The rain **MUST** be off by default: `RAIN_INTENSITY` defaults to 0, at which the host sends no
+  `rain` scene at all — her situation and selfie prompts say nothing of weather, and the options
+  bar's rain switch stays hidden until a `rain` command above 0 arrives. Cost is a first-class
+  constraint: this GPU is usually also holding her model (§3), and on a handset it is also holding
+  the browser. The page therefore **MUST** carry reduced tiers of resolution, decided in one place
+  (`web/js/stage/quality.js`) and forceable with `?fx=full|low|phone`: `low` — a narrow window or a
+  large touch display — and `phone` — a coarse pointer on a small screen — each cap the pixel ratio
+  and the drawn pixels lower. A tier is a guess about a device, so the client **MUST** also
+  measure: it watches the frame clock and gives render resolution back until the frame fits.
 - §6.3 The page chrome carries **the switchboard's design system** — one look across the
   character board (`web/dashboard/`), both bodies (§6.6) and the shared `.env` panel (§11):
   Inter for prose, IBM Plex Mono for the small uppercase labels, 1px rules and 2px corners on
   green-black, an acid-lime accent, and mint/amber/red for live/near/failed wherever a state is
-  shown. Entering a character **MUST NOT** feel like leaving the app. The chrome floats over the
-  room and recedes — a topbar and a column at the edges, translucent, never a frame around her.
-  The camera is fixed and cinematic — framing her in the room with
-  subtle mouse parallax — not an orbit-controls model viewer: a place, not an asset inspector.
-- §6.4 **The enter gesture.** The page **MUST** gate on one click ("enter the sanctuary")
-  before connecting the sockets, so the `AudioContext` is user-activated and the greeting (§9)
+  shown. Entering a character **MUST NOT** feel like leaving the app. The chrome floats over
+  her and recedes — a topbar and a column at the edges, translucent, never a frame around her.
+  The camera is fixed — her whole body in frame, with subtle mouse parallax — not an
+  orbit-controls model viewer: somebody, not an asset to inspect.
+- §6.4 **The enter gesture.** The page **MUST** gate on one click before connecting the
+  sockets, so the `AudioContext` is user-activated and the greeting (§9)
   is audible. A **boot board** (`yurios/world/boot.py`) shows the kernel-boot log while she
   wakes; the SSE stream opens after the gesture and the enter gate polls `/api/health` for
   readiness. A service **MAY** declare itself non-blocking: it keeps its line on the board and
@@ -1022,9 +1017,9 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 - §6.5 **Desktop presence — the room, set aside.** `python -m yurios.world --window` **MAY**
   host the served page in a frameless, transparent, always-on-top native window (pywebview;
   `yurios/world/window.py`) pointed at `?desktop=1`, so she floats on the desktop. What the flag
-  *means* is the page's decision: in desktop mode the page **MUST NOT** build the sanctuary (no
-  room — the desktop is the room), the renderer **MUST** clear to alpha 0, a neutral light rig
-  **MUST** replace the lamp, and the camera frames the full body. The window is frameless, so it
+  *means* is the page's decision: the page builds no room in any mode (§6.1), and in desktop mode
+  the desktop is the room — the renderer **MUST** clear to alpha 0, a neutral light rig **MUST**
+  light her, the camera frames the full body, and the chrome recedes to a hover bar. The window is frameless, so it
   has no title bar to close it from: both bodies **MUST** carry their own close control
   (`web/shared/desktop-close.js`), shown with the rest of the hover chrome. It asks the host —
   `DELETE /api/characters/<id>/desktop`, loopback only — to end a window the host spawned, and
@@ -1067,8 +1062,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 - §6.7 **No body at all.** A **text client** **MUST** be served at `/text/` (`web/text/`, and
   `/characters/<id>/text/` on a multi-character node), because a room she cannot be reached
   in is not a feature: an integrated GPU, a phone on a train, a screen reader and a remote
-  session are all normal ways to want her. It is a **separate page**, not a mode on §6.1's:
-  it builds no WebGL context, loads no VRM and imports none of the room, so the ~1 MB of
+  session are all normal ways to want her. It is a **separate page**, not a mode on the body page's:
+  it builds no WebGL context, loads no VRM and imports none of the body page, so the ~1 MB of
   three.js never reaches a client that will not draw. What it carries is everything that is
   not a body — the §2.6 transcript, the §24.3 inner-life panel, the §11 `.env` panel and
   gauge, the two footer switches (§9.10, §10.5, with Telegram sending **off** by default in
@@ -1083,8 +1078,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   The current chat model **MUST** remain visible with the bar collapsed, with its full route
   readable on expansion. The controls **MUST** fit a phone viewport without horizontal page
   scrolling; the input and send button **MUST** stay together on one row.
-  The Live2D (§6.6) and 3D (§6.1) rooms **MUST** use the same controls and brain-state
-  handling as the text room. The 3D rain mute belongs in that drawer too. On a phone,
+  The Live2D (§6.6) and VRM (§6.5) bodies **MUST** use the same controls and brain-state
+  handling as the text room. The VRM body's rain mute belongs in that drawer too. On a phone,
   expanding options **MUST** give the chat column enough space to keep sending accessible.
   In desktop-pet mode (§6.5), the whole composer **MUST** move to the hover bar together,
   including its options and picture attachments.
@@ -5003,13 +4998,12 @@ kept, and the corpus learns which one that was.
 
 ## §40 — Worlds: the simulated place she lives
 
-*Status: implemented (phases P0–P5; sanctuary retirement in §40.7 remains gated on human approval of
-side-by-side captures; see `docs/world-engine.md` for design detail, protocol fixtures, and exit
-evidence).*
+*Status: implemented (phases P0–P5; the sanctuary room retired on 2026-12-08, §40.7; see
+`docs/world-engine.md` for design detail, protocol fixtures, and exit evidence).*
 
-The sanctuary room (§6.1) puts each companion in one fixed, procedural room of her own with no
+The sanctuary room (§6.1) put each companion in one fixed, procedural room of her own with no
 position, no neighbours, and no place to walk to. This section specifies the 3D world engine and
-simulator that replaces that room: a supervised headless simulation imported from and owned inside
+simulator that replaced that room: a supervised headless simulation imported from and owned inside
 YuriOS (`engine/`), where companions live as embodied residents — for instance, one companion per
 apartment in a shared house tower — perceive their surroundings, act through validated intents,
 and converse with the user and each other.
@@ -5270,12 +5264,15 @@ Two boundary rules are invariant across every phase:
   - `/worlds/{wid}/` serves the `web/world/` Vite entry (`Cache-Control: no-cache`, §32.1) and
     accepts `?resident=<id>`. When the World is `STOPPED`, the page **MUST** display a clean
     "Start & Enter" gate rather than failing.
-  - At P2, `/characters/{id}/sanctuary/` redirects to `/worlds/{wid}/?resident={id}` for residents
-    while `?desktop=1` continues serving the `VrmStage`-only page (§6.5).
+  - `/characters/{id}/sanctuary/` is her World: it **MUST** redirect to `/worlds/{wid}/?resident={id}`
+    for every way in but `?desktop=1`, which alone serves the `VrmStage` body page (§6.5). One who
+    lives in no World is given her home first (§40.7). When none can be given — no cottage can be
+    made — it **MUST** open her text room (§6.7) rather than an error page. The retired room's
+    `?legacy=1` view is gone with it (§6.1).
 
 ### §40.7 Residents, bodies, and spatial presence
 
-*Status: implemented (phase P2; sanctuary deletion gated on human approval of side-by-side captures).*
+*Status: implemented (phase P2; the sanctuary room retired on 2026-12-08).*
 
 - **Default house tower.** `tools/tower-builder.ts` is extended to generate N residential floors
   × M units, each with a door, TRELLIS (MIT) + CC0 furnishings, semantic home anchors (`bed`,
@@ -5360,15 +5357,24 @@ Two boundary rules are invariant across every phase:
   World **MUST** be offered a Lakeside Cottage first in the switchboard's residence picker: one
   whose unit is free, or, when there is none, a new one, created and started when the choice is
   saved.
-- **Sanctuary retirement gate.** `SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, and the room
-  branch of `web/js/main.js` **MUST NOT** be deleted until:
-  1. a person approves side-by-side captures of the home World (the Lakeside Cottage below)
-     replacing the room,
-  2. a verified low/mobile quality preset (`worldQualityMode`) holds frame budgets on constrained
-     viewports,
-  3. Yuri's cat (`Cat.js`, §6.1 and §27's promise scenario) is ported as a procedural apartment
-     actor, and
-  4. frame and load budgets hold.
+- **Her sanctuary moves her in.** Entering a character who lives in no World — her sanctuary link
+  from the switchboard, the studio, the text room or a reach-out — **MUST** give her the home the
+  picker would have offered first, on the host (`home_for`, `world/host/worlds.py`): a Lakeside
+  Cottage nobody lives in, or else a new one, named "Lakeside Cottage" when it is the first and
+  "<her name>'s Cottage" after that, made but not started (the world page's "Start & Enter" gate
+  starts it). A residence somebody set stands, whatever its World. Finding and making happen under
+  one lock, so two tabs opened on her at once make her one home. Choosing "None" in the picker
+  moves her out; entering her again moves her into a cottage.
+- **Sanctuary retirement.** `SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, `Post.js`, and the room
+  branch of `web/js/main.js` were deleted on 2026-12-08, at the user's direction. The gate that
+  held them stood on four conditions; at deletion:
+  1. a person's approval — given as that direction rather than over side-by-side captures;
+  2. a low/mobile World quality preset — `worldQualityMode` (`low` and `auto`, with `AutoQuality`
+     stepping the tier on measured frames) in `@yuri3d/view`;
+  3. Yuri's cat as a procedural apartment actor — `ProceduralCat` (§6.1), mounted in each World's
+     first unit; and
+  4. frame and load budgets — not measured for the Lakeside Cottage; `engine/docs/budgets.md`
+     records the body-count, farm and high-rise scenes, not this one.
 
 ### §40.8 Embodied minds
 
@@ -5572,6 +5578,7 @@ Amendments landed across the earlier sections (phases P0–P5):
 | §3 | `VrmStage` scope narrowed to desktop mode and studio preview. | P2 |
 | §4 | `look_at` adds `{entity}` and `{anchor}` targets; `rain` is retired for residents. | P2 / P3 |
 | §6.1–§6.4 | Revised to point at §40; cat ported as procedural actor. §6.2's binary-asset rule is scoped to `web/`. §6.5–§6.8 are kept. | P2 |
+| §6.1–§6.7 | The room retired (§40.7): §6.1 records it, §6.2 keeps the rain bed and resolution tiers, the sanctuary route opens her World for every way in but `?desktop=1`. | after P5 |
 | §7.1 | World hands (`world_go_to`, `world_approach`, `world_use`, `world_look_around`). | P3 |
 | §10, §10.6 | World processes, house hub (`/api/worlds/events`), world audio socket (`/ws/worlds/{wid}/audio`), combined spatial + non-world presence. | P1 / P2 / P4 |
 | §10.5 | The planned "game-engine NPC API" is realised by §40. | P3 |

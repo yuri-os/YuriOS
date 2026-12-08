@@ -99,8 +99,8 @@ Check `/api/health`'s `voice` block first.
   rather than taking the server down.
 - You haven't clicked **start listening** (the mic button, bottom-left). Voice won't work until
   the page has your microphone.
-- No greeting at all — you skipped the "enter the sanctuary" gate, which is what user-activates
-  the `AudioContext`.
+- No greeting at all — the page hasn't had a click yet. A click (**Start & Enter**, the text
+  room's enter card, or anywhere in her World) is what user-activates the `AudioContext`.
 
 ## She can't hear me
 

@@ -230,7 +230,7 @@ The seams past this build are already shaped:
   exactly that reason.
 - **The temporal knowledge graph** behind `WorldModelStore`'s unchanged contract.
 - **The 3D world engine (`SPEC §40`)** — a supervised headless Node simulation (`engine/`,
-  managed by `yurios/sim/`) that replaces the static sanctuary room with shared multi-unit
+  managed by `yurios/sim/`) that replaced the static sanctuary room with shared multi-unit
   worlds, spatial presence, embodied MCP intents, arbitrated character-to-character speech, and
   live world authoring. See [`docs/world-engine.md`](world-engine.md) for the design and P0–P5
   phase plan.

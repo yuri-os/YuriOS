@@ -90,10 +90,11 @@ SUSPEND_GAP_S = 2 * 3600.0
 # tick goes ahead handless rather than letting a hung spawn stop her heart.
 HANDS_BOOT_WAIT_S = 60.0
 
-# scene canon, carried over from the idle machine it replaced (SPEC §15.5):
-# when she rain-gazes, this is the window the scene builds — the corner glass on
-# the −x wall (web/js/stage/SanctuaryScene.js), a step inside the pane. The wide
-# window is behind her; this one she can actually turn her head to.
+# where she gazes "out of the window" when there is no window to look at
+# (SPEC §15.5): carried over from the retired sanctuary room's corner glass, and
+# kept as a glance off to her side, head height, a step behind her. In a World
+# she looks at her home's perceived `window` anchor instead (SPEC §40.8), so
+# this is what the desktop body (SPEC §6.5) gets.
 WINDOW_TARGET = {"x": -1.55, "y": 1.45, "z": 1.2}
 
 class MindLoop:

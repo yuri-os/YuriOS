@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-/* The room's one quality decision (SPEC §6.2), made once at boot and read from
- * everywhere else. It is a module-level constant, so each case here has to stub
+/* The body page's one quality decision (SPEC §6.2), made once at boot and read
+ * by VrmStage. It is a module-level constant, so each case here has to stub
  * the device BEFORE importing — hence resetModules + a dynamic import rather than
  * a top-level one.
  *
@@ -27,7 +27,7 @@ const PHONE = { coarse: true, screen: { width: 390, height: 844 }, cores: 8, inn
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('the tier a device lands on', () => {
-  it('gives a desktop the whole room', async () => {
+  it('gives a desktop the full tier', async () => {
     expect((await boot()).tier).toBe('full');
   });
 
@@ -74,30 +74,19 @@ describe('the escape hatches', () => {
     expect((await boot({ search: '?fx=ultra' })).tier).toBe('full');
   });
 
-  it('gives desktop-pet mode the full tier — it builds no room to pay for', async () => {
+  it('gives desktop-pet mode the full tier — a small window is not a narrow tab', async () => {
     // SPEC §6.5: just her body in a small frameless window, so the narrow-window
-    // rule (a statement about what the room costs) has nothing to say about it.
+    // rule (a statement about a browser tab) has nothing to say about it.
     const quality = await boot({ search: '?desktop=1', innerWidth: 420 });
     expect(quality.tier).toBe('full');
   });
 });
 
-describe('what a tier hands the room', () => {
-  it('says low for every reduced tier, and phone only for the handset', async () => {
-    const full = await boot();
-    expect([full.low, full.phone]).toEqual([false, false]);
-    const low = await boot({ innerWidth: 700 });
-    expect([low.low, low.phone]).toEqual([true, false]);
-    const phone = await boot(PHONE);
-    expect([phone.low, phone.phone]).toEqual([true, true]);
-  });
-
+describe('what a tier hands the stage', () => {
   it('spends strictly less the further down the tiers it goes', async () => {
     const [full, low, phone] = [await boot(), await boot({ innerWidth: 700 }), await boot(PHONE)];
-    for (const key of ['drops', 'dust', 'farRain', 'flyers', 'overlayHz', 'terminalHz', 'anisotropy']) {
-      expect(full[key], key).toBeGreaterThan(low[key]);
-      expect(low[key], key).toBeGreaterThan(phone[key]);
-    }
+    expect(full.pixelRatio).toBeGreaterThan(low.pixelRatio);
+    expect(low.pixelRatio).toBeGreaterThan(phone.pixelRatio);
     expect(phone.pixelBudget).toBeLessThan(low.pixelBudget);
     expect(low.pixelBudget).toBeLessThan(full.pixelBudget);
   });

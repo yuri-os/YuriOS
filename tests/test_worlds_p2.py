@@ -271,7 +271,7 @@ def test_p2_residents_presentation_relay_auto_expand_and_sanctuary_redirect(tmp_
         assert set(fw.residents) == {"char-0", "char-1", "char-2"}
         assert all(fw.resident_meta[c].get("vrmUrl") for c in ("char-0", "char-1", "char-2"))
 
-        # 3. Sanctuary redirect for resident vs ?desktop=1 vs ?legacy=1 vs non-resident.
+        # 3. Sanctuary redirect for resident vs ?desktop=1 (the retired room's ?legacy=1 is gone).
         redir = client.get("/characters/char-0/sanctuary/", follow_redirects=False)
         assert redir.status_code == 307
         assert redir.headers["location"] == f"/worlds/{wid}/?resident=char-0"
@@ -280,10 +280,8 @@ def test_p2_residents_presentation_relay_auto_expand_and_sanctuary_redirect(tmp_
         assert desktop.status_code != 307
 
         legacy = client.get("/characters/char-0/sanctuary/?legacy=1", follow_redirects=False)
-        assert legacy.status_code != 307
-
-        non_res = client.get("/characters/char-9/sanctuary/", follow_redirects=False)
-        assert non_res.status_code != 307
+        assert legacy.status_code == 307
+        assert legacy.headers["location"] == f"/worlds/{wid}/?resident=char-0"
 
         # 4. Arrival API forwards user.arrive + user.focus to the engine.
         arr = client.post(f"/api/worlds/{wid}/arrive", json={"actor_id": "char-1"})
@@ -362,3 +360,87 @@ def test_a_unit_carried_over_from_another_world_is_refused(tmp_path: Path) -> No
         assert bulk.status_code == 409
         moved = client.put("/api/characters/char-0/residence", json={"world": wid, "unit": "cottage"})
         assert moved.json()["residence"] == {"world": wid, "unit": "cottage"}
+
+
+def _home_host(tmp_path: Path, names: dict[str, str]) -> tuple[Any, CharacterRegistry, WorldSupervisor]:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    base = Config(data_dir=data_dir, vault_dir=data_dir / "vault", mind_enabled=False, voice_preload=False,
+                  selfie_backend="off", search_backend="off", tray_enabled=False)
+    char_reg = CharacterRegistry(data_dir)
+    for cid, name in names.items():
+        _seed_character(char_reg, data_dir, cid, name)
+    worlds = WorldSupervisor(
+        WorldRegistry(data_dir), engine_dir=ENGINE_DIR, max_running_worlds=2,
+        runner_factory=lambda rec, _p, autosave, on_msg: FakeWorld(rec, port=41001, autosave_path=autosave, on_message=on_msg),
+    )
+    return create_host_app(base, registry=char_reg, worlds=worlds), char_reg, worlds
+
+
+def test_entering_a_character_who_lives_nowhere_moves_her_into_a_cottage(tmp_path: Path) -> None:
+    """SPEC §40.7: her sanctuary is a World. One who lives in none is given a free Lakeside Cottage,
+    or a new one — the first "Lakeside Cottage", a later one named for her — and stays there."""
+    app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika", "char-1": "Noor", "char-2": "Ada"})
+    with TestClient(app) as client:
+        first = client.get("/characters/char-0/sanctuary/", follow_redirects=False)
+        assert first.status_code == 307
+        assert first.headers["location"] == "/worlds/lakeside-cottage/?resident=char-0"
+        made = worlds.registry.get("lakeside-cottage")
+        assert made is not None and made.preset == "cottage" and made.name == "Lakeside Cottage"
+        assert char_reg.get("char-0").residence.world == "lakeside-cottage"
+        assert char_reg.get("char-0").residence.unit == "cottage"
+
+        # Entering her again finds her home, and makes nothing.
+        again = client.get("/characters/char-0/sanctuary", follow_redirects=False)
+        assert again.headers["location"] == "/worlds/lakeside-cottage/?resident=char-0"
+        assert [w.id for w in worlds.registry.list()] == ["lakeside-cottage"]
+
+        # A cottage nobody lives in is used before another is made.
+        spare = client.post("/api/worlds", json={"name": "Spare Cottage", "preset": "cottage"}).json()["world"]["id"]
+        moved_in = client.get("/characters/char-1/sanctuary/", follow_redirects=False)
+        assert moved_in.headers["location"] == f"/worlds/{spare}/?resident=char-1"
+
+        # Every cottage taken: a new one, named for her.
+        named = client.get("/characters/char-2/sanctuary/", follow_redirects=False)
+        ada = char_reg.get("char-2").residence.world
+        assert named.headers["location"] == f"/worlds/{ada}/?resident=char-2"
+        assert worlds.registry.get(ada).name == "Ada's Cottage"
+        assert len(worlds.registry.list()) == 3
+
+
+def test_two_entries_at_once_make_her_one_home(tmp_path: Path) -> None:
+    """Two tabs opened on her together must not make two cottages (one lock over finding and making)."""
+    app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika"})
+    with TestClient(app) as client:
+        async def both() -> list[str]:
+            home = app.state.world_home
+            return list(await asyncio.gather(home(char_reg.get("char-0")), home(char_reg.get("char-0"))))
+
+        first, second = client.portal.call(both)
+        assert first == second == "lakeside-cottage"
+        assert [w.id for w in worlds.registry.list()] == ["lakeside-cottage"]
+
+
+def test_the_desktop_window_places_nobody(tmp_path: Path) -> None:
+    """`?desktop=1` is her body on the desktop (SPEC §6.5): it neither redirects nor makes a home."""
+    app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika"})
+    with TestClient(app) as client:
+        desktop = client.get("/characters/char-0/sanctuary/?desktop=1", follow_redirects=False)
+        assert desktop.status_code != 307
+        assert char_reg.get("char-0").residence.world == ""
+        assert worlds.registry.list() == []
+
+
+def test_a_home_that_cannot_be_made_opens_her_text_room(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No World to show (here, no cottage can be made): the room with no body (§6.7), never an error page."""
+    app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika"})
+
+    def no_library(**_kwargs: Any) -> Any:
+        raise ValueError("engine library project.json missing")
+
+    monkeypatch.setattr(worlds, "create_world_from_preset", no_library)
+    with TestClient(app) as client:
+        fallback = client.get("/characters/char-0/sanctuary/", follow_redirects=False)
+        assert fallback.status_code == 307
+        assert fallback.headers["location"] == "/characters/char-0/text/"
+        assert char_reg.get("char-0").residence.world == ""

@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from yurios.characters import CharacterRecord, ResidenceBinding
 from yurios.sim import (
     CLOCK_MODES,
+    HOME_PRESET,
     MAX_CLIENT_VIEW_FRAME_BYTES,
     WORLD_PRESETS,
     CoalescingViewQueue,
@@ -508,20 +509,14 @@ def register(
             "units": worlds.units_for_world(wid),
         }
 
-    @app.put("/api/characters/{character_id}/residence")
-    async def set_character_residence(character_id: str, request: Request):
-        record: CharacterRecord = require(character_id)
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
-        world_id = str(body.get("world") or "").strip()
-        unit = str(body.get("unit") or "").strip()
+    async def _move_in(record: CharacterRecord, world_id: str, unit: str) -> None:
+        """Bind her to `world_id` ("" for none), then tell the World she left and the one she joined."""
         prev_world = record.residence.world
         if world_id:
             _require_world(world_id)
             if bridge is not None:
                 try:
-                    unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, character_id, unit)
+                    unit = await asyncio.to_thread(bridge.assign_unit_for, world_id, record.id, unit)
                 except ValueError as exc:
                     raise HTTPException(409, str(exc)) from exc
         record.residence = ResidenceBinding(world=world_id, unit=unit if world_id else "")
@@ -535,10 +530,50 @@ def register(
                     {"world": _enrich(worlds.status(affected).to_dict())},
                     sticky=("world", affected),
                 )
+
+    @app.put("/api/characters/{character_id}/residence")
+    async def set_character_residence(character_id: str, request: Request):
+        record: CharacterRecord = require(character_id)
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        await _move_in(record, str(body.get("world") or "").strip(), str(body.get("unit") or "").strip())
         return {
             "character_id": character_id,
             "residence": {"world": record.residence.world, "unit": record.residence.unit},
         }
+
+    home_lock = asyncio.Lock()
+
+    async def home_for(record: CharacterRecord) -> str:
+        """The World her sanctuary opens on, giving her the default home first if she has none (SPEC §40.7).
+
+        Where somebody has put her stands. Otherwise she moves into a Lakeside Cottage nobody lives
+        in, or, when every one is taken, a new one, as the switchboard's residence picker would
+        offer: the first is "Lakeside Cottage", a later one is named for her. One lock over the
+        whole of it, so two tabs opened on her at once make her one home and not two. Raises
+        ValueError when a cottage cannot be made, HTTPException when she cannot move in.
+        """
+        async with home_lock:
+            record = host.registry.get(record.id) or record
+            current = record.residence.world
+            if current and worlds.registry.get(current) is not None:
+                return current
+            lived_in = {rec.residence.world for rec in host.registry.list() if rec.residence.world}
+            cottages = [w for w in worlds.registry.list() if w.preset == HOME_PRESET]
+            free = next((w for w in cottages if w.id not in lived_in), None)
+            if free is not None:
+                world_id = free.id
+            else:
+                name = f"{record.display.name or record.id}'s Cottage" if cottages else "Lakeside Cottage"
+                made = await asyncio.to_thread(worlds.create_world_from_preset, name=name, preset=HOME_PRESET)
+                world_id = made.id
+                log.info("made %s (%s) as %s's home", name, world_id, record.id)
+            await _move_in(record, world_id, "")
+            return world_id
+
+    # The sanctuary page route (pages.py) is registered after this module and asks for her home here.
+    app.state.world_home = home_for
 
     # --- World HTTP asset proxy (/worlds/{wid}/world/*) (SPEC §40.4) ---
 

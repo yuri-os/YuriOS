@@ -1,11 +1,12 @@
 <!doctype html>
-<!-- The sanctuary (SPEC §6, → ch. 28/29): a small room over the Sprawl — low warm
-     light, rain on the window, the city burning behind it, and her in it, with
-     the window wall facing the camera. One page served by FastAPI; three.js +
-     three-vrm are npm deps bundled by Vite into web/dist (SPEC §3, web/vite.config.js).
-     The click gate
-     (#enter) exists because of autoplay policy: her greeting must be audible,
-     so sockets connect only after a user gesture (SPEC §6.4). -->
+<!-- Her VRM body on its own (SPEC §3, §6.5): the desktop window's page. The
+     procedural room it used to stand her in is retired — her room is her World
+     (/worlds/{wid}/, SPEC §40.7), and the host sends every other way into her
+     sanctuary there. One page served by FastAPI; three.js + three-vrm are npm
+     deps bundled by Vite into web/dist (SPEC §3, web/vite.config.js).
+     The click gate (#enter) exists because of autoplay policy: her greeting
+     must be audible, so sockets connect only after a user gesture (SPEC §6.4);
+     desktop mode skips it. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -36,8 +37,8 @@
   <link rel="stylesheet" href="/shared/desktop-close.css">
   <!-- Desktop-pet mode (opened by world/window.py with ?desktop=1 — SPEC §6.5):
        flip the page transparent + chromeless *before* first paint so there's no
-       flash of the dark sanctuary; main.js reads the class and sets the room
-       aside. Drag the window by grabbing her (pywebview drag region). -->
+       flash of the dark page; main.js reads the class and skips the enter gate.
+       Drag the window by grabbing her (pywebview drag region). -->
   <script>
     const q = new URLSearchParams(location.search);
     if (q.has("desktop")) {
@@ -52,24 +53,24 @@
   </script>
 </head>
 <body>
-  <!-- the 3D room fills the window; everything else floats over it -->
+  <!-- her body fills the window; everything else floats over it -->
   <div id="scene"></div>
 
   <!-- the enter gesture (SPEC §6.4), wearing the switchboard's card language -->
   <div id="enter" class="enter">
     <div class="enter-card">
       <span class="brand-mark" aria-hidden="true"></span>
-      <p class="eyebrow">Character sanctuary</p>
+      <p class="eyebrow">Her body</p>
       <!-- [data-char-name]: boot.js and chat.js write her name into every one of
            these, so a second character's room is never labelled with the first's -->
       <h1 class="enter-name" data-char-name>your companion</h1>
-      <p class="enter-sub">Rain on the window · she's waiting</p>
+      <p class="enter-sub">No room around her — her home is her World</p>
       <!-- the boot log (SPEC §6.4): js/boot.js polls /api/boot and fills this
            while her local voice models load — a slow wake shows progress, not a
            blank gate. -->
       <div id="boot-list"></div>
       <button id="enter-btn" class="button button-primary enter-btn">
-        Enter the sanctuary
+        Enter
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
       </button>
     </div>
@@ -84,7 +85,7 @@
     </a>
     <span class="mast-id">
       <span class="brand-mark" aria-hidden="true"></span>
-      <span class="mast-copy"><b data-char-name>your companion</b><small>sanctuary</small></span>
+      <span class="mast-copy"><b data-char-name>your companion</b><small>body</small></span>
     </span>
     <div class="mast-state">
       <span class="status" id="status">offline</span>
@@ -128,7 +129,7 @@
   <!-- desktop mode only (SPEC §6.5): the chat column carries text in a browser -->
   <p class="caption hud" id="caption" aria-live="polite"></p>
 
-  <!-- the chat, beside the room (SPEC §2.6): rendered by js/chat.js off the
+  <!-- the chat, beside her (SPEC §2.6): rendered by js/chat.js off the
        /api/events stream; typing here rides the voice socket (voice.js) so a
        typed turn keeps TurnController semantics — TTS, barge-in, the works.
        The second tab is the inner-life panel (SPEC §13.3, js/mind.js): her
@@ -191,7 +192,7 @@
             <button id="chat-thinking" class="button" type="button" aria-pressed="false" disabled
                     title="Think before replying; applies to the next reply">Thinking: loading…</button>
           </div>
-          <!-- hidden while the room is dry: RAIN_INTENSITY is 0 unless set (SPEC §6.2) -->
+          <!-- hidden while it is dry: RAIN_INTENSITY is 0 unless set (SPEC §6.2) -->
           <div class="option-group" id="ambience" hidden>
             <span class="option-label">Ambience</span>
             <button id="rain-mute" class="button rain-mute" type="button" title="mute the rain"

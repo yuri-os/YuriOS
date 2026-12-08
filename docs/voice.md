@@ -10,8 +10,8 @@ connection (for example, when you unmute her or start listening), and after that
 
 ## Using it
 
-Open her sanctuary, click **enter the sanctuary**, then click **start listening** (the mic button,
-bottom-left) to grant the page your microphone. Then just talk. You can interrupt her mid-sentence
+Open her (her World from the switchboard's **Enter**, or her text room), click into the page, then
+click **start listening** (the mic button) to grant the page your microphone. Then just talk. You can interrupt her mid-sentence
 — barge-in kills whatever she's saying, scripted or replied, and a barged-in turn persists
 nothing: no memory line, no commit.
 
@@ -42,10 +42,11 @@ the report has since left her desk, she reads the line as it stands.
 
 ### Muting her
 
-The speaker button beside the mic is on every page (sanctuary, Live2D, text room). It starts muted
+The speaker button beside the mic is on every page (her World's panel, Live2D, text room, the
+desktop window). It starts muted
 on first visit and is remembered per character. While muted and not listening, typed chat takes
 the text-only route and does not load the voice stack. Unmuting or starting the microphone opens
-the audio socket; muting again closes it once the mic is off. The sanctuary's rain is a separate
+the audio socket; muting again closes it once the mic is off. The desktop window's rain is a separate
 control.
 
 ## Ears (STT)

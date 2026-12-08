@@ -1,15 +1,15 @@
 # Bodies
 
-She has two bodies and two places to put them: a **VRM** 3D body in a rendered room, a **Live2D**
-body as a lighter second option, and either one can live in a browser tab or float on your
-desktop in a frameless transparent window. There is also a **text room** with no body at all,
+She has two bodies and two places to put them: a **VRM** 3D body that lives in a World — a 3D
+place she walks around in, a Lakeside Cottage by default — and a **Live2D** body as a lighter
+second option. Either one can also float on your desktop in a frameless transparent window. There is also a **text room** with no body at all,
 for when a GPU isn't what you have.
 
 Every character carries all three, and the switchboard offers all three on her card:
 
 | Way in | URL | Costs you |
 |---|---|---|
-| VRM sanctuary | `/characters/<id>/sanctuary/` | a GPU: the room, her body, the post chain |
+| Her World (VRM) | `/characters/<id>/sanctuary/` | a GPU: the World and every body in it |
 | Live2D | `/characters/<id>/live2d` | a 2D rig, no 3D scene |
 | Text room | `/characters/<id>/text/` | nothing — no WebGL, no model download |
 
@@ -22,8 +22,9 @@ gaze, posture, visemes and weather are typed `avatar` events on the one event bu
 
 ## The VRM body (default)
 
-`http://localhost:8768/characters/<id>/sanctuary/` — a full 3D body with visemes (real lip-sync
-from the audio the TTS produced), expressions, gaze, blinking and idle motion.
+A full 3D body with visemes (real lip-sync from the audio the TTS produced), expressions, gaze,
+blinking and idle motion. In a browser tab you meet it in her World (below); the page with her body
+alone, `/characters/<id>/sanctuary/?desktop=1`, is the one the desktop window floats.
 
 Her model is `web/models/avatar.vrm` with an idle animation at `web/models/idle.vrma`. To use a
 different VRM, replace those files. Any VRM 0.x/1.0 model loads; expression presets are mapped by
@@ -35,38 +36,42 @@ Rebuild the frontend after changing anything under `web/`:
 cd web && npm ci && npm run build
 ```
 
-## The sanctuary
+## Her home
 
-The room is canonical: a small room high in a stacked block over the Sprawl, low warm lamplight,
-a rain-streaked window, a window seat, and one plant on the sill. The window is the hero and
-faces the camera, so the neon city beyond the glass is her backdrop. She is never in a void or a
-default grey scene.
+`http://localhost:8768/characters/<id>/sanctuary/` opens the World she lives in
+(`/worlds/<wid>/?resident=<id>`). If she lives nowhere yet, opening it moves her into a **Lakeside
+Cottage** first — a log cabin in a woodland clearing above a lake, with a porch, a garden, a fire
+pit and a jetty. She gets a cottage nobody lives in if there is one, or a new one: the first is
+called "Lakeside Cottage", a later one is named for her ("Mika's Cottage"). A new cottage is not
+started for you; the world page's **Start & Enter** button starts it.
 
-It's all procedural three.js — surfaces are canvases drawn at boot, the city is a baked canvas
-plus a small animated overlay, the weather is a shader, and the whole room renders through a post
-chain (bloom → tone-map → grade). There are no binary scene assets in git.
+To put her somewhere else, use **Move** in her drawer on the switchboard and pick any World,
+including one you made in the Create World wizard. That choice stands. If you choose **None**,
+she moves out, and she moves into a cottage again the next time you open her.
 
-The cat is furnishing that decides where to be: it picks among the room's perches, walks a path
-around the furniture, and jumps at the end of it. It's unnamed on purpose — naming it is yours.
+The cat lives in her World too, in its first home: it picks a perch, walks there, and jumps up.
+It's unnamed on purpose — naming it is yours.
+
+If no World can be made for her (the engine's files are missing), the link opens her text room
+instead.
+
+The procedural room above the Sprawl that the sanctuary used to be — lamp, rain on the window,
+neon city behind the glass — was retired on 2026-12-08. It is still her lore if her card says so,
+but her World is where she is.
 
 ### Performance
 
 Cost is a first-class constraint, because this GPU is usually also holding her language model —
-and on a phone it's holding the browser too. The room comes in three tiers, picked for you:
+and on a phone it's holding the browser too. The world page has its own **Quality** menu (Auto by
+default, down to Low for phones), and Auto steps the tier on the frames it measures.
 
-| tier | when | what it does |
-| --- | --- | --- |
-| `full` | a desktop window | everything |
-| `low` | a window under 900 px, or a large touch display | no planar floor reflection, no shadow map, no area lights, no post-AA |
-| `phone` | a touch screen whose short side is 900 px or less | the above, plus a cap on drawn pixels, half-resolution bloom, one less full-screen pass, four lights instead of nine, smaller surface canvases, and fewer drops, dust motes, flyers and canvas redraws |
+The desktop window's body page picks one of three resolution tiers for you — `full`, `low` (a
+window under 900 px, or a large touch display) or `phone` (a touch screen whose short side is
+900 px or less) — and `?fx=full|low|phone` forces one. Whatever the tier, it also watches its own
+frame clock and hands back render resolution until the frame fits.
 
-`?fx=full`, `?fx=low` or `?fx=phone` forces one — including upward, if your tablet is stronger
-than it looks. Whatever the tier, the page also watches its own frame clock and hands back render
-resolution until the frame fits, so a slow device settles at a lower resolution instead of
-crawling at a high one.
-
-`RAIN_INTENSITY` (0..1) sets the weather, and is 0 — no rain — unless you set it. She can't
-change it; you can.
+`RAIN_INTENSITY` (0..1) sets the rain the desktop window plays as sound, and is 0 — no rain —
+unless you set it. She can't change it; you can. In a World, the weather is the World's.
 
 ## Live2D
 

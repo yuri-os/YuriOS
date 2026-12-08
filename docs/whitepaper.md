@@ -269,8 +269,9 @@ fakes; the default TTS is a CPU voice that leaves the GPU for the model and the 
 **Barge-in is a cancel**: a single method tears down both TTS emission and the in-flight
 generation, and a barged-in or failed turn persists nothing.
 
-**The embodiment** (`yurios/world` + `web/`) is a VRM (3D) body in a canonical "sanctuary"
-scene, rendered by three.js / three-vrm (bundled via Vite). The Python-side `VrmController` is
+**The embodiment** (`yurios/world` + `web/`) is a VRM (3D) body that lives in a simulated World
+(§40; the canonical "sanctuary" room it began in was retired in favour of it), rendered by
+three.js / three-vrm (bundled via Vite). The Python-side `VrmController` is
 the canonical control surface — *the body is a puppet, the brain holds the strings* — exposing
 expression, gaze, bone, mouth, material, animation, and scene channels. Lip-sync is driven from
 the RMS amplitude of the audio actually playing, so mouth and voice cannot drift. A second,

@@ -75,7 +75,7 @@ as well. For the first few days, watch the numbers on the inner-life tab.
 | Page | What's in it |
 |---|---|
 | [Characters](characters.md) | The switchboard, importing and writing cards in the studio, per-character storage, connection profiles, migration |
-| [Bodies](bodies.md) | The VRM stage, the sanctuary room, Live2D, the transparent desktop window |
+| [Bodies](bodies.md) | The VRM body, her home World, Live2D, the transparent desktop window |
 | [Voice](voice.md) | Ears, voice and turn-taking: faster-whisper, kokoro, Qwen3-TTS, GPT-SoVITS, silero |
 | [Selfies](selfies.md) | Her camera: OpenRouter, local SDXL, Krea 2, Anima, choosing and downloading a checkpoint from Civitai, the template library, provenance |
 | [Tools](tools.md) | Every built-in and third-party MCP call, the guard, the audit log |

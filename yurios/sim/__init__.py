@@ -39,6 +39,7 @@ from .proxy import (
     is_lease_gated,
 )
 from .registry import (
+    HOME_PRESET,
     PRESET_BY_ID,
     WORLD_PRESETS,
     WORLDS_SCHEMA_VERSION,
@@ -65,6 +66,7 @@ __all__ = [
     "CoalescingViewQueue",
     "FakeWorld",
     "FloorDecision",
+    "HOME_PRESET",
     "HOST_PROTOCOL_VERSION",
     "HostConnector",
     "InputLeaseManager",

@@ -5,10 +5,9 @@
  * is the same channel set as ever — Build #4's scene channel (`rain`)
  * included; a command's old wire `type` is the event's `op`. */
 export class ControlBridge {
-  constructor(stage, { room, sound, onRain, onModel } = {}) {
+  constructor(stage, { sound, onRain, onModel } = {}) {
     this.stage = stage;
-    this.room = room;       // SanctuaryScene (SPEC §6) — rain intensity
-    this.sound = sound;     // rain-sound.js — the audible rain bed (SPEC §6.2)
+    this.sound = sound;     // rain-sound.js — the audible rain bed (SPEC §6.2), all the rain this page has
     this.onRain = onRain;   // the page's chrome: the rain switch shows only while it rains
     this.onModel = onModel; // after a `load_model` swap: the page puts her idle back on
     this._handler = null;
@@ -62,8 +61,7 @@ export class ControlBridge {
           .then(() => this.onModel?.())
           .catch((e) => console.error('[ControlBridge] load_model failed:', e));
         break;
-      case 'rain':                                     // SPEC §4/§6 — scene channel
-        this.room?.setRain(cmd.intensity);
+      case 'rain':                                     // SPEC §4/§6.2 — scene channel, heard not drawn
         this.sound?.setRainLevel?.(cmd.intensity);
         this.onRain?.(cmd.intensity);
         break;

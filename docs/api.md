@@ -40,7 +40,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | Route | |
 |---|---|
 | `GET /` | the character switchboard (`?desktop=…` redirects to the primary's sanctuary) |
-| `GET /characters/{id}/sanctuary/` | her VRM page |
+| `GET /characters/{id}/sanctuary/` | redirects to her World, `/worlds/{wid}/?resident={id}`, moving her into a Lakeside Cottage first if she lives nowhere; `?desktop=1` serves her VRM body page instead |
 | `GET /characters/{id}/live2d` | redirects to `/live2d/?character={id}` |
 | `GET /studio/` | the card studio — `?character={id}` edits her, no parameter creates one |
 | `GET /api/characters` | `{version, primary, characters: […]}` |

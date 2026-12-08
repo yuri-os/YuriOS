@@ -4,7 +4,7 @@
 
 ## 1. Motivation and overview
 
-Today each YuriOS companion lives in an isolated, fixed procedural room (`web/js/stage/SanctuaryScene.js`, SPEC §6). She has no spatial position, no apartment to walk through, and no shared place where multiple companions can inhabit the same building or city.
+Before this, each YuriOS companion lived in an isolated, fixed procedural room (`web/js/stage/SanctuaryScene.js`, SPEC §6, retired on 2026-12-08). She had no spatial position, no apartment to walk through, and no shared place where multiple companions could inhabit the same building or city.
 
 The world engine replaces that fixed room with a real 3D simulation owned inside YuriOS (`engine/`), imported as a first-party snapshot of the Apache-2.0 TypeScript engine (`Yuri3DEngine`: Three.js 0.185.1, `@pixiv/three-vrm` 3.5.5, Rapier WASM, TypeBox, headless Node `WorldHost`, OpenFreeMap city importer, parametric tower builder, and live world editor).
 
@@ -256,14 +256,16 @@ Additional P2 body requirements:
 
 Effective presence is `(non_world_viewers > 0) OR spatial_near`. `user_present` / `user_absent` fire only on transitions of that combined state.
 
-### Sanctuary deletion gate
+### Sanctuary deletion
 
-`SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, and the room branch of `web/js/main.js` are deleted only after all four hold:
+`SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, `Post.js`, and the room branch of `web/js/main.js` were deleted on 2026-12-08, at the user's direction. The gate had asked for four things:
 
-1. Human approval of side-by-side captures.
-2. Verified low/mobile quality preset in the engine view.
-3. Yuri's cat ported as a procedural apartment actor.
-4. Frame and load budgets hold (and `HOUSE_PLACE` / default `setting.md` updated).
+1. Human approval of side-by-side captures — given as that direction instead.
+2. Verified low/mobile quality preset in the engine view — `worldQualityMode` `low`/`auto`.
+3. Yuri's cat ported as a procedural apartment actor — `ProceduralCat`, in each World's first unit.
+4. Frame and load budgets hold (and `HOUSE_PLACE` / default `setting.md` updated) — neither done: the cottage has no budget run, and `HOUSE_PLACE` still describes the Sprawl room, which a resident's World line outranks.
+
+Since then `/characters/<id>/sanctuary/` opens her World for every way in but `?desktop=1`, moving a character who lives nowhere into a Lakeside Cottage first (SPEC §40.7).
 
 ---
 

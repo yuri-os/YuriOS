@@ -1,25 +1,26 @@
-/* Boot (SPEC §6.4, §6.5, §10) — build the room, load her, wait for the enter
- * click, then dial in both sockets. Order matters twice:
+/* Boot (SPEC §6.4, §6.5, §10) — light her, load her, wait for the enter click,
+ * then dial in both sockets. Order matters twice:
  *
- *   - the stage + model load BEFORE the gesture, so the click reveals a lit
- *     room with her already in it, not a loading bar;
+ *   - the stage + model load BEFORE the gesture, so the click reveals her
+ *     already standing there, not a loading bar;
  *   - the sockets connect AFTER the gesture, so the AudioContext is
  *     user-activated and the greeting (B2 §7) is actually audible.
  *
- * Desktop mode (`?desktop=1`, opened by world/window.py — SPEC §6.5) is this
- * file's decision, not Python's: the sanctuary is never built (the desktop is
- * the room), a neutral light rig replaces the lamp (an unlit MToon face shades
- * toward black), the stage clears to alpha 0 and frames the full body, and the
- * enter gate is skipped — a native window's engines don't demand a gesture, so
- * she can greet the moment the socket opens. Everything on the wire is
- * identical in both modes.
+ * This page is her body alone. The procedural room it used to build around her
+ * is retired: her room is her World now (`/worlds/{wid}/`, SPEC §40.7), and the
+ * host sends every way into her sanctuary there except the desktop window
+ * (`?desktop=1`, opened by world/window.py — SPEC §6.5), where the desktop is
+ * the room. So a neutral light rig lights her (an unlit MToon face shades
+ * toward black), the stage clears to alpha 0 and frames the full body, and in
+ * desktop mode the enter gate is skipped — a native window's engines don't
+ * demand a gesture, so she can greet the moment the socket opens. Everything on
+ * the wire is identical either way.
  */
 import { DirectionalLight, HemisphereLight } from 'three';
 
 import { ControlBridge } from './bridge.js';
 import { renderContext } from './context.js';
 import { RainSound } from './rain-sound.js';
-import { SanctuaryScene } from './stage/SanctuaryScene.js';
 import { VrmStage } from './stage/VrmStage.js';
 import { initVoice } from './voice.js';
 import { VisemeDriver } from './viseme.js';
@@ -67,30 +68,21 @@ async function bodyUrl() {
 }
 
 async function boot() {
-  const stage = new VrmStage(document.getElementById('scene'),
-    { transparent: DESKTOP, frameBody: DESKTOP });
-  let room = null;
-  if (DESKTOP) {
-    // the room, set aside (SPEC §6.5) — the lamp went with it, so light her
-    // with a neutral rig: soft sky/ground fill + one warm key from front-left.
-    const hemi = new HemisphereLight(0xf5eeff, 0x35304a, 0.85);
-    const key = new DirectionalLight(0xfff0dc, 1.15);
-    key.position.set(-1.2, 1.9, -1.6);
-    stage.scene.add(hemi, key);
-  } else {
-    room = new SanctuaryScene(stage.scene, stage.renderer, stage.camera);
-    stage.environment = room;                  // room.update(dt) joins the frame
-    stage.post = room.post;                    // …and the frame goes through bloom
-  }
+  const stage = new VrmStage(document.getElementById('scene'), { transparent: true });
+  // soft sky/ground fill + one warm key from front-left
+  const hemi = new HemisphereLight(0xf5eeff, 0x35304a, 0.85);
+  const key = new DirectionalLight(0xfff0dc, 1.15);
+  key.position.set(-1.2, 1.9, -1.6);
+  stage.scene.add(hemi, key);
   stage.start();                               // renders while she loads
 
   const viseme = new VisemeDriver();
   stage.setVisemeSource(viseme.level);         // loop step 9 reads this (SPEC §5)
   const sound = new RainSound(() => viseme.context());
 
-  // the rain-mute button (footer): silences just the audible rain bed; the
-  // window keeps raining and the brain's `rain` commands still land, they're
-  // simply inaudible until you toggle back.
+  // the rain-mute button (options): silences the rain bed, which is all the
+  // rain there is on this page (SPEC §6.5); the brain's `rain` commands still
+  // land, they're simply inaudible until you toggle back.
   els.rainMute?.addEventListener('click', () => {
     const muted = sound.setRainMuted();
     els.rainMute.classList.toggle('muted', muted);
@@ -104,7 +96,7 @@ async function boot() {
   // Voice starts muted and its heavy socket is demand-driven in voice.js.
   window.WorldControls.init({ setMuted: (m) => viseme.setMuted(m) });
 
-  // The gate's button only becomes real once her body is in the room (the click
+  // The gate's button only becomes real once her body is loaded (the click
   // handler is attached below, after the load): disable it until then so a slow
   // wake *reads* as one instead of silently swallowing the click — the boot log
   // beside it already says what's still loading (SPEC §6.4).
@@ -116,8 +108,8 @@ async function boot() {
     console.error('model load failed:', e);
     els.caption.textContent = 'her body failed to load — check web/models/';
   }
-  // …and enabled either way: a body that failed to load must not lock her out
-  // of her own room — the voice loop is the part that matters.
+  // …and enabled either way: a body that failed to load must not lock you out
+  // of her — the voice loop is the part that matters.
   if (els.enterBtn) els.enterBtn.disabled = false;
 
   const enter = () => {
@@ -134,7 +126,7 @@ async function boot() {
     // new skeleton starts with an empty mixer, so give her the idle back.
     const onModel = () => stage.playAnimation(IDLE_URL)
       .catch((e) => console.warn('idle after a body swap failed:', e));
-    const bridge = new ControlBridge(stage, { room, sound, onRain, onModel });
+    const bridge = new ControlBridge(stage, { sound, onRain, onModel });
     bridge.listen();
     addEventListener('world-ev', (e) => {
       if (e.detail?.type === 'context') renderContext(els.context, e.detail);

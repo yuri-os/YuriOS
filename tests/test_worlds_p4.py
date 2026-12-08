@@ -7,6 +7,7 @@ import base64
 import datetime
 import json
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -512,6 +513,11 @@ def test_multiplexed_world_audio_websocket_handles_mic_target_switch_and_spatial
         yuri_rt.voice.vad = FakeVAD(threshold=0.01)
         hana_rt.voice.tts = FakeTTS()
 
+        # Autostart runs on the app's loop and is not done when startup returns:
+        # the World takes its preset's scene on a worker thread first (§40.5).
+        deadline = time.monotonic() + 10
+        while worlds.status("ny-audio").state != "RUNNING" and time.monotonic() < deadline:
+            time.sleep(0.01)
         fw = created["ny-audio"]
         # Update user state on the ASGI event loop thread via the HTTP/WS bridge
         bridge = app.state.world_bridge

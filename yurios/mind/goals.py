@@ -25,11 +25,13 @@ for a hand (§26.2). Filing both as `reach_out` — which is what this did until
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 
-from typing import Iterable
+from typing import Callable, Concatenate, Iterable, ParamSpec, TypeVar
 
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
@@ -355,10 +357,26 @@ def trim(text: str, limit: int = 200) -> str:
     return one if len(one) <= limit else one[:limit - 1].rstrip() + "…"
 
 
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _locked(method: Callable[Concatenate["GoalStore", _P], _R]
+            ) -> Callable[Concatenate["GoalStore", _P], _R]:
+    """One read-modify-write of `goals.md` at a time (SPEC §15.4): the mind
+    files a promise on a worker thread while the loop may be changing a goal."""
+    @functools.wraps(method)
+    def run(self: "GoalStore", *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return run
+
+
 class GoalStore:
     def __init__(self, vault: MindVault, clock: Clock):
         self.vault = vault
         self.clock = clock
+        self._lock = threading.RLock()
 
     # ------------------------------------------------------------------ parse
 
@@ -421,6 +439,7 @@ class GoalStore:
     def _save(self, goals: list[Goal]) -> None:
         self.vault.write("goals.md", self._render(goals))
 
+    @_locked
     def add(self, text: str, *, kind: str = "task", priority: float = 0.5,
             due: str | None = None, commitment: str = "single-minded",
             provenance: str = "user", meta: dict | None = None) -> Goal:
@@ -444,6 +463,7 @@ class GoalStore:
     def set_state(self, goal_id: str, state: str) -> None:
         self.update(goal_id, state=state)
 
+    @_locked
     def update(self, goal_id: str, *, state: str | None = None,
                meta: dict | None = None, priority: float | None = None,
                due: str | None = None) -> Goal | None:
@@ -512,6 +532,7 @@ class GoalStore:
         news.sort(key=lambda pair: pair[0])
         return [g for _, g in news][-limit:] if limit > 0 else []
 
+    @_locked
     def mark_heard(self, goal_ids: Iterable[str]) -> list[Goal]:
         """The conversation told them: these goals are heard (§22.8).
 
@@ -540,6 +561,7 @@ class GoalStore:
             self._save(goals)
         return changed
 
+    @_locked
     def picture_shown(self, image_url: str) -> list[Goal]:
         """A picture reached the chat: no goal holding it may send it again.
 
@@ -571,6 +593,7 @@ class GoalStore:
             self._save(goals)
         return changed
 
+    @_locked
     def reconsider(self) -> list[Goal]:
         """Apply commitment strategies to stale goals (SPEC §22.2): blind is
         defended, open-minded drops the moment it stops being timely.

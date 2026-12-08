@@ -17,6 +17,7 @@ means importing `MindLoop`, and `tests/test_layering.py` reads a
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -414,7 +415,9 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
         decision.text, decision.rationale, decision.success,
         str(review.get("user_text", "")), str(review.get("reply", "")),
         *(str(item.get("source", "")) for item in selected))
-    note = file_promise_candidate(
+    # Filing writes goals.md, which fsyncs: a worker (§15.4).
+    note = await asyncio.to_thread(
+        file_promise_candidate,
         loop, candidate, user_text=str(review.get("user_text", "")),
         reply=str(review.get("reply", "")), text=decision.text,
         kind=decision.kind, rationale=decision.rationale,

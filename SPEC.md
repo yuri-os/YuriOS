@@ -2417,18 +2417,29 @@ surface between turns.
   or twice the DORMANT cadence) **MUST** synthesize one `suspend_gap` signal: one catch-up
   appraisal over the whole gap — goals reconsidered by commitment (§22.2), one journal line —
   never a pile of stale reactions, and never thirty good-mornings.
-  **A tick MUST NOT fsync on the event loop.** The loop is every room's and every World view's
-  on the node, and an fsync costs a tenth of a second on a slow disk: an NTFS mount measured
-  35–115 ms each, so a tick's routine writes froze a World's view for a third of a second, and
-  more each time the user walked into or out of her earshot. The mind's state snapshots
-  (`engine.json`, `activity.json`, `budget.json`) are held in memory and saved through one state
-  writer (`mind/util.StateFile`), which writes them durably on its own thread. Saves to one file
-  **MUST** land in order with the newest winning, and a load **MUST** first wait for that file's
-  queued save, so a mind rebuilt in-process reads what the last one saved. REGULATE **MUST** wait,
-  off the loop, for the tick's snapshots to land before it releases the batch (§16.4). Records,
-  which are read and never replayed (`signals.jsonl`, `ticks.jsonl`, `activity.jsonl`,
-  `prompts.jsonl`), are appended without fsync. `tests/test_mind_writes_off_loop.py` ticks a mind
-  through a walk into and out of her earshot and fails on any fsync made on the loop's thread.
+  **Neither a tick nor a chat turn may sync the disk on the event loop.** The loop is
+  every room's and every World view's on the node, and an fsync costs a tenth of a second on a
+  slow disk (an NTFS mount measured 35–115 ms each; an index commit makes several). A tick's
+  routine writes froze a World's view for a third of a second, more each time the user walked
+  into or out of her earshot, and a chat turn made about eighteen syncs on the loop.
+  - State held in memory (`engine.json`, `activity.json`, `budget.json`, `sessions.json`,
+    `situation.md`) is saved through one state writer (`vaultgit.StateFile`), which writes it
+    durably on its own thread. Saves to one file **MUST** land in order with the newest winning;
+    a load **MUST** first wait for that file's queued save, so an owner rebuilt in-process reads
+    what the last one saved; and `vaultgit.commit` **MUST** wait for every queued save in its
+    Vault before it stages, so every change still reaches the diary. REGULATE **MUST** wait, off
+    the loop, for the tick's snapshots to land before it releases the batch (§16.4).
+  - State that is read back from its file (the diary days, `goals.md`, `world/state.json`,
+    `USER.md` and the quarantine, the memory index) is written on a worker thread that the
+    async caller awaits. Every read-modify-write of one such file **MUST** hold that file's
+    lock (`vaultgit.file_lock`, which `atomic_append` takes), because the turn and the mind
+    append to the same diary day from different workers.
+  - Records, which are read and never replayed (`signals.jsonl`, `ticks.jsonl`,
+    `activity.jsonl`, `prompts.jsonl`), are appended without fsync.
+
+  `tests/test_writes_off_loop.py` walks a mind into and out of her earshot, and runs chat turns
+  with the tick after each, and fails on any fsync or index commit made on a thread running an
+  event loop. A new Vault's one-time `state/.gitignore` lines are the exception it allows.
 - §15.5 **The strings, held.** ACT reaches the world only through surfaces the host already
   owns: ambient speech through `Runtime.speak_ambient` (the same per-connection
   `TurnController` — barge-in-able, latency-masked, never persisted to memory, `proactive` in

@@ -11,17 +11,15 @@ from __future__ import annotations
 
 import datetime
 import json
-import logging
 import os
 import re
-import threading
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from yurios.app.vaultgit import atomic_write  # the Vault write discipline
-
-log = logging.getLogger(__name__)
+# The mind's state files are written off the event loop (§15.4).
+from yurios.app.vaultgit import StateFile as StateFile
 
 #: Read granularity for the reverse readers below. Large enough that a page of
 #: tick traces is one syscall, small enough that paging a 32 MB prompt log does
@@ -91,95 +89,6 @@ def read_json(path: Path, default: Any = None) -> Any:
 
 def write_json(path: Path, obj: Any) -> None:
     atomic_write(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
-
-
-class _StateWriter:
-    """The one thread that writes the mind's state snapshots (SPEC §15.4).
-
-    Each write is the Vault's whole-file discipline — temp file, fsync, rename —
-    and the fsync alone is a tenth of a second on a slow disk. Done on the event
-    loop, every character's tick stalled every room and every World view on the
-    node with it. Saves to one file land in order and the newest wins, so a
-    queue that falls behind writes the latest state, never an older one over it.
-
-    The thread exits when it runs out of work and is not a daemon, so a process
-    that is shutting down still writes what was queued before it exits.
-    """
-
-    def __init__(self) -> None:
-        self._cond = threading.Condition()
-        self._queued: dict[Path, str] = {}
-        self._writing: Path | None = None
-        self._thread: threading.Thread | None = None
-
-    def put(self, path: Path, text: str) -> None:
-        with self._cond:
-            self._queued[path] = text
-            if self._thread is not None:
-                return
-            thread = threading.Thread(target=self._run, name="mind-state-writer")
-            try:
-                thread.start()
-            except RuntimeError:
-                # The interpreter is past the point of starting threads: write here.
-                del self._queued[path]
-                inline = True
-            else:
-                self._thread = thread
-                inline = False
-        if inline:
-            atomic_write(path, text)
-
-    def _run(self) -> None:
-        while True:
-            with self._cond:
-                if not self._queued:
-                    self._thread = None
-                    self._cond.notify_all()
-                    return
-                path = next(iter(self._queued))
-                text = self._queued.pop(path)
-                self._writing = path
-            try:
-                atomic_write(path, text)
-            except Exception:  # noqa: BLE001 — the in-memory state is still whole
-                log.exception("could not write %s", path)
-            finally:
-                with self._cond:
-                    self._writing = None
-                    self._cond.notify_all()
-
-    def flush(self, path: Path) -> None:
-        """Wait until nothing queued for `path` is still to be written."""
-        with self._cond:
-            self._cond.wait_for(
-                lambda: path not in self._queued and self._writing != path)
-
-
-_state_writer = _StateWriter()
-
-
-class StateFile:
-    """A state file the mind holds in memory and rewrites whole (SPEC §15.4).
-
-    `save()` takes the snapshot at once, on the caller's thread, and returns
-    before it is on disk: the write itself is `_StateWriter`'s. `flush()` waits
-    for it, so call it off the loop (`asyncio.to_thread`). `load()` flushes
-    first, so a mind rebuilt in the same process reads what the last one saved.
-    """
-
-    def __init__(self, path: Path) -> None:
-        self.path = Path(path).absolute()
-
-    def load(self, default: Any = None) -> Any:
-        _state_writer.flush(self.path)
-        return read_json(self.path, default)
-
-    def save(self, obj: Any) -> None:
-        _state_writer.put(self.path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
-
-    def flush(self) -> None:
-        _state_writer.flush(self.path)
 
 
 def jsonl_append(path: Path, obj: dict, *, max_bytes: int | None = None,

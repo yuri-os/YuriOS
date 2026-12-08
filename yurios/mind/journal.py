@@ -19,6 +19,7 @@ import asyncio
 import datetime
 import logging
 
+from yurios.app import vaultgit
 from yurios.kernel.clock import Clock
 from yurios.kernel.hub import EventHub
 
@@ -62,10 +63,9 @@ class Journal:
         now = self.clock.now()
         day = day_of(now)
         rel = f"memory/episodic/{day}.md"
-        if not (self.vault.vault / rel).exists():
-            self.vault.append(rel, f"# Journal — {day}\n\n")
         line = f"### {dt_of(now).strftime('%H:%M')}  [she] {text}\n"
-        self.vault.append(rel, line)
+        # The append fsyncs: a worker, or every room on the node waits (§15.4).
+        await asyncio.to_thread(self._append, rel, day, line)
         # The line is written, so the panel may show it now: the index row
         # below can take as long as the embedder does.
         self.hub.publish("journal", {"text": text, "kind": kind,
@@ -82,12 +82,21 @@ class Journal:
         if self.store is not None and getattr(self.store.embedder, "ready", True):
             try:
                 vec = (await asyncio.to_thread(self.store.embedder.embed, [text]))[0]
-                self.store.index.upsert(
+                await asyncio.to_thread(
+                    self.store.index.upsert,
                     id=f"act-{iso_of(now)}-{abs(hash(text)) % 10 ** 6}",
                     kind="event", text=text, source_path=rel, source_span="",
                     embedding=vec, created_at=utc_iso_of(now), salience=1.0)
             except Exception:  # noqa: BLE001 — the file is truth; the index is a cache
                 log.debug("journal index write skipped", exc_info=True)
+
+    def _append(self, rel: str, day: str, line: str) -> None:
+        """The day file's header when it is new, then the line. A turn appends
+        to the same day from another worker, hence the file's lock."""
+        with vaultgit.file_lock(self.vault.vault / rel):
+            if not (self.vault.vault / rel).exists():
+                self.vault.append(rel, f"# Journal — {day}\n\n")
+            self.vault.append(rel, line)
 
     def day_entries(self, day: str) -> list[dict]:
         """Parsed entries for one day — the /api/journal shape."""

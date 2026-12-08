@@ -310,6 +310,7 @@ def test_the_world_model_puts_her_own_room_in_the_snapshot(tmp_path):
     text = store.situation()
     assert "You are in the keeper's cottage, the sea on three sides." in text
     assert "above the Sprawl" not in text
+    store.situation_file.flush()            # written off the loop (§15.4)
     assert (vault.vault / "world" / "situation.md").read_text() == text
 
 

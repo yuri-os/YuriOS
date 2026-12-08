@@ -51,13 +51,20 @@ class SessionStore:
         # file read on the next line, and the log's upgrade is what moves it —
         # so what is read below is already the emptied version.
         self.log = log if log is not None else ConversationLog(vault)
+        # Saved three times a turn, from the event loop: the state writer does
+        # the write, and the Vault's commit waits for it (SPEC §15.4).
+        self._file = vaultgit.StateFile(self.path)
+        self._file.flush()
         self._data: dict = {"sessions": {}}
         if self.path.exists():
             self._data = json.loads(self.path.read_text(encoding="utf-8"))
 
     def _save(self) -> None:
-        vaultgit.atomic_write(self.path, json.dumps(self._data, indent=1,
-                                                    ensure_ascii=False))
+        self._file.write_text(json.dumps(self._data, indent=1, ensure_ascii=False))
+
+    def flush(self) -> None:
+        """Wait for the last save to reach the disk. Blocking: off the loop."""
+        self._file.flush()
 
     @staticmethod
     def valid_id(session_id: str) -> bool:

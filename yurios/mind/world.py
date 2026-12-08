@@ -39,7 +39,7 @@ from yurios.world.situation import refer_user, render_situation
 from yurios.world.tools.timers import TimerBoard
 
 from .signals import Signal, failure_of
-from .util import iso_of, jsonl_append, jsonl_read, read_json, ts_of_iso
+from .util import StateFile, iso_of, jsonl_append, jsonl_read, read_json, ts_of_iso
 from .vaultio import MindVault
 
 
@@ -91,6 +91,10 @@ class WorldModelStore:
         # worker thread (§19); the loop does it too (residence, threads,
         # expectations), and without this one would write over the other.
         self._lock = threading.RLock()
+        # `situation.md` is rebuilt for every prompt, on the event loop: what
+        # changed goes to the state writer (§15.4). None until read once.
+        self.situation_file = StateFile(vault.vault / "world" / "situation.md")
+        self._situation: str | None = None
         self._forget_stale_presence()
 
     # ------------------------------------------------------------ embodied world
@@ -405,9 +409,12 @@ class WorldModelStore:
             lines.append(f"You half-expect: {e['text']}")
         text = "\n".join(lines) + "\n"
         # the snapshot file: written only when it changed (no commit-per-glance)
-        old = self.vault.read("world/situation.md")
-        if text != old:
-            self.vault.write("world/situation.md", text)
+        if self._situation is None:
+            self._situation = self.vault.read("world/situation.md")
+        if text != self._situation:
+            self._situation = text
+            self.situation_file.write_text(text)
+            self.vault.mark_dirty()
         return text
 
     # ----------------------------------------------------------------- expect

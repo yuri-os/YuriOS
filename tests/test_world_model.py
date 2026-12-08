@@ -42,6 +42,7 @@ def test_situation_carries_the_host_lines_and_presence(world):
     assert EMBODIMENT.replace("{user}", "Sam") in text
     assert "Sam hasn't spoken yet." in text
     # …and the snapshot is a file in the Vault
+    w.situation_file.flush()            # written off the loop (§15.4)
     assert (w.vault.vault / "world" / "situation.md").read_text() == text
 
 

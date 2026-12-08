@@ -221,11 +221,13 @@ class FileMemoryStore:
         entry = self._journal_line(
             when, record.user_msg, record.reply,
             speaker_name=speaker_name, is_user=is_user) + "\n"
-        before = path.read_text(encoding="utf-8").count("\n") if path.exists() else 0
-        if not path.exists():
-            vaultgit.atomic_write(path, f"# Journal — {day}\n\n")
-            before = 2
-        vaultgit.atomic_append(path, entry)
+        # Blocking, and run on a worker: the mind appends to this day too (§15.4).
+        with vaultgit.file_lock(path):
+            before = path.read_text(encoding="utf-8").count("\n") if path.exists() else 0
+            if not path.exists():
+                vaultgit.atomic_write(path, f"# Journal — {day}\n\n")
+                before = 2
+            vaultgit.atomic_append(path, entry)
         return rel, f"{before + 1}-{before + 1}"
 
     def _journal_prefix(self, when: datetime.datetime, user_msg: str, *,
@@ -267,7 +269,7 @@ class FileMemoryStore:
         chunk_id = f"turn-{record.session_id}-{record.turn_index}"
         old = self.index.get(chunk_id)
         if old is None:
-            rel, span = self._journal_append(record)
+            rel, span = await asyncio.to_thread(self._journal_append, record)
             created = record.ts
         else:
             created = datetime.datetime.fromisoformat(old.created_at)
@@ -277,7 +279,9 @@ class FileMemoryStore:
                 self._rewrite_journal_line, rel, when, record)
         text = self._exchange_text(record)
         vec = (await asyncio.to_thread(self.embedder.embed, [text]))[0]
-        self.index.upsert(
+        # A commit to the index syncs the disk several times: a worker (§15.4).
+        await asyncio.to_thread(
+            self.index.upsert,
             id=chunk_id, kind="turn", source_path=rel, source_span=span,
             text=text, embedding=vec, created_at=created.isoformat(),
             salience=old.salience if old is not None else 1.0)
@@ -298,13 +302,14 @@ class FileMemoryStore:
         line = self._journal_line(
             when, record.user_msg, record.reply,
             speaker_name=speaker_name, is_user=is_user)
-        lines = path.read_text(encoding="utf-8").split("\n") \
-            if path.exists() else []
-        for i in range(len(lines) - 1, -1, -1):
-            if lines[i].startswith(prefix):
-                lines[i] = line
-                vaultgit.atomic_write(path, "\n".join(lines))
-                return f"{i + 1}-{i + 1}"
+        with vaultgit.file_lock(path):
+            lines = path.read_text(encoding="utf-8").split("\n") \
+                if path.exists() else []
+            for i in range(len(lines) - 1, -1, -1):
+                if lines[i].startswith(prefix):
+                    lines[i] = line
+                    vaultgit.atomic_write(path, "\n".join(lines))
+                    return f"{i + 1}-{i + 1}"
         moved = Record(session_id=record.session_id,
                        turn_index=record.turn_index, user_msg=record.user_msg,
                        reply=record.reply, ts=when, speaker=record.speaker)
@@ -313,7 +318,9 @@ class FileMemoryStore:
     async def remember(self, record: Record) -> WriteResult:
         """journal → index → partner model (§6.2, §40.9). Tolerant by contract: a
         malformed utility reply is logged and dropped, never fatal to the turn."""
-        rel, span = self._journal_append(record)
+        # Every write below fsyncs, and this runs after each turn: the file
+        # work goes to workers, or the loop every room shares stalls (§15.4).
+        rel, span = await asyncio.to_thread(self._journal_append, record)
         _speaker_name, is_user = self._speaker_of(record)
 
         # 2. embed + upsert one chunk row, traceable back to the journal line
@@ -322,7 +329,8 @@ class FileMemoryStore:
         # embedder can hold the call for its whole timeout, and this host is
         # holding every other character's room open while it runs (§2.4).
         vec = (await asyncio.to_thread(self.embedder.embed, [text]))[0]
-        self.index.upsert(
+        await asyncio.to_thread(
+            self.index.upsert,
             id=f"turn-{record.session_id}-{record.turn_index}",
             kind="turn", source_path=rel, source_span=span, text=text,
             embedding=vec,
@@ -337,13 +345,7 @@ class FileMemoryStore:
             try:
                 raw, ops = await partner.extract_ops(
                     self.utility, self.read_user_md(), text)
-                apply_now, quarantined = self.quarantine.triage(ops)
-                if apply_now:
-                    new_md = partner.apply_ops(
-                        self.read_user_md(), apply_now, self.names,
-                        phase_owned=self.phase_owned())
-                    vaultgit.atomic_write(self.user_md_path, new_md)
-                    self._record_persona_delta(new_md, apply_now)
+                apply_now, quarantined = await asyncio.to_thread(self._file_ops, ops)
                 applied, held = len(apply_now), len(quarantined)
                 # transparency sidecar: what the model proposed and how triage
                 # handled it — makes "why did this fact land?" answerable (§2.1)
@@ -358,6 +360,19 @@ class FileMemoryStore:
 
         return WriteResult(journal_path=rel, chunks_indexed=1,
                            user_md_ops=applied, quarantined=held)
+
+    def _file_ops(self, ops: list[partner.Op]) -> tuple[list[partner.Op], list[partner.Op]]:
+        """Triage the extracted ops and write what lands: the quarantine,
+        USER.md and the persona delta. Blocking: `remember` runs it on a worker."""
+        with vaultgit.file_lock(self.user_md_path):
+            apply_now, quarantined = self.quarantine.triage(ops)
+            if apply_now:
+                new_md = partner.apply_ops(
+                    self.read_user_md(), apply_now, self.names,
+                    phase_owned=self.phase_owned())
+                vaultgit.atomic_write(self.user_md_path, new_md)
+                self._record_persona_delta(new_md, apply_now)
+        return apply_now, quarantined
 
     def _record_persona_delta(self, user_md: str, ops: list[partner.Op]) -> None:
         """Preferences about *her* wait in state/persona_delta.json for the

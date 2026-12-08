@@ -597,7 +597,9 @@ class MindLoop:
                     timer = timer_for_promise(
                         tool_outcomes, candidate.text, candidate.source,
                         user_text, reply)
-                    note = acts.file_promise_candidate(
+                    # Filing writes goals.md, which fsyncs: a worker (§15.4).
+                    note = await asyncio.to_thread(
+                        acts.file_promise_candidate,
                         self, candidate, user_text=user_text, reply=reply,
                         timer=timer)
                     if note:
@@ -627,7 +629,8 @@ class MindLoop:
                         timer = timer_for_promise(
                             tool_outcomes, candidate.text, candidate.source,
                             user_text, reply)
-                        note = acts.file_promise_candidate(
+                        note = await asyncio.to_thread(
+                            acts.file_promise_candidate,
                             self, candidate, user_text=user_text, reply=reply,
                             timer=timer)
                         if note:

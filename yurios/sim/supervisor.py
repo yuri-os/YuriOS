@@ -39,6 +39,7 @@ from .registry import (
     WorldRegistry,
     build_tower_layout,
     expand_tower_units,
+    follow_preset,
     read_scene_units,
     scaffold_world_project,
 )
@@ -943,6 +944,10 @@ class WorldSupervisor:
             runner: WorldRunner | None = None
             try:
                 slot.scene_stale = False
+                project_dir = self.registry.project_dir(slot.record.id)
+                if await asyncio.to_thread(follow_preset, project_dir, preset_id=slot.record.preset, library_dir=self.library_dir):
+                    log.info("world %s: took its preset's current scene", slot.record.id)
+                    slot.units = [str(u["id"]) for u in read_scene_units(project_dir, slot.record.scene)]
                 runner = self._make_runner(slot)
                 slot.runner = runner
                 welcome = await runner.start()

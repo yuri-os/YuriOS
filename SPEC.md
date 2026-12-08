@@ -5157,6 +5157,15 @@ Two boundary rules are invariant across every phase:
   one continuous save), and `backups/`. Projects reference the shared read-only asset library
   (`engine/library/`, populated from the pruned starter/TRELLIS/CC0 library) via `--library`
   rather than duplicating assets per world.
+- **An unedited World follows its preset.** A library preset's World starts as a copy of the
+  preset's scene and of its materials (`materials`, `artProfile`, `artProfiles` in `project.json`),
+  and `DATA_DIR/worlds/<wid>/preset.json` records a hash of each as copied. Each time the World
+  starts, while it is stopped, the host **MUST** compare them: when both are still as recorded and
+  the preset's differ, the World takes the preset's again and the record moves on, so a fix to a
+  preset reaches the homes made from it. A World whose scene or materials differ from the record has
+  been edited — by a person, an agent, or the host laying out a tower — and **MUST NOT** be changed.
+  A World made before the record counts as unedited only if its project has no engine backups
+  (`project/.yuri3d/backups/`) and its preset is not one the host lays out itself (the towers).
 - **Residence binding.** `CharacterRecord` (`yurios/characters/models.py`) gains a typed
   `residence` binding dataclass (`world: str = ""`, `unit: str = ""`, `options: dict`). A
   character **MUST** be resident in at most one World at a time. World state is house state: it

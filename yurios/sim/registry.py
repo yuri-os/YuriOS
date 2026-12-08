@@ -1,6 +1,8 @@
 """Atomic JSON persistence for ``DATA_DIR/worlds.json`` and world scaffolding (SPEC §40.5)."""
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import os
 import shutil
@@ -226,7 +228,80 @@ def scaffold_world_project(
         new_proj["content"] = {content_ref: lib_proj["content"][content_ref]}
 
     _atomic_write_json(project_dir / "project.json", new_proj)
+    _atomic_write_json(project_dir.parent / PRESET_STAMP, _fingerprint(new_proj, dst_scene_file))
     return preset.scene
+
+
+#: Beside a World's ``project/``: what its scene and materials were when they last came from its preset.
+PRESET_STAMP = "preset.json"
+#: The parts of ``project.json`` a World takes from its preset's library project.
+_PRESET_KEYS = ("materials", "artProfile", "artProfiles")
+#: Presets whose layout YuriOS rewrites in the World's own copy (``build_tower_layout``,
+#: ``expand_tower_units``): a World made before stamps cannot be told apart from an edited one.
+_REWRITTEN_PRESETS = frozenset({"house-tower", "new-york", "highrise"})
+
+
+def _fingerprint(project: dict[str, Any], scene_file: Path) -> dict[str, str]:
+    """Hashes of a scene file and of the preset's parts of a project, to tell whether either changed."""
+    looks = json.dumps({key: project.get(key) for key in _PRESET_KEYS}, sort_keys=True)
+    return {
+        "scene": hashlib.sha256(scene_file.read_bytes()).hexdigest(),
+        "materials": hashlib.sha256(looks.encode("utf-8")).hexdigest(),
+    }
+
+
+def follow_preset(project_dir: Path, *, preset_id: str, library_dir: Path) -> bool:
+    """Bring a World nobody has edited up to its preset's current scene and materials (SPEC §40.5).
+
+    A World starts as a copy of its preset, and a fix to the preset — a wall, a frame, a material —
+    never reached it: it kept drawing the scene as it stood the day it was made. So a World whose
+    scene and materials are still exactly what it was last given takes the preset's again. One that
+    differs has been edited, by a person, an agent or YuriOS itself, and is never touched. Returns
+    whether anything changed; call it only while the World is stopped.
+    """
+    preset = PRESET_BY_ID.get(preset_id)
+    if preset is None or preset.source_kind != "library":
+        return False
+    stamp_path = project_dir.parent / PRESET_STAMP
+    proj_path = project_dir / "project.json"
+    lib_proj_path = library_dir / "project.json"
+    try:
+        proj = json.loads(proj_path.read_text(encoding="utf-8"))
+        lib_proj = json.loads(lib_proj_path.read_text(encoding="utf-8"))
+        scene_rel = lib_proj["scenes"][preset.scene]
+        if not isinstance(proj, dict) or proj.get("scenes") != {preset.scene: scene_rel}:
+            return False
+        scene_file = project_dir / scene_rel
+        current = _fingerprint(proj, scene_file)
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8")) if stamp_path.is_file() else None
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+    if stamp is None:
+        # Made before stamps. The engine backs a project up under `.yuri3d/backups/` before any edit
+        # (`.yuri3d/` also holds its render cache), so a World without one was never edited there —
+        # unless YuriOS rewrote its layout itself.
+        backups = project_dir / ".yuri3d" / "backups"
+        if preset_id in _REWRITTEN_PRESETS or (backups.is_dir() and any(backups.iterdir())):
+            return False
+    elif stamp != current:
+        return False
+    source = library_dir / scene_rel
+    wanted = _fingerprint(lib_proj, source)
+    if wanted == current:
+        if stamp is None:
+            _atomic_write_json(stamp_path, current)
+        return False
+    staged = scene_file.with_name(scene_file.name + ".preset")
+    shutil.copyfile(source, staged)
+    os.replace(staged, scene_file)
+    for key in _PRESET_KEYS:
+        if key in lib_proj:
+            proj[key] = copy.deepcopy(lib_proj[key])
+        else:
+            proj.pop(key, None)
+    _atomic_write_json(proj_path, proj)
+    _atomic_write_json(stamp_path, wanted)
+    return True
 
 
 def read_scene_units(project_dir: Path, scene_id: str) -> list[dict[str, Any]]:

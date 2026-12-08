@@ -2,7 +2,7 @@
 import { watchKeyboard } from '@yuri3d/adapter-browser-input';
 import { VrmLibrary, analyserLevelSource, outfitOptions, type VrmBody } from '@yuri3d/adapter-character-vrm';
 import { dressBody } from '@yuri3d/adapter-companion';
-import { FIRST_PERSON_ONLY_LAYER, ProceduralCat, THIRD_PERSON_ONLY_LAYER, ThreeStage, perchesFromUnit, type PickVolume } from '@yuri3d/adapter-three';
+import { FIRST_PERSON_ONLY_LAYER, ProceduralCat, THIRD_PERSON_ONLY_LAYER, ThreeStage, catWorldFromScene, type CatPerson, type PickVolume } from '@yuri3d/adapter-three';
 import { fetchWorldFiles, AutoQuality, WorldRenderer, type AdaptiveSnapshot, type GrassFootprint, type WorldQuality, type WorldQualityMode } from '@yuri3d/adapter-three/world';
 import { DEFAULT_LIFE_SIM_LIMITS, EyeFollower, FixedZoneRig, LifeSimRig, ThirdPersonRig, applyLookDelta, firstPersonPose, segmentHitsBox, type CameraBlocker } from '@yuri3d/camera';
 import { DEFAULT_TIER_THRESHOLDS, selectBodyTier, type AudioLevelSource, type BodyTier } from '@yuri3d/core';
@@ -241,6 +241,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
   const tierCounts: Record<BodyTier, number> = { full: 0, reduced: 0, distant: 0 };
   let bodyLoadQueue: Promise<void> = Promise.resolve();
   let apartmentCat: ProceduralCat | null = null;
+  const catPeople: CatPerson[] = [];
   const frameTimes: number[] = [];
   const updateTimes: number[] = [];
   const renderTimes: number[] = [];
@@ -578,15 +579,13 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     apartmentCat = null;
     const firstUnit = message.scene.units?.[0];
     if (!firstUnit) return;
-    const { perches, floorY, windowTarget, lanePoint } = perchesFromUnit(firstUnit);
     const low = worldQualityMode === 'low' || (worldQualityMode === 'auto' && isConstrainedViewport());
     apartmentCat = new ProceduralCat({
-      perches,
-      floorY,
-      windowTarget,
-      lanePoint,
+      world: catWorldFromScene(firstUnit, message.scene.models, message.scene.staticBoxes, message.scene.structures),
       camera: stage.camera,
       lowQuality: low,
+      // Furniture tops come from the drawn models, which load after this.
+      probe: (x, z, top, bottom) => stage.surfaceBelow(x, z, top, bottom),
     });
     stage.shadows.moving.add(apartmentCat.root);
   };
@@ -1165,7 +1164,18 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
 
     if (apartmentCat) {
       const env = buffer.latest()?.environment;
-      apartmentCat.setRain(env?.weather === 'rain' ? 0.9 : env?.weather === 'overcast' ? 0.35 : 0);
+      const raining = env?.weather === 'rain' || env?.weather === 'storm';
+      apartmentCat.setWeather({ hour: env?.time ?? 14, rain: raining ? 0.4 + 0.6 * (env?.intensity ?? 1) : env?.weather === 'overcast' ? 0.2 : 0, snow: env?.snow ?? 0 });
+      catPeople.length = sampled.length;
+      for (let i = 0; i < sampled.length; i++) {
+        const a = sampled[i]!;
+        const person = catPeople[i] ??= { id: a.id, position: a.position, speed: 0, controlled: false };
+        person.id = a.id;
+        person.position = a.position;
+        person.speed = a.speed;
+        person.controlled = a.id === controlledId;
+      }
+      apartmentCat.setPeople(catPeople);
       apartmentCat.update(dt);
       stage.shadows.setMovingVisible(apartmentCat.root, stage.isVisible(apartmentCat.root.position.toArray(), 0.65));
     }

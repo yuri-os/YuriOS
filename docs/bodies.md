@@ -49,8 +49,11 @@ To put her somewhere else, use **Move** in her drawer on the switchboard and pic
 including one you made in the Create World wizard. That choice stands. If you choose **None**,
 she moves out, and she moves into a cottage again the next time you open her.
 
-The cat lives in her World too, in its first home: it picks a perch, walks there, and jumps up.
-It's unnamed on purpose — naming it is yours.
+The cat lives in her World too, in its first home. It finds its own places there: in front of the
+stove, on the rug, under a window, and up on the sofa or the bed. It walks round the furniture to
+get to them and jumps up. It sleeps a lot, is liveliest at dawn and dusk, watches the window when
+it rains, and comes over to whoever has just walked in. It's unnamed on purpose — naming it is
+yours.
 
 If no World can be made for her (the engine's files are missing), the link opens her text room
 instead.

@@ -975,9 +975,16 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   seat, a single plant on the sill, and furnishing around them — built as procedural three.js in
   `web/js/stage/SanctuaryScene.js` and `web/js/stage/sanctuary/`. Her room is now the World she
   lives in (§40.6–§40.7), a Lakeside Cottage unless somebody has placed her elsewhere. The cat
-  (lorebook "The cat") is `ProceduralCat` (`engine/packages/adapters/three/src/cat.ts`), which the
-  World view mounts in a World's first unit, choosing among its perches as it did among the room's.
-  It is unnamed on purpose — naming it is {{user}}'s, and §27's promise scenario already assumes
+  (lorebook "The cat") is `ProceduralCat` (`engine/packages/adapters/three/src/cat/`), which the
+  World view mounts in a World's first unit. Its body is made at load, not shipped: a sculpted,
+  skinned coat built a few milliseconds a frame so the page never stalls on it. It reads the unit
+  rather than a list of authored perches — warm spots by the stove, the rugs and the floor under
+  each window from the scene's boxes, walls and anchors, and flat tops of the furniture by looking
+  down at the drawn models (`ThreeStage.surfaceBelow`) — and walks round the furniture on a floor
+  grid. It sleeps most of the time, is busiest at dawn and dusk, keeps warm when it is cold, watches
+  a window when it rains, and goes to see whoever has come in, then leaves them be for a while.
+  Someone walking at it moves it on. It MUST NOT leave a raised place on foot: getting down is a
+  jump to the floor. It is unnamed on purpose — naming it is {{user}}'s, and §27's promise scenario already assumes
   she has cat names to sleep on. The room survives only as the shipped companion's lore (her card's
   SCENARIO and `HOUSE_PLACE` in `world/situation.py`), which a resident's World line outranks
   (§40.7).

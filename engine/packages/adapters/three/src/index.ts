@@ -1,4 +1,5 @@
 import { DEFAULT_ART_PROFILE, type ArtProfile, type NavGridInfo, type SceneLight, type SceneModel, type SceneUnit, type StaticBox, type Structures, type SurfaceMaterial, type Vec3 } from '@yuri3d/schema';
+import { DropIndex } from './drop-index.ts';
 import { RoomVisibility } from './room-visibility.ts';
 import { ShadowCache } from './shadow-cache.ts';
 import { structureParts } from '@yuri3d/structures';
@@ -10,7 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BATCHED_LAYER, StaticBatches, freezeTransforms } from './static-batches.ts';
-export { ProceduralCat, perchesFromUnit, type CatPerch, type CatPoseName, type ProceduralCatOptions } from './cat.ts';
+export { catWorldFromScene, ProceduralCat, type CatPerson, type CatPlace, type CatWeather, type CatWorld, type ProceduralCatOptions, type SurfaceProbe } from './cat/index.ts';
 
 export interface RenderInfo {
   drawCalls: number;
@@ -454,6 +455,10 @@ export class ThreeStage {
   private readonly debugRoot = new THREE.Group();
   private readonly debugLayers = new Map<string, THREE.Object3D & { geometry: THREE.BufferGeometry; material: THREE.Material }>();
   private readonly raycaster = new THREE.Raycaster();
+  /** Floor-plan indexes of the models' triangles, for `surfaceBelow`. */
+  private readonly meshDrops = new WeakMap<THREE.Mesh, DropIndex>();
+  private readonly instanceDrops = new WeakMap<THREE.InstancedMesh, { boxes: THREE.Box3[]; indexes: (DropIndex | undefined)[] }>();
+  private readonly surfaceMatrix = new THREE.Matrix4();
   private readonly pickPointer = new THREE.Vector2();
   private readonly pickBox = new THREE.Box3();
   private readonly pickHit = new THREE.Vector3();
@@ -1451,6 +1456,61 @@ export class ThreeStage {
       const { origin, direction } = this.raycaster.ray;
       const hit = this.groundProbe([origin.x, origin.y, origin.z], [direction.x, direction.y, direction.z]);
       if (hit) consider('ground', this.pickHit.set(hit[0], hit[1], hit[2]));
+    }
+    return best;
+  }
+
+  /**
+   * The highest model surface straight below (x, z) between `top` and `bottom`, or null. Looks at the
+   * drawn geometry, so it finds a sofa's cushion rather than its collider's top (SPEC §40.7).
+   *
+   * Only models whose bounds stand under the point are looked at, and of an instanced batch only the
+   * instances that do; each is indexed by floor plan the first time (`DropIndex`). Casting a ray at
+   * the model tree instead cost 4 to 14 ms a ray.
+   */
+  surfaceBelow(x: number, z: number, top: number, bottom: number): number | null {
+    let best: number | null = null;
+    const take = (h: number | null) => {
+      if (h !== null && (best === null || h > best)) best = h;
+    };
+    const under = (box: THREE.Box3) => x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z && box.min.y <= top && box.max.y >= bottom;
+    for (const [object, box] of this.roomModels) {
+      // A model that can hide the view is drawn twice, in a batch and alone; the solo copy is enough.
+      if (!under(box) || object.parent === this.cutawayModelBatches) continue;
+      const batch = object as THREE.InstancedMesh;
+      if (batch.isInstancedMesh) {
+        let drops = this.instanceDrops.get(batch);
+        if (!drops) {
+          batch.geometry.boundingBox ?? batch.geometry.computeBoundingBox();
+          drops = { boxes: [], indexes: [] };
+          for (let i = 0; i < batch.count; i++) {
+            batch.getMatrixAt(i, this.surfaceMatrix).premultiply(batch.matrixWorld);
+            drops.boxes.push(batch.geometry.boundingBox!.clone().applyMatrix4(this.surfaceMatrix));
+          }
+          this.instanceDrops.set(batch, drops);
+        }
+        for (let i = 0; i < drops.boxes.length; i++) {
+          if (!under(drops.boxes[i]!)) continue;
+          let index = drops.indexes[i];
+          if (!index) {
+            batch.getMatrixAt(i, this.surfaceMatrix).premultiply(batch.matrixWorld);
+            index = drops.indexes[i] = new DropIndex(batch.geometry, this.surfaceMatrix);
+          }
+          take(index.highest(x, z, top, bottom));
+        }
+        continue;
+      }
+      object.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
+        let index = this.meshDrops.get(mesh);
+        if (!index) {
+          mesh.updateWorldMatrix(true, false);
+          index = new DropIndex(mesh.geometry, mesh.matrixWorld);
+          this.meshDrops.set(mesh, index);
+        }
+        take(index.highest(x, z, top, bottom));
+      });
     }
     return best;
   }

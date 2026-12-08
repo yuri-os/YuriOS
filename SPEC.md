@@ -2417,6 +2417,18 @@ surface between turns.
   or twice the DORMANT cadence) **MUST** synthesize one `suspend_gap` signal: one catch-up
   appraisal over the whole gap — goals reconsidered by commitment (§22.2), one journal line —
   never a pile of stale reactions, and never thirty good-mornings.
+  **A tick MUST NOT fsync on the event loop.** The loop is every room's and every World view's
+  on the node, and an fsync costs a tenth of a second on a slow disk: an NTFS mount measured
+  35–115 ms each, so a tick's routine writes froze a World's view for a third of a second, and
+  more each time the user walked into or out of her earshot. The mind's state snapshots
+  (`engine.json`, `activity.json`, `budget.json`) are held in memory and saved through one state
+  writer (`mind/util.StateFile`), which writes them durably on its own thread. Saves to one file
+  **MUST** land in order with the newest winning, and a load **MUST** first wait for that file's
+  queued save, so a mind rebuilt in-process reads what the last one saved. REGULATE **MUST** wait,
+  off the loop, for the tick's snapshots to land before it releases the batch (§16.4). Records,
+  which are read and never replayed (`signals.jsonl`, `ticks.jsonl`, `activity.jsonl`,
+  `prompts.jsonl`), are appended without fsync. `tests/test_mind_writes_off_loop.py` ticks a mind
+  through a walk into and out of her earshot and fails on any fsync made on the loop's thread.
 - §15.5 **The strings, held.** ACT reaches the world only through surfaces the host already
   owns: ambient speech through `Runtime.speak_ambient` (the same per-connection
   `TurnController` — barge-in-able, latency-masked, never persisted to memory, `proactive` in
@@ -2455,7 +2467,8 @@ what they mean — no producer may call into the mind.
 
 - §16.1 Posting **MUST** be safe from the event loop or a worker thread, **MUST** wake the loop
   early from any cadence sleep, and **MUST** append one line per arrival to `signals.jsonl` (the
-  arrival record — "what woke her at 3am" is a file you read).
+  arrival record — "what woke her at 3am" is a file you read). The append **MUST NOT** fsync:
+  producers post on the event loop, a World's presence changes among them (§15.4).
 - §16.2 The type enum is open: `user_message`, `turn_committed`, `user_present`, `user_absent`,
   `timer`, `task_completion`, `selfedit_decision`, `wakeup`, `fs_event`, `suspend_gap`, `handed`,
   and the embodied 3D world perception signals `world_arrived`, `world_left`, `intent_outcome`,
@@ -2503,7 +2516,8 @@ as a design driver: an always-on mind is affordable only because it is almost al
   pressure ≥ 1.0 REGULATE **MUST** shed IDLE to DORMANT (goal work stops). It **MUST NOT** gate
   conversation — a governor that silences her when the user speaks has failed at its one job. The
   ledger (`state/budget.json`) rolls at local midnight on the injected clock and is rendered by the
-  dashboard. The user **MAY** zero the current day's ledger by hand (`POST /api/mind/budget/reset`,
+  dashboard. The governor holds the ledger in memory and saves it through the state writer
+  (§15.4): a debit follows every model call, on the event loop. The user **MAY** zero the current day's ledger by hand (`POST /api/mind/budget/reset`,
   the reset on the debug page's spend tile); the ledger **MUST** record when it was reset and what
   it read (`reset_at`, `reset_from`) until it next rolls. A reset **MUST NOT** move the activity
   ladder (§17.2): a day shed to DORMANT resumes IDLE on its next drift down from ENGAGED.
@@ -2877,7 +2891,8 @@ arrives.
 
 `yurios/mind/world.py` — the `WorldModelStore`, the organ the situation block (§2.5) is a rendering
 of. SENSE writes it, APPRAISE scores against it, DECIDE plans over it, and every prompt is built
-from it.
+from it. Its writes fsync, so SENSE **MUST** fold the batch in on a worker thread (§15.4), and the
+store **MUST** serialize every read-modify-write of `state.json`, which the loop also does.
 
 - §19.1 **Beliefs, not facts.** Every entry is a time-stamped, confidence-tagged belief in an
   append-only log (`world/beliefs.jsonl`); `query(q, at=…)` answers "what was believed when" (the
@@ -3711,6 +3726,7 @@ The product half of autonomy: what converts an always-on process from creepy to 
 - §24.2 **The tick trace** (`traces/ticks.jsonl`): one structured record per tick — sensed, appraised
   (with scores), decided (with runners-up), acted, and the full interrupt decision with its factors.
   The scenario tests (§27.2) are queries over this file; the "why did she…" answer is always in it.
+  It is a record, written on the event loop, and is appended without fsync (§15.4).
 - §24.3 **The surface.** `GET /api/mind` (state, cadence, budget, goals, shelf, pending edits),
   `GET /api/mind/journal?days=` (her `[she]` lines by day), `GET /api/mind/trace?n=`,
   `POST /api/mind/edits/{id}` (`{"approve": bool, "content"?: str}` → a signal, §23.2). Each pending

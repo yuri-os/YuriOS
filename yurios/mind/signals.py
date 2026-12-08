@@ -130,10 +130,13 @@ class SignalBus:
                 del self._signals[:drop]
                 self._base += drop
         if self.log_path is not None:
+            # A record, so no fsync (§16.1): producers post from the event loop,
+            # a World's presence changes among them, and an fsync there stalled
+            # every room and World view on the node.
             jsonl_append(self.log_path, {"id": sig.id, "type": sig.type,
                                          "ts": sig.ts, "payload": sig.payload,
                                          "source": sig.source},
-                         max_bytes=self.max_bytes)
+                         max_bytes=self.max_bytes, durable=False)
         self._set_wake()
         return sig
 

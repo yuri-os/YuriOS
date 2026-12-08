@@ -66,10 +66,10 @@ from .selfedit import SelfEdit
 from .signals import Signal, SignalBus, failure_of
 from .topics import TopicHeat
 from .trace import TickTrace
-from .util import day_of, new_id, read_json, ts_of_iso, write_json
+from .util import StateFile, day_of, new_id, ts_of_iso
 from .vaultio import MindVault
 from .workspace import SkillStore, Workspace
-from .world import WorldModelStore
+from .world import UpdateResult, WorldModelStore
 
 log = logging.getLogger("mind.loop")
 
@@ -241,8 +241,11 @@ class MindLoop:
                            or PromptLog.from_config(cfg, clock))
 
         # rehydration snapshot (SPEC §15.4): a restart resumes, not forgets
-        self.state_path = state_dir / "engine.json"
-        st = read_json(self.state_path, None) or {}
+        # Saved by the mind's state writer, off the event loop; REGULATE waits
+        # for it before it releases the batch (`_settle_state`).
+        self.state_file = StateFile(state_dir / "engine.json")
+        self.state_path = self.state_file.path
+        st = self.state_file.load(None) or {}
         # The offset indexes this bus's in-memory queue, so it only carries over
         # to a mind rebuilt on the same live bus. A restart used to restore it
         # onto a new, empty queue and skip that many of the first signals.
@@ -561,9 +564,13 @@ class MindLoop:
 
         batch, new_offset = self.bus.next(self.offset)
         surprise = 0.0
+        if batch:
+            # Each observation can write the Vault, and every write fsyncs. On
+            # the loop that stalled every room and World view on the node each
+            # time you walked into or out of her earshot (§19).
+            updates = await asyncio.to_thread(self._observe, batch)
+            surprise = sum(0.5 * len(upd.surprises) for upd in updates)
         for sig in batch:
-            upd = self.world.observe(sig)
-            surprise += 0.5 * len(upd.surprises)
             self.blocks.saw(sig.type)          # a block's on_signal (§41.2)
 
         # bookkeeping signals fold into state during SENSE — they are internal
@@ -878,6 +885,7 @@ class MindLoop:
         self.offset = new_offset
         self.last_tick_ts = now
         self._persist()
+        await asyncio.to_thread(self._settle_state)
         # only now, with the cursor on disk, is the batch read (SPEC §16.4)
         self.bus.ack(self.offset)
         # git is a subprocess: on the loop it stalls every room this host is
@@ -1129,8 +1137,20 @@ class MindLoop:
 
     # ------------------------------------------------------------------- misc
 
+    def _observe(self, batch: list[Signal]) -> list[UpdateResult]:
+        """SENSE's world-model update, run on a worker thread (§19)."""
+        return [self.world.observe(sig) for sig in batch]
+
+    def _settle_state(self) -> None:
+        """Wait for this tick's snapshots to reach the disk (§15.4). Blocking:
+        the tick calls it through `asyncio.to_thread`."""
+        self.activity.file.flush()
+        self.budget.file.flush()
+        self.state_file.flush()
+
     def _persist(self) -> None:
-        write_json(self.state_path, {
+        """Queue the cursor snapshot for the state writer (§15.4)."""
+        self.state_file.save({
             "bus_offset": self.offset, "bus_epoch": self.bus.epoch,
             "interrupts": self.interrupts,
             "considered": self.considered, "last_tick_ts": self.last_tick_ts,

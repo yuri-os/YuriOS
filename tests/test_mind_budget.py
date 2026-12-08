@@ -16,11 +16,13 @@ def test_the_budget_file_rolls_at_midnight_without_a_debit(tmp_path):
     clock = VirtualClock(start=SIM_START.timestamp())
     gov = BudgetGovernor(tmp_path, clock, daily_tokens=10_000)
     gov.debit("a" * 400)
+    gov.file.flush()                        # saved off the caller's thread (§15.4)
     spent = json.loads((tmp_path / "budget.json").read_text())
     assert spent["spent_tokens"] > 0
     yesterday = spent["date"]
     clock.advance(86400)
     snap = gov.snapshot()
+    gov.file.flush()
     on_disk = json.loads((tmp_path / "budget.json").read_text())
     assert snap["spent_tokens"] == 0
     assert on_disk["spent_tokens"] == 0

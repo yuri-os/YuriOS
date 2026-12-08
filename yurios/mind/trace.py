@@ -30,7 +30,8 @@ class TickTrace:
             "tick_id": tick_id, "ts": iso_of(self.clock.now()),
             "activity_state": activity_state, "sensed": sensed,
             "appraised": appraised, "decided": decided, "acted": acted,
-            "interrupt": interrupt or {}}, max_bytes=self.max_bytes)
+            "interrupt": interrupt or {}}, max_bytes=self.max_bytes,
+            durable=False)                   # a record, written on the loop (§24.2)
         return tick_id
 
     def tail(self, n: int = 50) -> list[dict]:

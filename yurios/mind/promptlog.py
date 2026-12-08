@@ -87,7 +87,8 @@ class PromptLog:
                 "truncated": truncated,
                 **extra,
             }
-            jsonl_append(self.path, row, max_bytes=self.max_bytes)
+            # A record, and written on the loop: no fsync (§24.2).
+            jsonl_append(self.path, row, max_bytes=self.max_bytes, durable=False)
             return row["id"]
         except Exception:
             log.exception("prompt log write failed")

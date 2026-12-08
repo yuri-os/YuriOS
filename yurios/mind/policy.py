@@ -18,7 +18,7 @@ from pathlib import Path
 
 from yurios.kernel.clock import Clock
 
-from .util import dt_of, iso_of, jsonl_append, read_json, write_json
+from .util import StateFile, dt_of, iso_of, jsonl_append
 
 ENGAGED, IDLE, DORMANT, DREAM = "ENGAGED", "IDLE", "DORMANT", "DREAM"
 
@@ -30,8 +30,10 @@ class ActivityController:
                  trace_dir: Path | None = None):
         self.clock = clock
         self.cfg = cfg
-        self.path = state_dir / "activity.json"
-        st = read_json(self.path, None) or {}
+        # Written by the mind's state writer, off the event loop (§15.4).
+        self.file = StateFile(state_dir / "activity.json")
+        self.path = self.file.path
+        st = self.file.load(None) or {}
         self.state: str = st.get("state", IDLE)
         self.last_user_msg: float | None = st.get("last_user_msg")
         # `activity.json` answers "where is she now"; this answers "where has she
@@ -49,12 +51,13 @@ class ActivityController:
             "ts": iso_of(self.clock.now()), "at": self.clock.now(),
             "from": previous, "to": self.state, "reason": reason,
             "cadence_s": self.cadence(), "last_user_msg": self.last_user_msg,
-        }, max_bytes=getattr(self.cfg, "mind_activity_log_max_bytes", None))
+        }, max_bytes=getattr(self.cfg, "mind_activity_log_max_bytes", None),
+            durable=False)                   # a record (§24.2)
 
     def _persist(self, *, reason: str = "tick") -> None:
-        write_json(self.path, {"state": self.state,
-                               "cadence_s": self.cadence(),
-                               "last_user_msg": self.last_user_msg})
+        self.file.save({"state": self.state,
+                        "cadence_s": self.cadence(),
+                        "last_user_msg": self.last_user_msg})
         # The snapshot above is rewritten on every tick; the log below is
         # appended only when the ladder actually moved, or the timeline would be
         # one row per heartbeat and say nothing.

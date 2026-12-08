@@ -28,6 +28,7 @@ renders *from* and never writes over.
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -86,6 +87,10 @@ class WorldModelStore:
         self._perception: dict | None = None
         self._world_weather: str | None = None
         self._last_outcome: dict | None = None
+        # `state.json` is read, changed and written back. SENSE does that on a
+        # worker thread (§19); the loop does it too (residence, threads,
+        # expectations), and without this one would write over the other.
+        self._lock = threading.RLock()
         self._forget_stale_presence()
 
     # ------------------------------------------------------------ embodied world
@@ -101,9 +106,10 @@ class WorldModelStore:
              "unit_id": unit_id, "about": about.strip()}
             if world_id else {}
         )
-        st = self._state()
-        st["residence"] = dict(self._residence)
-        self._save(st)
+        with self._lock:
+            st = self._state()
+            st["residence"] = dict(self._residence)
+            self._save(st)
 
     @property
     def is_resident(self) -> bool:
@@ -226,6 +232,12 @@ class WorldModelStore:
     # ---------------------------------------------------------------- observe
 
     def observe(self, signal: Signal) -> UpdateResult:
+        """Fold one signal into the store. Blocking: it writes the Vault, and
+        the mind calls it on a worker thread (SPEC §19)."""
+        with self._lock:
+            return self._observe(signal)
+
+    def _observe(self, signal: Signal) -> UpdateResult:
         st = self._state()
         now_iso = iso_of(self.clock.now())
         res = UpdateResult()
@@ -402,23 +414,26 @@ class WorldModelStore:
 
     def expect(self, text: str, *, due_ts: float | None = None,
                keys: list[str] | None = None) -> None:
-        st = self._state()
-        st["expectations"].append({
-            "text": text, "due": iso_of(due_ts) if due_ts else None,
-            "keys": keys or [], "created": iso_of(self.clock.now())})
-        self._belief("world", f"expects: {text}", 0.6, kind="expectation")
-        self._save(st)
+        with self._lock:
+            st = self._state()
+            st["expectations"].append({
+                "text": text, "due": iso_of(due_ts) if due_ts else None,
+                "keys": keys or [], "created": iso_of(self.clock.now())})
+            self._belief("world", f"expects: {text}", 0.6, kind="expectation")
+            self._save(st)
 
     def add_thread(self, text: str, task: str | None = None) -> None:
-        st = self._state()
-        st["threads"].append({"text": text, "task": task,
-                              "since": iso_of(self.clock.now())})
-        self._save(st)
+        with self._lock:
+            st = self._state()
+            st["threads"].append({"text": text, "task": task,
+                                  "since": iso_of(self.clock.now())})
+            self._save(st)
 
     def note_contact_out(self) -> None:
-        st = self._state()
-        st["last_contact_out"] = iso_of(self.clock.now())
-        self._save(st)
+        with self._lock:
+            st = self._state()
+            st["last_contact_out"] = iso_of(self.clock.now())
+            self._save(st)
 
     def snapshot(self) -> dict:
         return self._state()

@@ -16,31 +16,34 @@ from pathlib import Path
 
 from yurios.kernel.clock import Clock
 
-from .util import day_of, estimate_tokens, iso_of, read_json, write_json
+from .util import StateFile, day_of, estimate_tokens, iso_of
 
 
 class BudgetGovernor:
     def __init__(self, state_dir: Path, clock: Clock, *, daily_tokens: int):
-        self.path = state_dir / "budget.json"
+        # Held here and written by the mind's state writer (§15.4): a debit
+        # follows every model call, on the event loop, and a write there fsyncs.
+        self.file = StateFile(state_dir / "budget.json")
+        self.path = self.file.path
         self.clock = clock
         self.daily_tokens = max(1, daily_tokens)
+        self._st: dict = self.file.load(None) or {}
 
     def _state(self) -> dict:
         today = day_of(self.clock.now())
-        st = read_json(self.path, None) or {}
-        if st.get("date") != today:
+        if self._st.get("date") != today:
             # SPEC §17.3: the ledger rolls at local midnight. Rolling only
             # inside debit() left yesterday's spend on disk through a REST-only
             # day, and the debug page reads the file.
-            st = {"date": today, "spent_tokens": 0, "calls": 0}
-            write_json(self.path, st)
-        return st
+            self._st = {"date": today, "spent_tokens": 0, "calls": 0}
+            self.file.save(self._st)
+        return self._st
 
     def debit(self, prompt_text: str, reply_text: str = "") -> None:
         st = self._state()
         st["spent_tokens"] += estimate_tokens(prompt_text) + estimate_tokens(reply_text)
         st["calls"] += 1
-        write_json(self.path, st)
+        self.file.save(st)
 
     def debit_tokens(self, tokens: int) -> None:
         """Debit a size already counted — a conversation turn she took on her own,
@@ -49,7 +52,7 @@ class BudgetGovernor:
         st = self._state()
         st["spent_tokens"] += max(0, int(tokens))
         st["calls"] += 1
-        write_json(self.path, st)
+        self.file.save(st)
 
     def reset(self) -> dict:
         """Zero today's spend by hand (SPEC §17.3).
@@ -62,7 +65,7 @@ class BudgetGovernor:
         st = self._state()
         st.update(reset_at=iso_of(self.clock.now()), reset_from=st["spent_tokens"],
                   spent_tokens=0, calls=0)
-        write_json(self.path, st)
+        self.file.save(st)
         return self.snapshot()
 
     def pressure(self) -> float:

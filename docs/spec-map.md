@@ -25,7 +25,7 @@ a section are folded into it.
 | **§12** — Omissions → superseded by §26 | — | — |
 | **§13** — Tests → superseded by §27 | — | — |
 | **§14** — Extends to → superseded by §28 | — | — |
-| **§15** — The cognitive tick loop | `yurios/mind/loop.py`<br>`yurios/mind/acts.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/voice_ws.py`<br>*+8 more* | `tests/test_mind_loop.py`<br>`tests/test_topics.py`<br>`tests/test_config.py`<br>*+4 more* |
+| **§15** — The cognitive tick loop | `yurios/mind/loop.py`<br>`yurios/mind/acts.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/voice_ws.py`<br>*+9 more* | `tests/test_mind_loop.py`<br>`tests/test_topics.py`<br>`tests/test_config.py`<br>*+5 more* |
 | **§16** — The signal bus (inbound) | `yurios/mind/signals.py`<br>`yurios/mind/loop.py`<br>`yurios/world/main.py`<br>`scripts/live_check.py`<br>*+5 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_loop.py`<br>`tests/test_signal_bus.py`<br>*+1 more* |
 | **§17** — Activity states and the budget governor | `yurios/mind/policy.py`<br>`yurios/mind/budget.py`<br>`yurios/mind/prompts.py`<br>`yurios/mind/loop.py`<br>*+5 more* | `tests/test_mind_yields_to_chat.py`<br>`tests/test_dreamjobs.py`<br>`tests/test_host_debug.py`<br>*+2 more* |
 | **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/acts.py`<br>`yurios/mind/goals.py`<br>*+22 more* | `tests/test_inbox.py`<br>`tests/test_tray.py`<br>`tests/test_gallery.py`<br>*+6 more* |
@@ -53,4 +53,4 @@ a section are folded into it.
 | **§40** — Worlds: the simulated place she lives | `yurios/world/host/world_bridge.py`<br>`yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/world/main.py`<br>*+45 more* | `tests/test_worlds_p2.py`<br>`tests/test_world_runtime_ops.py`<br>`tests/test_world_bridge_lifecycle.py`<br>*+11 more* |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 
-*1716 citation sites over 182 sections.*
+*1720 citation sites over 182 sections.*

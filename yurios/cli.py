@@ -1110,7 +1110,18 @@ def _follow_log(log_path: Path) -> int:
 
 
 def command_doctor(args) -> int:
-    """Report configured backends and optionally check model connections."""
+    """Report configured backends and optionally check model connections, or
+    write a redacted support bundle (SPEC §36.7)."""
+    bundle = getattr(args, "bundle", None)
+    if bundle is not None:
+        from yurios.support import write_bundle
+
+        path = write_bundle(_root(), None if bundle is True else bundle)
+        print(f"Wrote {path}\n"
+              "Nothing was sent anywhere. Open it and read log-tail.txt before you "
+              "attach it to an issue: secrets are scrubbed, but a log can still name "
+              "a page she read.")
+        return 0
     from yurios.doctor import main
 
     return main(probe_models=True) if args.probe_model else main()
@@ -1384,6 +1395,11 @@ def main(argv: list[str] | None = None) -> int:
     doctor = sub.add_parser("doctor", help="check configured backends and dependencies")
     doctor.add_argument("--probe-model", action="store_true",
                         help="check selected model endpoints (3-second timeout per request)")
+    from yurios.ctl.util import here
+    doctor.add_argument("--bundle", nargs="?", const=True, default=None, type=here,
+                        metavar="PATH",
+                        help="write a redacted support bundle to PATH (a folder or .zip; "
+                             "default .yurios/support/). Sends nothing")
     doctor.set_defaults(func=command_doctor)
     tray = sub.add_parser("tray", help="her tray icon: status, on, off, or remove")
     tray.add_argument("action", nargs="?", default="status",

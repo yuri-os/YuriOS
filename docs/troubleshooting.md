@@ -313,3 +313,17 @@ never moved, so nothing is lost while you sort it out.
 - `signals.jsonl` — what woke her.
 
 The answer to "why did she…" is in the trace. That's what it's for.
+
+## Asking for help
+
+```bash
+yurios doctor --bundle             # writes .yurios/support/yurios-support-<stamp>.zip
+yurios doctor --bundle ~/Desktop   # …or into a folder you name
+```
+
+The bundle is versions, disk space, why she last stopped, the doctor's table, your settings with
+every key, token and password shown only as set or not, each character's models and switches, and
+the end of the server log with errors counted. It is written on your machine and sent nowhere. It
+never reads her Vault, memories, journals, prompts, traces or pictures. Secrets are scrubbed from
+the log too, your name is written `<user>` and your home folder `~`, but a log can still name a
+page she read: open `log-tail.txt` before you attach the zip to an issue.

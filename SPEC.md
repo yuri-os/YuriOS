@@ -4871,6 +4871,26 @@ The terminal is a first-class client of the host, not a second implementation of
   will read it; `yurios desk list <id>` prints the desk. A path
   argument **MUST** be resolved against the directory it was typed in, before `yurios`
   changes into the installation.
+- §36.7 **A support bundle is read before it is shared.** `yurios doctor --bundle [PATH]`
+  (`yurios/support.py`) writes one zip — by default under `.yurios/support/` — holding the
+  installed versions and the install's commit, disk space for the install and `DATA_DIR`, whether
+  the daemon holds its lock and `last-exit.json`, the doctor's table, every Config field, each
+  character's models, loop switches, lifecycle, voice and body backends, `layout.json`, the last
+  400 lines of `.yurios/yurios.log`, and its ERROR lines from the last 20,000 folded by shape with
+  counts. It **MUST NOT** send anything anywhere: attaching it is the person's choice, and its
+  README says so first. It **MUST NOT** read a character's root — her Vault, memory, journals,
+  prompts, traces, corpus, ratings, selfies, uploads or card — nor copy `.env`. Secret-named
+  Config fields (the §11 suffixes `_api_key`, `_token`, `_secret`, `_password`, and the Telegram
+  chat id) and the fields that describe a person rather than the machine (`user_name`,
+  `companion_name`, reference texts, `mcp_servers`) **MUST** appear only as set-or-not. Every line
+  of text in it **MUST** pass one redactor: each secret value this install holds (Config's, and
+  every `.env` line whose name has a KEY, TOKEN, SECRET or PASSWORD part, is a chat id, or is a
+  connection profile's `api_key_env`), anything shaped like a bot token, a bearer token, a provider
+  key, URL credentials or a `key=value` secret, the person's name as a word, and their home
+  directory as `~`. The log tail can still carry something personal — the address of a page she
+  read, a character's name — and the README **MUST** say that plainly rather than imply the
+  bundle is anonymous. `tests/test_support_bundle.py` plants each kind of secret and private text
+  where this install keeps it and reads every byte of the result for it.
 
 ---
 

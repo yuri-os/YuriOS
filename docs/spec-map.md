@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/app/providers/gguf.py`<br>*+67 more* | `tests/test_events.py`<br>`tests/test_utility_schema_fallback.py`<br>`tests/test_situation.py`<br>*+28 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/app/providers/gguf.py`<br>*+67 more* | `tests/test_events.py`<br>`tests/test_utility_schema_fallback.py`<br>`tests/test_situation.py`<br>*+29 more* |
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+21 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+11 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+7 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
@@ -53,4 +53,4 @@ a section are folded into it.
 | **§40** — Worlds: the simulated place she lives | `yurios/world/host/world_bridge.py`<br>`yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/sim/registry.py`<br>*+47 more* | `tests/test_worlds_p2.py`<br>`tests/test_world_runtime_ops.py`<br>`tests/test_world_bridge_lifecycle.py`<br>*+11 more* |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 
-*1711 citation sites over 182 sections.*
+*1712 citation sites over 182 sections.*

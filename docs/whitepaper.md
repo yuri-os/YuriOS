@@ -184,10 +184,12 @@ reversibility (`git revert`) all fall out of this one decision for free.
 **P3 — An autonomy-first runtime, built in-house.** Existing agent frameworks assume a
 reactive, turn-driven loop; a companion that must run *between* turns is incompatible with that
 default. YuriOS therefore builds its own always-on engine and treats external agent frameworks
-as, at most, *distribution* layers beside the engine — never the brain under it. Reactive
-tool-calling uses an in-stream MCP tool loop in the conversation path; the autonomous mind does
-not initiate tool calls. Heavy, sandboxed capability remains future work behind a broker/workshop
-boundary (§7).
+as, at most, *distribution* layers beside the engine — never the brain under it. In a reply,
+tool calls run through an in-stream MCP tool loop in the conversation path; the autonomous mind
+reaches for the same hands on its own — a goal step, a reach-out, a night's job — through the
+same guard, and only while a house switch, her own per-character switch and the allowlist all
+agree, under a daily call cap and per-hand cooldowns. What remains future work is the sandboxed
+workshop — code execution and a shell — behind a broker boundary (§7).
 
 **P4 — Transparency over restriction.** The runtime answers the risks of an always-on,
 memory-holding agent with *visibility*, not amputation: peekable state, a readable journal, a
@@ -231,7 +233,7 @@ flowchart TB
     TURNS["Text-turn runner<br/>shared, per-channel"]
     BRAIN["ToolBrain<br/>brain + in-stream MCP tool loop"]
     MEM["MemoryStore + Vault<br/>git-backed files"]
-    MCP["MCP server — discovered tool surface<br/>timer · media · web · desk · skills"]
+    MCP["MCP server — discovered tool surface<br/>timer · camera · web · desk · skills"]
     FORGE["SelfieLab → ImageForge"]
     VRM["VrmController<br/>the puppet strings"]
     HUB["EventHub<br/>one outbound bus"]
@@ -258,8 +260,11 @@ reply. It implements a file-backed `MemoryStore` with `remember / recall / forge
 consolidate` operations. Recall blends vector similarity with a salience weight and an
 exponential recency decay, then diversifies with MMR. `forget` is *supersede-not-delete*: the
 value leaves every future prompt but survives in `git log`. A background pipeline, off the hot
-path, journals the exchange, updates the partner model (`USER.md`), and commits the Vault — one
-commit per turn.
+path, journals the exchange, updates the partner model (`USER.md`), and writes to the Vault. Every
+write lands on disk at once; what is paced is the history entry, at most one commit a day, which
+sweeps up everything since. An edit a *person* makes — to her card, a dream job, a memory they
+asked her to forget — commits immediately under its own name, because waiting would file it under
+whichever tick or turn happened to trip the window.
 
 **The voice loop** (`yurios/desktop`) is a real-time turn pipeline. Reply tokens are consumed
 while earlier sentences are still being synthesized, so first audio emits as soon as sentence
@@ -538,7 +543,8 @@ deliberately.
   rung.
 - **No multimodal sensing.** SENSE reads text, time, files, and its own completions — no vision,
   no voice prosody — which is nonetheless sufficient to demonstrate a disciplined interrupt
-  threshold.
+  threshold. This limits the mind between turns, not the conversation: when the chat model
+  accepts images, a person can show her a picture and she answers about it in that turn.
 - **The world model stops at the snapshot.** A local **bi-temporal knowledge graph** (valid-time
   + system-time) is the sanctioned upgrade behind the store's unchanged contract, to be adopted
   when multi-hop "what was true when" queries begin to bite. It stays local and inspectable —

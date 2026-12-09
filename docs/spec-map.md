@@ -39,7 +39,7 @@ a section are folded into it.
 | **§26** — Omissions (normative) | `yurios/mind/hands.py`<br>`yurios/mind/loop.py`<br>`yurios/mind/handwork.py`<br>`yurios/world/config.py`<br>*+7 more* | `tests/test_mind_hands.py`<br>`tests/test_boot.py`<br>`tests/test_characters_registry.py`<br>*+2 more* |
 | **§27** — Tests (the hard gate) | `scripts/live_check.py`<br>`yurios/kernel/clock.py`<br>`yurios/world/tools/client.py`<br>`yurios/world/tools/fakes.py`<br>*+3 more* | `tests/conftest.py`<br>`tests/test_forge_diffusers.py`<br>`tests/test_forge_krea2.py`<br>*+2 more* |
 | **§28** — Extends to | `web/dashboard/dashboard.js`<br>`yurios/world/host/hosting.py`<br>`web/dashboard/model.js`<br>`web/studio/growth.js`<br>*+11 more* | `tests/test_card_roundtrip.py`<br>`tests/test_characters_exporter.py`<br>`tests/test_host.py` |
-| **§29** — The host and the character registry | `yurios/world/host/switchboard.py`<br>`yurios/world/host/app.py`<br>`yurios/characters/backup.py`<br>`yurios/world/main.py`<br>*+12 more* | `tests/test_character_backup.py`<br>`tests/test_host.py`<br>`tests/test_voice_handshake.py` |
+| **§29** — The host and the character registry | `yurios/characters/backup.py`<br>`yurios/world/host/switchboard.py`<br>`yurios/world/host/app.py`<br>`web/dashboard/model.js`<br>*+12 more* | `tests/test_character_backup.py`<br>`tests/test_host.py`<br>`tests/test_voice_handshake.py` |
 | **§30** — Character cards: import, review, edit, export | `web/dashboard/dashboard.js`<br>`yurios/world/host/studio.py`<br>`scripts/bench_cards.py`<br>`web/dashboard/api.js`<br>*+5 more* | `tests/test_studio_routes.py`<br>`tests/test_shipped_cards.py` |
 | **§31** — Connections and per-character bindings | `yurios/world/host/hosting.py`<br>`yurios/world/main.py`<br>`yurios/world/host/switchboard.py`<br>`web/dashboard/dashboard.js`<br>*+18 more* | `tests/test_host.py`<br>`tests/conftest.py`<br>`tests/test_character_overrides.py`<br>*+6 more* |
 | **§32** — The switchboard | `yurios/world/host/hosting.py`<br>`yurios/world/host/pages.py`<br>`web/dashboard/dashboard.js`<br>`web/dashboard/model.js`<br>*+2 more* | `tests/test_host.py`<br>`tests/test_raw_assets.py` |
@@ -53,4 +53,4 @@ a section are folded into it.
 | **§40** — Worlds: the simulated place she lives | `yurios/world/host/world_bridge.py`<br>`yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/sim/registry.py`<br>*+47 more* | `tests/test_worlds_p2.py`<br>`tests/test_world_runtime_ops.py`<br>`tests/test_world_bridge_lifecycle.py`<br>*+11 more* |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 
-*1712 citation sites over 182 sections.*
+*1716 citation sites over 182 sections.*

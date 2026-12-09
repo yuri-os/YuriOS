@@ -90,7 +90,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `GET /api/snapshots` | every snapshot on the node, with `on_board` |
 | `POST /api/characters/{id}/backup` | write a whole-character backup; answers a one-time `url` to fetch it |
 | `GET /api/backups/downloads/{token}` | the backup file, once |
-| `POST /api/backups/uploads` | raw `.zip` body, streamed to disk; answers what it holds, restores nothing |
+| `POST /api/backups/uploads` | raw `.zip` body, streamed to disk and read back whole against its checksums; answers what it holds and `verified: {checksums, files}`, restores nothing. A changed or damaged file is a 400 |
 | `POST /api/backups/uploads/{token}/restore` | `{mode}`. An uploaded backup restores under review |
 | `DELETE /api/backups/uploads/{token}` | forget an upload that will not be restored |
 | `POST /api/characters/{id}/start` | start a reviewed, enabled character |

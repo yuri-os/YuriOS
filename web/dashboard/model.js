@@ -413,8 +413,10 @@ export function normalizeSnapshots(payload) {
   return rows.map(normalizeSnapshot).filter(Boolean);
 }
 
-/* What an uploaded file says it holds, before anything is restored from it. */
-export function describeBackup(summary) {
+/* What an uploaded file says it holds, before anything is restored from it — and, for an upload, what
+   reading it back whole found (SPEC §29.8): every file against its checksum, or, in a backup made before
+   checksums, the zip's own CRCs. */
+export function describeBackup(summary, verified) {
   const row = summary && typeof summary === "object" ? summary : {};
   const parts = [];
   const when = new Date(row.created_at);
@@ -426,6 +428,12 @@ export function describeBackup(summary) {
   if (Number(row.files) > 0) parts.push(`${Number(row.files).toLocaleString()} files`);
   const bodies = Array.isArray(row.bodies) ? row.bodies.map((body) => text(body?.title)).filter(Boolean) : [];
   if (bodies.length) parts.push(`wearing ${bodies.join(" and ")}`);
+  if (verified && typeof verified === "object") {
+    const count = Number(verified.files) > 0 ? `${Number(verified.files).toLocaleString()} ` : "";
+    parts.push(verified.checksums
+      ? `all ${count}files match their checksums`
+      : "made before checksums; read back whole, no damage found");
+  }
   return parts.join(" / ");
 }
 

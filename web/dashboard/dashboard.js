@@ -2191,7 +2191,7 @@ function showFound(result) {
   const summary = result.backup ?? {};
   const name = summary.name || summary.id || "This character";
   $("#restore-found-name").textContent = name;
-  $("#restore-found-detail").textContent = describeBackup(summary);
+  $("#restore-found-detail").textContent = describeBackup(summary, result.verified);
   const replace = $("#restore-replace");
   const restoreNew = $("#restore-new");
   replace.hidden = !result.exists;

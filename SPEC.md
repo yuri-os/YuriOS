@@ -4279,6 +4279,19 @@ Vaults remain isolated.
   connection profile is carried by name only (§31.1). A backup carries every `PRIVATE_SURFACES`
   record on purpose, so it **MUST** only be served to the owner, like every other `/api` route. It
   is not a card and is never offered as one.
+  Every file in it **MUST** be listed with its SHA-256 in `checksums.sha256` (format version 2, one
+  `<digest>  <member>` line per file, the shape `sha256sum -c` reads), and the manifest **MUST**
+  carry that list's own digest. Restore **MUST** check the list against the manifest, refuse a
+  member the list does not name and a listed member that is absent, and compare each member's
+  digest as it unpacks. A body whose bytes do not match stops the whole restore and is taken back
+  out of the library, because changed bytes are a changed backup, not a refused body. An upload
+  **MUST** be read back whole against the list (`verify_backup`) before it is answered, so a
+  changed or damaged file is refused while the answer is still "what it holds", before anybody
+  chooses *replace*; the answer says how it was checked. A version 1 file, which has no list,
+  still restores, checked by the zip's CRC-32 alone, and the answer says that too. A CRC-32 sees
+  most accidental damage but not a member taken out or added, nor bytes rewritten with a fresh
+  CRC; the list sees all three. It is integrity, not authentication: whoever can rewrite the file
+  can rewrite its list and manifest with it, and **MUST NOT** be described as tamper-proof.
   A **snapshot** is that file kept on this node at `snapshots/<id>/<id>-<stamp>.zip`. A **backup**
   is the same file prepared under `DATA_DIR/.backups/` and fetched once by a one-time URL, so the
   browser's download manager streams it to disk. Neither a purge nor an archive reaches the

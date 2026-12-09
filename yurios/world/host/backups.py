@@ -240,7 +240,11 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.post(UPLOAD_PATH)
     async def upload_backup(request: Request):
-        """Stream a backup file to disk and say what is in it. Restores nothing."""
+        """Stream a backup file to disk, read it back whole, and say what is in it.
+
+        Restores nothing. Every member is checked against the file's checksum
+        list here (SPEC §29.8), so a changed or damaged backup is refused while
+        the answer is still "what is in it", before anybody picks *replace*."""
         token, dest = _new_pending("upload")
         limit = backup_model.DEFAULT_LIMITS.archive_bytes
         size = 0
@@ -260,7 +264,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                     await asyncio.to_thread(handle.write, bytes(buffer))
             if size == 0:
                 raise HTTPException(400, "no file arrived — choose a backup to restore")
-            manifest = await _guarded(asyncio.to_thread(backup_model.read_manifest, dest))
+            verified = await _guarded(asyncio.to_thread(backup_model.verify_backup, dest))
+            manifest = verified.manifest
         except BaseException:
             dest.unlink(missing_ok=True)
             raise
@@ -270,6 +275,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         # `size` is the file, as the drawer lists a snapshot: what a person
         # compares. The manifest's `bytes` is her tree alone, without her bodies.
         return {"upload": token, "backup": {**manifest.summary(), "size": size},
+                "verified": verified.summary(),
                 "exists": existing is not None,
                 "existing_name": existing.display.name if existing else None}
 

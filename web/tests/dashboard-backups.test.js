@@ -206,4 +206,19 @@ describe('model helpers', () => {
     expect(text).toContain('3 files');
     expect(text).toContain('wearing Aria');
   });
+
+  it('says an upload was read back whole against its checksums', () => {
+    const text = describeBackup({ bytes: 2048, files: 3 }, { checksums: true, files: 812 });
+    expect(text).toContain('all 812 files match their checksums');
+  });
+
+  it('says plainly when a backup predates checksums', () => {
+    const text = describeBackup({ bytes: 2048 }, { checksums: false, files: 3 });
+    expect(text).toContain('made before checksums');
+    expect(text).not.toContain('match their checksums');
+  });
+
+  it('says nothing about checking when nothing was checked', () => {
+    expect(describeBackup({ bytes: 2048 })).not.toMatch(/checksum/);
+  });
 });

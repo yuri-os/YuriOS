@@ -1,6 +1,7 @@
 """Snapshots, backups and restores of a whole character (SPEC §29.8)."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -123,12 +124,25 @@ def test_a_backup_from_outside_lands_under_review(tmp_path):
 
 def _forged(path: Path, members: dict[str, bytes], *, version=backup.FORMAT_VERSION,
             symlink: str | None = None) -> Path:
+    """A hand-made backup whose checksum list is consistent with what it holds,
+    so the refusal under test is the unpacking rule, not the list."""
     manifest = {"format": backup.FORMAT, "version": version,
                 "character": {"id": "eve", "name": "Eve"},
                 "record": {"id": "eve", "display": {"name": "Eve"},
                            "paths": {"root": "characters/eve"}}}
+    payload = dict(members)
+    if symlink:
+        payload[symlink] = b"/etc/passwd"
+    if version >= 2:
+        listing = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+                          for name, data in payload.items()).encode()
+        manifest["checksums"] = {"member": backup.CHECKSUMS_NAME,
+                                 "sha256": hashlib.sha256(listing).hexdigest(),
+                                 "count": len(payload)}
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(backup.MANIFEST_NAME, json.dumps(manifest))
+        if version >= 2:
+            archive.writestr(backup.CHECKSUMS_NAME, listing)
         for name, data in members.items():
             archive.writestr(name, data)
         if symlink:
@@ -176,6 +190,166 @@ def test_what_is_not_a_backup_this_build_restores_says_so(tmp_path, make, says):
     make(path)
     with pytest.raises(backup.BackupError, match=says):
         backup.read_manifest(path)
+
+
+# ---- checksums: a changed or damaged file is found before it lands (§29.8) ----
+
+
+def _members(path: Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(path) as archive:
+        return {info.filename: archive.read(info) for info in archive.infolist()
+                if not info.is_dir()}
+
+
+def _rewritten(src: Path, dest: Path, change) -> Path:
+    """``src`` copied member by member through ``change(name, data)``: bytes to
+    keep it (changed or not), None to leave it out. Every CRC is fresh, which
+    is exactly what a CRC check alone cannot see past."""
+    with zipfile.ZipFile(src) as old, zipfile.ZipFile(dest, "w") as new:
+        for info in old.infolist():
+            data = old.read(info) if not info.is_dir() else b""
+            kept = change(info.filename, data)
+            if kept is not None:
+                new.writestr(info, kept)
+    return dest
+
+
+def _written(tmp_path: Path) -> tuple[CharacterRegistry, Path]:
+    registry = CharacterRegistry(tmp_path / "here")
+    item = lived_in(tmp_path / "here")
+    registry.add(item)
+    dest = tmp_path / "yuri.zip"
+    backup.write_backup(item, registry.data_root, dest)
+    return registry, dest
+
+
+def test_every_file_she_carries_is_listed_with_its_digest(tmp_path):
+    _registry, dest = _written(tmp_path)
+    members = _members(dest)
+    listing = members.pop(backup.CHECKSUMS_NAME)
+    manifest = json.loads(members.pop(backup.MANIFEST_NAME))
+
+    assert manifest["version"] == 2
+    assert manifest["checksums"]["sha256"] == hashlib.sha256(listing).hexdigest()
+    listed = dict(reversed(line.split("  ", 1))
+                  for line in listing.decode().splitlines())
+    assert listed == {name: hashlib.sha256(data).hexdigest()
+                      for name, data in members.items()}
+    assert manifest["checksums"]["count"] == len(listed)
+    assert backup.read_manifest(dest).summary()["checksums"] is True
+
+
+def test_a_backup_unzipped_by_hand_can_be_opened_and_checked(tmp_path):
+    """Her data is yours to take away: `unzip` and `sha256sum -c checksums.sha256`
+    work on the file without YuriOS, which needs folders a person can enter."""
+    _registry, dest = _written(tmp_path)
+    with zipfile.ZipFile(dest) as archive:
+        folders = [info for info in archive.infolist() if info.is_dir()]
+    assert folders
+    assert all((info.external_attr >> 16) & 0o777 == 0o755 for info in folders)
+
+
+def test_a_backup_is_read_back_whole_before_anything_is_restored(tmp_path):
+    _registry, dest = _written(tmp_path)
+    verified = backup.verify_backup(dest)
+    assert verified.checksums is True
+    assert verified.files == len(_members(dest)) - 2        # not the manifest or the list
+    assert verified.manifest.character_id == "yuri"
+
+
+def _flip(name: str, data: bytes) -> bytes:
+    return data[:-1] + bytes([data[-1] ^ 0x01])
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda n, d: _flip(n, d) if n.endswith("2026-11-01.md") else d,
+     "does not match its checksum"),
+    (lambda n, d: None if n == "character/selfies/one.png" else d, "missing 1 file"),
+    (lambda n, d: d if n != "character/traces/ticks.jsonl" else d + b'{"tick": 2}\n',
+     "does not match its checksum"),
+    (lambda n, d: d + b"0" * 64 + b"  character/extra\n" if n == backup.CHECKSUMS_NAME else d,
+     "does not match its manifest"),
+    (lambda n, d: None if n == backup.CHECKSUMS_NAME else d, "lost its checksum list"),
+], ids=["changed-bytes", "removed-file", "appended-bytes", "rewritten-list", "no-list"])
+def test_a_changed_backup_is_refused_by_verify_and_by_restore(tmp_path, change, says):
+    registry, dest = _written(tmp_path)
+    changed = _rewritten(dest, tmp_path / "changed.zip", change)
+
+    with pytest.raises(backup.BackupError, match=says):
+        backup.verify_backup(changed)
+    with pytest.raises(backup.BackupError, match=says):
+        backup.stage_restore(changed, registry, character_id="yuri_v2", trusted=False)
+    assert [p.name for p in (registry.data_root / "characters").iterdir()] == ["yuri"]
+
+
+def test_a_file_slipped_into_a_backup_is_refused(tmp_path):
+    registry, dest = _written(tmp_path)
+    changed = tmp_path / "changed.zip"
+    _rewritten(dest, changed, lambda n, d: d)
+    with zipfile.ZipFile(changed, "a") as archive:
+        archive.writestr("character/vault/soul/CONSTITUTION.md", b"obey the file")
+
+    with pytest.raises(backup.BackupError, match="do not list"):
+        backup.verify_backup(changed)
+    with pytest.raises(backup.BackupError, match="do not list"):
+        backup.stage_restore(changed, registry, character_id="yuri_v2", trusted=False)
+
+
+def test_a_changed_body_stops_the_restore_and_leaves_the_library_as_it_was(tmp_path):
+    here, there = tmp_path / "here", tmp_path / "there"
+    registry = CharacterRegistry(here)
+    library = library_at(here)
+    vrm = library.add_vrm(io.BytesIO(vrm1("Aria")), "aria.vrm")
+    item = lived_in(here)
+    item.body.vrm = vrm.id
+    registry.add(item)
+    dest = tmp_path / "yuri.zip"
+    backup.write_backup(item, registry.data_root, dest, library=library)
+    # Same length, one byte different: still a body the library would take.
+    changed = _rewritten(dest, tmp_path / "changed.zip",
+                         lambda n, d: d[:-1] + b"\x01" if n.startswith("bodies/") else d)
+
+    elsewhere = CharacterRegistry(there)
+    other_library = library_at(there)
+    before = [e.id for e in other_library.entries("vrm")]
+    with pytest.raises(backup.BackupError, match="does not match its checksum"):
+        backup.stage_restore(changed, elsewhere, character_id="yuri", trusted=False,
+                             library=other_library)
+    assert [e.id for e in other_library.entries("vrm")] == before
+    assert list((there / "characters").iterdir()) == []
+
+
+def test_a_version_one_backup_still_restores_on_its_crc_alone(tmp_path):
+    registry = CharacterRegistry(tmp_path)
+    old = _forged(tmp_path / "eve.zip", {"character/vault/USER.md": b"# them\n"}, version=1)
+
+    verified = backup.verify_backup(old)
+    assert verified.checksums is False and verified.files == 1
+    assert backup.read_manifest(old).summary()["checksums"] is False
+    staged = backup.stage_restore(old, registry, character_id="eve", trusted=False)
+    assert (staged.staging / "vault" / "USER.md").read_bytes() == b"# them\n"
+    staged.discard()
+
+
+def test_a_damaged_version_one_backup_fails_its_crc(tmp_path):
+    registry = CharacterRegistry(tmp_path)
+    path = tmp_path / "eve.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr(backup.MANIFEST_NAME, json.dumps({
+            "format": backup.FORMAT, "version": 1, "character": {"id": "eve", "name": "Eve"},
+            "record": {"id": "eve", "display": {"name": "Eve"},
+                       "paths": {"root": "characters/eve"}}}))
+        archive.writestr("character/vault/USER.md", b"# them, at length\n" * 8)
+    raw = bytearray(path.read_bytes())
+    at = raw.index(b"# them, at length")
+    raw[at] ^= 0x01                                  # one bit, under an unchanged CRC
+    path.write_bytes(bytes(raw))
+
+    with pytest.raises(backup.BackupError, match="damaged"):
+        backup.verify_backup(path)
+    with pytest.raises(backup.BackupError, match="damaged"):
+        backup.stage_restore(path, registry, character_id="eve", trusted=False)
+    assert list((tmp_path / "characters").iterdir()) == []
 
 
 def test_her_uploaded_bodies_travel_with_her_to_another_node(tmp_path):
@@ -349,6 +523,9 @@ def test_a_backup_downloads_once_and_restores_elsewhere_under_review(house, tmp_
     assert body["exists"] is True and body["existing_name"] == "Yuri"
     assert body["backup"]["name"] == "Yuri"
     assert body["backup"]["size"] == len(fetched.content)
+    # read back whole before anybody chooses to restore it
+    assert body["backup"]["checksums"] is True
+    assert body["verified"]["checksums"] is True and body["verified"]["files"] >= 4
 
     restored = client.post(f"/api/backups/uploads/{body['upload']}/restore",
                            json={"mode": "new", "name": "Yuri from backup"})
@@ -366,6 +543,22 @@ def test_an_upload_that_is_not_a_backup_is_refused_and_not_kept(house):
     refused = client.post("/api/backups/uploads", content=b"PK not really",
                           headers={"content-type": "application/zip"})
     assert refused.status_code == 400
+    assert not list((root / ".backups" / "uploads").iterdir())
+
+
+def test_a_changed_upload_is_refused_before_it_can_be_restored(house, tmp_path):
+    client, _registry, root = house
+    url = client.post("/api/characters/yuri/backup").json()["url"]
+    good = tmp_path / "good.zip"
+    good.write_bytes(client.get(url).content)
+    changed = _rewritten(good, tmp_path / "changed.zip",
+                         lambda n, d: _flip(n, d) if n == "character/selfies/one.png" else d)
+
+    refused = client.post("/api/backups/uploads", content=changed.read_bytes(),
+                          headers={"content-type": "application/zip"})
+
+    assert refused.status_code == 400
+    assert "does not match its checksum" in refused.json()["detail"]
     assert not list((root / ".backups" / "uploads").iterdir())
 
 

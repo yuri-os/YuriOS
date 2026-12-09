@@ -16,11 +16,22 @@ What stays out: her `.env` keys (they are secrets and live in the house file),
 the connection profile's contents (the row names it, the house owns it), and
 `cache/`, which is derived from files that are in the archive.
 
+Every file in it is listed with its SHA-256 in `checksums.sha256`, and the
+manifest carries that list's own digest (format version 2). A restore checks
+each member against the list as it unpacks and refuses one that is missing,
+extra or changed, and `verify_backup` makes the same pass on its own, so an
+upload is checked before anybody chooses to restore it. The zip's CRC-32
+already catches most accidental damage; what it cannot catch is a member that
+was removed or added, or bytes rewritten with a fresh CRC. This is integrity,
+not authentication: whoever can rewrite the file can rewrite the list and the
+manifest with it.
+
 Every function here is blocking file I/O. The host calls them off the loop.
 """
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import logging
 import os
@@ -43,8 +54,13 @@ if TYPE_CHECKING:                                   # bodylib imports desktop co
 log = logging.getLogger("characters.backup")
 
 FORMAT = "yurios-character-backup"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+#: What this build restores. Version 1 predates the checksum list: it still
+#: restores, checked by the zip's own CRC-32 alone, and says so.
+READABLE_VERSIONS = (1, 2)
 MANIFEST_NAME = "manifest.json"
+#: `<sha256>  <member>` per line, the shape `sha256sum -c` reads (SPEC §29.8).
+CHECKSUMS_NAME = "checksums.sha256"
 TREE_PREFIX = "character/"
 BODIES_PREFIX = "bodies/"
 SNAPSHOTS_DIR = "snapshots"
@@ -63,6 +79,7 @@ _MiB = 1024 * 1024
 _GiB = 1024 * _MiB
 _CHUNK = _MiB
 _BODY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 #: `<id>-YYYYMMDD-HHMMSS[-n].zip`. The id may contain hyphens, which is why the
 #: stamp is matched from the right.
 _SNAPSHOT_NAME = re.compile(r"^(?P<id>[a-z0-9][a-z0-9._-]{0,63})-(?P<stamp>\d{8}-\d{6})"
@@ -85,6 +102,8 @@ class BackupLimits:
     expanded_bytes: int = 16 * _GiB
     entries: int = 200_000
     manifest_bytes: int = 1 * _MiB
+    #: One line per file: 200,000 entries at a few hundred characters each.
+    checksums_bytes: int = 128 * _MiB
     path_chars: int = 1024
 
 
@@ -113,11 +132,16 @@ class Manifest:
     bodies: tuple[BodyRef, ...] = ()
     files: int = 0
     bytes: int = 0
+    version: int = FORMAT_VERSION
+    #: The SHA-256 of `checksums.sha256` and how many lines it holds. Empty in
+    #: a version 1 file, which carries no list.
+    checksums_sha256: str = ""
+    checksum_count: int = 0
 
     def to_json(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "format": FORMAT,
-            "version": FORMAT_VERSION,
+            "version": self.version,
             "kind": self.kind,
             "created_at": self.created_at,
             "character": {"id": self.character_id, "name": self.name},
@@ -126,6 +150,10 @@ class Manifest:
             "files": self.files,
             "bytes": self.bytes,
         }
+        if self.checksums_sha256:
+            data["checksums"] = {"member": CHECKSUMS_NAME, "sha256": self.checksums_sha256,
+                                 "count": self.checksum_count}
+        return data
 
     def summary(self) -> dict[str, Any]:
         """What the board shows about a file before anything is restored from it."""
@@ -137,6 +165,7 @@ class Manifest:
             "files": self.files,
             "bytes": self.bytes,
             "bodies": [{"kind": b.kind, "title": b.title} for b in self.bodies],
+            "checksums": bool(self.checksums_sha256),
         }
 
 
@@ -170,8 +199,11 @@ def write_backup(
     os.close(fd)
     try:
         with zipfile.ZipFile(temporary, "w", allowZip64=True) as archive:
-            files, size = _write_tree(archive, root)
-            bodies = _write_bodies(archive, record, library)
+            sums: list[tuple[str, str]] = []
+            files, size = _write_tree(archive, root, sums)
+            bodies = _write_bodies(archive, record, library, sums)
+            listing = "".join(f"{digest}  {member}\n" for member, digest in sums).encode()
+            archive.writestr(CHECKSUMS_NAME, listing, compress_type=zipfile.ZIP_DEFLATED)
             manifest = Manifest(
                 character_id=record.id,
                 name=record.display.name,
@@ -181,6 +213,8 @@ def write_backup(
                 bodies=tuple(bodies),
                 files=files,
                 bytes=size,
+                checksums_sha256=hashlib.sha256(listing).hexdigest(),
+                checksum_count=len(sums),
             )
             archive.writestr(
                 MANIFEST_NAME,
@@ -197,10 +231,41 @@ def write_backup(
         Path(temporary).unlink(missing_ok=True)
 
 
-def _write_tree(archive: zipfile.ZipFile, root: Path) -> tuple[int, int]:
+def _write_file(archive: zipfile.ZipFile, path: Path, member: str,
+                compress_type: int) -> str:
+    """`ZipFile.write`, hashing the bytes on their one way through. Returns the
+    SHA-256 of exactly what went into the member."""
+    info = zipfile.ZipInfo.from_file(path, member)
+    info.compress_type = compress_type
+    digest = hashlib.sha256()
+    with path.open("rb") as src, archive.open(info, "w") as dst:
+        while chunk := src.read(_CHUNK):
+            digest.update(chunk)
+            dst.write(chunk)
+    return digest.hexdigest()
+
+
+class _HashingWriter:
+    """A write-only stream that hashes what passes through it to ``stream``."""
+
+    def __init__(self, stream: IO[bytes]) -> None:
+        self._stream = stream
+        self.digest = hashlib.sha256()
+
+    def write(self, data: bytes) -> int:
+        self.digest.update(data)
+        return self._stream.write(data)
+
+    def flush(self) -> None:
+        self._stream.flush()
+
+
+def _write_tree(archive: zipfile.ZipFile, root: Path,
+                sums: list[tuple[str, str]]) -> tuple[int, int]:
     """Her root, under `character/`. Directories are written too, so an empty
     `corpus/` or a git `refs/tags/` survives. Links and special files are not
-    followed: a symlink in her tree is not hers to carry."""
+    followed: a symlink in her tree is not hers to carry. Each file's digest is
+    appended to ``sums``."""
     files = size = 0
     for current, dirnames, filenames in os.walk(root, followlinks=False):
         here = Path(current)
@@ -209,7 +274,12 @@ def _write_tree(archive: zipfile.ZipFile, root: Path) -> tuple[int, int]:
             dirnames[:] = [d for d in dirnames if d not in SKIPPED_TOP_LEVEL]
         dirnames[:] = sorted(d for d in dirnames if not (here / d).is_symlink())
         if rel_dir != Path("."):
-            archive.writestr(zipfile.ZipInfo(f"{TREE_PREFIX}{rel_dir.as_posix()}/"), b"")
+            folder = zipfile.ZipInfo(f"{TREE_PREFIX}{rel_dir.as_posix()}/")
+            # drwxr-xr-x plus the MS-DOS directory bit. Left at zipfile's default a
+            # folder unpacks as 0600 under `unzip`, and a person opening her
+            # backup by hand cannot get into any of it.
+            folder.external_attr = (0o40755 << 16) | 0x10
+            archive.writestr(folder, b"")
         for name in sorted(filenames):
             path = here / name
             info = path.lstat()
@@ -218,14 +288,16 @@ def _write_tree(archive: zipfile.ZipFile, root: Path) -> tuple[int, int]:
             rel = (rel_dir / name).as_posix()
             compress = (zipfile.ZIP_STORED if path.suffix.lower() in STORED_SUFFIXES
                         else zipfile.ZIP_DEFLATED)
-            archive.write(path, f"{TREE_PREFIX}{rel}", compress_type=compress)
+            member = f"{TREE_PREFIX}{rel}"
+            sums.append((member, _write_file(archive, path, member, compress)))
             files += 1
             size += info.st_size
     return files, size
 
 
 def _write_bodies(archive: zipfile.ZipFile, record: CharacterRecord,
-                  library: "BodyLibrary | None") -> list[BodyRef]:
+                  library: "BodyLibrary | None",
+                  sums: list[tuple[str, str]]) -> list[BodyRef]:
     """The uploaded bodies she wears. Builtins ship with every install and stay out."""
     if library is None:
         return []
@@ -241,18 +313,22 @@ def _write_bodies(archive: zipfile.ZipFile, record: CharacterRecord,
             path = library.vrm_file(entry.id)
             if path is None:
                 continue
-            archive.write(path, ref.member, compress_type=zipfile.ZIP_STORED)
+            sums.append((ref.member, _write_file(archive, path, ref.member,
+                                                 zipfile.ZIP_STORED)))
         else:
             rig = library.root / "live2d" / entry.id
             if not rig.is_dir():
                 continue
             # A rig goes in as the zip the library takes, so a restore re-adds it
             # through the same checks an upload passes (`BodyLibrary.add_live2d`).
-            with archive.open(ref.member, "w", force_zip64=True) as member, \
-                    zipfile.ZipFile(member, "w", zipfile.ZIP_DEFLATED) as inner:
-                for path in sorted(rig.rglob("*")):
-                    if path.is_file() and not path.is_symlink():
-                        inner.write(path, path.relative_to(rig).as_posix())
+            with archive.open(ref.member, "w", force_zip64=True) as member:
+                hashing = _HashingWriter(member)
+                with zipfile.ZipFile(cast(IO[bytes], hashing), "w",
+                                     zipfile.ZIP_DEFLATED) as inner:
+                    for path in sorted(rig.rglob("*")):
+                        if path.is_file() and not path.is_symlink():
+                            inner.write(path, path.relative_to(rig).as_posix())
+            sums.append((ref.member, hashing.digest.hexdigest()))
         refs.append(ref)
     return refs
 
@@ -296,10 +372,19 @@ def _manifest_from(archive: zipfile.ZipFile, limits: BackupLimits) -> Manifest:
     if not isinstance(data, Mapping) or data.get("format") != FORMAT:
         raise BackupError("that is not a YuriOS character backup")
     version = data.get("version")
-    if version != FORMAT_VERSION:
+    if version not in READABLE_VERSIONS:
         # Refused, not guessed at: the same rule as the registry (§29.2).
         raise BackupError(f"that backup is format version {version!r}; this build "
-                          f"restores version {FORMAT_VERSION}")
+                          f"restores versions {', '.join(map(str, READABLE_VERSIONS))}")
+    checksums_sha256, checksum_count = "", 0
+    if version >= 2:
+        listed = data.get("checksums")
+        if not isinstance(listed, Mapping):
+            raise BackupError("that backup's manifest is missing its checksums")
+        digest = listed.get("sha256")
+        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+            raise BackupError("that backup's manifest is missing its checksums")
+        checksums_sha256, checksum_count = digest, _int(listed.get("count"))
     record = data.get("record")
     character = data.get("character")
     if not isinstance(record, Mapping) or not isinstance(character, Mapping):
@@ -327,6 +412,9 @@ def _manifest_from(archive: zipfile.ZipFile, limits: BackupLimits) -> Manifest:
         bodies=tuple(bodies),
         files=_int(data.get("files")),
         bytes=_int(data.get("bytes")),
+        version=int(version),
+        checksums_sha256=checksums_sha256,
+        checksum_count=checksum_count,
     )
 
 
@@ -335,6 +423,114 @@ def _int(value: object) -> int:
         return max(0, int(value))                      # type: ignore[call-overload]
     except (TypeError, ValueError):
         return 0
+
+
+# ---- checking -----------------------------------------------------------------
+
+
+def _checksums(archive: zipfile.ZipFile, manifest: Manifest,
+               limits: BackupLimits) -> dict[str, str] | None:
+    """Her checksum list, once it has matched the manifest's digest of it. None
+    for a version 1 file, which has none. Names are not judged here: whether a
+    member is safe to unpack is `_extract_tree`'s question, asked of every one."""
+    if not manifest.checksums_sha256:
+        return None
+    try:
+        info = archive.getinfo(CHECKSUMS_NAME)
+    except KeyError:
+        raise BackupError("that backup has lost its checksum list") from None
+    with archive.open(info) as stream:
+        raw = stream.read(limits.checksums_bytes + 1)
+    if len(raw) > limits.checksums_bytes:
+        raise BackupError("that backup's checksum list is too large")
+    if hashlib.sha256(raw).hexdigest() != manifest.checksums_sha256:
+        raise BackupError("that backup's checksum list does not match its manifest — "
+                          "the file has been changed or damaged")
+    sums: dict[str, str] = {}
+    try:
+        lines = raw.decode("utf-8").splitlines()
+    except UnicodeError:
+        raise BackupError("that backup's checksum list is not text") from None
+    for line in lines:
+        digest, sep, member = line.partition("  ")
+        if not sep or not _SHA256.fullmatch(digest) or not member \
+                or len(member) > limits.path_chars or member in sums:
+            raise BackupError("that backup's checksum list is malformed")
+        sums[member] = digest
+    return sums
+
+
+def _check_listing(archive: zipfile.ZipFile, sums: Mapping[str, str]) -> None:
+    """Every file the list names is in the zip, and nothing else is. A CRC
+    cannot see either: a member that was taken out has no CRC to fail."""
+    present = {info.filename for info in archive.infolist()
+               if not info.is_dir() and info.filename not in (MANIFEST_NAME, CHECKSUMS_NAME)}
+    missing = sorted(set(sums) - present)
+    if missing:
+        raise BackupError(f"that backup is missing {len(missing)} file(s) it lists, "
+                          f"such as {missing[0][:80]} — it has been changed or damaged")
+    extra = sorted(present - set(sums))
+    if extra:
+        raise BackupError(f"that backup holds a file its checksums do not list: "
+                          f"{extra[0][:80]} — it has been changed")
+
+
+def _mismatch(name: str) -> BackupError:
+    return BackupError(f"that backup has been changed or damaged: {name[:80]} does not "
+                       "match its checksum")
+
+
+@dataclass(frozen=True, slots=True)
+class Verified:
+    """What `verify_backup` found: the manifest, and how far the file was checked."""
+    manifest: Manifest
+    files: int                  # members whose bytes were read back in full
+    checksums: bool             # False: a version 1 file, checked by CRC-32 alone
+
+    def summary(self) -> dict[str, Any]:
+        return {"checksums": self.checksums, "files": self.files}
+
+
+def verify_backup(path: Path, limits: BackupLimits = DEFAULT_LIMITS) -> Verified:
+    """Read the whole file back before anybody restores from it (SPEC §29.8).
+
+    The manifest, then the checksum list against the manifest, then every
+    member against the list, decompressed under the same byte budget a restore
+    uses. A version 1 file has no list, so each member is read to its end and
+    the zip's CRC-32 is the check. Raises `BackupError` on the first problem;
+    writes nothing.
+    """
+    manifest = read_manifest(path, limits)
+    try:
+        with zipfile.ZipFile(path) as archive:
+            sums = _checksums(archive, manifest, limits)
+            if sums is not None:
+                _check_listing(archive, sums)
+            budget = limits.expanded_bytes
+            checked = 0
+            for info in archive.infolist():
+                if info.is_dir() or info.filename in (MANIFEST_NAME, CHECKSUMS_NAME):
+                    continue
+                if info.flag_bits & 0x1:
+                    raise BackupError("that backup holds an encrypted entry")
+                digest = hashlib.sha256()
+                with archive.open(info) as stream:
+                    while chunk := stream.read(_CHUNK):
+                        budget -= len(chunk)
+                        if budget < 0:
+                            raise BackupError(
+                                f"that backup expands past the "
+                                f"{limits.expanded_bytes // _GiB} GB this node restores")
+                        digest.update(chunk)
+                if sums is not None and digest.hexdigest() != sums[info.filename]:
+                    raise _mismatch(info.filename)
+                checked += 1
+    except zipfile.BadZipFile as exc:
+        # A CRC-32 that fails is reported here, by `zipfile`, as the member ends.
+        raise BackupError(f"that backup is damaged: {exc}") from None
+    except OSError as exc:
+        raise BackupError(f"could not read the backup: {exc}") from exc
+    return Verified(manifest=manifest, files=checked, checksums=sums is not None)
 
 
 # ---- restoring ---------------------------------------------------------------
@@ -414,7 +610,10 @@ def stage_restore(
     try:
         with archive:
             manifest = _manifest_from(archive, limits)
-            _extract_tree(archive, staging, limits)
+            sums = _checksums(archive, manifest, limits)
+            if sums is not None:
+                _check_listing(archive, sums)
+            _extract_tree(archive, staging, limits, sums)
             try:
                 record = archive_model.record_from_snapshot(
                     {"record": manifest.record}, character_id=character_id,
@@ -427,13 +626,18 @@ def stage_restore(
                 record.lifecycle = LifecycleFlags(enabled=False, autostart=False,
                                                   review_required=True)
             staged = StagedRestore(record=record, staging=staging, manifest=manifest)
-            _restore_bodies(archive, staged, library, limits)
+            _restore_bodies(archive, staged, library, limits, sums)
         return staged
     except BackupError:
         if staged is not None:
             staged.discard(library)
         shutil.rmtree(staging, ignore_errors=True)
         raise
+    except zipfile.BadZipFile as exc:
+        if staged is not None:
+            staged.discard(library)
+        shutil.rmtree(staging, ignore_errors=True)
+        raise BackupError(f"that backup is damaged: {exc}") from None
     except Exception as exc:
         if staged is not None:
             staged.discard(library)
@@ -452,8 +656,10 @@ def _member_path(name: str, limits: BackupLimits) -> PurePosixPath:
     return path
 
 
-def _extract_tree(archive: zipfile.ZipFile, staging: Path, limits: BackupLimits) -> None:
-    """Every `character/` member into ``staging``, counting bytes as they are read.
+def _extract_tree(archive: zipfile.ZipFile, staging: Path, limits: BackupLimits,
+                  sums: Mapping[str, str] | None = None) -> None:
+    """Every `character/` member into ``staging``, counting bytes as they are read
+    and, when the file carries a checksum list, hashing them against it.
 
     The sizes in the zip's directory are claims. The budget counts what actually
     decompresses, and a member that runs over stops the restore there.
@@ -462,7 +668,7 @@ def _extract_tree(archive: zipfile.ZipFile, staging: Path, limits: BackupLimits)
     base = staging.resolve()
     for info in archive.infolist():
         name = info.filename
-        if name == MANIFEST_NAME or name.startswith(BODIES_PREFIX):
+        if name in (MANIFEST_NAME, CHECKSUMS_NAME) or name.startswith(BODIES_PREFIX):
             continue
         if not name.startswith(TREE_PREFIX):
             raise BackupError(f"that backup holds an entry this format does not: {name[:80]}")
@@ -481,17 +687,22 @@ def _extract_tree(archive: zipfile.ZipFile, staging: Path, limits: BackupLimits)
             target.mkdir(parents=True, exist_ok=True)
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256()
         with archive.open(info) as src, target.open("xb") as dst:
             while chunk := src.read(_CHUNK):
                 budget -= len(chunk)
                 if budget < 0:
                     raise BackupError(f"that backup expands past the "
                                       f"{limits.expanded_bytes // _GiB} GB this node restores")
+                digest.update(chunk)
                 dst.write(chunk)
+        if sums is not None and digest.hexdigest() != sums.get(name):
+            raise _mismatch(name)
 
 
 def _restore_bodies(archive: zipfile.ZipFile, staged: StagedRestore,
-                    library: "BodyLibrary | None", limits: BackupLimits) -> None:
+                    library: "BodyLibrary | None", limits: BackupLimits,
+                    sums: Mapping[str, str] | None = None) -> None:
     """Put her bodies back on her. A body this library already has (same node, or
     the same upload) is worn as it is. One it lacks is re-added through the
     library's own checks and worn under the id that gives. A body that is refused
@@ -513,19 +724,30 @@ def _restore_bodies(archive: zipfile.ZipFile, staged: StagedRestore,
             staged.warnings.append(f"her {ref.kind.upper()} body was not in the backup")
             _wear(record, ref.kind, "")
             continue
-        try:
-            with archive.open(info) as stream:
-                # The library reads with `.read(n)` and nothing else.
-                bounded = cast(BinaryIO, _Bounded(stream, limits.expanded_bytes))
+        with archive.open(info) as stream:
+            # The library reads with `.read(n)` and nothing else.
+            reader = _Bounded(stream, limits.expanded_bytes)
+            bounded = cast(BinaryIO, reader)
+            try:
                 if ref.kind == "vrm":
                     entry = library.add_vrm(bounded, f"{ref.title}.vrm")
                 else:
                     entry = library.add_live2d(bounded, f"{ref.title}.zip")
-        except (ValueError, OSError) as exc:
-            staged.warnings.append(f"her {ref.kind.upper()} body was refused: {exc}")
-            _wear(record, ref.kind, "")
-            continue
-        staged.added_bodies.append((ref.kind, entry.id))
+            except (ValueError, OSError) as exc:
+                staged.warnings.append(f"her {ref.kind.upper()} body was refused: {exc}")
+                _wear(record, ref.kind, "")
+                continue
+            # Recorded before anything else can fail, so `discard` takes it out.
+            staged.added_bodies.append((ref.kind, entry.id))
+            if sums is not None:
+                try:
+                    reader.drain()          # hash what the library did not read
+                except ValueError as exc:
+                    raise BackupError(str(exc)) from None
+                if reader.digest.hexdigest() != sums.get(ref.member):
+                    # Changed bytes are a changed backup, not a refused body:
+                    # the whole restore stops, and this body goes back out.
+                    raise _mismatch(ref.member)
         _wear(record, ref.kind, entry.id)
 
 
@@ -537,18 +759,25 @@ def _wear(record: CharacterRecord, kind: str, body_id: str) -> None:
 
 
 class _Bounded:
-    """A read-only stream that stops at ``limit`` bytes rather than trust a header."""
+    """A read-only stream that stops at ``limit`` bytes rather than trust a
+    header, and hashes everything it hands out."""
 
     def __init__(self, stream: IO[bytes], limit: int) -> None:
         self._stream = stream
         self._left = limit
+        self.digest = hashlib.sha256()
 
     def read(self, size: int = -1) -> bytes:
         chunk = self._stream.read(size if size >= 0 else _CHUNK)
         self._left -= len(chunk)
         if self._left < 0:
             raise ValueError("that body expands past what a backup may hold")
+        self.digest.update(chunk)
         return chunk
+
+    def drain(self) -> None:
+        while self.read(_CHUNK):
+            pass
 
 
 # ---- the snapshot shelf ------------------------------------------------------

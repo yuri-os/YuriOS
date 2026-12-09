@@ -456,7 +456,12 @@ If she is running while the copy is taken, she pauses and then comes back.
 
 **Restore** in the switchboard's header brings a character back. You can upload a backup file,
 restore an archived character, or restore a snapshot of someone no longer on the board. An
-uploaded file is read first and you are shown what it holds. If a character with that id already
+uploaded file is read first and you are shown what it holds. It is read back whole before that
+answer: every file is checked against the checksum list the backup carries, so one that was
+damaged in transit or changed by hand is refused before anything is restored, and the dialog says
+"all N files match their checksums". A backup made before checksums existed still restores; the
+dialog says it was checked by its zip CRCs only. The checksums catch damage and edits, but they
+are not a seal: anyone who can rewrite the file can rewrite its list too. If a character with that id already
 lives here, you get two buttons: **Replace** her, or **Restore as new**. Replacing her never
 deletes her: what she was goes to the archive first, so the replace is one unarchive away from
 being undone. A backup restored from a file arrives **under review**, the same as an imported

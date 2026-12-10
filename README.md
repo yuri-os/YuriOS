@@ -275,7 +275,8 @@ yurios restart
 yurios pair                           # prints a link and a QR; scan it
 ```
 
-For private HTTPS without a LAN bind, publish the loopback server with Tailscale Serve —
+For private HTTPS without a LAN bind, generate an owner token with `yurios pair --new`, then
+publish the loopback server with Tailscale Serve —
 `tailscale serve --bg http://127.0.0.1:8768` — and open House settings through the resulting
 `https://…ts.net` address; its QR keeps that origin (from the terminal,
 `yurios pair --url https://…ts.net`). SSH and authenticated TLS reverse proxies work too — see

@@ -139,7 +139,8 @@ def house(tmp_path, monkeypatch):
         yuri.lifecycle.review_required = in_review
         registry.add(yuri)
         registry.add(record(tmp_path, "mika", enabled=False))
-        app = create_host_app(Config(data_dir=tmp_path, tray_enabled=False, **cfg), registry)
+        app = create_host_app(Config(_env_file=None, data_dir=tmp_path, tray_enabled=False,
+                                     **cfg), registry)
         spawn = Spawner()
         app.state.desktop_windows = DesktopWindows("127.0.0.1", 8768, spawn=spawn,
                                                    check=check or (lambda: None))
@@ -195,6 +196,41 @@ def test_a_paired_remote_device_cannot_put_her_on_this_screen(house):
     assert spawn.procs == []
 
 
+@pytest.mark.parametrize("proxy", [{"X-Forwarded-Proto": "https"}, {"Forwarded": "for=10.0.0.5"},
+                                   {"Via": "1.1 caddy"}])
+def test_a_device_behind_a_local_proxy_cannot_put_her_on_this_screen(house, proxy):
+    """A reverse proxy on this box connects from 127.0.0.1 for someone who is not
+    here: the route draws the line where the owner boundary does."""
+    token = secrets.token_urlsafe(32)
+    app, spawn = house(owner_token=token)
+    with TestClient(app, base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5555)) as client:
+        refused = client.post("/api/characters/yuri/desktop",
+                              headers={"Authorization": f"Bearer {token}", **proxy})
+
+    assert refused.status_code == 403
+    assert spawn.procs == []
+
+
+def test_a_local_browser_can_float_and_close_her_on_a_lan_bind(house):
+    """Binding HOST=0.0.0.0 for LAN pairing must not lock this machine out of its
+    own desktop windows or their close button."""
+    token = secrets.token_urlsafe(32)
+    app, spawn = house(host="0.0.0.0", owner_token=token)
+    auth = {"Authorization": f"Bearer {token}"}
+    with TestClient(app, base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5555)) as client:
+        opened = client.post("/api/characters/yuri/desktop", headers=auth)
+        proxied = client.post("/api/characters/yuri/desktop",
+                              headers={**auth, "X-Forwarded-Proto": "https"})
+        closed = client.delete("/api/characters/yuri/desktop", headers=auth)
+
+    assert opened.status_code == 200 and opened.json()["opened"] is True
+    assert proxied.status_code == 403
+    assert closed.status_code == 200 and closed.json()["closed"] is True
+    assert spawn.procs[0].terminated
+
+
 def test_the_board_hears_why_no_window_can_open(house):
     app, spawn = house(check=lambda: "the house has no graphical session")
     with TestClient(app) as client:
@@ -218,12 +254,12 @@ def test_stopping_her_from_the_board_closes_her_window(house):
 
 
 def test_the_attached_window_opens_her_own_sanctuary_in_desktop_mode():
-    assert window.character_url(Config(port=8768), "yuri") \
+    assert window.character_url(Config(_env_file=None, port=8768), "yuri") \
         == "http://127.0.0.1:8768/characters/yuri/sanctuary/?desktop=1"
 
 
 def test_the_attached_window_honours_the_live2d_body():
-    assert window.character_url(Config(port=8768, desktop_body="live2d"), "yuri") \
+    assert window.character_url(Config(_env_file=None, port=8768, desktop_body="live2d"), "yuri") \
         == "http://127.0.0.1:8768/live2d/?character=yuri&desktop=1"
 
 
@@ -240,10 +276,11 @@ def test_beyond_loopback_the_window_goes_in_through_the_pairing_link():
     assert "next=%2Fcharacters%2Fyuri%2Fsanctuary%2F%3Fdesktop%3D1" in url
 
 
-def test_on_loopback_the_token_stays_out_of_the_url():
+def test_the_window_pairs_when_loopback_requires_the_owner():
     token = secrets.token_urlsafe(32)
-    url = window.character_url(Config(port=9000, owner_token=token), "yuri")
-    assert token not in url
+    cfg = Config(port=9000, owner_token=token)
+    assert window.character_url(cfg, "yuri").startswith("http://127.0.0.1:9000/auth?token=")
+    assert window.desktop_url(cfg).endswith("&next=%2F%3Fdesktop%3D1")
 
 
 def test_each_window_keeps_a_profile_of_its_own(monkeypatch, tmp_path):

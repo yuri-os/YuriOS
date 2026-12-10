@@ -721,3 +721,57 @@ async def test_closing_the_tray_says_so_on_the_boot_panel():
     await tray._close_now()
     assert tray.status()["state"] == "off"
     assert "closed from its menu" in tray.status()["detail"]
+
+
+def test_a_tray_link_signs_the_browser_in_with_a_one_time_code():
+    """With an owner token, loopback is asked for it too (SPEC §11.1); the tray's
+    browser may never have been paired. Its link carries a single-use code from
+    the host's own boundary — and never the token itself."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from yurios.security import OwnerBoundary
+
+    token = "owner-token-with-at-least-thirty-two-characters"
+    host = FakeHost([])
+    host.owner_boundary = OwnerBoundary(token)
+    opened: list[str] = []
+    tray = Tray(host, base_url="http://127.0.0.1:8768", opener=opened.append)
+    tray._open_path("/characters/yuri/text/")
+
+    (url,) = opened
+    assert token not in url
+    parts = urlsplit(url)
+    query = parse_qs(parts.query)
+    assert parts.path == "/auth"
+    assert query["next"] == ["/characters/yuri/text/"]
+    assert host.owner_boundary.redeem(query["code"][0]) is True
+    assert host.owner_boundary.redeem(query["code"][0]) is False
+
+
+def test_a_tokenless_house_opens_the_page_itself():
+    opened: list[str] = []
+    tray = Tray(FakeHost([]), base_url="http://127.0.0.1:8768", opener=opened.append)
+    tray._open_path("/dashboard/")
+    assert opened == ["http://127.0.0.1:8768/dashboard/"]
+
+
+def test_the_cli_asks_the_daemon_about_the_tray_as_the_owner(monkeypatch, capsys):
+    """`/api/tray` sits behind the owner boundary, loopback included once a token
+    is set: an unauthenticated ask reads as a broken tray."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    from yurios import cli
+
+    token = "owner-token-with-at-least-thirty-two-characters"
+    seen: list[dict] = []
+
+    def get(url, **kwargs):
+        seen.append(kwargs.get("headers") or {})
+        return httpx.Response(200, json={"state": "on", "detail": "registered"})
+
+    monkeypatch.setattr(cli.httpx, "get", get)
+    cli._report_tray(SimpleNamespace(host="127.0.0.1", port=8768, owner_token=token))
+    assert seen == [{"Authorization": f"Bearer {token}"}]
+    assert "Her tray icon is up" in capsys.readouterr().out

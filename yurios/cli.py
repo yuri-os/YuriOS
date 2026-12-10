@@ -915,7 +915,8 @@ def command_tray(args) -> int:
         print("YuriOS tray")
         _status_row("Setting", f"TRAY_ENABLED={'true' if cfg.tray_enabled else 'false'}")
         try:
-            response = httpx.get(f"http://{cfg.host}:{cfg.port}/api/tray", timeout=2.0)
+            response = httpx.get(f"http://{cfg.host}:{cfg.port}/api/tray", timeout=2.0,
+                                 headers=_owner_headers(cfg))
             if response.status_code == 404:
                 # A daemon older than this endpoint. Worth saying precisely:
                 # "not answering" would send someone looking for a crash.
@@ -1297,7 +1298,8 @@ def _report_tray(cfg) -> None:
     extension that loads at your next login. Only the daemon can tell those
     apart, so it is asked rather than guessed at."""
     try:
-        response = httpx.get(f"http://{cfg.host}:{cfg.port}/api/tray", timeout=2.0)
+        response = httpx.get(f"http://{cfg.host}:{cfg.port}/api/tray", timeout=2.0,
+                             headers=_owner_headers(cfg))
         payload = response.json()
     except Exception:                       # noqa: BLE001 — never fail a start over this
         return

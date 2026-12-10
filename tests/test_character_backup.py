@@ -119,6 +119,7 @@ def test_a_backup_from_outside_lands_under_review(tmp_path):
     assert staged.record.lifecycle.review_required is True
     assert staged.record.lifecycle.enabled is False
     assert staged.record.lifecycle.autostart is False
+    assert staged.warnings == ["Uploaded Git metadata was discarded. The Vault starts new history."]
     staged.discard()
 
 
@@ -150,6 +151,38 @@ def _forged(path: Path, members: dict[str, bytes], *, version=backup.FORMAT_VERS
             info.external_attr = (0o120777 << 16)
             archive.writestr(info, "/etc/passwd")
     return path
+
+
+def test_an_uploaded_backup_restores_files_into_a_fresh_vault_repository(tmp_path, monkeypatch):
+    state_home = tmp_path / "xdg-state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_home))
+    registry = CharacterRegistry(tmp_path / "data")
+    src = _forged(tmp_path / "eve.zip", {
+        "character/vault/.git/config": b"# configuration from the old machine\n",
+        "character/vault/.git/refs/tags/original": b"an old reference\n",
+        "character/vault/notes/.GIT": b"# nested repository marker\n",
+        "character/vault/notes/GIT~2": b"# NTFS short-name alias\n",
+        "character/vault/notes/GI7EBA~1": b"# NTFS hash alias\n",
+        "character/vault/notes/GITMOD~1": b"# NTFS submodules alias\n",
+        "character/vault/notes/GITATT~1": b"# NTFS attributes alias\n",
+        "character/vault/.gitattributes": b"*.md text\n",
+        "character/vault/.gitignore": b"memory/index/\n",
+        "character/vault/notes/history.md": b"# a memory\n",
+    })
+
+    staged = backup.stage_restore(src, registry, character_id="eve", trusted=False)
+    staged.install(registry)
+    vault = registry.require("eve").paths.vault
+
+    assert "old machine" not in (vault / ".git/config").read_text()
+    assert not (vault / ".git/refs/tags/original").exists()
+    for alias in (".GIT", "GIT~2", "GI7EBA~1", "GITMOD~1", "GITATT~1"):
+        assert not (vault / "notes" / alias).exists()
+    assert not (vault / ".gitattributes").exists()
+    assert (vault / ".gitignore").read_text() == "memory/index/\n"
+    assert (vault / "notes/history.md").read_text() == "# a memory\n"
+    # Temporary repo init must not leave behind a dead gitconfig shim for the scratch dir.
+    assert not list(state_home.glob("**/gitconfig-*"))
 
 
 @pytest.mark.parametrize("members, symlink, says", [
@@ -239,6 +272,37 @@ def test_every_file_she_carries_is_listed_with_its_digest(tmp_path):
     assert backup.read_manifest(dest).summary()["checksums"] is True
 
 
+@pytest.mark.parametrize("odd", ["\u2028", "\x0b", "\x1c", "\x85", "\r"])
+def test_a_file_name_with_an_odd_line_separator_round_trips(tmp_path, odd):
+    """The list is written one member per "\\n" and must be read back the same
+    way: `splitlines` would cut these names in two and refuse the backup."""
+    registry = CharacterRegistry(tmp_path / "here")
+    item = lived_in(tmp_path / "here")
+    registry.add(item)
+    note = item.paths.vault / f"saved{odd}page.md"
+    note.write_text("a page\n", encoding="utf-8")
+    dest = tmp_path / "yuri.zip"
+    backup.write_backup(item, registry.data_root, dest)
+
+    staged = backup.stage_restore(dest, CharacterRegistry(tmp_path / "there"),
+                                  character_id="yuri", trusted=True)
+    try:
+        assert (staged.staging / "vault" / note.name).read_text() == "a page\n"
+    finally:
+        staged.discard()
+
+
+def test_a_file_name_with_a_line_break_is_refused_at_write_not_at_restore(tmp_path):
+    registry = CharacterRegistry(tmp_path / "here")
+    item = lived_in(tmp_path / "here")
+    registry.add(item)
+    (item.paths.vault / "two\nlines.md").write_text("x", encoding="utf-8")
+
+    with pytest.raises(backup.BackupError, match="line break"):
+        backup.write_backup(item, registry.data_root, tmp_path / "yuri.zip")
+    assert not (tmp_path / "yuri.zip").exists()
+
+
 def test_a_backup_unzipped_by_hand_can_be_opened_and_checked(tmp_path):
     """Her data is yours to take away: `unzip` and `sha256sum -c checksums.sha256`
     work on the file without YuriOS, which needs folders a person can enter."""
@@ -264,13 +328,16 @@ def _flip(name: str, data: bytes) -> bytes:
 @pytest.mark.parametrize("change, says", [
     (lambda n, d: _flip(n, d) if n.endswith("2026-11-01.md") else d,
      "does not match its checksum"),
+    (lambda n, d: _flip(n, d) if n.endswith("/.git/HEAD") else d,
+     "does not match its checksum"),
     (lambda n, d: None if n == "character/selfies/one.png" else d, "missing 1 file"),
     (lambda n, d: d if n != "character/traces/ticks.jsonl" else d + b'{"tick": 2}\n',
      "does not match its checksum"),
     (lambda n, d: d + b"0" * 64 + b"  character/extra\n" if n == backup.CHECKSUMS_NAME else d,
      "does not match its manifest"),
     (lambda n, d: None if n == backup.CHECKSUMS_NAME else d, "lost its checksum list"),
-], ids=["changed-bytes", "removed-file", "appended-bytes", "rewritten-list", "no-list"])
+], ids=["changed-bytes", "changed-git-metadata", "removed-file", "appended-bytes",
+        "rewritten-list", "no-list"])
 def test_a_changed_backup_is_refused_by_verify_and_by_restore(tmp_path, change, says):
     registry, dest = _written(tmp_path)
     changed = _rewritten(dest, tmp_path / "changed.zip", change)

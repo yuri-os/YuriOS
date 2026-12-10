@@ -12,7 +12,8 @@ from types import SimpleNamespace
 from yurios.desktop.routes import settings as settings_panel
 from yurios.app.providers.admission import InferenceBusy
 from yurios.security import (
-    decode_bounded_base64, install_http_boundaries, install_owner_security,
+    COOKIE_NAME, boundary_for, decode_bounded_base64, install_http_boundaries,
+    install_owner_security,
 )
 from yurios.world.config import Config
 
@@ -181,6 +182,71 @@ def test_remote_peer_is_fail_closed_even_if_configured_bind_is_loopback():
     with TestClient(secured_app(host="127.0.0.1", token=""),
                     client=("192.0.2.4", 5000)) as client:
         assert client.get("/api/private").status_code == 401
+
+
+def test_configured_token_protects_http_and_websocket_on_loopback():
+    with TestClient(secured_app(host="127.0.0.1"),
+                    base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5000)) as client:
+        ws_url = "ws://127.0.0.1:8768/ws/private"
+        assert client.get("/api/private").status_code == 401
+        with pytest.raises(WebSocketDisconnect) as denied:
+            with client.websocket_connect(ws_url):
+                pass
+        assert denied.value.code == 4401
+        assert client.post("/api/auth/session", json={"token": TOKEN}).status_code == 200
+        assert client.get("/api/private").status_code == 200
+        with client.websocket_connect(ws_url) as ws:
+            assert ws.receive_json() == {"ok": True}
+
+
+@pytest.mark.parametrize("headers", [
+    {"Forwarded": "proto=https"},
+    {"X-Forwarded-Proto": "https"},
+    {"X-Forwarded-For": "127.0.0.1"},
+])
+def test_forwarded_loopback_requests_require_authentication_without_a_token(headers):
+    with TestClient(secured_app(host="127.0.0.1", token=""),
+                    base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5000)) as client:
+        assert client.get("/api/private").status_code == 200
+        assert client.get("/api/private", headers=headers).status_code == 401
+
+
+def test_a_sign_in_code_opens_one_session_once_and_never_the_token():
+    """The tray's links (SPEC §11.1): a code from the boundary itself trades for
+    a session exactly once, so the owner token never lands in a browser history."""
+    app = secured_app(host="127.0.0.1")
+    boundary = boundary_for(app)
+    code = boundary.sign_in_code()
+    assert code and TOKEN not in code
+
+    with TestClient(app, base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5000)) as client:
+        assert client.get("/api/private").status_code == 401
+        signed = client.get(f"/auth?code={code}&next=/api/private",
+                            follow_redirects=False)
+        assert signed.status_code == 303
+        assert signed.headers["location"] == "/api/private"
+        assert client.get("/api/private").status_code == 200
+        client.cookies.clear()
+        spent = client.get(f"/auth?code={code}", follow_redirects=False)
+        assert spent.status_code == 200 and COOKIE_NAME not in spent.cookies
+        assert client.get("/api/private").status_code == 401
+
+
+def test_a_sign_in_code_expires_and_dies_with_a_rotation(monkeypatch):
+    boundary = boundary_for(secured_app(host="127.0.0.1"))
+    now = [1000.0]
+    monkeypatch.setattr("yurios.security.time.monotonic", lambda: now[0])
+    stale = boundary.sign_in_code()
+    now[0] += 61
+    assert boundary.redeem(stale) is False
+    rotated = boundary.sign_in_code()
+    boundary.set("another-owner-token-of-thirty-two-plus-chars")
+    assert boundary.redeem(rotated) is False
+    assert boundary.redeem("") is False
+    assert boundary_for(secured_app(host="127.0.0.1", token="")).sign_in_code() == ""
 
 
 def test_settings_secrets_are_write_only_with_preserve_replace_remove(tmp_path, monkeypatch):

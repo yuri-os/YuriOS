@@ -40,6 +40,7 @@ import math
 import os
 import shutil
 import subprocess
+from urllib.parse import quote
 
 log = logging.getLogger("world.tray")
 
@@ -188,16 +189,17 @@ def _icon(size: int, *, lit: bool = False) -> bytes:
 def _open(url: str) -> None:
     """Hand a URL to the desktop. Never raises: a tray click that takes the
     daemon down with it would be a spectacular way to lose a conversation."""
+    shown = url.split("?", 1)[0]     # a sign-in code is a credential, if a brief one
     opener = shutil.which("xdg-open") or shutil.which("open")
     if opener is None:
-        log.warning("no xdg-open; cannot open %s", url)
+        log.warning("no xdg-open; cannot open %s", shown)
         return
     try:
         subprocess.Popen([opener, url], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
     except OSError:
-        log.warning("could not open %s", url, exc_info=True)
+        log.warning("could not open %s", shown, exc_info=True)
 
 
 def _session_bus_available() -> bool:
@@ -715,6 +717,18 @@ class Tray:
             self.model.update(await self._listing())
 
     def _open_path(self, path: str) -> None:
+        """Open a page of the house in the desktop's browser, signed in.
+
+        A configured owner token is asked of loopback too (SPEC §11.1), and that
+        browser may never have been paired. So the link goes in through `/auth`
+        with a single-use code the host's own boundary mints — never the token,
+        which would stay in the browser's history."""
+        boundary = getattr(self.host, "owner_boundary", None)
+        code = boundary.sign_in_code() if boundary is not None else ""
+        if code:
+            self._opener(f"{self.base_url}/auth?code={quote(code, safe='')}"
+                         f"&next={quote(path, safe='')}")
+            return
         self._opener(f"{self.base_url}{path}")
 
     def _later(self, coro) -> None:

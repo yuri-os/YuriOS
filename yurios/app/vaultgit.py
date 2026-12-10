@@ -247,13 +247,29 @@ BLOCKING = ("commit", "count_commits", "ensure_repo", "head", "head_at",
             "log", "log_records", "mv", "read_at", "show")
 
 
-def ensure_repo(vault: Path) -> None:
-    """`git init` the Vault if it isn't one yet (seed step, §4.1)."""
-    if not (Path(vault) / ".git").exists():
-        _git(vault, "init", "-q")
-        # the Vault is the *user's* repo; give it an identity so commits work anywhere
-        _git(vault, "config", "user.name", "yurios-vault")
-        _git(vault, "config", "user.email", "vault@localhost")
+def ensure_repo(vault: Path, *, temporary: bool = False) -> None:
+    """`git init` the Vault if it isn't one yet (seed step, §4.1).
+
+    `temporary=True` is for a scratch directory whose `.git` is about to be
+    moved elsewhere: it passes `safe.directory` inline instead of writing a
+    persistent gitconfig shim under XDG state for a directory that will not
+    exist a moment later."""
+    vault = Path(vault)
+    if (vault / ".git").exists():
+        return
+    if temporary:
+        safe = vault.resolve().as_posix()
+        subprocess.run(["git", "-C", str(vault), "init", "-q"],
+                       capture_output=True, text=True)
+        for key, value in (("user.name", "yurios-vault"), ("user.email", "vault@localhost")):
+            subprocess.run(["git", "-c", f"safe.directory={safe}", "-C", str(vault),
+                            "config", key, value],
+                           capture_output=True, text=True)
+        return
+    _git(vault, "init", "-q")
+    # the Vault is the *user's* repo; give it an identity so commits work anywhere
+    _git(vault, "config", "user.name", "yurios-vault")
+    _git(vault, "config", "user.email", "vault@localhost")
 
 
 #: How long the Vault waits between commits (SPEC §2.1). A commit per turn and

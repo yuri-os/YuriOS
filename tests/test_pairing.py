@@ -27,14 +27,14 @@ from yurios.world.config import Config
 TOKEN = "owner-token-with-at-least-thirty-two-characters"
 
 
-def _app(tmp_path, monkeypatch, host="0.0.0.0"):
+def _app(tmp_path, monkeypatch, host="0.0.0.0", token=TOKEN):
     env = tmp_path / ".env"
-    env.write_text(f"HOST={host}\nOWNER_TOKEN={TOKEN}\n", encoding="utf-8")
+    env.write_text(f"HOST={host}\nOWNER_TOKEN={token}\n", encoding="utf-8")
     monkeypatch.setattr(panel, "ENV_PATH", env)
     # Pairing tests describe only the network topology they set up. The
     # developer machine may itself have a live Tailscale Serve configuration.
     monkeypatch.setattr(pairing, "tailscale_origins", lambda _cfg: [])
-    cfg = Config(_env_file=None, host=host, port=8768, owner_token=TOKEN)
+    cfg = Config(_env_file=None, host=host, port=8768, owner_token=token)
     app = FastAPI()
     app.state.rt = SimpleNamespace(cfg=cfg)
     boundary = install_owner_security(app, cfg)
@@ -77,6 +77,18 @@ def test_the_caller_that_rotated_the_token_is_not_signed_out(tmp_path, monkeypat
 
         client.post("/api/pairing/token")            # rides the cookie it holds
         assert client.get("/api/settings").status_code == 200
+
+
+def test_the_browser_setting_the_first_token_receives_a_session(tmp_path, monkeypatch):
+    app, _, _ = _app(tmp_path, monkeypatch, host="127.0.0.1", token="")
+
+    with TestClient(app) as client:
+        response = client.post("/api/pairing/token")
+        assert response.status_code == 200
+        assert COOKIE_NAME in response.cookies
+        assert client.get("/api/settings").status_code == 200
+        client.cookies.clear()
+        assert client.get("/api/settings").status_code == 401
 
 
 def test_scanning_the_link_signs_a_browser_in_without_typing_anything(
@@ -140,8 +152,9 @@ def test_a_loopback_bind_says_so_rather_than_drawing_a_useless_code(
         tmp_path, monkeypatch):
     app, _, _ = _app(tmp_path, monkeypatch, host="127.0.0.1")
 
-    with TestClient(app) as client:                  # a loopback peer manages locally
-        body = client.get("/api/pairing").json()
+    with TestClient(app) as client:
+        assert client.get("/api/pairing").status_code == 401
+        body = client.get("/api/pairing", headers={"Authorization": f"Bearer {TOKEN}"}).json()
 
     assert body["configured"] is True
     assert body["reachable"] is False                # nothing off this box can reach her
@@ -205,6 +218,21 @@ def test_tailscale_serve_can_publish_a_loopback_bound_installation(
     assert body["links"][0]["origin"] == "https://node.tailnet.ts.net"
 
 
+def test_a_proxy_that_sends_only_forwarded_still_gets_its_own_origin(
+        tmp_path, monkeypatch):
+    """`Forwarded:` alone marks a proxied request as surely as X-Forwarded-For —
+    the boundary says so, and the panel must not blank the origin it came by."""
+    app, _, _ = _app(tmp_path, monkeypatch, host="127.0.0.1")
+    headers = {"Authorization": f"Bearer {TOKEN}", "Host": "house.example:8443",
+               "Forwarded": "for=10.0.0.5;proto=https"}
+
+    with TestClient(app, client=("127.0.0.1", 5000)) as client:
+        body = client.get("/api/pairing", headers=headers).json()
+
+    assert body["reachable"] is True
+    assert body["links"][0]["origin"].endswith("://house.example:8443")
+
+
 def test_local_settings_discovers_a_configured_tailscale_serve_qr(
         tmp_path, monkeypatch):
     app, _, _ = _app(tmp_path, monkeypatch, host="127.0.0.1")
@@ -213,7 +241,7 @@ def test_local_settings_discovers_a_configured_tailscale_serve_qr(
         lambda _cfg: ["https://device.example.ts.net"])
 
     with TestClient(app) as client:
-        body = client.get("/api/pairing").json()
+        body = client.get("/api/pairing", headers={"Authorization": f"Bearer {TOKEN}"}).json()
 
     assert body["reachable"] is True
     assert body["links"][0]["origin"] == "https://device.example.ts.net"

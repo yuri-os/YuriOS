@@ -54,6 +54,17 @@ def _gguf_file(path):
     return path
 
 
+def test_direct_gguf_disables_the_optional_completion_cache(tmp_path, monkeypatch):
+    cache_values = []
+    llama = SimpleNamespace(set_cache=cache_values.append)
+    monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(Llama=lambda **_: llama))
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
+    options = gguf._Options(context_length=4096, gpu_layers=0, threads=0, flash_attn=False)
+
+    assert gguf._load_llama(tmp_path / "model.gguf", options) is llama
+    assert cache_values == [None]
+
+
 async def test_direct_gguf_chat_and_utility_share_one_loaded_context(monkeypatch):
     loaded = _Loaded()
     monkeypatch.setattr(gguf, "get_model", lambda *args: loaded)
@@ -245,6 +256,9 @@ def test_direct_gguf_enables_flash_attention_by_default(monkeypatch, tmp_path):
         def __init__(self, **received):
             kwargs.update(received)
 
+        def set_cache(self, cache):
+            pass
+
     monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(Llama=Llama))
 
     gguf._LoadedModel(tmp_path / "model.gguf", context_length=32768, gpu_layers=0,
@@ -382,6 +396,9 @@ def test_get_model_loads_the_preflighted_options(monkeypatch, tmp_path):
 
         def __init__(self, **received):
             kwargs.update(received)
+
+        def set_cache(self, cache):
+            pass
 
     monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(Llama=Llama))
     monkeypatch.setattr(gguf, "_models", {})

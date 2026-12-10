@@ -39,13 +39,17 @@ import re
 import shutil
 import stat
 import tempfile
+import unicodedata
 import zipfile
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import IO, TYPE_CHECKING, Any, BinaryIO, Mapping, cast
 
+from yurios.app import vaultgit
+
 from . import archive as archive_model
-from .models import CharacterRecord, LifecycleFlags, _validate_id
+from .models import CharacterPaths, CharacterRecord, LifecycleFlags, _validate_id
 from .registry import CharacterRegistry
 
 if TYPE_CHECKING:                                   # bodylib imports desktop config
@@ -202,6 +206,12 @@ def write_backup(
             sums: list[tuple[str, str]] = []
             files, size = _write_tree(archive, root, sums)
             bodies = _write_bodies(archive, record, library, sums)
+            # One line per member, cut on "\n" alone when read back: a name holding
+            # one would split its own line, and the file could never be restored.
+            awkward = next((member for member, _ in sums if "\n" in member), None)
+            if awkward is not None:
+                raise BackupError(f"cannot back up a file whose name holds a line break: "
+                                  f"{awkward!r}")
             listing = "".join(f"{digest}  {member}\n" for member, digest in sums).encode()
             archive.writestr(CHECKSUMS_NAME, listing, compress_type=zipfile.ZIP_DEFLATED)
             manifest = Manifest(
@@ -448,9 +458,14 @@ def _checksums(archive: zipfile.ZipFile, manifest: Manifest,
                           "the file has been changed or damaged")
     sums: dict[str, str] = {}
     try:
-        lines = raw.decode("utf-8").splitlines()
+        text = raw.decode("utf-8")
     except UnicodeError:
         raise BackupError("that backup's checksum list is not text") from None
+    # "\n" alone, as it was written: `splitlines` also cuts at \x0b, \x1c, U+2028
+    # and the rest, every one of them legal in a file name.
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
     for line in lines:
         digest, sep, member = line.partition("  ")
         if not sep or not _SHA256.fullmatch(digest) or not member \
@@ -613,7 +628,7 @@ def stage_restore(
             sums = _checksums(archive, manifest, limits)
             if sums is not None:
                 _check_listing(archive, sums)
-            _extract_tree(archive, staging, limits, sums)
+            git_metadata_omitted = _extract_tree(archive, staging, limits, sums, trusted=trusted)
             try:
                 record = archive_model.record_from_snapshot(
                     {"record": manifest.record}, character_id=character_id,
@@ -625,7 +640,10 @@ def stage_restore(
             if not trusted:
                 record.lifecycle = LifecycleFlags(enabled=False, autostart=False,
                                                   review_required=True)
+                _init_restored_vault(CharacterPaths.under(staging).vault)
             staged = StagedRestore(record=record, staging=staging, manifest=manifest)
+            if git_metadata_omitted:
+                staged.warnings.append("Uploaded Git metadata was discarded. The Vault starts new history.")
             _restore_bodies(archive, staged, library, limits, sums)
         return staged
     except BackupError:
@@ -656,16 +674,41 @@ def _member_path(name: str, limits: BackupLimits) -> PurePosixPath:
     return path
 
 
+def _init_restored_vault(vault: Path) -> None:
+    """Create the repository before publishing the Vault, outside the uploaded tree."""
+    with tempfile.TemporaryDirectory(dir=vault.parent.parent) as clean:
+        repo = Path(clean)
+        vaultgit.ensure_repo(repo, temporary=True)
+        vault.mkdir(parents=True, exist_ok=True)
+        (repo / ".git").replace(vault / ".git")
+
+
+_GIT_METADATA_NAMES = frozenset({".git", ".gitattributes", ".gitmodules"})
+_GIT_SHORT_NAME = re.compile(r"^(?:git|gi7eba|gitatt|gitmod)~[1-9]\d*$")
+
+
+def _git_metadata(path: PurePosixPath) -> bool:
+    for part in path.parts:
+        # Git's NTFS/HFS aliases can refer to the same protected names.
+        name = "".join(char for char in part if unicodedata.category(char) != "Cf")
+        name = name.split(":", 1)[0].rstrip(" .").casefold()
+        if name in _GIT_METADATA_NAMES or _GIT_SHORT_NAME.fullmatch(name):
+            return True
+    return False
+
+
 def _extract_tree(archive: zipfile.ZipFile, staging: Path, limits: BackupLimits,
-                  sums: Mapping[str, str] | None = None) -> None:
+                  sums: Mapping[str, str] | None = None, *, trusted: bool) -> bool:
     """Every `character/` member into ``staging``, counting bytes as they are read
     and, when the file carries a checksum list, hashing them against it.
 
     The sizes in the zip's directory are claims. The budget counts what actually
-    decompresses, and a member that runs over stops the restore there.
+    decompresses, including discarded Git metadata. Return whether any Git
+    metadata was omitted from an upload.
     """
     budget = limits.expanded_bytes
     base = staging.resolve()
+    git_metadata_omitted = False
     for info in archive.infolist():
         name = info.filename
         if name in (MANIFEST_NAME, CHECKSUMS_NAME) or name.startswith(BODIES_PREFIX):
@@ -680,24 +723,30 @@ def _extract_tree(archive: zipfile.ZipFile, staging: Path, limits: BackupLimits,
         if mode and stat.S_ISLNK(mode):
             raise BackupError("that backup holds a symbolic link")
         rel = _member_path(name, limits)
+        omit = not trusted and _git_metadata(rel)
+        git_metadata_omitted |= omit
         target = staging.joinpath(*rel.parts)
         if not target.resolve().is_relative_to(base):
             raise BackupError("that backup holds an entry with an unsafe name")
         if info.is_dir():
-            target.mkdir(parents=True, exist_ok=True)
+            if not omit:
+                target.mkdir(parents=True, exist_ok=True)
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
+        if not omit:
+            target.parent.mkdir(parents=True, exist_ok=True)
         digest = hashlib.sha256()
-        with archive.open(info) as src, target.open("xb") as dst:
+        with archive.open(info) as src, (nullcontext() if omit else target.open("xb")) as dst:
             while chunk := src.read(_CHUNK):
                 budget -= len(chunk)
                 if budget < 0:
                     raise BackupError(f"that backup expands past the "
                                       f"{limits.expanded_bytes // _GiB} GB this node restores")
                 digest.update(chunk)
-                dst.write(chunk)
+                if dst is not None:
+                    dst.write(chunk)
         if sums is not None and digest.hexdigest() != sums.get(name):
             raise _mismatch(name)
+    return git_metadata_omitted
 
 
 def _restore_bodies(archive: zipfile.ZipFile, staged: StagedRestore,

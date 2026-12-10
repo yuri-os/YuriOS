@@ -38,7 +38,7 @@ from yurios import envfile, pairing
 from yurios.app.providers.catalog import provider_models
 from yurios.security import (boundary_for, external_request_origin,
                              generate_owner_token, issue_session_cookie,
-                             is_loopback, owner_or_loopback)
+                             is_direct_local, is_loopback, owner_or_loopback)
 
 router = APIRouter()
 
@@ -147,9 +147,7 @@ def _pairing(request: Request, cfg) -> dict:
     request_origin = external_request_origin(
         dict(request.headers), str(getattr(cfg, "host", "") or ""),
         request.url.scheme)
-    peer = request.client.host if request.client else ""
-    if (is_loopback(str(getattr(cfg, "host", "") or "")) and is_loopback(peer)
-            and not request.headers.get("x-forwarded-for")):
+    if is_loopback(str(getattr(cfg, "host", "") or "")) and is_direct_local(request):
         request_origin = ""
     described = pairing.describe(cfg, token, live=token == stored,
                                  request_origin=request_origin)
@@ -461,11 +459,10 @@ async def rotate_pairing_token(request: Request):
 def _keep_caller_signed_in(request: Request, response, boundary):
     """Re-issue the session for whoever just rotated the token.
 
-    Only for a caller that had one: a loopback request needs no cookie, and
-    handing it one would be inventing a session nobody asked for.
+    A direct local caller setting the first token needs a session as well. The
+    boundary requires their new credential on the very next request.
     """
-    if boundary is not None and boundary.token and \
-            getattr(request.state, "owner_authenticated", False):
+    if boundary is not None and boundary.token and owner_or_loopback(request):
         issue_session_cookie(response, boundary,
                              https=request.url.scheme == "https")
     return response

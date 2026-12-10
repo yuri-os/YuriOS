@@ -36,9 +36,11 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import uvicorn
+
+from yurios.pairing import link as pairing_link
 
 from .config import Config
 from .main import create_app
@@ -48,7 +50,40 @@ from .voice.ws_limits import uvicorn_ws_options
 def desktop_url(cfg: Config) -> str:
     """The page URL the native window loads — the normal app in desktop mode."""
     host = "127.0.0.1" if cfg.host in ("0.0.0.0", "") else cfg.host
-    return f"http://{host}:{cfg.port}/?desktop=1"
+    origin = f"http://{host}:{cfg.port}"
+    path = "/?desktop=1"
+    if cfg.owner_token:
+        return pairing_link(origin, cfg.owner_token, target=path)
+    return origin + path
+
+
+# The environment variable that hands desktop-shell/ the owner token. It goes by
+# environment, never argv: a command line is readable by every process on the box,
+# and the shell logs its URL (SPEC §11.7: no log line carries a credential).
+SHELL_TOKEN_ENV = "YURI_OWNER_TOKEN"
+
+
+def unpaired(url: str) -> tuple[str, str]:
+    """Split a pairing link back into the room it opens and the token it carries.
+
+    `("http://h:p/auth?token=t&next=/room", …)` → `("http://h:p/room", "t")`. Any
+    other URL comes back as it is, with no token."""
+    parts = urlsplit(url)
+    if parts.path != "/auth":
+        return url, ""
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    token = query.get("token", "")
+    if not token:
+        return url, ""
+    target = query.get("next", "/")
+    if not target.startswith("/") or target.startswith("//"):
+        target = "/"
+    return urlunsplit(parts._replace(path="", query="", fragment="")) + target, token
+
+
+def shown(url: str) -> str:
+    """A window URL fit for a printed line: the room, never the pairing token."""
+    return unpaired(url)[0]
 
 
 def _wait_for_server(host: str, port: int, timeout: float = 15.0) -> bool:
@@ -262,15 +297,38 @@ def _wsl_electron_shell() -> tuple[str, str] | None:
     return str(exe), win_dir
 
 
+def _wsl_token_env(token: str) -> dict[str, str]:
+    """Environment for a Windows process launched from WSL, carrying `token` if set.
+
+    A Windows binary sees only what `WSLENV` forwards (`/u`: from WSL into
+    Windows, and no further). A stale value from the parent environment is
+    always cleared when no token is passed."""
+    env = os.environ.copy()
+    env.pop(SHELL_TOKEN_ENV, None)
+    if token:
+        env[SHELL_TOKEN_ENV] = token
+        names = [n for n in env.get("WSLENV", "").split(":")
+                 if n and n.split("/", 1)[0] != SHELL_TOKEN_ENV]
+        env["WSLENV"] = ":".join([*names, f"{SHELL_TOKEN_ENV}/u"])
+    return env
+
+
 def _run_electron_shell(exe: str, app_dir: str, url: str, cfg: Config) -> None:
     """Hand the window to desktop-shell/ — the frame Windows can actually draw:
-    transparent, frameless, on top, the same page. Blocks until she is closed."""
+    transparent, frameless, on top, the same page. Blocks until she is closed.
+
+    A paired URL is split before the hand-over: the shell gets the room itself as
+    `--url` and the owner token in its environment. It pairs its own window with
+    it, and its notification feed, which runs outside the page and so has no
+    cookie, sends it as a bearer token."""
+    room, token = unpaired(url)
+    env = _wsl_token_env(token)
     try:
         subprocess.run(
-            [exe, app_dir, f"--url={url}",
+            [exe, app_dir, f"--url={room}",
              f"--width={cfg.window_width}", f"--height={cfg.window_height}",
              f"--on-top={'true' if cfg.window_on_top else 'false'}"],
-            check=True)
+            env=env, check=True)
     except (FileNotFoundError, subprocess.CalledProcessError) as e:
         raise SystemExit(f"the Windows desktop shell wouldn't run: {e}\n"
                          "(reinstall it from Windows: cd desktop-shell && npm install)"
@@ -281,6 +339,12 @@ def _framed(url: str) -> str:
     """Tell the page its frame can't be transparent, so it paints its own night
     instead of the white a browser puts behind a transparent page."""
     parts = urlsplit(url)
+    if parts.path == "/auth":
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        target = query.get("next", "")
+        if target.startswith("/") and urlsplit(target).path != "/auth":
+            query["next"] = _framed(target)
+            return urlunsplit(parts._replace(query=urlencode(query)))
     if "framed=1" in parts.query:
         return url
     return urlunsplit(parts._replace(
@@ -309,17 +373,27 @@ def _run_wsl_window(url: str, cfg: Config) -> None:
           "`cd desktop-shell && npm install` (see desktop-shell/README.md).",
           flush=True)
     url = _framed(url)
-    url_literal = url.replace("'", "''")
+    room, token = unpaired(url)
+    url_literal = room.replace("'", "''")
     on_top = "$true" if cfg.window_on_top else "$false"
     # Her ears are getUserMedia, which Chromium grants only to secure contexts.
     # `localhost` is exempt; the VM address we fall back to is not, so the origin
     # is named — one origin, one throwaway profile, this run only.
-    origin = urlsplit(url)._replace(path="", query="", fragment="").geturl()
+    origin = urlsplit(room)._replace(path="", query="", fragment="").geturl()
+    # Keep any owner token out of PowerShell's argv and error strings (SPEC §11.7):
+    # pass it through the environment/WSLENV and clear it before spawning the browser.
+    env = _wsl_token_env(token)
     script = (f"$url = '{url_literal}'\n"
               f"$size = '{cfg.window_width},{cfg.window_height}'\n"
               f"$origin = '{origin}'\n"
               f"$onTop = {on_top}\n") + r"""
 $ErrorActionPreference = 'Stop'
+if ($env:YURI_OWNER_TOKEN) {
+  $next = [Uri]::EscapeDataString(([Uri]$url).PathAndQuery)
+  $tok = [Uri]::EscapeDataString($env:YURI_OWNER_TOKEN)
+  $url = "$origin/auth?token=$tok&next=$next"
+  Remove-Item Env:YURI_OWNER_TOKEN
+}
 $browser = @(
   "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
   "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
@@ -400,9 +474,12 @@ while (Get-YuriProcesses) { Start-Sleep -Seconds 1 }
     try:
         subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-            check=True)
-    except (FileNotFoundError, subprocess.CalledProcessError) as e:
+            env=env, check=True)
+    except FileNotFoundError as e:
         raise SystemExit(f"could not open the Windows desktop window: {e}") from e
+    except subprocess.CalledProcessError as e:
+        raise SystemExit(f"could not open the Windows desktop window "
+                         f"(powershell exited with status {e.returncode})") from e
 
 
 def run(cfg: Config | None = None) -> None:
@@ -446,7 +523,7 @@ def run(cfg: Config | None = None) -> None:
 
     if wsl:
         url = _wsl_window_url(desktop_url(cfg))
-        print(f"[window] WSL: opening her in a Windows browser window — {url}\n"
+        print(f"[window] WSL: opening her in a Windows browser window — {shown(url)}\n"
               "[window] (a browser frame can't go transparent; close the window to stop her)",
               flush=True)
         _run_wsl_window(url, cfg)

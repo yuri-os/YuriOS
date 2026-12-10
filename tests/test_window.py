@@ -14,6 +14,7 @@ import re
 import socket
 import subprocess
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -65,20 +66,26 @@ def test_window_builds_the_migrated_character_host(tmp_path, monkeypatch):
 
 
 def test_desktop_url_carries_flag_and_is_local():
-    assert window.desktop_url(Config(port=8767)) == "http://127.0.0.1:8767/?desktop=1"
+    assert window.desktop_url(Config(_env_file=None, port=8767)) == "http://127.0.0.1:8767/?desktop=1"
 
 
 def test_desktop_url_never_targets_wildcard_host():
     # a browser can't connect to 0.0.0.0 — it must be rewritten to loopback
-    url = window.desktop_url(Config(host="0.0.0.0", port=9000))
+    url = window.desktop_url(Config(_env_file=None, host="0.0.0.0", port=9000))
     assert url == "http://127.0.0.1:9000/?desktop=1"
 
 
 def test_desktop_url_picks_the_body():
-    assert window.desktop_url(Config(port=8767, desktop_body="live2d")) \
+    assert window.desktop_url(Config(_env_file=None, port=8767, desktop_body="live2d")) \
         == "http://127.0.0.1:8767/live2d/?desktop=1"
     with pytest.raises(SystemExit, match="DESKTOP_BODY"):
         window.desktop_url(Config(port=8767, desktop_body="hologram"))
+
+
+def test_wsl_browser_frame_flag_survives_pairing():
+    cfg = Config(_env_file=None, owner_token="a" * 32, port=8767)
+    url = b2_window._framed(window.desktop_url(cfg))
+    assert parse_qs(urlsplit(url).query)["next"] == ["/?desktop=1&framed=1"]
 
 
 def test_reuses_the_shared_launcher_helpers():
@@ -105,6 +112,42 @@ def spy_run(monkeypatch):
     return called
 
 
+def test_the_electron_shell_gets_the_room_and_the_token_by_environment(
+        monkeypatch, spy_run):
+    """The token goes in no argv the shell logs; the room is what it opens and
+    what its notification feed is derived from (an attached character's own)."""
+    token = "t/ok+en-with-at-least-thirty-two-characters"
+    monkeypatch.setattr(b2_window, "_wsl_electron_shell", lambda: ("electron.exe", "C:\\shell"))
+    monkeypatch.setenv("WSLENV", "PATH/l")
+    cfg = Config(_env_file=None, port=8768, owner_token=token)
+    b2_window._run_wsl_window(window.character_url(cfg, "mia"), cfg)
+
+    command, env = spy_run["command"], spy_run["env"]
+    assert "--url=http://127.0.0.1:8768/characters/mia/sanctuary/?desktop=1" in command
+    assert not any(token in arg for arg in command)
+    assert env[b2_window.SHELL_TOKEN_ENV] == token
+    assert env["WSLENV"] == f"PATH/l:{b2_window.SHELL_TOKEN_ENV}/u"
+
+
+def test_a_tokenless_house_hands_the_shell_no_token(monkeypatch, spy_run):
+    monkeypatch.setattr(b2_window, "_wsl_electron_shell", lambda: ("electron.exe", "C:\\shell"))
+    monkeypatch.setenv(b2_window.SHELL_TOKEN_ENV, "stale")
+    cfg = Config(_env_file=None, port=8768, owner_token="")
+    b2_window._run_wsl_window(window.desktop_url(cfg), cfg)
+
+    assert "--url=http://127.0.0.1:8768/?desktop=1" in spy_run["command"]
+    assert b2_window.SHELL_TOKEN_ENV not in spy_run["env"]
+
+
+def test_a_printed_window_url_never_carries_the_token():
+    token = "owner-token-with-at-least-thirty-two-characters"
+    cfg = Config(_env_file=None, port=8768, owner_token=token)
+    assert b2_window.shown(window.character_url(cfg, "mia")) \
+        == "http://127.0.0.1:8768/characters/mia/sanctuary/?desktop=1"
+    assert b2_window.shown("http://127.0.0.1:8768/?desktop=1") \
+        == "http://127.0.0.1:8768/?desktop=1"
+
+
 def test_wsl_window_uses_windows_edge(monkeypatch, spy_run):
     # no Windows shell installed → the always-available frame
     monkeypatch.setattr(b2_window, "_wsl_electron_shell", lambda: None)
@@ -127,6 +170,29 @@ def test_wsl_window_uses_windows_edge(monkeypatch, spy_run):
     # and it must wait on the profile's processes, not on the launcher pid Edge
     # discards a second after handoff (that would kill her server under her)
     assert "while (Get-YuriProcesses)" in script and "WaitForExit" not in script
+
+
+def test_wsl_browser_fallback_keeps_the_token_out_of_powershell_argv_and_errors(
+        monkeypatch, spy_run):
+    token = "owner-token-with-at-least-thirty-two-characters"
+    monkeypatch.setattr(b2_window, "_wsl_electron_shell", lambda: None)
+    monkeypatch.setenv("WSLENV", "PATH/l")
+    cfg = Config(_env_file=None, port=8768, owner_token=token)
+    b2_window._run_wsl_window(window.desktop_url(cfg), cfg)
+
+    assert not any(token in arg for arg in spy_run["command"])
+    assert "http://127.0.0.1:8768/?desktop=1&framed=1" in spy_run["command"][-1]
+    assert spy_run["env"][b2_window.SHELL_TOKEN_ENV] == token
+    assert spy_run["env"]["WSLENV"] == f"PATH/l:{b2_window.SHELL_TOKEN_ENV}/u"
+
+    def fail(command, **_kwargs):
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(b2_window.subprocess, "run", fail)
+    with pytest.raises(SystemExit) as exited:
+        b2_window._run_wsl_window(window.desktop_url(cfg), cfg)
+    assert token not in str(exited.value)
+    assert "status 1" in str(exited.value)
 
 
 def test_wsl_prefers_the_windows_shell(monkeypatch, spy_run):

@@ -8,7 +8,7 @@ Run advisory scans with the interpreter from the installation being checked:
 
 This network check audits every version in the cross-platform constraints,
 including alternate Python-version pins, every installed Python distribution,
-and both npm lockfiles. It runs pip-audit through an isolated uv tool environment.
+and the web, desktop-shell and engine npm lockfiles. It runs pip-audit through an isolated uv tool environment.
 It returns nonzero for findings/errors and writes inventories, raw JSON reports
 and exit statuses. Review skipped packages too: a private wheel or spaCy model
 absent from PyPI cannot be assessed there. Scan separately installed optional
@@ -44,11 +44,11 @@ for Pixi 6. Keep script policy changes covered by a real browser check.
 
 ## Unpatched optional dependency
 
-`llama-cpp-python` still requires `diskcache==5.6.3`. Its pickle deserialization
+`llama-cpp-python` still requires `diskcache`, currently pinned to `5.6.3`. Its pickle deserialization
 [CVE-2025-69872 / GHSA-w8v5-vhqr-4h9v](https://github.com/advisories/GHSA-w8v5-vhqr-4h9v)
-has no fixed upstream release at this writing. YuriOS never constructs a
-DiskCache or enables llama.cpp's disk cache; GGUF metadata is JSON and model state
-stays in memory. The package is installed transitively by the optional `llm`
+has no fixed upstream release at this writing. YuriOS explicitly disables the
+optional completion cache at model load. GGUF model state stays in the native
+in-memory context. The package is installed transitively by the optional `llm`
 extra. LiteLLM's updated base dependency graph no longer requires it. Do not share
 writable cache directories with untrusted users, and do not enable a pickle-backed
 cache through extensions. This finding remains visible in advisory scans rather
@@ -59,10 +59,27 @@ clean Python advisory report.
 ## Remote access
 
 Keep loopback binding for local-only use. For LAN or Internet access, put YuriOS
-behind an HTTPS reverse proxy, retain owner authentication, forward WebSocket/SSE
+behind an authenticated HTTPS reverse proxy, set `OWNER_TOKEN` even on a loopback
+bind, replace incoming forwarding headers at the proxy, forward WebSocket/SSE
 connections, and restrict direct access to the backend port. Pair/login over the
 HTTPS URL so tokens and cookies are not sent over cleartext HTTP. The local daemon
 does not provision certificates or change the host's proxy/firewall configuration.
+
+With a token set, the house's own links on this machine still sign in without you
+typing it. A desktop window gets the token from the `.env` it reads. The Windows
+desktop shell gets it in its environment, never on its command line or in the log.
+The tray's menu opens pages with a code that works once, for a minute, so the token
+never lands in your browser's history. A request that came through a proxy is never
+treated as this machine's own, even when it arrives from 127.0.0.1. That means it
+cannot open a desktop window on the host's screen.
+
+## Uploaded character backups
+
+File uploads restore the character's Vault files into a fresh Git repository. Local
+snapshots retain their Git history. Backups restored by older builds may still carry
+repository configuration from their source. For a character restored from an untrusted
+file on an older build, restore again from the original backup using the updated build
+before opening or editing that Vault.
 
 ## Verified results — 2026-11-10
 

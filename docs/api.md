@@ -2,8 +2,9 @@
 
 One process, one origin, port **8768**. Everything is same-origin JSON unless noted.
 
-With the default loopback bind no credential is required. A non-loopback bind requires a 32+
-character `OWNER_TOKEN` and protects every HTTP, SSE and WebSocket route. Browsers authenticate at
+Direct loopback access without a configured token requires no credential. A non-loopback bind or
+a reverse proxy requires a 32+ character `OWNER_TOKEN`. A configured token protects HTTP, SSE and
+WebSocket routes on every bind. Browsers authenticate at
 `/auth`; API clients send `Authorization: Bearer <token>`. Cross-origin browser requests and
 WebSocket handshakes are rejected. Use an encrypted private transport such as Tailscale or SSH, or
 put an authenticated TLS reverse proxy in front; the built-in server is plain HTTP.

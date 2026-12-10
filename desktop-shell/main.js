@@ -18,8 +18,9 @@
  * hands the window to it, falling back to the Edge window when it isn't
  * installed. Run it by hand if you like — see README.md.
  */
-const { app, BrowserWindow, Notification, globalShortcut, shell } = require('electron');
+const { app, BrowserWindow, Notification, globalShortcut, net, shell } = require('electron');
 const { guardWindow, roomURL } = require('./security.cjs');
+const { EventStreamParser, feedFor, pairingURL } = require('./notifications.cjs');
 
 const DEFAULT_URL = 'http://127.0.0.1:8768/?desktop=1';
 const PASS_THROUGH_HOTKEY = 'Control+Alt+Y';
@@ -33,6 +34,11 @@ function argOf(name, fallback) {
 
 const url = argOf('url', process.env.YURI_URL || DEFAULT_URL);
 roomURL(url);                  // refuse file:, javascript: and embedded credentials
+// The owner token, when the house has one (SPEC §11.1). The launcher hands it over
+// in the environment so it is in no command line and no log line (SPEC §11.7), and
+// it is taken out of the environment at once so nothing this shell starts inherits it.
+const ownerToken = process.env.YURI_OWNER_TOKEN || '';
+delete process.env.YURI_OWNER_TOKEN;
 const width = Number(argOf('width', process.env.WINDOW_WIDTH || 360));
 const height = Number(argOf('height', process.env.WINDOW_HEIGHT || 640));
 const onTop = String(argOf('on-top', process.env.WINDOW_ON_TOP || 'true'))
@@ -94,8 +100,11 @@ function createWindow() {
 
   // She may be started before the server finishes waking (the voice stack takes
   // the long minute), or the WSL address may come up a moment late. Keep asking
-  // rather than showing Chromium's error page.
-  const load = () => { win.loadURL(url).catch(() => {}); };
+  // rather than showing Chromium's error page. With an owner token the window
+  // goes in through the pairing link, which trades it for a session cookie and
+  // lands on the room; every log line still names the room alone.
+  const entry = ownerToken ? pairingURL(url, ownerToken) : url;
+  const load = () => { win.loadURL(entry).catch(() => {}); };
   win.webContents.on('did-fail-load', (_e, code, desc, _u, isMainFrame) => {
     if (!isMainFrame) return;
     console.log(`[shell] ${url} not answering yet (${desc || code}); retrying…`);
@@ -128,55 +137,61 @@ function createWindow() {
  * A 404 means notifications are off server-side (NOTIFY_ENABLED) — stop asking.
  * Anything else is the server still waking up, so keep retrying: the shell is
  * routinely launched before the voice stack has finished loading.
+ *
+ * The stream is read with the main process's own fetch, not an EventSource: this
+ * runs outside the page, so it has none of the window's cookies, and a house
+ * with an owner token answers it only with the token as a bearer header.
  */
 function watchNotifications(win, base) {
   let stopped = false;
-  // The same scoping rule web/shared/runtime.js applies: a page under
-  // /characters/<id>/… talks to that character's runtime, and a bare page talks
-  // to the primary. This shell floats one body, so it hears one character —
-  // every other runtime in the house falls back to notify-send on its own,
-  // because its NotifyChannel sees no shell attached.
-  const route = new URL(base).pathname.match(
-    /^\/characters\/([^/]+)\/(?:sanctuary|text|live2d|mind)(?:\/|$)/);
-  const feed = route
-    ? `/api/characters/${route[1]}/notifications`
-    : '/api/notifications';
-  const open = () => {
-    if (stopped) return;
-    const source = new EventSource(new URL(feed, base).href);
-    source.onmessage = (event) => {
-      let payload;
-      try { payload = JSON.parse(event.data); } catch { return; }
-      if (payload.type !== 'notify') return;
-      if (!Notification.isSupported()) return;
-      const note = new Notification({ title: payload.title, body: payload.body });
-      // Clicking it should land you in the room she said it from — which is the
-      // whole difference between a notification and an alert.
-      note.on('click', () => {
-        if (win && !win.isDestroyed()) { win.show(); win.focus(); return; }
-        // No window left to raise (she was closed but the shell is still up):
-        // open her room in the browser rather than swallowing the click.
-        const room = payload.character
-          ? new URL(`/characters/${encodeURIComponent(payload.character)}/sanctuary/`, base).href
-          : base;
-        shell.openExternal(room);
-      });
-      note.show();
-    };
-    source.onerror = () => {
-      source.close();
-      if (!stopped) setTimeout(open, NOTIFY_RETRY_MS);
-    };
+  let controller = null;
+  // This shell floats one body, so it hears one character — every other runtime
+  // in the house falls back to notify-send on its own, because its NotifyChannel
+  // sees no shell attached.
+  const feed = new URL(feedFor(base), base).href;
+  const headers = { Accept: 'text/event-stream' };
+  if (ownerToken) headers.Authorization = `Bearer ${ownerToken}`;
+
+  const notify = (data) => {
+    let payload;
+    try { payload = JSON.parse(data); } catch { return; }
+    if (payload.type !== 'notify') return;
+    if (!Notification.isSupported()) return;
+    const note = new Notification({ title: payload.title, body: payload.body });
+    // Clicking it should land you in the room she said it from — which is the
+    // whole difference between a notification and an alert.
+    note.on('click', () => {
+      if (win && !win.isDestroyed()) { win.show(); win.focus(); return; }
+      // No window left to raise (she was closed but the shell is still up):
+      // open her room in the browser rather than swallowing the click.
+      const room = payload.character
+        ? new URL(`/characters/${encodeURIComponent(payload.character)}/sanctuary/`, base).href
+        : base;
+      shell.openExternal(room);
+    });
+    note.show();
   };
-  // EventSource has been in Electron's renderer forever and in the main process
-  // since Node 22 (undici). Older runtimes simply get no doorbell — the inbox
-  // still holds everything, so this degrades to the previous behaviour.
-  if (typeof EventSource === 'undefined') {
-    console.log('[shell] no EventSource in this runtime — notifications off');
-    return () => {};
-  }
+
+  const open = async () => {
+    if (stopped) return;
+    controller = new AbortController();
+    try {
+      const response = await net.fetch(feed, { headers, signal: controller.signal });
+      if (response.status === 404) {
+        console.log('[shell] notifications are off on the server');
+        return;
+      }
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      const parser = new EventStreamParser();
+      const decoder = new TextDecoder();
+      for await (const chunk of response.body) {
+        for (const data of parser.push(decoder.decode(chunk, { stream: true }))) notify(data);
+      }
+    } catch { /* not up yet, restarted, or stopped: the retry below decides */ }
+    if (!stopped) setTimeout(open, NOTIFY_RETRY_MS);
+  };
   open();
-  return () => { stopped = true; };
+  return () => { stopped = true; if (controller) controller.abort(); };
 }
 
 app.whenReady().then(() => {

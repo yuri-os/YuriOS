@@ -624,6 +624,9 @@ file anyway. What the audit cannot measure — a version llama.cpp would not loa
 quant type newer than its size table — is left to llama.cpp rather than refused, so a new quant
 never locks her out of her own model.
 
+Direct GGUF inference **MUST** keep completion state in the native in-memory context and disable
+llama.cpp's optional completion cache, which can deserialize pickle from disk.
+
 ### §2.5 — The situation block: she knows when and where she is
 
 Every assembled prompt — reply, greeting, and ambient speech alike — **MUST** carry one
@@ -1037,13 +1040,20 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   DoD. The Electron shell **MUST** run sandboxed without Node integration, grant only
   the selected HTTP(S) origin's main-frame microphone, and deny camera, screen capture,
   popups and foreign-origin navigation in both permission-check and request phases.
+  When an owner token is configured, the launcher **MUST** hand the shell the room URL and the
+  token separately: the room as `--url`, the token in the shell's environment and never on its
+  command line or in a printed or logged line (§11.7). The shell pairs its window with it, and
+  its notification feed, which runs outside the page and has no session cookie, **MUST** send it
+  as a bearer token.
   A house that is **already running** floats a character the other way: `--attach <id>` starts
   no server and opens the same window on `/characters/<id>/sanctuary/?desktop=1` (or the Live2D
   body by `?character=`), going in through the §11.1 pairing link with the token from its own
-  `.env` when the bind is not loopback. The host spawns it (`yurios/world/desktop_windows.py`)
+  `.env` whenever an owner token is configured. The host spawns it (`yurios/world/desktop_windows.py`)
   from `POST /api/characters/<id>/desktop`, which the switchboard's tile and drawer call, and
-  directly from the tray's character rows (§18.4.7), which share the same rules. That route **MUST** answer only a loopback peer — the
-  window opens on the host's own screen, so a paired remote device has no business there — and
+  directly from the tray's character rows (§18.4.7), which share the same rules. That route **MUST** answer only a direct local
+  request — a loopback peer carrying no forwarding header, the boundary's own test (§11.1), since a
+  reverse proxy on this box connects from loopback for someone who is not here. The window opens
+  on the host's own screen, so a paired remote device has no business there — and
   the board **MUST NOT** offer the button off this machine. It **MUST** refuse a character who is
   not running or still in review, **MUST** answer 503 with the reason when this machine cannot
   open a window at all (no pywebview, no graphical session) rather than spawn a process that
@@ -2118,7 +2128,17 @@ redirects. The phone never stores the token. It costs what every magic link cost
 in that device's history — which is why this is a LAN affordance, why the redirect leaves the URL
 behind at once, and why rotating is one button.
 
-A loopback bind asks for no token, and so what stands in for one is where the request came from.
+A link the house opens in this machine's own browser (the tray's menu, §18.4.7) **MUST NOT** carry
+the token, since that browser's history would keep it. With a token configured it goes in through
+`GET /auth?code=…` instead: a code minted by the running boundary, good for one use and for 60
+seconds, that trades for the same session cookie. A rotation voids every unspent code.
+
+A configured `OWNER_TOKEN` **MUST** be required on every protected HTTP and WebSocket request,
+including requests that appear to come from loopback. A reverse proxy **MUST** use a configured
+owner token even when its backend is loopback-bound. Requests that carry forwarding headers
+**MUST** require owner authentication even if the server sees a loopback peer. The proxy is
+responsible for replacing client-supplied forwarding headers. With no token configured, the
+local-only installation admits direct loopback requests.
 The peer address alone is not enough: a page whose own hostname has been re-pointed at 127.0.0.1
 (DNS rebinding) connects from loopback, and its GETs are same-origin and carry no `Origin`, so it
 could read `GET /api/pairing` and walk off with the token this section guards. A request the
@@ -4281,7 +4301,9 @@ Vaults remain isolated.
   is not a card and is never offered as one.
   Every file in it **MUST** be listed with its SHA-256 in `checksums.sha256` (format version 2, one
   `<digest>  <member>` line per file, the shape `sha256sum -c` reads), and the manifest **MUST**
-  carry that list's own digest. Restore **MUST** check the list against the manifest, refuse a
+  carry that list's own digest. The list **MUST** be split on `\n` alone, as it is written, since
+  every other line separator is legal in a file name. A member whose name holds `\n` **MUST** be
+  refused when the backup is written, not when it is restored. Restore **MUST** check the list against the manifest, refuse a
   member the list does not name and a listed member that is absent, and compare each member's
   digest as it unpacks. A body whose bytes do not match stops the whole restore and is taken back
   out of the library, because changed bytes are a changed backup, not a refused body. An upload
@@ -4312,8 +4334,11 @@ Vaults remain isolated.
   failed install after the archive **MUST** put her back. A body the library lacks is re-added
   through the library's own upload checks and worn under the id that gives. A refused body costs
   her the body, never the restore. An **uploaded** backup is a file from outside the node, so it
-  **MUST** restore disabled and under review whatever lifecycle it recorded (§30.3). A snapshot
-  this node wrote keeps its recorded lifecycle. An upload streams to disk under its own ceiling,
+  **MUST** restore disabled and under review whatever lifecycle it recorded (§30.3). Restoring
+  an upload **MUST** verify its Git metadata against the archive integrity checks and discard it,
+  including nested repository metadata, Git attributes and submodule configuration. The Vault
+  starts with a freshly initialized repository. A snapshot this node wrote keeps its Git history
+  and recorded lifecycle. An upload streams to disk under its own ceiling,
   the one route allowed past the house request limit, and is answered with what it holds before
   anything is restored from it. An unrestored upload expires, as does an unfetched download.
 
@@ -4887,7 +4912,8 @@ The terminal is a first-class client of the host, not a second implementation of
   every `.env` line whose name has a KEY, TOKEN, SECRET or PASSWORD part, is a chat id, or is a
   connection profile's `api_key_env`), anything shaped like a bot token, a bearer token, a provider
   key, URL credentials or a `key=value` secret, the person's name as a word, and their home
-  directory as `~`. The log tail can still carry something personal — the address of a page she
+  directory as `~`. A line **MUST** be redacted whole before it is cut to length, and `.env` values
+  **MUST** be read the way the server reads them (python-dotenv, inline comments stripped). The log tail can still carry something personal — the address of a page she
   read, a character's name — and the README **MUST** say that plainly rather than imply the
   bundle is anonymous. `tests/test_support_bundle.py` plants each kind of secret and private text
   where this install keeps it and reads every byte of the result for it.

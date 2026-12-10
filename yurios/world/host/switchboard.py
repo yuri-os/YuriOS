@@ -39,7 +39,7 @@ from yurios.characters.connections import (MODEL_KEY_ENV_PREFIX, is_model_key_en
                                            key_env_for_profile, valid_saved_key)
 from yurios.app.providers.catalog import SERVER_URL_FIELDS, provider_for_route
 from yurios.envfile import remove_env, update_env
-from yurios.security import is_loopback
+from yurios.security import is_direct_local
 
 from .. import rewire
 from ..desktop_windows import WindowUnavailable
@@ -538,8 +538,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         await close_window(app, character_id)
 
     def _on_this_machine(request: Request) -> None:
-        peer = request.client.host if request.client else None
-        if not is_loopback(peer):
+        if not is_direct_local(request):
             raise HTTPException(403, "the desktop window opens on the machine the house "
                                      "runs on — use this from that machine")
 

@@ -24,6 +24,27 @@ from yurios.world.tools.guard import Guard
 from yurios.world.tools.timers import TimerBoard
 
 
+def _no_default_env_file() -> None:
+    """Make a bare `Config()` read no `.env` at all.
+
+    pydantic-settings resolves `env_file=".env"` against the working directory,
+    which for the suite is this checkout. A test that built `Config(data_dir=…)`
+    and forgot `_env_file=None` silently took the developer's real values — and
+    since the owner boundary asks a configured OWNER_TOKEN of loopback too, one
+    set in that `.env` turned every such test's request into a 401. A Config
+    that wants a file still names it with `_env_file=…`, which wins over this."""
+    from yurios.app.config import Config as BaseConfig
+
+    pending = [BaseConfig]
+    while pending:
+        cls = pending.pop()
+        cls.model_config["env_file"] = None
+        pending.extend(cls.__subclasses__())
+
+
+_no_default_env_file()
+
+
 @pytest.fixture(scope="session")
 def _empty_installation(tmp_path_factory):
     return tmp_path_factory.mktemp("installation")

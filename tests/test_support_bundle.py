@@ -174,6 +174,31 @@ def test_the_log_tail_is_bounded(install, tmp_path, monkeypatch):
     assert len(files["log-tail.txt"].splitlines()) == 5
 
 
+def test_a_secret_across_the_line_limit_is_redacted_before_the_cut(install, tmp_path):
+    """Cut first, and the kept prefix of a secret no longer matches its value:
+    a token with no recognisable shape would leave in pieces."""
+    root, cfg = install
+    keep = support.MAX_LINE_CHARS - 10 - len("2026-12-09 10:05:00,000 world.main ERROR: ")
+    line = (f"2026-12-09 10:05:00,000 world.main ERROR: {'x' * keep}"
+            f"{PROFILE_KEY}{'y' * 40}")
+    with (root / ".yurios" / "yurios.log").open("a", encoding="utf-8") as log:
+        log.write(line + "\n")
+
+    files = _bundle(root, cfg, tmp_path)
+    for name in ("log-tail.txt", "recent-errors.json"):
+        assert PROFILE_KEY[:10] not in files[name]
+    assert max(map(len, files["log-tail.txt"].splitlines())) <= support.MAX_LINE_CHARS
+
+
+def test_a_commented_env_value_is_redacted_as_the_server_reads_it(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("MY_TOKEN=lmstudio-secret-value   # the local server's key\n"
+                   "export OTHER_API_KEY='quoted-secret-value'\n", encoding="utf-8")
+    found = support.secret_values(Config(_env_file=None), env)
+    assert {"lmstudio-secret-value", "quoted-secret-value"} <= found
+    assert not any("#" in value for value in found)
+
+
 def test_an_install_with_no_log_and_no_data_still_bundles(tmp_path):
     root = tmp_path / "empty"
     root.mkdir()

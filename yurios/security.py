@@ -18,6 +18,7 @@ import ipaddress
 import json
 import secrets
 import socket
+import time
 from collections.abc import Mapping
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, quote, urlsplit
@@ -32,6 +33,9 @@ MAX_HTTP_BODY_BYTES = 48 * 1024 * 1024
 # How long a paired browser keeps its session cookie. See
 # issue_session_cookie: rotation revokes, not expiry.
 SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
+# A sign-in code (OwnerBoundary.sign_in_code) is good for one use, this long.
+SIGN_IN_CODE_SECONDS = 60.0
+_MAX_SIGN_IN_CODES = 16
 _SESSION_LABEL = b"yurios-owner-session-v1"
 
 
@@ -246,6 +250,7 @@ class OwnerBoundary:
     def __init__(self, token: str = "") -> None:
         self.token = ""
         self.session = ""
+        self._codes: dict[str, float] = {}
         self.set(token)
 
     def set(self, token: str) -> None:
@@ -255,6 +260,28 @@ class OwnerBoundary:
                 f"OWNER_TOKEN must be at least {MIN_TOKEN_LENGTH} characters")
         self.token = token
         self.session = _session_value(token) if token else ""
+        self._codes.clear()          # a rotation revokes codes minted under the old token
+
+    def sign_in_code(self) -> str:
+        """A single-use, short-lived code for a link this process opens itself.
+
+        The tray hands its links to the desktop's browser (SPEC §11.1). The pairing
+        link would leave the owner token itself in that browser's history; a code
+        signs the browser in once, within SIGN_IN_CODE_SECONDS, and is worth nothing
+        afterwards. Empty when there is no token, because then nothing needs one."""
+        if not self.token:
+            return ""
+        now = time.monotonic()
+        live = sorted((c for c in self._codes.items() if c[1] > now), key=lambda c: c[1])
+        self._codes = dict(live[-(_MAX_SIGN_IN_CODES - 1):])
+        code = secrets.token_urlsafe(32)
+        self._codes[code] = now + SIGN_IN_CODE_SECONDS
+        return code
+
+    def redeem(self, code: str) -> bool:
+        """Spend a sign-in code: true once, while it is fresh, and never again."""
+        expires = self._codes.pop(str(code or ""), None)
+        return expires is not None and expires > time.monotonic()
 
     def authenticates(self, headers: dict[str, str]) -> bool:
         if not self.token:
@@ -278,8 +305,30 @@ def boundary_for(app) -> OwnerBoundary | None:
     return getattr(app.state, "owner_boundary", None)
 
 
+def _proxied(headers: Mapping[str, str]) -> bool:
+    """Whether a request says it came through a proxy, whatever its peer."""
+    return any(name.startswith("x-forwarded-") or name in ("forwarded", "via", "x-real-ip")
+               for name in headers)
+
+
+def is_direct_local(request: Request) -> bool:
+    """Whether this request comes straight from this machine (SPEC §11.1).
+
+    The boundary's own answer, so every route that asks "is this the house's own
+    screen?" draws the line where the middleware drew it: a loopback peer with
+    no forwarding header. A reverse proxy on this box reaches the house from
+    127.0.0.1 too, on behalf of somebody who is not here. With no boundary in
+    front of the route, the same test is made from the request."""
+    decided = getattr(request.state, "owner_direct_local", None)
+    if decided is not None:
+        return bool(decided)
+    peer = request.client.host if request.client else None
+    return is_loopback(peer) and not _proxied(
+        {name.lower(): value for name, value in request.headers.items()})
+
+
 class OwnerAccessMiddleware:
-    """Require the installation owner secret whenever traffic is non-loopback."""
+    """Exempt only direct loopback traffic on a tokenless installation."""
 
     def __init__(self, app, *, configured_host: str, boundary: OwnerBoundary):
         self.app = app
@@ -296,14 +345,15 @@ class OwnerAccessMiddleware:
 
         headers = _headers(scope)
         peer = (scope.get("client") or (None, None))[0]
-        remote_mode = not self.configured_local or not is_loopback(peer)
+        direct_local = is_loopback(peer) and not _proxied(headers)
+        local_bind_direct = self.configured_local and direct_local
         origin = headers.get("origin")
         allowed_hosts = [headers.get("host", "")]
         forwarded = _forwarded_host(headers, self.configured_local)
         if forwarded:
             allowed_hosts.append(forwarded)
         if origin and not _origin_allowed(origin, allowed_hosts,
-                                          local_only=not remote_mode):
+                                          local_only=local_bind_direct):
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 4403,
                             "reason": "origin not allowed"})
@@ -311,7 +361,7 @@ class OwnerAccessMiddleware:
                 response = JSONResponse({"detail": "origin not allowed"}, status_code=403)
                 await response(scope, receive, send)
             return
-        if not remote_mode and not _host_is_local(headers.get("host", ""), peer):
+        if local_bind_direct and not _host_is_local(headers.get("host", ""), peer):
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 4403,
                             "reason": "host not allowed"})
@@ -321,10 +371,14 @@ class OwnerAccessMiddleware:
             return
 
         authenticated = self._authenticated(headers)
-        scope.setdefault("state", {})["owner_authenticated"] = authenticated
+        local_access = local_bind_direct and not self.boundary.token
+        state = scope.setdefault("state", {})
+        state["owner_authenticated"] = authenticated
+        state["owner_local_access"] = local_access
+        state["owner_direct_local"] = direct_local
         path = scope.get("path", "")
         public_auth_path = path in ("/auth", "/api/auth/session")
-        if not remote_mode or authenticated or public_auth_path:
+        if local_access or authenticated or public_auth_path:
             await self.app(scope, receive, send)
             return
 
@@ -384,7 +438,8 @@ def issue_session_cookie(response, boundary: OwnerBoundary, *, https: bool):
 
 
 @router.get("/auth", include_in_schema=False)
-async def login_page(request: Request, next: str = "/", token: str = ""):
+async def login_page(request: Request, next: str = "/", token: str = "",
+                     code: str = ""):
     """The unlock page — and, with `?token=`, the pairing link itself.
 
     That query form is what the QR in the settings panel encodes (SPEC §11.1):
@@ -394,11 +449,16 @@ async def login_page(request: Request, next: str = "/", token: str = ""):
     is why it is a LAN pairing affordance and why the redirect leaves the URL
     behind immediately. Rotating the token from the panel invalidates a link that
     leaked.
+
+    `?code=` is the same trade for a link this process opened on its own desktop
+    (the tray): a single-use code from `OwnerBoundary.sign_in_code` in place of
+    the token, so the token is never in that browser's history.
     """
     target = _safe_next(next)
     boundary = boundary_for(request.app)
-    if token and boundary and boundary.token and \
-            hmac.compare_digest(token, boundary.token):
+    if boundary and boundary.token and (
+            (token and hmac.compare_digest(token, boundary.token)) or
+            (code and boundary.redeem(code))):
         return issue_session_cookie(RedirectResponse(target, status_code=303),
                                     boundary, https=request.url.scheme == "https")
     if getattr(request.state, "owner_authenticated", False):
@@ -509,6 +569,5 @@ def decode_bounded_base64(value: object, *, maximum: int, field: str) -> bytes:
 
 def owner_or_loopback(request: Request) -> bool:
     """Whether a sensitive local-management route may serve this request."""
-    peer = request.client.host if request.client else None
-    return is_loopback(peer) or bool(
-        getattr(request.state, "owner_authenticated", False))
+    return bool(getattr(request.state, "owner_local_access", False) or
+                getattr(request.state, "owner_authenticated", False))

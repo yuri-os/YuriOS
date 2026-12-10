@@ -2201,8 +2201,8 @@ function showFound(result) {
     ? `A character with this id (${summary.id}) already lives here. Replacing her moves ` +
       "what she is now into the archive, so it can still be brought back. "
     : "") +
-    "A backup from a file arrives under review, like an imported card: read her through, " +
-    "then approve her on the board to start her.";
+    "A backup from a file arrives under review. The Vault starts a new Git history. " +
+    "Review her on the board before you approve and start her.";
   $("#restore-found").hidden = false;
   $("#restore-submit").hidden = true;
 }

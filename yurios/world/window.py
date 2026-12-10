@@ -35,12 +35,12 @@ from urllib.parse import quote
 # Build #2 launcher internals, called not copied (§2.2's discipline):
 from yurios.desktop.window import (
     _is_wsl, _pick_gui, _require_webview, _run_wsl_window, _wait_for_server,
-    _wsl_bind_host, _wsl_window_url,
+    _wsl_bind_host, _wsl_window_url, shown,
 )
 from yurios.characters import CharacterRegistry
 from yurios.daemon import install_root, runtime_dir
 from yurios.migrate import migrate_legacy_data
-from yurios.security import is_loopback
+from yurios.pairing import link as pairing_link
 
 from .config import Config
 from .host import create_host_app
@@ -67,26 +67,27 @@ def desktop_url(cfg: Config) -> str:
     `?desktop=1` handling, so the launcher only picks the path.
     """
     path = "/live2d/" if _body(cfg) == "live2d" else "/"
-    return f"http://{_local_host(cfg)}:{cfg.port}{path}?desktop=1"
+    return _window_url(cfg, f"{path}?desktop=1")
+
+
+def _window_url(cfg: Config, path: str) -> str:
+    origin = f"http://{_local_host(cfg)}:{cfg.port}"
+    if cfg.owner_token:
+        return pairing_link(origin, cfg.owner_token, target=path)
+    return origin + path
 
 
 def character_url(cfg: Config, character_id: str) -> str:
     """`desktop_url` for one named character on a multi-character house.
 
     The same two bodies, addressed the way the switchboard addresses them: the
-    VRM stage by path, Live2D by `?character=` (SPEC §29.7). On a house bound
-    beyond loopback every request needs the owner, including this window's —
-    so it goes in through the pairing link (`/auth?token=…`, SPEC §11.1) with
-    the token read from this process's own `.env`, never handed over the wire.
+    VRM stage by path, Live2D by `?character=` (SPEC §29.7). A configured owner
+    token pairs the window using the credentials in this process's own `.env`.
     """
     cid = quote(character_id, safe="")
     path = (f"/live2d/?character={cid}&desktop=1" if _body(cfg) == "live2d"
             else f"/characters/{cid}/sanctuary/?desktop=1")
-    origin = f"http://{_local_host(cfg)}:{cfg.port}"
-    token = str(getattr(cfg, "owner_token", "") or "")
-    if token and not is_loopback(cfg.host):
-        return f"{origin}/auth?token={quote(token, safe='')}&next={quote(path, safe='')}"
-    return f"{origin}{path}"
+    return _window_url(cfg, path)
 
 
 def _host_app(cfg: Config):
@@ -149,7 +150,7 @@ def run(cfg: Config | None = None) -> None:
 
     if wsl:
         url = _wsl_window_url(desktop_url(cfg))
-        print(f"[window] WSL: opening her in a Windows browser window — {url}\n"
+        print(f"[window] WSL: opening her in a Windows browser window — {shown(url)}\n"
               "[window] (a browser frame can't go transparent; close the window to stop her)",
               flush=True)
         _run_wsl_window(url, cfg)

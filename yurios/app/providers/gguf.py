@@ -165,7 +165,10 @@ def _load_llama(path: Path, options: _Options):
               "flash_attn": options.flash_attn, "verbose": False}
     if options.threads > 0:
         kwargs["n_threads"] = options.threads
-    return Llama(**kwargs)
+    llama = Llama(**kwargs)
+    # SPEC §2.4: keep state in the native context. The optional disk cache deserializes pickle.
+    llama.set_cache(None)
+    return llama
 
 
 def _process_detail(output: str | bytes | None, returncode: int) -> str:

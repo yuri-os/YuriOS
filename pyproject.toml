@@ -46,7 +46,7 @@ dependencies = [
     # shared transitive dependencies, not optional proxy/caching features.
     "certifi>=2026.10.19",
     "aiohttp>=3.14.4,<4",
-    "filelock>=4.2.1,<5",
+    "filelock>=4.4.1,<5",
     "PyJWT>=2.15.1,<3",
     "multidict>=6.9.1,<8",
     "urllib3>=2.8,<3",

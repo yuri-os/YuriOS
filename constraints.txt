@@ -133,7 +133,7 @@ faster-whisper==1.2.1
     # via yurios (pyproject.toml)
 fastuuid==0.14.0
     # via litellm
-filelock==4.2.9
+filelock==4.4.2
     # via
     #   yurios (pyproject.toml)
     #   diffusers

@@ -79,23 +79,18 @@ def _is_secret(name: str) -> bool:
 
 
 def _env_values(env_path: Path) -> dict[str, str]:
-    """`.env` as KEY -> value, without interpreting anything but quotes."""
-    values: dict[str, str] = {}
+    """`.env` as KEY -> value, parsed by the same python-dotenv the server reads
+    it with — so `KEY=secret  # note` yields `secret`, the value that actually
+    reaches a log line, and not a string that never appears anywhere."""
+    from dotenv import dotenv_values
+
     try:
-        text = env_path.read_text(encoding="utf-8")
-    except OSError:
-        return values
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        key = key.removeprefix("export ").strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        values[key] = value
-    return values
+        if not env_path.is_file():
+            return {}
+        parsed = dotenv_values(env_path, encoding="utf-8")
+    except (OSError, UnicodeError):
+        return {}
+    return {key: value for key, value in parsed.items() if value is not None}
 
 
 _SECRET_PARTS = frozenset({"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD"})
@@ -272,9 +267,13 @@ def disk(paths: Mapping[str, Path]) -> dict[str, Any]:
     return out
 
 
-def recent_errors(lines: list[str]) -> list[dict[str, Any]]:
+def recent_errors(lines: list[str],
+                  clean: Callable[[str], str] = lambda text: text) -> list[dict[str, Any]]:
     """ERROR lines, newest last, folded by message shape so one error repeated
-    sixty thousand times is one row with a count, not the whole bundle."""
+    sixty thousand times is one row with a count, not the whole bundle.
+
+    Each kept line is cleaned whole and only then cut to MAX_LINE_CHARS: cut
+    first, and a secret straddling the cut no longer matches its own value."""
     counts: Counter[tuple[str, str]] = Counter()
     last: dict[tuple[str, str], tuple[int, str]] = {}
     for at, line in enumerate(lines):
@@ -283,9 +282,10 @@ def recent_errors(lines: list[str]) -> list[dict[str, Any]]:
             continue
         key = (match["logger"], _NUMBERS.sub("#", match["msg"])[:300])
         counts[key] += 1
-        last[key] = (at, line[:MAX_LINE_CHARS])
+        last[key] = (at, line)
     order = sorted(last, key=lambda k: last[k][0])
-    rows = [{"logger": k[0], "count": counts[k], "last": last[k][1]} for k in order]
+    rows = [{"logger": k[0], "count": counts[k],
+             "last": clean(last[k][1])[:MAX_LINE_CHARS]} for k in order]
     return rows[-MAX_ERRORS:]
 
 
@@ -358,8 +358,9 @@ def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
 
     log_path = daemon.log_path(root)
     scanned = _log_lines(log_path, ERROR_SCAN_LINES)
-    tail = [clean(line[:MAX_LINE_CHARS]) for line in scanned[-LOG_LINES:]]
-    errors = _scrub(recent_errors(scanned), clean)
+    # Clean whole lines, then cut: see recent_errors.
+    tail = [clean(line)[:MAX_LINE_CHARS] for line in scanned[-LOG_LINES:]]
+    errors = _scrub(recent_errors(scanned, clean), clean)
     pid = daemon.running_pid(daemon.pid_path(root))
     layout: Any
     try:

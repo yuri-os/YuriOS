@@ -48,6 +48,11 @@ npm start -- --url=http://172.20.240.9:8768/?desktop=1
 | `--click-through` | off | start with the mouse passing through her |
 | `--dev` | | detached devtools |
 
+If the house has an `OWNER_TOKEN`, put it in the `YURI_OWNER_TOKEN` environment
+variable rather than in the URL. The shell signs its window in with it and sends
+it with its notification feed. The launcher does this for you. It passes the
+token through `WSLENV`, so it never appears on a command line or in the log.
+
 `Ctrl+Alt+Y` toggles click-through while she's running. Drag her by grabbing
 her — the page marks its own drag region. There is no frame to close, so use the
 taskbar entry (right-click → Close) or stop the launcher in WSL.

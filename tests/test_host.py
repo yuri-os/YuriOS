@@ -755,10 +755,14 @@ def test_the_settings_panel_edits_this_characters_own_bot(tmp_path, monkeypatch)
     # …and the round trip writes the key it showed
     env_path = tmp_path / "written.env"
     monkeypatch.setattr(panel, "ENV_PATH", env_path)
+    from yurios.security import install_owner_security
+
     app = FastAPI()
     app.state.rt = SimpleNamespace(cfg=mia)
     app.include_router(panel.router)
-    with TestClient(app, client=("127.0.0.1", 5000)) as client:   # panel is local-only
+    install_owner_security(app, mia)    # the panel is for the owner: tokenless loopback here
+    with TestClient(app, base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5000)) as client:
         shown = {f["key"]: f for g in client.get("/api/settings").json()["groups"]
                  for f in g["fields"]}
         assert shown["TELEGRAM_BOT_TOKEN_MIA"]["configured"] is False

@@ -97,8 +97,8 @@ class Config(BaseSettings):
     utility_thinking: bool = True
     utility_max_tokens: int = 2048
     # The reply voice's reasoning pass. ON by default (a reasoning chat model thinks
-    # before it speaks); set chat_thinking=false to disable it for speed — Build #2
-    # does this so the voice loop stays real-time on a local reasoning model.
+    # before it speaks); set chat_thinking=false to disable it for speed. A reply
+    # that will be heard skips it whatever this says (SPEC §2.4, Origin.spoken).
     chat_thinking: bool = True
     # Optional provider effort while reply reasoning is on. Empty leaves the
     # provider's own default intact; common hosted values are low/medium/high.

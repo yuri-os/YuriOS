@@ -34,7 +34,7 @@ from yurios.app.core import assemble as asm
 from yurios.app.providers.reasoning import PassHead
 from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
-from yurios.desktop.brain import BrainAdapter
+from yurios.desktop.brain import BrainAdapter, spoken_params
 from yurios.desktop.config import Config
 from yurios.mind.workspace import DESK_WRITE_TOOLS
 
@@ -402,7 +402,7 @@ class ToolBrain(BrainAdapter):
 
     def turn_context(self, *, channel: str, client_id: str | None = None,
                      session_id: str | None = None,
-                     proactive: bool = False):
+                     proactive: bool = False, spoken: bool = False):
         """Open the turn as a unit of work (world/correlate.py).
 
         Transport identity for tools started by this turn — which is what this
@@ -412,11 +412,12 @@ class ToolBrain(BrainAdapter):
 
         `proactive` is the caller saying she started this turn (a greeting, an
         ambient line): the voice route runs those through the same pump as a
-        reply, and off-turn work needs to know which it inherited.
+        reply, and off-turn work needs to know which it inherited. `spoken` is
+        the room saying her answer will be heard (SPEC §2.4).
         """
         return correlate.scope(kind=correlate.CHAT_TURN, channel=channel,
                                client_id=client_id, session_id=session_id,
-                               proactive=proactive)
+                               proactive=proactive, spoken=spoken)
 
     # -- prompt assembly: the blocks + the situation (SPEC §19.2) ------
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
@@ -601,7 +602,7 @@ class ToolBrain(BrainAdapter):
 
             stream = self.state.chat.stream(
                 messages, temperature=self.cfg.temperature,
-                max_tokens=self.cfg.max_reply_tokens)
+                max_tokens=self.cfg.max_reply_tokens, **spoken_params())
             try:
                 async for token in stream:
                     raw.append(token)

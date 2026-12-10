@@ -54,6 +54,10 @@ class VoiceSocketGuard:
         self.max_utterance_samples = max(
             1, int(16000 * float(cfg.voice_ws_max_utterance_s)))
         self.utterance_samples = 0
+        # What the client last said about its speaker: the `muted` of its hello
+        # and of every `mute` frame since (ws_session.heard_mute). Unmuted until
+        # told otherwise, as every client was before it could say (SPEC §2.4).
+        self.muted = False
 
     async def receive_initial(self) -> Message:
         try:

@@ -21,6 +21,9 @@
     const path = runtime?.apiPath('/api/brain') || '/api/brain';
     const pref = runtime?.sessionKey('yurios.pref.chatOptions') || 'yurios.pref.chatOptions';
     let state = null;
+    // A heard reply skips the think pass whatever the setting (SPEC §2.4), so
+    // the button says so while this room's voice is unmuted.
+    let voiceOn = !(window.WorldControls?.isVoiceMuted?.() ?? true);
     let busy = false;
     let loading = false;
     let revision = 0;
@@ -36,7 +39,12 @@
       const name = state?.chat_model || 'No model configured';
       model.textContent = name;
       model.title = name;
-      thinking.textContent = `Thinking: ${state?.chat_thinking ? 'on' : 'off'}`;
+      const held = Boolean(state?.chat_thinking) && voiceOn;
+      thinking.textContent = held ? 'Thinking: off while voice is on'
+        : `Thinking: ${state?.chat_thinking ? 'on' : 'off'}`;
+      thinking.title = held
+        ? 'She thinks before replying, except while her voice is on, so speech stays real-time. Mute her voice to let her think.'
+        : '';
       thinking.setAttribute('aria-pressed', String(Boolean(state?.chat_thinking)));
       thinking.disabled = !state || busy;
       thinking.setAttribute('aria-busy', String(busy));
@@ -89,6 +97,10 @@
       if (drawer.open && !state) load();
     });
     window.addEventListener('world-ev', (event) => receive(event.detail));
+    window.addEventListener('voice-mute-change', (event) => {
+      voiceOn = !event.detail?.muted;
+      render();
+    });
     receive(window.WorldChat?.brain);
 
     thinking.addEventListener('click', async () => {

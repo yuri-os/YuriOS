@@ -34,7 +34,7 @@ There are three model roles:
 
 | Knob | Role | Notes |
 |---|---|---|
-| `CHAT_MODEL` | her reply voice | on the hot path; `CHAT_THINKING=false` by default so a reasoning model answers instead of thinking first |
+| `CHAT_MODEL` | her reply voice | on the hot path; `CHAT_THINKING=true` by default, but a reply spoken aloud skips the think pass so a reasoning model answers at once |
 | `UTILITY_MODEL` | fact extraction, summarisation, DREAM | off the hot path; `UTILITY_THINKING=true`, because quality matters more than latency here |
 | `EMBED_MODEL` | her memory's vectors | see [Embeddings](#embeddings) |
 

@@ -172,9 +172,11 @@ filler is real audio, so the same barge-in path that kills a reply kills a fille
 and for a reasoning model's thinking.
 A no-think reply stops when it's done and rarely nears it.
 
-`CHAT_THINKING=false` is the other half of real-time: a reasoning model that thinks before it
-speaks stalls the voice loop. The utility model keeps thinking on, because it runs off the hot
-path.
+Skipping the think pass is the other half of real-time: a reasoning model that thinks before it
+speaks stalls the voice loop. So while a room's voice is unmuted, her replies there skip it, typed
+ones included, whatever `CHAT_THINKING` says. The room tells the server on the voice socket, and the
+Thinking switch reads *off while voice is on*. Mute her and the next reply thinks again. The utility
+model keeps thinking on, because it runs off the hot path.
 
 ## When she loads it
 

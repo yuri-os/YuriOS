@@ -43,7 +43,7 @@ from ..voice.ws_limits import (
     MAX_TYPED_TEXT_BYTES, VoiceSocketClosed, VoiceSocketGuard, bounded_text,
 )
 from ..voice.ws_session import (
-    Utterance, encode_event, loads_frame, make_sender, open_session, serve,
+    Utterance, encode_event, heard_mute, loads_frame, make_sender, open_session, serve,
     stop_turn, turn_controller,
 )
 
@@ -81,7 +81,8 @@ async def _connected(ws: WebSocket, rt) -> None:
         """Pump one turn's OutEvents to the client until it ends or the client goes."""
         try:
             # The native socket is speech, including its greeting (SPEC §9.7).
-            with correlate.scope(channel="voice", session_id=session_id):
+            with correlate.scope(channel="voice", session_id=session_id,
+                                 spoken=not guard.muted):
                 async for ev in agen:
                     if not await safe_send(encode_event(ev)):
                         controller.cancel()    # client vanished → tear the turn down
@@ -134,6 +135,9 @@ async def _connected(ws: WebSocket, rt) -> None:
             data = loads_frame(msg.get("text"))
             kind = data.get("type")
 
+            if kind == "mute":
+                heard_mute(guard, data)            # the next turn's think pass (§2.4)
+                continue
             if kind == "pong":
                 continue
 

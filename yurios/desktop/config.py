@@ -27,12 +27,12 @@ class Config(BrainConfig):
     # `yurios configure` chooses a local/server/hosted route explicitly.
     chat_model: str = "NONE"
     utility_model: str = "NONE"
-    # Real-time voice: disable the *reply's* <think> pass so a local reasoning model
-    # answers immediately instead of thinking first (§2.6; see app/providers). The
-    # utility model keeps thinking ON (inherited default) — it runs off the hot path
-    # (post-turn fact extraction + summarisation), so it can afford to reason for
-    # better quality (§2.5). A non-reasoning local model ignores both. Overridden in .env.
-    chat_thinking: bool = False
+    # Her reply's <think> pass: ON (SPEC §2.4). It is switched off per reply, not
+    # here, while a room's voice is unmuted — a spoken reply must not wait on a
+    # think pass (Origin.spoken, world/routes/voice_ws.py). Voice starts muted, so
+    # a fresh install thinks. The utility model keeps thinking too: it runs off the
+    # hot path (post-turn extraction, summaries). A non-reasoning model ignores both.
+    chat_thinking: bool = True
     # Embeddings stay local (§2.4): sentence-transformers runs in-process by default,
     # so memory needs no local server. LM Studio and Ollama remain one-line swaps;
     # changing backend/model/dimension automatically reindexes the Vault.

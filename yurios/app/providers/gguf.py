@@ -1359,10 +1359,12 @@ class GGUFChatModel:
             loaded = await _acquire_current(self)
             try:
                 handler = getattr(loaded, "no_think_handler", None)
-                use_no_think = not self.thinking and handler is not None
+                # a call may ask for none (a spoken reply, SPEC §2.4)
+                thinking = bool(params.get("thinking", self.thinking))
+                use_no_think = not thinking and handler is not None
                 send_messages = (
                     _without_thinking(messages)
-                    if not self.thinking and not use_no_think else messages
+                    if not thinking and not use_no_think else messages
                 )
                 if self.meter is not None:
                     self.meter.note_prompt(send_messages)

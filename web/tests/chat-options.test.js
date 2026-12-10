@@ -147,3 +147,22 @@ it('allows retrying a failed initial read by reopening options', async () => {
   await vi.waitFor(() => expect(button().disabled).toBe(false));
   expect(document.getElementById('chat-options-note').hidden).toBe(true);
 });
+
+it('says thinking is held off while her voice is on, and back on when muted (SPEC §2.4)', async () => {
+  fetch.mockResolvedValue(response(payload('true')));
+  window.WorldControls = { isVoiceMuted: () => false };
+  try {
+    initChatOptions();
+    await vi.waitFor(() => expect(button().disabled).toBe(false));
+    expect(button().textContent).toBe('Thinking: off while voice is on');
+    expect(button().getAttribute('aria-pressed')).toBe('true');   // the setting is untouched
+    window.dispatchEvent(new CustomEvent('voice-mute-change', { detail: { muted: true } }));
+    expect(button().textContent).toBe('Thinking: on');
+    expect(button().title).toBe('');
+    window.dispatchEvent(new CustomEvent('voice-mute-change', { detail: { muted: false } }));
+    announce(false);
+    expect(button().textContent).toBe('Thinking: off');            // off is off, voice or not
+  } finally {
+    delete window.WorldControls;
+  }
+});

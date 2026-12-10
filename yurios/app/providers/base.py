@@ -11,7 +11,10 @@ from typing import AsyncIterator, Protocol
 
 class ChatModel(Protocol):
     def stream(self, messages: list[dict], **params) -> AsyncIterator[str]:
-        """Stream assistant tokens; the caller accumulates the full text."""
+        """Stream assistant tokens; the caller accumulates the full text.
+
+        `thinking=False` in params asks for no reasoning pass on this call only,
+        over the model's own setting (a reply that will be heard, SPEC §2.4)."""
         ...
 
 

@@ -101,7 +101,8 @@ CURATED: list[dict] = [
                  "Loads the LM Studio model at this size and sets the ceiling the "
                  "masthead gauge measures against; raise it if turns start failing"},
         {"key": "CHAT_THINKING", "attr": "chat_thinking", "type": "bool",
-          "help": "reply <think> pass — OFF for real-time voice (a reasoning model would stall)"},
+          "help": "reply <think> pass — skipped anyway while her voice is unmuted, so speech "
+                 "stays real-time"},
         {"key": "CHAT_REASONING_EFFORT", "attr": "chat_reasoning_effort", "type": "select",
          "options": ["", "low", "medium", "high"],
          "help": "reply reasoning effort when thinking is on — blank uses the provider default"},

@@ -38,6 +38,17 @@ from .voice.emotion import EXPRESSION_DIRECTIVE, SPOKEN_STYLE_DIRECTIVE
 
 log = logging.getLogger("desktop.brain")
 
+
+def spoken_params() -> dict:
+    """What a reply's model call adds when her answer will be heard (SPEC §2.4).
+
+    A reasoning model's think pass on the voice path delays the first spoken
+    word, or empties the reply into reasoning. So a turn the room marked spoken
+    asks for none, whatever `chat_thinking` says; any other turn leaves the
+    model's own setting alone."""
+    origin = correlate.current()
+    return {"thinking": False} if origin is not None and origin.spoken else {}
+
 # She speaks first (SPEC §7) — the continuity opener, reusing Build #1's cue idea.
 #: How many of the previous conversation's lines a greeting opens on. Small on
 #: purpose: this is a glance back over her shoulder, not the raw window.
@@ -421,7 +432,7 @@ class BrainAdapter:
             else prompt.messages
         async for token in self.state.chat.stream(
                 messages, temperature=self.cfg.temperature,
-                max_tokens=self.cfg.max_reply_tokens):
+                max_tokens=self.cfg.max_reply_tokens, **spoken_params()):
             yield token
 
     def _redo_window(self, session_id: str) -> list[dict]:
@@ -739,7 +750,7 @@ class BrainAdapter:
         brain. Plain streaming; `ToolBrain` gives it her hands (SPEC §7.4)."""
         return self.state.chat.stream(
             messages, temperature=self.cfg.temperature,
-            max_tokens=self.cfg.max_reply_tokens)
+            max_tokens=self.cfg.max_reply_tokens, **spoken_params())
 
     async def stream_greeting(self, session_id: str) -> AsyncIterator[str]:
         """Stream the continuity opener. The cue itself is NOT appended to the

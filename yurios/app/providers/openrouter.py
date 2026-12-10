@@ -245,7 +245,8 @@ class LiteLLMChatModel:
     async def stream(self, messages: list[dict], **params) -> AsyncIterator[str]:
         async with inference_admission().slot(CHAT_PRIORITY):
             extra = {}
-            if not self.thinking:
+            # a call may ask for none (a spoken reply, SPEC §2.4)
+            if not params.get("thinking", self.thinking):
                 messages, extra["extra_body"] = _thinking_off(self.model, messages)
             elif self.reasoning_effort:
                 extra["extra_body"] = {

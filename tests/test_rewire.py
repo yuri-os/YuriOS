@@ -61,10 +61,11 @@ def test_a_hosted_route_travels_on_the_key_not_a_base_url(cfg):
 
 
 def test_the_reasoning_switch_reaches_the_new_provider(cfg):
-    state, applied = move(cfg, chat_thinking=True, chat_reasoning_effort="medium")
+    # off, since on is the default (SPEC §2.4)
+    state, applied = move(cfg, chat_thinking=False, chat_reasoning_effort="medium")
 
     assert applied == ["chat_reasoning_effort", "chat_thinking"]
-    assert state.chat.thinking is True
+    assert state.chat.thinking is False
     assert state.chat.reasoning_effort == "medium"
 
 

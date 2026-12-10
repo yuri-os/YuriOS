@@ -8,6 +8,7 @@ class FakeWebSocket {
     this.url = url;
     this.readyState = 1;
     this.send = vi.fn();
+    this.close = vi.fn();
     FakeWebSocket.instances.push(this);
   }
 }
@@ -336,4 +337,32 @@ it('sends a line that got no reply again through the composer (SPEC §2.6)', asy
   // a turn like any other: a second press while it runs is refused
   expect(window.WorldVoice.resend('u1', 'hello', undefined)).toBe(false);
   answer();
+});
+
+it('tells the voice socket whether the room is muted, and every change (SPEC §2.4)', async () => {
+  document.body.innerHTML = `
+    <div class="composer"><div class="composer-input"><input id="text"><button id="send">send</button></div></div>
+    <button id="mic"></button><span id="mic-label"></span>
+    <span id="status"></span><span id="caption"></span><span id="latency"></span>
+  `;
+  vi.stubGlobal('WebSocket', FakeWebSocket);
+  vi.stubGlobal('fetch', vi.fn());
+  window.YuriOSRuntime = {
+    apiPath: (path) => path, wsUrl: (path) => path, sessionKey: () => 'test.session',
+  };
+  window.WorldControls = { isVoiceMuted: () => false };
+  window.WorldChat = {};
+  const { initVoice } = await import('../js/voice.js');
+  const els = Object.fromEntries(['text', 'send', 'mic', 'status', 'caption', 'latency']
+    .map((id) => [id, document.getElementById(id)]));
+  els.micLabel = document.getElementById('mic-label');
+  initVoice({ viseme: { context: vi.fn() }, els });
+  const socket = FakeWebSocket.instances[0];
+  socket.onopen();
+  expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({ type: 'hello', muted: false });
+
+  window.dispatchEvent(new CustomEvent('voice-mute-change', { detail: { muted: true } }));
+  // the frame goes before the socket is let go (muted, mic off)
+  const frames = socket.send.mock.calls.map(([raw]) => JSON.parse(raw));
+  expect(frames).toContainEqual({ type: 'mute', muted: true });
 });

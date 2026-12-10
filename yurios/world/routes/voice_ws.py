@@ -42,7 +42,10 @@ spine:
      characters warms six of them at boot for nobody (world/voicestack.py).
 
 Client → server messages (JSON, except audio which is binary frames):
-    {"type":"hello", "session_id": "<optional prior id>"}
+    {"type":"hello", "session_id": "<optional prior id>", "muted": <bool>}
+    {"type":"mute", "muted": <bool>}   the room's speaker changed; an unmuted
+                                 room's replies are heard, so they skip the
+                                 think pass (SPEC §2.4)
     (binary)                     one Float32 PCM mic frame @ 16 kHz (during speech)
     {"type":"endpoint"}          the user's turn is done → transcribe + reply
     {"type":"bargein"}           the user talked over her → cancel the current turn
@@ -79,7 +82,7 @@ from yurios.desktop.voice.ws_limits import (
     MAX_TYPED_TEXT_BYTES, VoiceSocketClosed, VoiceSocketGuard, bounded_text,
 )
 from yurios.desktop.voice.ws_session import (
-    Utterance, encode_event, loads_frame, make_sender, open_session, serve,
+    Utterance, encode_event, heard_mute, loads_frame, make_sender, open_session, serve,
     stop_turn, turn_controller,
 )
 from yurios.world.turns import report_turn
@@ -197,7 +200,8 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
             turn_context = getattr(brain, "turn_context", None)
             context = turn_context(channel="voice", client_id=client_id,
                                    session_id=session_id,
-                                   proactive=proactive) \
+                                   proactive=proactive,
+                                   spoken=not guard.muted) \
                 if turn_context else nullcontext()
             with context:
                 async for ev in agen:
@@ -355,6 +359,10 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
             kind = data.get("type")
 
             if kind == "pong":
+                continue
+
+            if kind == "mute":
+                heard_mute(guard, data)            # the next turn's think pass (§2.4)
                 continue
 
             if kind == "bargein":

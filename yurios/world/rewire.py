@@ -63,7 +63,7 @@ OVERRIDE_SCHEMA: tuple[dict[str, Any], ...] = (
     {"key": "utility_model", "store": "utility", "type": "model",
      "help": "her summaries and fact extraction (off the hot path)"},
     {"key": "chat_thinking", "store": "options", "type": "bool",
-     "help": "her reply <think> pass — off keeps a reasoning model real-time"},
+     "help": "her reply <think> pass — skipped anyway while her voice is unmuted"},
     {"key": "chat_reasoning_effort", "store": "options", "type": "select",
      "options": ["", "low", "medium", "high"],
      "help": "how much reply reasoning to request when her think pass is on"},

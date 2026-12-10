@@ -155,8 +155,10 @@ split-input fix.
 server. LM Studio's JIT loader unloads the last JIT-loaded model to serve the next request, so
 without pinning, chat and embeddings evict each other every turn. Set `LMSTUDIO_PRELOAD=true`.
 
-**She thinks out loud before answering** — `CHAT_THINKING=true` with a reasoning model. Set it to
-`false`; the utility model keeps thinking on, off the hot path.
+**She takes a while to start replying in text** — she thinks before replying (`CHAT_THINKING=true`,
+the default), which a reasoning model takes time over. Turn the room's **Thinking** switch off, or
+set `CHAT_THINKING=false`. With her voice unmuted she skips it anyway, and the switch reads
+*off while voice is on*. The utility model keeps thinking either way, off the hot path.
 
 **She doesn't answer** — your line is marked *no reply* and the composer says why; the log has a
 `text turn came back empty` line with the numbers. *She ran out of room thinking* means

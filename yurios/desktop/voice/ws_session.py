@@ -14,7 +14,11 @@ the wire underneath all of that, because that is where the safety lives:
     not get to name a session; it gets to ask for one;
   * the mic-frame path — every audio frame is checked against the per-frame and
     per-utterance ceilings before a single sample is copied (`Utterance.feed`);
-  * a send that cannot raise on a client that has already gone (`make_sender`).
+  * a send that cannot raise on a client that has already gone (`make_sender`);
+  * whether the room is muted — said in the hello and in a `mute` frame on every
+    change (`heard_mute`). A turn in an unmuted room is heard, so its reply skips
+    the think pass (SPEC §2.4); the socket alone can't tell, because a muted room
+    also holds it open while the mic is on.
 
 Each of those was written once, forked, and then had to be fixed twice. This
 module is where they live now; what stays in each route is the part that is
@@ -146,7 +150,15 @@ async def open_session(ws: WebSocket, guard: VoiceSocketGuard, brain) -> str | N
     except ValueError as exc:
         await guard.reject_limit(str(exc))
         return None
+    heard_mute(guard, hello)
     return brain.resolve_session(requested)
+
+
+def heard_mute(guard: VoiceSocketGuard, frame: dict) -> None:
+    """Note the room's mute from a `hello` or `mute` frame. Only `true` mutes: a
+    client that never says is one whose every reply is heard (SPEC §2.4)."""
+    if "muted" in frame:
+        guard.muted = frame.get("muted") is True
 
 
 class Utterance:

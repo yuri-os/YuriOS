@@ -58,6 +58,10 @@ class Origin:
     #: ambient injector ride the same route as a real reply (voice_ws `run`), so
     #: `kind` alone cannot tell them apart — this is how they say so.
     proactive: bool = False
+    #: Her answer will be heard: the turn came over a voice socket whose room is
+    #: not muted. A spoken reply skips the think pass (SPEC §2.4) — a reasoning
+    #: model thinking first stalls the voice loop, or empties the spoken reply.
+    spoken: bool = False
     #: The goal a tick is acting on, so its calls join to that goal's record
     #: even after the tick that made them has rolled out of the trace.
     goal_id: str | None = None

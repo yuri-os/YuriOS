@@ -188,7 +188,10 @@ export function initVoice({ viseme, els }) {
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
       stopPlayback();                   // a fresh connection may greet; no overlap
-      ws.send(JSON.stringify({ type: 'hello', session_id: sessionId }));
+      // `muted` tells the server whether her replies here will be heard: a heard
+      // one skips the think pass (SPEC §2.4). The socket alone can't say — a
+      // muted room holds it open too, while the mic is on.
+      ws.send(JSON.stringify({ type: 'hello', session_id: sessionId, muted }));
     };
     // 4404 is the host saying "this character has no runtime" (world/host.py) —
     // a card still waiting on review, a disabled character, a failed start. The
@@ -602,6 +605,7 @@ export function initVoice({ viseme, els }) {
 
   window.addEventListener('voice-mute-change', (e) => {
     muted = Boolean(e.detail?.muted);
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'mute', muted }));
     // The switch outranks the hold a replay is keeping on the gain (§9.10):
     // reaching for mute while she is reading a line out means silence *now*,
     // not "after this one". Ending the replay is what releases that hold.

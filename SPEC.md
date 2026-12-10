@@ -476,10 +476,19 @@ rather than be guessed from the model's *maximum* window, which is a different n
 
 **The reasoning switch.** A local model **MAY** be a reasoning model (a `<think>` pass before
 the answer). Two knobs, one per role: `CHAT_THINKING` (the reply voice) and `UTILITY_THINKING`
-(fact extraction / summarisation). For the **real-time voice loop, reply reasoning is OFF**
-(`CHAT_THINKING=false`) — a `<think>` pass on the hot path would delay or, worse, empty the
-spoken reply — while the **utility model keeps thinking** (`UTILITY_THINKING=true`): it runs
-off the hot path where extraction quality matters and its latency is free. Thinking-on needs
+(fact extraction / summarisation). Reply reasoning is **ON by default** (`CHAT_THINKING=true`),
+**except for a reply that will be heard**: a `<think>` pass on the voice path would delay or, worse,
+empty the spoken reply. A browser room's voice starts muted, so a fresh install thinks. A room
+with its voice unmuted **MUST** say so on the voice socket — `muted` in its `hello`, and a `mute`
+frame on every change — since the socket alone can't tell: a muted room holds it open too while
+the mic is on. Every turn run on a socket whose room is not muted, a typed one included, is
+*spoken* (`Origin.spoken`), and its reply **MUST** ask the model for no think pass whatever
+`CHAT_THINKING` says, for that call only: the setting is not changed, and the next reply in a
+muted room thinks again. A client that never says is treated as unmuted, as every client was
+before it could say. The room's Thinking switch **MUST** show the hold ("off while voice is on")
+rather than a setting it isn't following. The **utility model keeps thinking**
+(`UTILITY_THINKING=true`): it runs off the hot path where extraction quality matters and its
+latency is free. Thinking-on needs
 token headroom so the pass *and* the answer both fit; thinking-off rides `reasoning_effort:
 "none"` in the raw request body (`extra_body`) — passed as a top-level LiteLLM arg it is
 rewritten and never applied — with a `/no_think` system-token fallback. Both are inert on a
@@ -511,7 +520,8 @@ off before the reply stream carries it on, since downstream only the reply's hea
 tag, everything after it dropped as a block that never closed.
 When reply reasoning is enabled, `CHAT_REASONING_EFFORT` **MAY** request a provider effort
 (`low`, `medium`, or `high`); an empty value leaves the provider default intact. The effort
-**MUST** ride in the raw request body, and `CHAT_THINKING=false` **MUST** override it.
+**MUST** ride in the raw request body, and thinking-off (`CHAT_THINKING=false`, or a spoken reply)
+**MUST** override it.
 
 **Structured output degrades, like every other backend.** A utility caller **MAY** send a
 `response_format` of `json_schema`; local OpenAI-compatible servers enforce it, and where it

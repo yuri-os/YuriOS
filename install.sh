@@ -222,7 +222,22 @@ case "$(uname -s)" in
             PLATFORM="linux"
         fi
         ;;
-    *) fail "unsupported operating system: $(uname -s). On Windows, run this script inside WSL." ;;
+    MINGW*|MSYS*|CYGWIN*)
+        # Git Bash on Windows. Often Windows opened it for us (PowerShell's
+        # `./install.sh` follows the .sh file association) in a window that
+        # closes the moment we exit, so say it and then start the Windows
+        # installer in a window of its own: install.bat checks for WSL, offers
+        # to install it, and runs this script in there.
+        printf '\nYuriOS runs on Linux. On Windows it installs into WSL, and install.bat\n' >&2
+        printf 'sets that up: double-click install.bat, or run  .\\install.bat  in PowerShell.\n' >&2
+        if command -v cmd.exe >/dev/null 2>&1 && [ -f "$ROOT_DIR/install.bat" ]; then
+            printf '\nStarting install.bat in a new window...\n' >&2
+            cmd.exe //c start "YuriOS installer" "$(cygpath -w "$ROOT_DIR/install.bat")" "$@"
+            sleep 2
+        fi
+        exit 1
+        ;;
+    *) fail "unsupported operating system: $(uname -s)" ;;
 esac
 
 cd "$ROOT_DIR"
@@ -232,7 +247,10 @@ ENV_CREATED=false
 
 prepare_local_state() {
     if [ ! -f .env ]; then
-        cp .env.example .env
+        # Without the carriage returns a Windows checkout may have given it, or
+        # every value read back from .env (here and in configure_wsl_lmstudio)
+        # ends in \r and matches nothing.
+        tr -d '\r' < .env.example > .env
         ENV_CREATED=true
         log "Created .env from .env.example"
     else
@@ -283,6 +301,7 @@ configure_wsl_lmstudio() {
     # that finds nothing ends the installer here, silently, before the Vault is
     # seeded or the web app built. An absent key means the default.
     current_line="$(grep '^LMSTUDIO_BASE_URL=' .env 2>/dev/null || true)"
+    current_line="${current_line%$'\r'}"     # an .env saved by a Windows editor
     current_url="$(printf '%s' "${current_line#*=}" | cut -d' ' -f1)"
     current_url="${current_url:-$default_url}"
     # An explicit --lmstudio-bridge rebuilds even over a URL without the marker.
@@ -923,6 +942,92 @@ install_launcher() {
     log "Open a new terminal to use yurios (or run: export PATH=\"$user_bin:\$PATH\")"
 }
 
+# llama-cpp-python runs gguf/ models (the llm extra, always installed). PyPI has
+# only its source, and building that needs a C++ compiler and CMake, which a
+# fresh Ubuntu (WSL's included) does not have: the install died there. Its
+# author publishes prebuilt CPU wheels for Linux, so take one of those first,
+# alone (--no-deps, nothing else from that index), and build only if none fits.
+LLAMA_CPU_WHEELS="https://abetlen.github.io/llama-cpp-python/whl/cpu"
+
+install_llama_cpp() {
+    case ",$EXTRAS," in *,llm,*) ;; *) return 0 ;; esac
+    # macOS builds from source with Metal, and Homebrew brought the compiler.
+    [ "$PLATFORM" != "macos" ] || return 0
+    local pin="" have="" want
+    pin="$(sed -n 's/^llama-cpp-python==//p' "$ROOT_DIR/constraints.txt" 2>/dev/null | head -1)"
+    have="$("$PYTHON" -c 'from importlib.metadata import version; print(version("llama-cpp-python"))' \
+        2>/dev/null || true)"
+    # Whatever is installed stays when it is new enough. That includes a CUDA
+    # build somebody compiled by hand, which a rerun must never replace.
+    if [ -n "$have" ]; then
+        if [ "$USE_PINS" = true ] && [ -n "$pin" ] && [ "$have" != "$pin" ]; then
+            :
+        elif [ -z "$pin" ] || [ "$(printf '%s\n%s\n' "$pin" "$have" | sort -V | head -1)" = "$pin" ]; then
+            return 0
+        fi
+    fi
+    # constraints.txt's version is a floor even unpinned: it is the one known
+    # to load YuriCore, and an older wheel fails on her tensors.
+    if [ -z "$pin" ]; then
+        want="llama-cpp-python"
+    elif [ "$USE_PINS" = true ]; then
+        want="llama-cpp-python==$pin"
+    else
+        want="llama-cpp-python>=$pin"
+    fi
+    log "Installing llama-cpp-python (prebuilt CPU wheel)"
+    if uv pip install --python "$PYTHON" --no-deps --only-binary llama-cpp-python \
+        --index-url "$LLAMA_CPU_WHEELS" "$want"; then
+        return 0
+    fi
+    log "No prebuilt llama-cpp-python wheel fits this machine; it will be built from source"
+    install_build_tools
+}
+
+install_build_tools() {
+    # What building llama-cpp-python from source needs, only when it must be.
+    if command -v c++ >/dev/null 2>&1 && command -v cmake >/dev/null 2>&1; then
+        return 0
+    fi
+    if [ "$SKIP_SYSTEM" = true ]; then
+        log "Building llama-cpp-python needs a C++ compiler and CMake, and --skip-system installs neither; install them if the next step fails"
+        return 0
+    fi
+    log "Installing a C++ compiler and CMake"
+    if command -v apt-get >/dev/null 2>&1; then
+        run_root apt-get install -y build-essential cmake
+    elif command -v dnf >/dev/null 2>&1; then
+        run_root dnf install -y gcc-c++ make cmake
+    elif command -v pacman >/dev/null 2>&1; then
+        run_root pacman -S --needed --noconfirm base-devel cmake
+    elif command -v zypper >/dev/null 2>&1; then
+        run_root zypper --non-interactive install gcc-c++ make cmake
+    else
+        log "Install a C++ compiler and CMake if the next step fails building llama-cpp-python"
+    fi
+}
+
+gguf_gpu_note() {
+    # Say it, rather than let a GPU owner find out from the speed: the wheel
+    # install_llama_cpp takes is CPU-only, so gguf/ models (YuriCore included)
+    # run on the processor even though the first page sized the quant to the card.
+    [ "$PLATFORM" != "macos" ] || return 0
+    case ",$EXTRAS," in *,llm,*) ;; *) return 0 ;; esac
+    command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 || return 0
+    if "$PYTHON" -c 'import sys, llama_cpp; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)' \
+        >/dev/null 2>&1; then
+        return 0
+    fi
+    cat <<'EOF'
+
+Your NVIDIA GPU is not used for gguf/ models yet: the llama-cpp-python installed
+here is the CPU build, so YuriCore and other GGUFs run on the processor (slowly).
+To use the GPU, either serve the model from LM Studio or Ollama (on WSL, LM
+Studio on Windows: ./install.sh --lmstudio-bridge), or build llama-cpp-python
+with CUDA as docs/models.md#gpu-offload describes.
+EOF
+}
+
 if [ "$SKIP_SYSTEM" = false ]; then
     install_system_packages
     select_tray
@@ -940,13 +1045,14 @@ if [ -d yurios.egg-info ]; then
     chmod -R u+rwX yurios.egg-info 2>/dev/null || true
 fi
 
-log "Installing YuriOS with Python $($PYTHON --version 2>&1)"
+log "Installing YuriOS with $($PYTHON --version 2>&1)"
 # The interactive questions together, before the long downloads — so the user
 # answers everything up front and can then walk away.
 select_torch_build
 select_web_search
 select_lmstudio_bridge
 install_torch
+install_llama_cpp
 PIN_ARGS=()
 if [ "$USE_PINS" = true ]; then
     [ -f "$ROOT_DIR/constraints.txt" ] \
@@ -1021,6 +1127,7 @@ EOF
 # page and Settings give). Advisory, so a failure here never fails the install.
 "$PYTHON" -c "from yurios.models import describe_yuricore; print(describe_yuricore())" \
     2>/dev/null || true
+gguf_gpu_note
 cat <<'EOF'
 
 Or connect any other model there: a Hugging Face GGUF, LM Studio, Ollama,

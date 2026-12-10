@@ -32,8 +32,11 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+
+from yurios import wsl_keepalive
 
 try:                                  # POSIX only; Windows falls back below.
     import fcntl
@@ -352,6 +355,7 @@ class Supervisor:
         self.child: subprocess.Popen | None = None
         self.stopping = False
         self.restarts = 0
+        self.hold = wsl_keepalive.hold_distro
 
     def _log(self, message: str) -> None:
         line = f"{_now()} yurios.daemon INFO: {message}\n"
@@ -413,6 +417,11 @@ class Supervisor:
             return 1
         signal.signal(signal.SIGTERM, self._handle_stop)
         signal.signal(signal.SIGINT, self._handle_stop)
+        # Under WSL nothing else keeps the distribution up once the window that
+        # started her closes (wsl_keepalive). Off the main thread: PowerShell
+        # takes seconds to start, and she needn't wait for it.
+        threading.Thread(target=self.hold, args=(os.getpid(), self._log), daemon=True,
+                         name="wsl-keepalive").start()
         fast_failures = 0
         try:
             while True:

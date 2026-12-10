@@ -22,6 +22,32 @@ voice, tools, mind, selfies, channels, viewers and context. Its `ok` is up **and
 `false` with a `degraded` list naming what's wrong (no model chosen, a channel or tool server that
 failed) rather than a flat `true` for anything that answers at all.
 
+## Installing on Windows
+
+Use `install.bat`, not `./install.sh` (see [Installation → Windows](installation.md#windows)). Here
+is what goes wrong when you don't, and a few other Windows problems:
+
+- **`./install.sh` flashes a window and closes it, or Windows asks how to open the file.** PowerShell
+  hands `.sh` files to Git Bash, or to whatever app is associated with them. Git Bash now explains
+  the problem and starts `install.bat`. With no association, run `install.bat` yourself.
+- **`/usr/bin/env: 'bash\r': No such file or directory`, or `$'\r': command not found`.** The
+  clone has Windows (CRLF) line endings. Clones made before the repository pinned LF have them, and
+  running from `/mnt/c` in WSL reads them as they are. `install.bat` avoids this by cloning into
+  WSL. To fix the Windows clone itself, `git pull`, then run `git rm -r -q --cached .` and
+  `git reset --hard`. That rewrites every file with the right endings and discards uncommitted
+  edits in that clone.
+- **WSL won't start, with `0x80370102` or a message about virtualization.** Hardware
+  virtualization is off. Turn on Intel VT-x or AMD-V (also called SVM) in the BIOS/UEFI, and make
+  sure **Virtual Machine Platform** is ticked in *Turn Windows features on or off*.
+- **She stops a few seconds after you close the window.** WSL stops a distribution once no
+  window uses it. YuriOS holds it open with a hidden `wsl.exe` while she runs. If `yurios log`
+  says `Windows interop is unavailable`, interop is off in `/etc/wsl.conf` (`[interop]
+  enabled=false`). Turn it back on, or start her with `yurios start --foreground` and keep that
+  window open.
+- **The installer window closed before you could read it.** Everything the Windows side said is
+  in `%LOCALAPPDATA%\YuriOS\install-windows.log`. Run `install.bat` again from a PowerShell
+  window to see `./install.sh`'s own output as well, since a finished step is skipped on a rerun.
+
 ## She stopped, or keeps restarting
 
 `yurios start` runs a supervisor, not just the server: if she dies — a segfault, an OOM kill, a

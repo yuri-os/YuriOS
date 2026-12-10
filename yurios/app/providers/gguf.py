@@ -33,7 +33,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
-from yurios.app.providers import gguf_audit, gguf_fit
+from yurios.app.providers import gguf_audit, gguf_fit, gguf_room
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
@@ -640,6 +640,7 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
         raise RuntimeError(
             f"{repo} has no unambiguous {quant} GGUF file; pick one of: "
             f"{', '.join(quant_choices(files)) or '(no single-file GGUF there)'}")
+    _check_room(repo, matches[0], cfg)
     # the one slow step: whoever watches is told, and may hand back a progress
     # bar for the hub to report bytes to as they arrive
     bar = on_download(repo, matches[0]) if on_download is not None else None
@@ -653,6 +654,23 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
         data.setdefault("resolved", {})[record_key] = str(path)
         _write_store(store, data)
     return path
+
+
+def _check_room(repo: str, filename: str, cfg) -> None:
+    """Refuse a download the disk can't hold, before any of it is fetched.
+
+    What is already there doesn't count against it: a file the hub has cached
+    whole needs nothing, and an interrupted one only what is left."""
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except ImportError:          # a hub without it: count the whole file
+        pass
+    else:
+        cached = try_to_load_from_cache(repo, filename, cache_dir=cfg.gguf_cache_dir or None)
+        if isinstance(cached, str):
+            return
+    needed = _remote_size(repo, filename) - _partial_bytes(cfg, repo)
+    gguf_room.check_room(_store_base(cfg), needed, filename.rsplit("/", 1)[-1])
 
 
 def _concrete_key(path: Path, options: _Options) -> tuple:

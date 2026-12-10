@@ -15,6 +15,12 @@ import pytest
 from yurios import cli, daemon
 
 
+@pytest.fixture(autouse=True)
+def not_under_wsl(monkeypatch):
+    """A suite run inside WSL must not ask Windows for a keepalive per test."""
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+
+
 @pytest.fixture
 def restore_signals():
     """Supervisor.run installs handlers in whatever process runs it."""

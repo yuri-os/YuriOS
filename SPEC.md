@@ -596,8 +596,13 @@ gate waits on), under the picker's GGUF row, on the switchboard while it runs
 (`GET /api/models/gguf/downloads`), and in the log at each tenth. After the download, boot loads it
 once — the one-time preflight — so the line reads ready only when she can answer. A turn or tick that
 needs the model meanwhile **MUST** fail at once with that progress (`ModelNotReady`), not queue behind
-the transfer; the mind logs it as a wait, without a traceback. A failed download says why, rests
-60 s, and the next caller starts it again. A file that downloaded and then failed to load **MUST
+the transfer; the mind logs it as a wait, without a traceback. Before any byte is fetched, the
+download **MUST** check that the disk it lands on has room for what is left of the file (a file
+already in the hub's cache needs none, an interrupted one only its remainder) plus a margin, and
+short of that fail at once naming the file, the bytes it needs and the bytes free, instead of
+filling the disk partway through. Under WSL that disk is also the Windows drive holding the
+distribution's virtual disk, since Linux reports only the virtual disk's ceiling; the smaller of
+the two answers. A failed download says why, rests 60 s, and the next caller starts it again. A file that downloaded and then failed to load **MUST
 NOT** be retried until a restart or a different pick: the same file under the same llama.cpp fails
 the same way, and each try is minutes of sacrificial loads. Its failure **MUST** carry llama.cpp's
 own reason (not only the wrapper's "Failed to load model"), once rather than once per option tried,
@@ -2031,6 +2036,13 @@ however it was started, and what it claims lives in `.yurios/` (`yurios/daemon.p
   by restarting it, and burning a machine on the attempt is worse than being down; a run that stays
   up refills that budget. An attached run (`--foreground`) is the diagnostic path and is supervised
   by the terminal instead.
+- **Under WSL, the distribution MUST stay up while she does.** WSL stops a distribution seconds after
+  its last session ends (`instanceIdleTimeout`), and a background service is not a session, so a
+  daemon started from a window that then closes would be stopped with it, leaving nothing in her log.
+  The supervisor **MUST** hold a session open on the Windows side for exactly its own lifetime (a
+  hidden `wsl.exe` waiting on the supervisor's pid), and **MUST NOT** change WSL's idle setting,
+  which governs every other distribution and the time she is stopped. When Windows can't be reached
+  (interop disabled), she still starts, and the log **MUST** say why she won't outlast the window.
 - **Every exit leaves a reason.** As she goes down, the exit code or signal, whether it was asked
   for, and the tail of the log **MUST** be persisted (`.yurios/last-exit.json`), and `yurios status`
   **MUST** surface it — "she isn't running" without why is half an answer, and the half nobody can

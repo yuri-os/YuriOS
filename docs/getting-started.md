@@ -13,6 +13,10 @@ cd YuriOS
 ./install.sh                       # everything .env.example selects, no CUDA required
 ```
 
+On Windows, double-click `install.bat` (or run `.\install.bat` in PowerShell). It checks for WSL
+and offers to install it, sets up Ubuntu, and runs `./install.sh` inside it. See
+[Installation → Windows](installation.md#windows).
+
 That is the full install: her body, brain, memory, MCP tools, text chat **and her real voice**
 (faster-whisper ears, the kokoro voice, silero turn-taking — all CPU-only). No flags and no
 follow-up step; the script installs exactly what the `.env` it writes selects. Her voice models

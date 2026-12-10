@@ -121,6 +121,11 @@ A GGUF that is not on disk yet downloads in the background — from the moment y
 Settings, and again at boot if a restart cut it short. You can watch it under the picker, on the
 switchboard's banner, on her room's boot gate (`mind · language model`), and in `yurios log`. Until
 it has downloaded and loaded once, she answers "her model isn't ready yet" with how far along it is.
+Before the download starts, YuriOS checks there is room for the file, plus half a gigabyte to
+spare. If there isn't, the download fails at once, naming the file, what it needs and what's free.
+It tries again a minute later, so freeing space is all it takes. Under WSL the room that counts is
+also the Windows drive holding WSL's virtual disk: inside WSL, `df` reports the virtual disk's
+maximum size (hundreds of GB), not what Windows has left.
 
 `GGUF_REPO` is for an id that cannot name its repository — the `lm_studio/…` fallback below. A
 `gguf/owner/repository` id always downloads from the repository it names.
@@ -152,6 +157,29 @@ the first page, Settings or `yurios configure` writes `auto`, a 32k context and 
 For a YuriCore quant the same arithmetic runs before the download, which is how the first page,
 Settings → Models and `yurios configure` know which quant to recommend for your card (see the
 README's [YuriCore](../README.md#yuricore) section).
+
+### GPU offload
+
+`./install.sh` installs the prebuilt CPU wheel of `llama-cpp-python`, because PyPI ships only its
+source and building that needs a compiler a fresh Ubuntu does not have. That wheel runs every GGUF on
+the processor. On a machine with an NVIDIA GPU, the installer says so as it finishes. To use the card
+you have two options. You can serve the model from LM Studio or Ollama, which use the GPU
+themselves; under WSL that means LM Studio on Windows with `./install.sh --lmstudio-bridge`. Or
+you can build `llama-cpp-python` with CUDA, which needs the CUDA toolkit (`nvcc`) and takes tens of
+minutes:
+
+```bash
+CMAKE_ARGS="-DGGML_CUDA=on -DGGML_NATIVE=off -DCMAKE_CUDA_ARCHITECTURES=75-real;80-real;86-real;89-real;90" \
+  uv pip install --python .venv/bin/python --no-binary llama-cpp-python \
+  --reinstall-package llama-cpp-python "llama-cpp-python==$(sed -n 's/^llama-cpp-python==//p' constraints.txt)"
+.venv/bin/python -c "import llama_cpp; print(llama_cpp.llama_supports_gpu_offload())"   # True
+```
+
+The architecture list compiles for Turing through Ada and leaves PTX for newer cards, which the
+driver compiles the first time they load, so that first run is slow. Under WSL the GPU driver is the
+Windows one. Install only the toolkit, from NVIDIA's *WSL-Ubuntu* CUDA packages, which carry no
+driver. Reruns of `./install.sh` keep a build that is at least the version in `constraints.txt`, so
+this is done once.
 
 ### Context length
 

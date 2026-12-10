@@ -1,0 +1,179 @@
+"""Room on the disk before a GGUF download (SPEC §2.4, app/providers/gguf_room.py).
+
+On 11 Dec 2026 a Windows install downloaded YuriCore's 5.8 GB Q4_K_M into WSL
+with 5.3 GB free on C:. Inside WSL `df` said 951 GB free (the virtual disk's
+ceiling), so nothing could have warned, and the transfer would have filled the
+Windows drive near the end. These pin the check that now runs first.
+"""
+from __future__ import annotations
+
+import shutil
+import sys
+from collections import namedtuple
+from types import SimpleNamespace
+
+import pytest
+
+from yurios.app.config import Config
+from yurios.app.providers import gguf, gguf_room
+
+Usage = namedtuple("Usage", "total used free")
+GB = 1000 * 1000 * 1000
+
+REG = (
+    "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss\r\n"
+    "    DefaultDistribution    REG_SZ    {955598a6}\r\n\r\n"
+    "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss\\{11111111}\r\n"
+    "    BasePath    REG_SZ    C:\\Users\\Grant\\AppData\\Local\\Packages\\Debian\\LocalState\r\n"
+    "    DistributionName    REG_SZ    Debian\r\n\r\n"
+    "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Lxss\\{955598a6}\r\n"
+    "    BasePath    REG_SZ    \\\\?\\D:\\WSL\\Ubuntu\r\n"
+    "    DistributionName    REG_SZ    Ubuntu\r\n"
+    "    Version    REG_DWORD    0x2\r\n")
+
+
+@pytest.fixture(autouse=True)
+def fresh():
+    # no monkeypatch here: it must undo a patched wsl_host_drive before this
+    # teardown runs, which it only does when it was set up after this fixture
+    real = gguf_room.wsl_host_drive
+    real.cache_clear()
+    yield
+    real.cache_clear()
+
+
+def test_the_distributions_own_drive_is_read_from_the_registry():
+    assert gguf_room.parse_base_path_drive(REG, "Ubuntu") == "D"     # moved, \\?\ form
+    assert gguf_room.parse_base_path_drive(REG, "Debian") == "C"
+    assert gguf_room.parse_base_path_drive(REG, "Arch") is None
+
+
+def test_outside_wsl_there_is_no_windows_drive_to_ask(monkeypatch):
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    assert gguf_room.wsl_host_drive() is None
+
+
+def test_under_wsl_the_system_drive_answers_when_windows_cant_be_asked(monkeypatch):
+    monkeypatch.setenv("WSL_DISTRO_NAME", "Ubuntu")
+    monkeypatch.setattr(gguf_room, "_base_path_drive", lambda distro: None)
+    monkeypatch.setattr(gguf_room, "_mount_of", lambda letter: f"/mnt/{letter.lower()}")
+    assert gguf_room.wsl_host_drive() == ("C", "/mnt/c")
+
+
+def _disks(monkeypatch, tmp_path, *, linux: int, windows: int | None):
+    host = tmp_path / "mnt-c"
+    host.mkdir()
+    free = {str(tmp_path / "cache"): linux, str(host): windows}
+    monkeypatch.setattr(gguf_room.shutil, "disk_usage",
+                        lambda p: Usage(0, 0, free.get(str(p), linux)))
+    monkeypatch.setattr(gguf_room, "wsl_host_drive",
+                        lambda: None if windows is None else ("C", str(host)))
+    (tmp_path / "cache").mkdir()
+    return tmp_path / "cache"
+
+
+def test_under_wsl_the_windows_drive_is_the_room_that_counts(tmp_path, monkeypatch):
+    cache = _disks(monkeypatch, tmp_path, linux=951 * GB, windows=5 * GB)
+    free, where = gguf_room.free_space(cache)
+    assert free == 5 * GB
+    assert where.startswith("Windows drive C:")
+
+
+def test_linux_answers_when_it_has_less_room_than_windows(tmp_path, monkeypatch):
+    cache = _disks(monkeypatch, tmp_path, linux=2 * GB, windows=40 * GB)
+    assert gguf_room.free_space(cache)[0] == 2 * GB
+
+
+def test_a_cache_folder_not_made_yet_is_measured_on_its_parent(tmp_path, monkeypatch):
+    monkeypatch.setattr(gguf_room, "wsl_host_drive", lambda: None)
+    seen = []
+    monkeypatch.setattr(gguf_room.shutil, "disk_usage",
+                        lambda p: seen.append(p) or Usage(0, 0, 10 * GB))
+    gguf_room.free_space(tmp_path / "models" / "hub")
+    assert seen == [tmp_path]
+
+
+def test_a_file_that_does_not_fit_is_refused_with_both_numbers(tmp_path, monkeypatch):
+    cache = _disks(monkeypatch, tmp_path, linux=951 * GB, windows=int(5.3 * GB))
+    with pytest.raises(RuntimeError) as refused:
+        gguf_room.check_room(cache, int(5.8 * GB), "YuriCore-9B-Q4_K_M.gguf")
+    message = str(refused.value)
+    assert "YuriCore-9B-Q4_K_M.gguf" in message
+    assert "needs 5.8 GB" in message and "has 5.3 GB free" in message
+    assert "Windows drive C:" in message
+
+
+def test_a_file_that_fits_with_headroom_passes(tmp_path, monkeypatch):
+    cache = _disks(monkeypatch, tmp_path, linux=951 * GB, windows=7 * GB)
+    gguf_room.check_room(cache, int(5.8 * GB), "YuriCore-9B-Q4_K_M.gguf")
+    with pytest.raises(RuntimeError):                  # fits, but not with headroom
+        gguf_room.check_room(cache, 7 * GB - gguf_room.HEADROOM // 2, "x.gguf")
+
+
+def test_an_unknown_size_is_not_refused(tmp_path, monkeypatch):
+    cache = _disks(monkeypatch, tmp_path, linux=1, windows=1)
+    gguf_room.check_room(cache, 0, "x.gguf")
+
+
+# ---- the fetch asks before it downloads ------------------------------------
+
+MODEL = "gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M"
+FILE = "YuriCore-9B-Q4_K_M.gguf"
+
+
+def _hub(monkeypatch, *, size: int, cached: str | None = None):
+    downloads = []
+
+    class HfApi:
+        def list_repo_files(self, **kwargs):
+            return [FILE]
+
+        def get_paths_info(self, repo, paths, **kwargs):
+            return [SimpleNamespace(size=size)]
+
+    def download(**kwargs):
+        downloads.append(kwargs)
+        raise OSError("the test hub has no bytes")
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(
+        HfApi=HfApi, hf_hub_download=download,
+        try_to_load_from_cache=lambda repo, filename, cache_dir=None: cached))
+    return downloads
+
+
+def test_a_download_the_disk_cant_hold_never_starts(tmp_path, monkeypatch):
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    downloads = _hub(monkeypatch, size=int(5.8 * GB))
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (int(5.3 * GB), "Windows drive C:"))
+
+    with pytest.raises(RuntimeError, match="not enough disk space for YuriCore-9B-Q4_K_M.gguf"):
+        gguf.resolve_model_file(MODEL, cfg)
+    assert downloads == []
+
+
+def test_only_what_is_left_of_an_interrupted_download_must_fit(tmp_path, monkeypatch):
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    downloads = _hub(monkeypatch, size=int(5.8 * GB))
+    monkeypatch.setattr(gguf, "_partial_bytes", lambda cfg, repo: int(4 * GB))
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (int(3 * GB), "Windows drive C:"))
+
+    with pytest.raises(OSError, match="no bytes"):        # past the check, into the hub
+        gguf.resolve_model_file(MODEL, cfg)
+    assert len(downloads) == 1
+
+
+def test_a_file_the_hub_already_has_needs_no_room(tmp_path, monkeypatch):
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    downloads = _hub(monkeypatch, size=int(5.8 * GB), cached=str(tmp_path / FILE))
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (0, "Windows drive C:"))
+
+    with pytest.raises(OSError, match="no bytes"):
+        gguf.resolve_model_file(MODEL, cfg)
+    assert len(downloads) == 1
+
+
+def test_free_space_is_measured_for_real_off_wsl(tmp_path, monkeypatch):
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    free, where = gguf_room.free_space(tmp_path)
+    assert abs(free - shutil.disk_usage(tmp_path).free) < 100 * 1000 * 1000
+    assert str(tmp_path) in where

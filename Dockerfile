@@ -68,7 +68,10 @@ COPY . .
 COPY --from=frontend /src/engine/node_modules engine/node_modules
 COPY --from=frontend /src/engine/apps/preview/dist engine/apps/preview/dist
 COPY --from=frontend /src/web/dist web/dist
-RUN pip install --no-deps -e . && chmod +x scripts/docker-entrypoint.sh
+# sed: a checkout made on Windows before .gitattributes pinned LF can still
+# carry CRLF, and `exec` then reports the entrypoint as "no such file".
+RUN pip install --no-deps -e . \
+    && sed -i 's/\r$//' scripts/docker-entrypoint.sh && chmod +x scripts/docker-entrypoint.sh
 
 # The installation. HOST must be every interface inside a container — which port
 # that reaches is `docker run -p`'s decision — and a non-loopback bind needs an

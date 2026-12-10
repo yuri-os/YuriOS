@@ -13,6 +13,9 @@ cd YuriOS
 # then open http://localhost:8768
 ```
 
+On Windows, run `install.bat` instead. It sets up WSL and Ubuntu, then runs this script inside
+them (see [Windows](#windows)).
+
 With no options this installs her body, local memory, MCP tools and real voice (faster-whisper ears,
 the kokoro voice, silero turn-taking), then starts YuriOS as a background daemon. On a fresh install,
 its model setting is `NONE`: it makes no LLM connection until you choose one. The first page you
@@ -163,7 +166,11 @@ python3.12 -m venv .venv && source .venv/bin/activate
 
 # 2. YuriOS + everything .env.example selects: body, brain, direct GGUF runtime,
 #    local embeddings, MCP tools, text chat, her ears, her voice, turn-taking.
-#    Drop `,voice` for no voice.
+#    Drop `,voice` for no voice. On Linux, take llama-cpp-python's prebuilt CPU
+#    wheel first, so pip doesn't try to compile it (that needs a C++ compiler
+#    and CMake); ./install.sh does the same.
+pip install --no-deps --only-binary llama-cpp-python \
+    --index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.38"
 pip install -e ".[test,llm,voice]"
 
 # 3. her config. The defaults are local-first and need no cloud key. Without the
@@ -317,6 +324,52 @@ It runs with fake models on a `VirtualClock`, so **days of an always-on mind run
 milliseconds**. That's the only way the make-or-break component — the interrupt threshold —
 ships tuned instead of vibed (the scenario battery: "the interview was Tuesday", "the dark
 weekend", "the machine sleeps").
+
+## Windows
+
+YuriOS runs on Linux, so on Windows it runs inside WSL 2. `install.bat` does the Windows side, so
+you never type a Linux command yourself. Double-click it in the cloned folder, or run `.\install.bat`
+in PowerShell. It goes step by step, and you can run it again at any point:
+
+1. **WSL.** If WSL isn't installed, it says so and asks before installing it. Installing takes one
+   UAC approval and one restart of Windows. The installer reopens by itself after the restart and
+   carries on. If you'd rather install WSL yourself, run `wsl --install --no-distribution` in an
+   administrator PowerShell, restart, and run `install.bat` again.
+2. **Ubuntu.** If WSL has no Linux distribution yet, it offers to install Ubuntu. Ubuntu asks for a
+   Linux user name and password, which are separate from your Windows account. The installer asks
+   for that password later, when it installs system packages with `sudo`. An existing distribution
+   is used as it is: the default one, or the one `--distro NAME` names.
+3. **Her copy.** It clones the folder into Ubuntu's own disk, at `~/YuriOS`. npm, the Python
+   environment and her Vault are many times faster there than on `C:` reached from WSL. The Windows
+   folder is left as it is. Later `git pull`s in `~/YuriOS` come from the same remote, and running
+   `install.bat` again after a `git pull` on Windows fast-forwards `~/YuriOS` to match.
+4. **`./install.sh`**, inside Ubuntu. Every option after `install.bat` is passed to it, for example
+   `install.bat --thin`.
+
+When it finishes, open `http://localhost:8768` in your Windows browser. The files are at
+`\\wsl.localhost\Ubuntu\home\<you>\YuriOS`. To manage her, open Ubuntu from the Start menu and use
+`yurios status`, `yurios start` and the other `yurios` commands.
+
+Some things to know:
+
+- Plan for about 8 GB free on the system drive, or about 12 GB with the CUDA Torch build, plus the
+  model you choose. WSL keeps Ubuntu and everything installed into it in a virtual disk there. On
+  a clean Windows 11, WSL, Ubuntu and the default install took 7.5 GB. The installer warns before
+  a first install when less than 12 GB is free.
+- She keeps running after you close the window. WSL normally stops Ubuntu about 15 seconds after
+  its last window closes, so while she runs YuriOS keeps one hidden `wsl.exe` open. It exits when she
+  stops (`yurios stop`), and WSL's own setting is left alone. She doesn't start again by herself
+  after Windows restarts: run `wsl -d Ubuntu -- ~/.local/bin/yurios start`.
+- WSL 2 needs hardware virtualization. If it is switched off in the PC's BIOS/UEFI, WSL installs but
+  can't start, and the installer says which setting to turn on.
+- `./install.sh` run directly on Windows can't work. In PowerShell it opens Git Bash, which explains
+  the problem and starts `install.bat` for you. A native Windows install (`pip install` into a
+  Windows Python) isn't supported: the daemon, her voice stack and `llama-cpp-python` assume Linux
+  or macOS.
+- An NVIDIA GPU is usable from WSL through the Windows driver. The installer offers the CUDA Torch
+  build when `nvidia-smi` works inside Ubuntu. GGUF models use the GPU only with a CUDA build of
+  `llama-cpp-python` (see [Models → GPU offload](models.md#gpu-offload)), or through LM Studio on
+  Windows (below).
 
 ## WSL
 

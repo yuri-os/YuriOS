@@ -113,6 +113,12 @@ cd YuriOS
 ./install.sh
 ```
 
+**On Windows**, double-click `install.bat` in the cloned folder, or run `.\install.bat` in
+PowerShell. YuriOS runs inside WSL. If WSL isn't installed, the script says so and offers to
+install it, which takes one UAC approval and one restart. It then reopens by itself, sets up
+Ubuntu, copies YuriOS into it (`~/YuriOS`, where it runs much faster than on `C:`) and runs
+`./install.sh` there. See [Installation → Windows](docs/installation.md#windows).
+
 Then open `http://localhost:8768`. A fresh install selects no model, so the first page asks which
 one she should use, and starts her on it. The easiest answer is **[YuriCore](#yuricore)**, one
 click there — or connect any GGUF, or a model on LM Studio, Ollama, OpenRouter or any

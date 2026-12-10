@@ -1,0 +1,12 @@
+# Line endings. YuriOS runs on Linux — natively, in WSL, or in a container — so
+# every text file is checked out with LF on every platform, Windows included.
+# Without this, Git for Windows' default (core.autocrlf=true) hands a Windows
+# clone CRLF files: install.sh then dies in WSL on `bash\r`, .env.example's
+# values grow a trailing \r, and the Docker entrypoint is not found in the image.
+* text=auto eol=lf
+
+# The Windows-side entry points are read by cmd.exe and Windows PowerShell,
+# which want CRLF (cmd.exe misparses labels and blocks in an LF batch file).
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

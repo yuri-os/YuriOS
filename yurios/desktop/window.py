@@ -27,11 +27,13 @@ changes.
 """
 from __future__ import annotations
 
+import ctypes
 import importlib
 import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -125,6 +127,44 @@ def _serve(cfg: Config) -> tuple[threading.Thread, list[BaseException]]:
     return t, errors
 
 
+def _preload_bundled_kerberos() -> None:
+    """Keep a bundled Python's Kerberos libraries paired before Qt6 loads.
+
+    A venv built on a conda/miniconda Python inherits the interpreter's
+    `DT_RPATH` (`<base_prefix>/lib`). PyQt6's `libQt6Network.so.6` carries
+    `DT_RUNPATH`, so the dynamic linker skips `DT_RPATH` and pulls system
+    `libgssapi_krb5.so.2`, which has no `DT_RUNPATH` of its own and then
+    resolves `libkrb5support.so.0` back out of the bundled prefix — crashing
+    with `undefined symbol: k5_buf_cstring`. Preloading the prefix's own
+    `libgssapi_krb5.so.2` globally keeps the whole Kerberos family matched.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    libdir = Path(sys.base_prefix) / "lib"
+    gssapi = libdir / "libgssapi_krb5.so.2"
+    if not (gssapi.is_file() and (libdir / "libkrb5support.so.0").is_file()):
+        return
+    try:
+        ctypes.CDLL(str(gssapi), mode=ctypes.RTLD_GLOBAL)
+    except OSError:
+        pass
+
+
+def _prefer_xwayland_for_qt() -> None:
+    """Use XWayland (`xcb`) for the floating Qt window on Wayland sessions.
+
+    Wayland ignores client-side `QWidget.move()` and `WindowStaysOnTopHint`, so
+    a frameless pywebview pet cannot be dragged across the desktop or kept on
+    top under the native Wayland QPA plugin. XWayland (`DISPLAY` alongside
+    `WAYLAND_DISPLAY`) supports both alongside ARGB transparency. `setdefault`
+    lets a user who explicitly set `QT_QPA_PLATFORM` keep their choice.
+    """
+    if (sys.platform.startswith("linux")
+            and os.environ.get("WAYLAND_DISPLAY")
+            and os.environ.get("DISPLAY")):
+        os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+
+
 def _pick_gui(cfg: Config) -> str | None:
     """WINDOW_GUI (.env) → pywebview's `gui` arg. Default (empty) = auto: prefer
     Qt (QtWebEngine = Chromium) when its stack is importable, else fall back to the
@@ -142,6 +182,7 @@ def _pick_gui(cfg: Config) -> str | None:
     # blurry sway). QT_API must therefore be in the environment before any qtpy
     # import anywhere in the process.
     os.environ.setdefault("QT_API", "pyqt6")
+    _preload_bundled_kerberos()
     # By name rather than by `import` statement: these are probes for whether the
     # extra is installed, and a static import is one mypy follows into PyQt6's own
     # stubs — whose QtGui.pyi (6.12) it cannot parse, which stops the whole run.
@@ -160,6 +201,7 @@ def _pick_gui(cfg: Config) -> str | None:
             raise SystemExit(msg)
         print(f"[window] {msg}; using the platform engine instead", flush=True)
         return None
+    _prefer_xwayland_for_qt()
     return "qt"
 
 

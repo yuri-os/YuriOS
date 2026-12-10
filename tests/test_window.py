@@ -10,6 +10,7 @@ discipline.
 """
 from __future__ import annotations
 
+import os
 import re
 import socket
 import subprocess
@@ -271,6 +272,55 @@ def test_run_refuses_an_occupied_port():
         port = s.getsockname()[1]
         with pytest.raises(SystemExit, match="already in use"):
             window.run(Config(port=port))
+
+
+def test_bundled_kerberos_is_preloaded_globally_on_linux(tmp_path, monkeypatch):
+    """A conda/miniconda base prefix bundles libgssapi_krb5 + libkrb5support;
+    preloading libgssapi_krb5 globally stops Qt6 mixing system gssapi with
+    bundled krb5support."""
+    libdir = tmp_path / "lib"
+    libdir.mkdir()
+    gssapi = libdir / "libgssapi_krb5.so.2"
+    support = libdir / "libkrb5support.so.0"
+    loaded: list[tuple[str, int]] = []
+
+    monkeypatch.setattr(b2_window.sys, "platform", "linux")
+    monkeypatch.setattr(b2_window.sys, "base_prefix", str(tmp_path))
+    monkeypatch.setattr(b2_window.ctypes, "CDLL",
+                        lambda path, mode=0: loaded.append((path, mode)))
+
+    b2_window._preload_bundled_kerberos()
+    assert loaded == []                      # nothing bundled → no-op
+
+    gssapi.write_bytes(b"")
+    support.write_bytes(b"")
+    b2_window._preload_bundled_kerberos()
+    assert loaded == [(str(gssapi), b2_window.ctypes.RTLD_GLOBAL)]
+
+    loaded.clear()
+    monkeypatch.setattr(b2_window.sys, "platform", "darwin")
+    b2_window._preload_bundled_kerberos()
+    assert loaded == []
+
+
+def test_wayland_qt_prefers_xwayland_when_display_is_available(monkeypatch):
+    monkeypatch.setattr(b2_window.sys, "platform", "linux")
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("DISPLAY", ":0")
+    b2_window._prefer_xwayland_for_qt()
+    assert os.environ["QT_QPA_PLATFORM"] == "xcb"
+
+    # Explicit user choice is respected.
+    monkeypatch.setenv("QT_QPA_PLATFORM", "wayland")
+    b2_window._prefer_xwayland_for_qt()
+    assert os.environ["QT_QPA_PLATFORM"] == "wayland"
+
+    # Pure Wayland without XWayland leaves QT_QPA_PLATFORM unset.
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    b2_window._prefer_xwayland_for_qt()
+    assert "QT_QPA_PLATFORM" not in os.environ
 
 
 # ---- the VRM page honours the flag (§6.5) ------------------------------------

@@ -105,6 +105,12 @@ under *Other base models* and marked *Not supported*.
 Her own camera, on your own GPU, with no third party. The model is loaded **in-process** — there's
 no A1111 or ComfyUI to install and run alongside.
 
+It needs torch on a GPU: an NVIDIA card with the CUDA build (the installer's GPU choice), or Apple
+silicon. The installer offers only the CPU and CUDA builds of torch, so on an AMD GPU (a Radeon,
+or a Ryzen AI Max / Strix Halo) the local camera renders on the CPU, which takes minutes an image.
+Use `openrouter` there. Where her language model runs doesn't change this: LM Studio, Ollama or a
+hosted model leaves the camera as it was.
+
 ```bash
 pip install -e ".[forge-local]"      # or ./install.sh --forge-local
 ```
@@ -223,7 +229,9 @@ SELFIE_LLM_PARK=true
 ```
 
 When a local render is requested and free VRAM won't hold the resident pipeline (~11 GiB) next to
-your LM Studio LLM, the LLM is **parked** — evicted for the render's duration, then re-pinned.
+her language model — in LM Studio, or her own `gguf/` model — the LLM is **parked**: evicted for
+the render's duration, then re-pinned. LM Studio is asked over its API at `LMSTUDIO_BASE_URL`, so
+the loan works with LM Studio on Windows too, through the address the installer set up.
 The render drops from a ~70 s offload crawl to ~15 s resident, and her brain always comes back,
 even if the render fails.
 
@@ -234,6 +242,11 @@ card, and that model comes back in the context window it was loaded with.
 A park never happens mid-reply: evicting the model while a turn is streaming would kill that
 stream and the draft would vanish from the chat, so a render that needs a park waits for a quiet
 moment first. Set `SELFIE_LLM_PARK=false` to never touch LM Studio (renders use offload instead).
+
+**Ollama is not parked.** With her model in Ollama on the same card, a render that finds too little
+room falls back to offload (about twice as slow). And nothing holds her turns back during it, so a
+reply that makes Ollama load the model mid-render can run the card out of memory and lose that
+picture. On one card shared with the local camera, LM Studio is the server to prefer.
 
 ### Idle unload
 

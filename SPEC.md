@@ -600,7 +600,9 @@ rather than failing the same way at every start.
 **Where her GGUF runs is said where a person looks.** Every load of a `gguf/` model **MUST**
 record where it landed — every layer on the GPU, a split, or the CPU — and, for the CPU on a
 machine with an NVIDIA card, why: a llama.cpp build with no GPU support (under WSL naming LM Studio
-on Windows as the way onto the card), `GGUF_N_GPU_LAYERS=0`, or a card with no room. That sentence **MUST** be on her boot line once she is ready, in
+on Windows as the way onto the card), `GGUF_N_GPU_LAYERS=0`, or a card with no room. A CPU load
+beside an AMD GPU (no NVIDIA card; found by its PCI vendor in sysfs) is marked slow the same way,
+naming LM Studio. That sentence **MUST** be on her boot line once she is ready, in
 `/api/health` (`model_device`) and `yurios status` (`Runs on`), and in every room's chat-model
 readout (§6.7) through the `brain` payload and event (`chat_device`), which is published again
 when the load finishes; a CPU beside an idle GPU is marked as the slow case it is. On 14 Dec 2026
@@ -618,7 +620,10 @@ hand included. Nothing may ask a user to build llama.cpp to use their card: the 
 before the version YuriCore needs, and a fresh machine has no toolchain. Under WSL the card is
 reached through a translation layer, so there the installer **MUST** recommend LM Studio on
 Windows as the way to run her model — the LM Studio question defaults to yes, and its closing
-paragraph names YuriCore to load in it — and keeps the CPU wheel for `gguf/`.
+paragraph names YuriCore to load in it — and keeps the CPU wheel for `gguf/`. On Linux with an
+AMD GPU and no NVIDIA card — a Radeon, or the Radeon in a Ryzen APU such as Strix Halo — the Vulkan
+wheel is not reviewed, so the installer keeps the CPU wheel and **MUST** recommend LM Studio the
+same way, with each YuriCore quant's GPU memory need in place of a fit it cannot measure.
 
 A GPU backend builds its kernels the first time each shape runs, in every process, so a `gguf/`
 load with layers on the GPU **MUST** run a short warm-up before she is ready — one batch past the

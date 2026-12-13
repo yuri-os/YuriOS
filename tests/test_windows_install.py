@@ -273,3 +273,28 @@ def test_the_pinned_llama_cpp_has_a_reviewed_gpu_wheel():
 
     assert out.returncode == 0, f"no reviewed Vulkan wheel hash for llama-cpp-python {pin}"
     assert len(out.stdout.strip()) == 64
+
+
+def _lm_studio_first(tmp_path, *, platform: str = "linux", card: bool = False,
+                     vendors: tuple[str, ...] = ()) -> str:
+    for i, vendor in enumerate(vendors):
+        device = tmp_path / "drm" / f"card{i}" / "device"
+        device.mkdir(parents=True)
+        (device / "vendor").write_text(vendor + "\n")
+    script = (f"set -Eeuo pipefail\nPLATFORM={platform}; DRM_DIR={tmp_path / 'drm'}\n"
+              f"nvidia-smi() {{ {'return 0' if card else 'return 1'}; }}\n"
+              + "".join(_function(name) for name in ("nvidia_card", "amd_gpu",
+                                                      "lm_studio_first"))
+              + "lm_studio_first\n")
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def test_lm_studio_is_recommended_on_windows_and_beside_an_amd_gpu(tmp_path):
+    """SPEC §2.4: the GPU llama.cpp is installed for NVIDIA only."""
+    assert _lm_studio_first(tmp_path / "w", platform="wsl") == "windows"
+    assert _lm_studio_first(tmp_path / "a", vendors=("0x1002",)) == "amd"
+    # An NVIDIA card gets the Vulkan wheel, even beside a Radeon iGPU.
+    assert _lm_studio_first(tmp_path / "n", card=True, vendors=("0x1002",)) == ""
+    assert _lm_studio_first(tmp_path / "i", vendors=("0x8086",)) == ""
+    assert _lm_studio_first(tmp_path / "m", platform="macos", vendors=("0x1002",)) == ""

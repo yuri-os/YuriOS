@@ -388,6 +388,8 @@ select_torch_build() {
         printf 'on Windows, LM\n    Studio runs it on the GPU (asked next).\n' >&2
     elif [ -n "$gpu_note" ]; then
         printf 'a GPU build of\n    llama.cpp is installed for it either way.\n' >&2
+    elif amd_gpu; then
+        printf 'with an AMD GPU,\n    LM Studio runs it there (the closing lines say how).\n' >&2
     else
         printf 'it runs on the CPU.\n' >&2
     fi
@@ -994,6 +996,31 @@ nvidia_card() {
     command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1
 }
 
+DRM_DIR="/sys/class/drm"
+
+amd_gpu() {
+    # A Radeon card, or the Radeon in a Ryzen APU (Strix Halo included), by its
+    # PCI vendor id: Linux only, and the same test as gguf_fit.amd_gpu. There
+    # the installer keeps the CPU llama.cpp (the Vulkan wheel is reviewed on
+    # NVIDIA only) and recommends LM Studio, as on Windows (SPEC §2.4).
+    [ "$PLATFORM" = "linux" ] || return 1
+    local vendor
+    for vendor in "$DRM_DIR"/card*/device/vendor; do
+        [ -r "$vendor" ] && [ "$(cat "$vendor")" = "0x1002" ] && return 0
+    done
+    return 1
+}
+
+lm_studio_first() {
+    # Why LM Studio is the recommended way to run her model here, or nothing:
+    # the reason the closing paragraph gives (models.describe_yuricore).
+    if [ "$PLATFORM" = "wsl" ]; then
+        echo windows
+    elif ! nvidia_card && amd_gpu; then
+        echo amd
+    fi
+}
+
 wants_gpu_llama() {
     # Native Linux with an NVIDIA card: her VRAM fit is measured through
     # nvidia-smi (providers/gguf_fit.py). WSL reaches the card through a D3D12
@@ -1218,9 +1245,8 @@ EOF
 # The easiest start, sized to this machine: both YuriCore quants, the one its
 # GPU should run first (models.describe_yuricore — the same answer the first
 # page and Settings give). Advisory, so a failure here never fails the install.
-LM_STUDIO_FIRST=False
-[ "$PLATFORM" = "wsl" ] && LM_STUDIO_FIRST=True
-"$PYTHON" -c "from yurios.models import describe_yuricore; print(describe_yuricore(lm_studio=$LM_STUDIO_FIRST))" \
+LM_STUDIO_FIRST="$(lm_studio_first)"
+"$PYTHON" -c "from yurios.models import describe_yuricore; print(describe_yuricore(lm_studio='$LM_STUDIO_FIRST'))" \
     2>/dev/null || true
 gguf_gpu_note
 cat <<'EOF'

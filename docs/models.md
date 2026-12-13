@@ -172,7 +172,17 @@ not have, so `./install.sh` takes a prebuilt wheel from its author's index inste
 - **Windows (WSL):** the CPU wheel. Inside WSL the card is reached through a translation layer,
   so the installer recommends **LM Studio on Windows** as the way to run her model (it asks, and
   yes is the default), with YuriCore loaded in it.
-- **No NVIDIA card:** the CPU wheel.
+- **Linux with an AMD GPU** (a Radeon, or a Ryzen AI Max / Strix Halo) and no NVIDIA card: the CPU
+  wheel, because the Vulkan wheel is reviewed on NVIDIA only. The installer recommends **LM
+  Studio** instead, on its Vulkan or ROCm runtime. It can't measure an AMD card, so it lists the
+  GPU memory each YuriCore quant needs.
+- **No GPU:** the CPU wheel.
+
+Where a gguf/ model would land on the CPU, a server can run it on the GPU instead. Any of them is
+one choice on the first page: [LM Studio](#lm-studio), [Ollama](#ollama) (NVIDIA, Apple silicon,
+and the Radeon cards its ROCm build supports), or [any OpenAI-compatible
+server](#other-providers-and-servers) such as llama.cpp's own `llama-server`. With no GPU, a
+hosted model on [OpenRouter](#openrouter) is the fast answer.
 
 A GPU build compiles its kernels the first time each shape runs, about 17 seconds for YuriCore on
 the card above. She does that as she loads, before her boot line says she is ready, so your first

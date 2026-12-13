@@ -40,6 +40,29 @@ The script installs system packages, [`uv`](https://docs.astral.sh/uv/), Node, t
 Vault and the web build — and finishes by running the doctor, which should come back with nothing
 to do.
 
+### Which way to run her model
+
+Her language model can run inside YuriOS (a `gguf/` model, through its own llama.cpp) or on a
+server beside it. Which is best depends on the machine, and the installer's closing lines say which
+it found:
+
+| Your machine | Best way | Also works |
+|---|---|---|
+| Linux with an NVIDIA card | inside YuriOS: the installer puts in a GPU (Vulkan) build of llama.cpp | LM Studio, Ollama |
+| Windows (WSL), any GPU | **LM Studio** on Windows: the installer offers to connect it | Ollama inside WSL on an NVIDIA card |
+| Linux with an AMD GPU: a Radeon, or a Ryzen AI Max (Strix Halo) | **LM Studio**, on its Vulkan or ROCm runtime | Ollama on the Radeon cards its ROCm build supports; llama.cpp's own `llama-server` |
+| Mac with Apple silicon | inside YuriOS: llama.cpp is built with Metal | LM Studio, Ollama |
+| No usable GPU | a hosted model on OpenRouter | a small GGUF on the CPU |
+
+Inside YuriOS, a model runs on the CPU wherever the table doesn't say GPU. That works, but her
+prompts are 7–14k tokens, and a CPU reads them slowly. `yurios status` (`Runs on`) and the room's
+model readout flag it when a GPU sits unused. Any of these servers is one choice on the first page:
+LM Studio, Ollama, OpenRouter, or any OpenAI-compatible server (`llama-server`, vLLM, KoboldCpp…),
+given its address. [Models & connections](models.md) covers each of them.
+
+Her local camera is a separate question: it needs an NVIDIA card or Apple silicon (see
+[Selfies → Local SDXL](selfies.md#local-sdxl-diffusers)).
+
 ## The tray icon
 
 The daemon publishes a tray icon (`TRAY_ENABLED`, on by default): one mark in the corner, a tooltip
@@ -386,9 +409,9 @@ Some things to know:
   Windows Python) isn't supported: the daemon, her voice stack and `llama-cpp-python` assume Linux
   or macOS.
 - An NVIDIA GPU is usable from WSL through the Windows driver. The installer offers the CUDA Torch
-  build when `nvidia-smi` works inside Ubuntu. GGUF models use the GPU only with a CUDA build of
-  `llama-cpp-python` (see [Models → GPU offload](models.md#gpu-offload)), or through LM Studio on
-  Windows (below).
+  build (her voice and local camera) when `nvidia-smi` works inside Ubuntu. Her language model is
+  best run in LM Studio on Windows (below), which uses any GPU, AMD included. Ollama inside WSL
+  also uses an NVIDIA card.
 
 ## WSL
 

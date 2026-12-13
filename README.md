@@ -120,7 +120,10 @@ Ubuntu, copies YuriOS into it (`~/YuriOS`, where it runs much faster than on `C:
 `./install.sh` there. See [Installation → Windows](docs/installation.md#windows). On Windows,
 [LM Studio](https://lmstudio.ai) is the recommended way to run her model: it uses your GPU, while a
 model loaded inside WSL runs on the processor. The installer offers it, and
-[On LM Studio instead](#on-lm-studio-instead) walks through it.
+[On LM Studio instead](#on-lm-studio-instead) walks through it. The same goes for Linux with an
+AMD GPU (a Radeon, or a Ryzen AI Max / Strix Halo). Ollama, OpenRouter and any OpenAI-compatible
+server are the alternatives; [Which way to run her model](docs/installation.md#which-way-to-run-her-model)
+says which suits your machine.
 
 Open the dashboard from the tray to sign in automatically. Without a tray, run
 `yurios pair --url http://localhost:8768` in a private terminal (Ubuntu on Windows) and open the
@@ -177,11 +180,12 @@ GPU offload when she loads (`GGUF_N_GPU_LAYERS=auto`), against the memory free a
 
 All three run it directly through llama.cpp inside YuriOS: nothing else to install. On Linux
 with an NVIDIA card the installer puts a prebuilt GPU (Vulkan) build of it in, so she runs on the
-card; on Windows, use LM Studio instead (below).
+card; on a Mac it is built with Metal. On Windows, or with an AMD GPU, use LM Studio instead
+(below); Ollama or any OpenAI-compatible server works too.
 
 ### On LM Studio instead
 
-This is the recommended way on Windows, and works anywhere you already run
+This is the recommended way on Windows and with an AMD GPU, and works anywhere you already run
 [LM Studio](https://lmstudio.ai): YuriOS uses it like any LM Studio model.
 
 1. **Download it.** In LM Studio's *Discover* tab search `Yuri-OS/YuriCore-9B-GGUF` and download

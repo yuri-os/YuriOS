@@ -107,30 +107,52 @@ def yuricore_choices(card: Any = ...) -> list[dict[str, Any]]:
     return sorted(choices, key=lambda c: not c["recommended"])
 
 
-def describe_yuricore(card: Any = ..., *, lm_studio: bool = False) -> str:
+#: Why LM Studio is the recommendation, where the installer makes it (SPEC §2.4).
+_LM_STUDIO_FIRST = {
+    "windows": ["On Windows, LM Studio is the best way to run her model. It runs on Windows",
+                "itself and uses your GPU; a model YuriOS loads inside WSL runs on the",
+                "processor, slowly."],
+    "amd": ["With an AMD GPU, LM Studio is the best way to run her model: it runs on the",
+            "GPU through its Vulkan or ROCm runtime, while the llama.cpp YuriOS installs",
+            "here runs on the processor, slowly."],
+}
+
+
+def describe_yuricore(card: Any = ..., *, lm_studio: str = "") -> str:
     """The installer's closing paragraph: YuriCore, sized to this machine.
 
-    *lm_studio* is the Windows (WSL) form. A gguf/ model loaded inside WSL runs
-    on the processor, while LM Studio runs on Windows itself, on the card, so
-    there LM Studio is the recommendation and YuriCore is what to load in it."""
+    *lm_studio* names why LM Studio comes first instead — `windows` (a gguf/
+    model inside WSL runs on the processor, LM Studio on Windows has the card)
+    or `amd` (YuriOS installs a GPU llama.cpp only for NVIDIA) — and then
+    YuriCore is what to load in it."""
+    from yurios.app.providers import gguf_fit
+    if card is ...:
+        card = gguf_fit.gpu()
     choices = yuricore_choices(card)
     rows = []
     for c in choices:
         mark = "recommended — " if c["recommended"] else ""
         rows.append(f"{c['label']}  ({c['size']})  {mark}{c['hardware']}")
-    if not lm_studio:
+    if lm_studio not in _LM_STUDIO_FIRST:
         return "\n".join(["The easiest start is YuriCore, the model made for YuriOS",
                           "(huggingface.co/Yuri-OS/YuriCore-9B) — one click on that first page:",
                           ""] + [f"  {r}" for r in rows])
+    which: list[str] = []
+    if card is None:
+        # Nothing here measures a card LM Studio will use (an AMD one, from WSL
+        # or Linux), so say what each quant needs rather than guess for the CPU.
+        rows = [f"{c['label']}  ({c['size']})  needs {c['needs']}"
+                for c in sorted(choices, key=lambda c: c["quant"] != "Q8_0")]
+        which = ["     Q8_0 when the GPU has that much memory to give (a Ryzen AI Max,",
+                 "     Strix Halo, does), Q4_K_M otherwise."]
     return "\n".join([
-        "On Windows, LM Studio is the best way to run her model. It runs on Windows",
-        "itself and uses your GPU; a model YuriOS loads inside WSL runs on the",
-        "processor, slowly.",
+        *_LM_STUDIO_FIRST[lm_studio],
         "",
         "  1. Install LM Studio (lmstudio.ai) and start its local server.",
         "  2. Download YuriCore there, the model made for YuriOS: search for",
         f"     {YURICORE_REPO} and take",
         *[f"       {r}" for r in rows],
+        *which,
         "  3. On the first page, choose LM Studio and pick YuriCore.",
     ])
 

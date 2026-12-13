@@ -94,6 +94,8 @@ def no_gpu_here(monkeypatch):
     from yurios.app.providers import gguf, gguf_fit
 
     monkeypatch.setattr(gguf_fit, "gpu", lambda: None)
+    # nor a developer's Radeon, read from /sys/class/drm
+    monkeypatch.setattr(gguf_fit, "DRM", Path("/nonexistent/drm"))
     monkeypatch.setattr(gguf, "_gpu_offload", lambda: False)
     # where a stub load landed (§2.4) is that test's: never another's boot line
     monkeypatch.setattr(gguf, "_placements", {})

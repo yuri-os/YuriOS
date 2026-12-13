@@ -39,6 +39,14 @@ def test_under_wsl_the_unused_card_points_at_lm_studio():
     assert found.detail.endswith("sits unused; on Windows, LM Studio runs her on it")
 
 
+def test_an_amd_gpu_beside_the_cpu_build_points_at_lm_studio():
+    """No NVIDIA card to name, but the card is idle all the same (SPEC §2.4)."""
+    found = gguf.place(options(0), asked="auto", offload=False, card=None, amd=True)
+    assert found.warn
+    assert found.detail == ("CPU — this llama.cpp build has no GPU support, so the AMD GPU "
+                            "sits unused; LM Studio runs her on it")
+
+
 @pytest.mark.parametrize("layers, asked, offload, card, device, warn, says", [
     (-1, "auto", True, CARD, "gpu", False, "GPU (NVIDIA GeForce RTX 5070 Ti)"),
     (20, "auto", True, CARD, "split", False, "20 layers on the NVIDIA GeForce RTX 5070 Ti"),

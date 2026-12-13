@@ -329,9 +329,35 @@ def test_the_installer_names_both_quants_recommended_first():
 
 def test_on_windows_the_installer_recommends_lm_studio_with_yuricore_in_it():
     """WSL runs a gguf/ model on the processor; LM Studio on Windows has the card."""
-    text = models.describe_yuricore(GPU("RTX 4060", 8188 * MIB, 0), lm_studio=True)
+    text = models.describe_yuricore(GPU("RTX 4060", 8188 * MIB, 0), lm_studio="windows")
     assert text.startswith("On Windows, LM Studio is the best way to run her model")
     assert "Yuri-OS/YuriCore-9B-GGUF" in text
     lines = [line for line in text.splitlines() if "YuriCore 9B ·" in line]
     assert "Q4_K_M" in lines[0] and "recommended" in lines[0]
     assert "one click on that first page" not in text
+
+
+def test_with_an_amd_gpu_the_installer_recommends_lm_studio_and_says_what_each_quant_needs():
+    """Nothing measures an AMD card, so no CPU-sized guess: each quant's need."""
+    text = models.describe_yuricore(None, lm_studio="amd")
+    assert text.startswith("With an AMD GPU, LM Studio is the best way to run her model")
+    lines = [line for line in text.splitlines() if "YuriCore 9B ·" in line]
+    assert "Q8_0" in lines[0] and "needs 10.1 GiB of GPU memory" in lines[0]
+    assert "Q4_K_M" in lines[1]
+    assert "no NVIDIA GPU found" not in text
+
+
+def _drm(tmp_path, *vendors: str):
+    for i, vendor in enumerate(vendors):
+        device = tmp_path / f"card{i}" / "device"
+        device.mkdir(parents=True)
+        (device / "vendor").write_text(vendor + "\n")
+    return tmp_path
+
+
+def test_an_amd_gpu_is_found_by_its_pci_vendor(tmp_path):
+    from yurios.app.providers import gguf_fit
+    assert gguf_fit.amd_gpu(_drm(tmp_path / "a", "0x1002"))              # Radeon / Strix Halo
+    assert gguf_fit.amd_gpu(_drm(tmp_path / "b", "0x10de", "0x1002"))    # beside an NVIDIA
+    assert not gguf_fit.amd_gpu(_drm(tmp_path / "c", "0x8086"))          # Intel graphics
+    assert not gguf_fit.amd_gpu(tmp_path / "none")                       # no sysfs at all

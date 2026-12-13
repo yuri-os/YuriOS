@@ -24,6 +24,7 @@ import logging
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from yurios.app.providers.gguf_audit import Shape
@@ -71,6 +72,23 @@ def gpu() -> GPU | None:
     except Exception:  # noqa: BLE001
         pass
     return None
+
+
+#: Where Linux lists display devices; each card's PCI vendor id is a file.
+DRM = Path("/sys/class/drm")
+_AMD_VENDOR = "0x1002"
+
+
+def amd_gpu(drm: Path | None = None) -> bool:
+    """An AMD GPU on this Linux machine — a Radeon card, or the Radeon in a
+    Ryzen APU like Strix Halo — read from sysfs, so it needs no driver tool.
+    Nothing here measures it: YuriOS's own llama.cpp runs on the CPU there,
+    and LM Studio is the recommended way onto the card (SPEC §2.4)."""
+    try:
+        return any(vendor.read_text().strip() == _AMD_VENDOR
+                   for vendor in (drm or DRM).glob("card*/device/vendor"))
+    except OSError:
+        return False
 
 
 def compute_bytes(shape: Shape) -> int:

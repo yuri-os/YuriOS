@@ -152,11 +152,12 @@ class Placement:
 
 
 def place(options: _Options, *, asked: int | str, offload: bool,
-          card: gguf_fit.GPU | None, wsl: bool = False) -> Placement:
+          card: gguf_fit.GPU | None, wsl: bool = False, amd: bool = False) -> Placement:
     """Say where a load landed. *asked* is GGUF_N_GPU_LAYERS as the key holds it
     (`auto` or a number), *offload* whether this llama.cpp can use a GPU at all,
-    *card* the machine's NVIDIA card, None for none, *wsl* whether this is WSL,
-    where the installer keeps the CPU build and recommends LM Studio (SPEC §2.4)."""
+    *card* the machine's NVIDIA card, None for none, *wsl* whether this is WSL
+    and *amd* whether an AMD GPU is here: in both the installer keeps the CPU
+    build and recommends LM Studio (SPEC §2.4)."""
     layers = options.gpu_layers
     name = card.name if card is not None else ""
     if layers < 0:
@@ -166,6 +167,10 @@ def place(options: _Options, *, asked: int | str, offload: bool,
         return Placement("split", layers,
                          f"GPU + CPU — {layers} layers {on}, the rest on the CPU", False)
     if not offload:
+        if card is None and amd:
+            return Placement("cpu", 0, "CPU — this llama.cpp build has no GPU support, so "
+                                       "the AMD GPU sits unused; LM Studio runs her on it",
+                             True)
         if card is None:
             return Placement("cpu", 0, "CPU", False)
         where = "; on Windows, LM Studio runs her on it" if wsl else ""
@@ -201,7 +206,8 @@ def _record_placement(model: str, key: tuple, options: _Options) -> None:
     except Exception:  # noqa: BLE001 — a driver that won't answer is no card
         card = None
     found = place(options, asked=key[2], offload=_gpu_offload(), card=card,
-                  wsl=bool(os.environ.get("WSL_DISTRO_NAME")))
+                  wsl=bool(os.environ.get("WSL_DISTRO_NAME")),
+                  amd=card is None and gguf_fit.amd_gpu())
     _placements[model] = found
     (log.warning if found.warn else log.info)("GGUF %s runs on: %s", model, found.detail)
 

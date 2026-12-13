@@ -269,6 +269,9 @@
   function disclosure(m, live = false) {
     const panel = document.createElement('details');
     panel.className = 'msg-thought';
+    // The transcript is a polite live region. A ticking timer and streaming
+    // reasoning are not news to read out: the line she commits is.
+    panel.setAttribute('aria-live', 'off');
     panel.dataset.thoughtId = m.id;
     if (!thoughtStates.has(m.id)) thoughtStates.set(m.id, false);
     panel.open = thoughtStates.get(m.id);
@@ -276,7 +279,6 @@
     label.textContent = thoughtLabel(m);
     const text = document.createElement('div');
     text.className = 'thought-text';
-    text.setAttribute('aria-live', 'off');
     panel.append(label, text);
     if (!live) panel.dataset.reasoning = m.id;
     return panel;
@@ -342,7 +344,12 @@
     const start = performance.now();
     const refresh = () => {
       const elapsed = m.active ? performance.now() - start : 0;
-      panel.firstElementChild.textContent = thoughtLabel(m, m.ms + elapsed);
+      const label = panel.firstElementChild;
+      label.textContent = thoughtLabel(m, m.ms + elapsed);
+      // The visible count ticks; the accessible name changes only when a pass
+      // starts or ends, or a focused summary is read out every second.
+      if (m.active) label.setAttribute('aria-label', 'Thinking');
+      else label.removeAttribute('aria-label');
     };
     clearInterval(live.timer);
     refresh();

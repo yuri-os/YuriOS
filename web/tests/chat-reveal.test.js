@@ -224,6 +224,31 @@ it('takes a default another tab saved after this one connected', async () => {
   send(es, { ...event, id: 'y', clear: true });
 });
 
+it('keeps the ticking timer and the stream out of what a screen reader hears', async () => {
+  const es = await room();
+  await settle(5);
+  const event = { type: 'reasoning', id: 'q', ms: 3000, active: true, delta: 'Plan' };
+  send(es, event);
+  const panel = document.querySelector('.reasoning details');
+  const label = panel.querySelector('summary');
+  expect(panel.getAttribute('aria-live')).toBe('off');
+  const first = label.textContent;
+  expect(first).toContain('Thinking for 3 seconds');
+  await settle(600);
+  expect(label.textContent).not.toBe(first);
+  expect(label.getAttribute('aria-label')).toBe('Thinking');
+  send(es, { ...event, active: false, ms: 4000 });
+  expect(label.hasAttribute('aria-label')).toBe(false);
+  expect(label.textContent).toBe('Thought for 4 seconds');
+  send(es, { ...event, clear: true });
+  send(es, { type: 'message', id: 'mq', role: 'assistant', text: 'Tea.',
+    reasoning: { id: 'q', ms: 4000 } });
+  await settle(5);
+  const saved = document.querySelector('details[data-reasoning="q"]');
+  expect(saved.getAttribute('aria-live')).toBe('off');
+  expect(saved.querySelector('summary').hasAttribute('aria-label')).toBe(false);
+});
+
 it('keeps both panels of a reply in step when her line lands before the clear', async () => {
   // The muted voice room posts her line inside the reasoning observer, so the
   // committed panel is drawn while the live one is still up.

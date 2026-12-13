@@ -781,6 +781,8 @@ or closing the disclosure **MUST** set the default for future replies in this br
 this character, surviving reloads when browser storage is available. Streaming, tool passes,
 completion and swipes **MUST NOT** override the chosen state of a reply. Loading older
 history **MUST NOT** automatically open every past disclosure or fetch its text.
+A screen reader **MUST NOT** hear the timer tick or the reasoning stream: while a pass runs
+the disclosure's name is a steady "Thinking", and the duration joins it when the pass ends.
 The duration sums observed intervals from first reasoning text to the
 end of each pass's reasoning, excluding prefill and tool execution. Token counts are optional
 and **MUST** come from the provider.

@@ -2220,7 +2220,9 @@ otherwise, HTTP and WebSocket alike. A browser cannot forge `Host`.
 `HOST=0.0.0.0` is not an address. The candidate origins **MUST** come from the machine's own
 interfaces and from the Host header the request arrived on — something on that network
 demonstrably routes there — and a loopback bind **MUST** say that no code will help rather than
-drawing one for `127.0.0.1`.
+drawing one for `127.0.0.1`. The same holds for an origin the owner names: `yurios pair --url`
+with a loopback origin is this machine's browser signing itself in, so it **MUST** print the link
+without a code and point a phone at an origin that can reach her, or say that none can.
 
 The same gear opens a second panel above it with a different owner: **this character's own brain**
 (§31.4). Those fields belong to her registry record, every one of them blank by default meaning

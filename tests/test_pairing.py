@@ -272,3 +272,63 @@ def test_pairing_is_owner_only(tmp_path, monkeypatch):
     with TestClient(app, client=("192.0.2.4", 5000)) as client:
         assert client.get("/api/pairing").status_code == 401
         assert client.post("/api/pairing/token").status_code == 401
+
+
+def _pair_in_terminal(tmp_path, monkeypatch, capsys, *, url=None, origins=()):
+    """`yurios pair` against a loopback bind, with what the server would answer."""
+    from yurios import cli
+
+    cfg = Config(_env_file=None, host="127.0.0.1", port=8768, owner_token=TOKEN)
+    described = pairing.describe(cfg, TOKEN, live=True, advertised_origins=list(origins))
+    described["token"] = TOKEN
+    monkeypatch.setattr(cli, "_root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_configured_cfg", lambda root: cfg)
+    monkeypatch.setattr(cli, "_pair_over_api", lambda cfg, rotate: described)
+    code = cli.command_pair(SimpleNamespace(new=False, url=url, no_color=True))
+    return code, capsys.readouterr().out
+
+
+def test_a_localhost_link_is_for_this_machine_and_sends_the_phone_elsewhere(
+        tmp_path, monkeypatch, capsys):
+    """The tray-less sign-in `yurios start` suggests is not a phone link: a code
+    for localhost sends the phone to itself. The phone is pointed at the origin
+    that does reach her — here, the Tailscale Serve address."""
+    code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys,
+                                  url="http://localhost:8768",
+                                  origins=["https://device.example.ts.net"])
+
+    assert code == 0
+    assert pairing.link("http://localhost:8768", TOKEN) in out
+    assert "█" not in out and "phone's camera" not in out    # no code drawn
+    assert "`yurios pair`: its code opens https://device.example.ts.net" in out
+
+
+def test_a_localhost_link_on_a_walled_in_bind_says_how_a_phone_gets_in(
+        tmp_path, monkeypatch, capsys):
+    code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys,
+                                  url="http://127.0.0.1:8768")
+
+    assert code == 0
+    assert "█" not in out
+    assert "tailscale serve --bg http://127.0.0.1:8768" in out
+
+
+def test_a_plain_pair_draws_the_tailscale_serve_code_for_a_phone(
+        tmp_path, monkeypatch, capsys):
+    code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys,
+                                  origins=["https://device.example.ts.net"])
+
+    assert code == 0
+    assert pairing.link("https://device.example.ts.net", TOKEN) in out
+    assert "█" in out
+    assert "phone's camera. It opens https://device.example.ts.net" in out
+
+
+def test_only_loopback_and_wildcard_origins_belong_to_this_machine():
+    assert pairing.only_this_machine("http://localhost:8768")
+    assert pairing.only_this_machine("http://127.0.0.1:8768")
+    assert pairing.only_this_machine("http://[::1]:8768")
+    assert pairing.only_this_machine("http://0.0.0.0:8768")
+    assert not pairing.only_this_machine("https://device.example.ts.net")
+    assert not pairing.only_this_machine("http://100.64.0.2:8768")
+    assert not pairing.only_this_machine("not a url")

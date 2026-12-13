@@ -23,6 +23,7 @@ yurios doctor --probe-model           # also check model connections (3s per req
 yurios doctor --bundle                # a redacted support bundle in .yurios/support/; sends nothing
 yurios configure                      # pick a model (and optionally a camera)
 yurios pair                           # owner token + QR for a phone
+yurios pair --url http://localhost:8768  # a sign-in link for this machine's browser
 yurios tray                           # why the icon is or isn't there
 yurios download                       # the recommended GGUF, or pass an id
 ```

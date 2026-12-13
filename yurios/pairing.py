@@ -46,6 +46,22 @@ def _dialable(host: str | None) -> bool:
     except ValueError:
         return True                      # a name, which is somebody's answer
 
+
+def only_this_machine(origin: str) -> bool:
+    """Whether a link to `origin` can only ever open in a browser on this machine.
+
+    `yurios pair --url http://localhost:8768` is a real request — it is how a
+    box with no tray signs its own browser in — but it is not a phone link, and
+    a QR of it would send the phone to the phone. An origin that does not even
+    parse to a host is not answered here: it is left to fail as the address the
+    owner typed.
+    """
+    try:
+        host = urlsplit(origin).hostname
+    except ValueError:
+        return False
+    return host is not None and not _dialable(host)
+
 # Enough for a laptop with wifi, ethernet and a VPN interface up at once; past
 # that the list stops being a choice and starts being a wall of QR codes.
 MAX_CANDIDATES = 5

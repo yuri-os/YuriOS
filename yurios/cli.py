@@ -22,7 +22,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             provider_model, save_model_choice, update_env,
                             validate_model)
 from yurios import envfile, pairing, private_state, qr
-from yurios.security import generate_owner_token
+from yurios.security import generate_owner_token, is_loopback
 from yurios.world.config import Config
 
 _SELFIE_BACKENDS = ("openrouter", "diffusers", "off")
@@ -764,14 +764,41 @@ def command_pair(args) -> int:
               file=sys.stderr)
         return 1
 
-    links = described.get("links") or []
+    detected = described.get("links") or []
+    host = str(described.get("host") or "")
+    port = int(described.get("port") or cfg.port)
+    walled_in = not described.get("reachable") and is_loopback(host)
+    walled_in_why = (
+        f"HOST={host} is loopback, so nothing off this machine can reach her. "
+        "To reach her from a phone on your tailnet, publish her with "
+        f"`tailscale serve --bg http://127.0.0.1:{port}`; for the LAN, set HOST=0.0.0.0 "
+        "and restart (`yurios settings HOST=0.0.0.0`).")
+
+    if args.url and pairing.only_this_machine(args.url):
+        # This machine's own browser, not a phone (SPEC §11.1): no code, and the
+        # phone gets told where it should be pointed instead.
+        origin = args.url.rstrip("/")
+        print(f"\nOwner token: {token}")
+        print(f"Sign-in link: {pairing.link(origin, token)}\n")
+        print(f"Open it in a browser on this machine. It opens {origin} signed in — "
+              "the token is exchanged for a cookie. A phone cannot open this "
+              "address, so there is no code to scan.")
+        if detected:
+            print(f"\nTo sign in a phone, run `yurios pair`: its code opens "
+                  f"{detected[0]['origin']}.")
+        elif walled_in:
+            print(f"\n{walled_in_why} Then `yurios pair` draws a code for a phone.")
+        else:
+            print("\nNo address on this machine looks reachable from a phone. Name the "
+                  "one it uses: `yurios pair --url http://your-host:port`.")
+        return 0
+
+    links = detected
     if args.url:
         links = [{"origin": args.url.rstrip("/"),
                   "url": pairing.link(args.url, token)}]
-    if not described.get("reachable"):
-        print(f"HOST={described.get('host') or 'unset'} is loopback, so nothing "
-              "off this machine can reach her. Set HOST=0.0.0.0 and restart "
-              "(`yurios settings HOST=0.0.0.0`), then scan this.")
+    if walled_in:
+        print(walled_in_why + (" Then scan this." if links else ""))
     if not links:
         print("No address on this machine looks reachable from a phone. "
               "Pass the one to use: `yurios pair --url http://your-host:port`.",
@@ -1290,6 +1317,7 @@ def command_start(args) -> int:
     if cfg.owner_token:
         print("Open the dashboard from the tray, or run in a private terminal: "
               f"yurios pair --url http://localhost:{cfg.port}")
+        print("To sign in a phone, run `yurios pair` for a code to scan.")
     else:
         print(f"Open http://{cfg.host}:{cfg.port}")
     return 0

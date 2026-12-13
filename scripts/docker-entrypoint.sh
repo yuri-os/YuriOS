@@ -5,6 +5,7 @@
 # refuses to boot without an owner token (SPEC §11.1). Seed it privately.
 # Docker retains stdout and stderr, so only an explicit exec should run pair.
 set -eu
+umask 077
 
 ROOT="${YURIOS_ROOT:-/yurios}"
 cd "$ROOT"

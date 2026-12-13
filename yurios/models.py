@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from yurios.private_state import write_settings
 
 NONE = "NONE"
 
@@ -275,7 +276,7 @@ def update_env(path: Path, updates: dict[str, str], *, section: str = "# --- mod
             lines.append("")
         lines.append(section)
         lines.extend(f"{key}={value}" for key, value in remaining.items())
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_settings(path, "\n".join(lines) + "\n")
     return list(updates)
 
 

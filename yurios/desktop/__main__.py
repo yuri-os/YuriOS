@@ -7,8 +7,12 @@ Default: run the server; open http://HOST:PORT in a browser yourself.
 from __future__ import annotations
 
 import argparse
+import os
+from pathlib import Path
 
 import uvicorn
+
+from yurios import private_state
 
 from .config import Config
 from .main import create_app
@@ -20,6 +24,8 @@ if __name__ == "__main__":
                     help="float her on the desktop in a native transparent window")
     args = ap.parse_args()
 
+    os.umask(0o077)
+    private_state.tighten(Path.cwd())
     cfg = Config()
     if args.window:
         from .window import run

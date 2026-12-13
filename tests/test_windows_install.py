@@ -9,6 +9,7 @@ compiler to build it. Each test here pins one of those fixes.
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,7 +102,8 @@ def test_env_written_from_a_windows_checkout_has_no_carriage_returns(tmp_path):
         b"CHAT_MODEL=NONE\r\nLMSTUDIO_BASE_URL=http://localhost:1234/v1\r\n")
     script = ("set -Eeuo pipefail\nlog() { :; }\nENV_CREATED=false\n"
               + _function("prepare_local_state") + "prepare_local_state\n")
-    subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True)
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True,
+                   env={**os.environ, "PYTHON": sys.executable})
 
     assert b"\r" not in (tmp_path / ".env").read_bytes()
 

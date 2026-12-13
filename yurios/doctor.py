@@ -26,6 +26,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from yurios.private_state import permission_lines
+
 
 # Backends that need nothing installed: they either use the core deps (httpx to a
 # server you run) or they ARE the no-dep path. Listed so the table can say "ok"
@@ -519,6 +521,8 @@ def main(*, probe_models: bool = False) -> int:
     cfg = Config()
     missing = report(collect(cfg),
                      network=search_lines(cfg) + engine_lines() + network_lines(cfg))
+    for line in permission_lines(Path.cwd(), cfg):
+        print(line)
     probe_failed = False
     if probe_models:
         lines, probe_failed = model_probe_lines(cfg)

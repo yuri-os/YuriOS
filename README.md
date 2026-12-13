@@ -119,7 +119,12 @@ install it, which takes one UAC approval and one restart. It then reopens by its
 Ubuntu, copies YuriOS into it (`~/YuriOS`, where it runs much faster than on `C:`) and runs
 `./install.sh` there. See [Installation → Windows](docs/installation.md#windows).
 
-Then open `http://localhost:8768`. A fresh install selects no model, so the first page asks which
+Open the dashboard from the tray to sign in automatically. Without a tray, run
+`yurios pair --url http://localhost:8768` in a private terminal (Ubuntu on Windows) and open the
+link. Keep the link and QR code private. [Local access](docs/security.md#local-access) explains
+the owner token and shared computers.
+
+A fresh install selects no model, so the first page asks which
 one she should use, and starts her on it. The easiest answer is **[YuriCore](#yuricore)**, one
 click there — or connect any GGUF, or a model on LM Studio, Ollama, OpenRouter or any
 OpenAI-compatible server, with its address and key. There is nothing else to run. (`yurios
@@ -282,7 +287,7 @@ yurios restart
 yurios pair                           # prints a link and a QR; scan it
 ```
 
-For private HTTPS without a LAN bind, generate an owner token with `yurios pair --new`, then
+For private HTTPS without a LAN bind, confirm an owner token is set with `yurios doctor`, then
 publish the loopback server with Tailscale Serve —
 `tailscale serve --bg http://127.0.0.1:8768` — and open House settings through the resulting
 `https://…ts.net` address; its QR keeps that origin (from the terminal,

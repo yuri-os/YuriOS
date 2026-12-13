@@ -10,8 +10,13 @@ voice, camera, or desktop backend is still an extra.
 ```bash
 cd YuriOS
 ./install.sh
-# then open http://localhost:8768
+# Open the dashboard from the tray or use the link printed by this command
+yurios pair --url http://localhost:8768
 ```
+
+Pair in a private terminal. The link, QR code and owner token grant access to the whole
+installation. New installations generate a token automatically. Upgrades preserve existing
+settings. See [Local access](security.md#local-access) for shared computers.
 
 On Windows, run `install.bat` instead. It sets up WSL and Ubuntu, then runs this script inside
 them (see [Windows](#windows)).
@@ -175,7 +180,8 @@ pip install -e ".[test,llm,voice]"
 
 # 3. her config. The defaults are local-first and need no cloud key. Without the
 #    voice extra, set STT_BACKEND / TTS_BACKEND / VAD_BACKEND to `fake` in it.
-cp .env.example .env
+umask 077
+python -m yurios.private_state       # create .env with a private owner token on first install
 
 # 4. her mind: the Vault, seeded once from her SOUL source (./soul-src). Idempotent —
 #    it refuses rather than overwriting a Vault that already exists.
@@ -186,7 +192,8 @@ python scripts/seed_vault.py
 
 # 6. go
 yurios doctor                      # what .env selects vs what's installed
-yurios start                       # background daemon → http://localhost:8768
+yurios start                       # background daemon
+yurios pair --url http://localhost:8768  # sign in without a tray
 ```
 
 ## Docker
@@ -356,7 +363,8 @@ in PowerShell. It goes step by step, and you can run it again at any point:
 4. **`./install.sh`**, inside Ubuntu. Every option after `install.bat` is passed to it, for example
    `install.bat --thin`.
 
-When it finishes, open `http://localhost:8768` in your Windows browser. The files are at
+When it finishes, open Ubuntu and run `yurios pair --url http://localhost:8768` in a private
+terminal. Open the link in your Windows browser. The files are at
 `\\wsl.localhost\Ubuntu\home\<you>\YuriOS`. To manage her, open Ubuntu from the Start menu and use
 `yurios status`, `yurios start` and the other `yurios` commands.
 

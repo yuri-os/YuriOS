@@ -334,7 +334,8 @@ def test_installer_exposes_the_cli_without_activating_the_venv():
     assert "install_launcher() {" in installer
     assert '"$HOME/.local/bin/yurios" start </dev/null' in installer
     assert ("cat <<'EOF'\n\nYuriOS is running as a background daemon. "
-            "Open it in your browser:") in installer
+            "Open the dashboard from the tray.") in installer
+    assert "yurios pair --url http://localhost:8768" in installer
     assert "source ${VENV_DIR#$ROOT_DIR}/bin/activate" not in installer
 
 

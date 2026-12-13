@@ -36,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from yurios import wsl_keepalive
+from yurios import private_state, wsl_keepalive
 
 try:                                  # POSIX only; Windows falls back below.
     import fcntl
@@ -138,7 +138,7 @@ def acquire(root: Path) -> Lock | None:
     path = pid_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(_LOCK_RETRIES):
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -484,6 +484,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("server", nargs="*", help="arguments passed through to yurios.world")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve() if args.root else install_root()
+    os.umask(0o077)
+    private_state.tighten(root)
     return Supervisor(root, args.server).run()
 
 

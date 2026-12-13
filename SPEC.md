@@ -2456,6 +2456,29 @@ Telegram bot token, message and traceback alike (`world/logsetup.py`), and `http
 **MUST** log at WARNING, not their per-request INFO lines: the Bot API puts the token in the URL path,
 and on 1 Dec 2026 the log held it 404 times, once per long poll.
 
+### §11.8 — Local access on shared computers
+
+A fresh native install **MUST** generate an owner token when creating `.env` unless a token
+is already supplied. Installation output **MUST NOT** disclose the token, a sign-in URL or a
+QR code. The tray and desktop use §11.1 and §6.5. Without a tray, the installer **MUST** say
+how to pair from a private terminal. An upgrade **MUST** preserve an existing authentication
+choice, including an explicitly tokenless local installation.
+
+On POSIX, installation of private state and the CLI, supervisor and server **MUST** use a
+creation mask of 077. Settings edits **MUST** replace the file atomically with a private file.
+On install and startup, YuriOS **MUST** attempt to remove group and other access to its own
+private state on disk. This covers `.env`, `.yurios`, `data`, their credentials and daemon log,
+and default Vault, conversation, trace, tool log, corpus and media directories. Protect the
+enclosing directories. Repair **MUST NOT** follow links, change multiply linked files, change
+other owners' files or recursively change arbitrary contents. Custom storage is managed by
+its owner.
+
+`yurios doctor` **MUST** probe a disposable file and warn about ineffective permissions,
+unverified private state, group or world writable application directories, and missing owner
+authentication. These checks **MUST NOT** change existing permissions, disclose credentials,
+make startup fail or affect the doctor's exit status. Shared Windows volumes may ignore mode
+changes. A warning there **MUST NOT** disable the application.
+
 ## §12 — Omissions → superseded by §26
 
 ## §13 — Tests → superseded by §27

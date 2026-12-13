@@ -28,6 +28,10 @@ voice packages. Everything is additive and re-runnable, so you can add the voice
 for every flag, the extras table with measured sizes, and the manual step-by-step if you'd rather
 no script touched your system.
 
+Fresh installs generate an owner token. Open the dashboard from the tray to sign in. Without a
+tray, run `yurios pair --url http://localhost:8768` in a private terminal and follow the link.
+On Windows, run it inside Ubuntu. Keep the link, token and QR code private.
+
 ## 2. Give her a brain
 
 The one part that isn't pip-installable is the model. A new install intentionally selects `NONE`,

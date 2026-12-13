@@ -80,7 +80,7 @@ Set up YuriOS on WSL, native Linux, or macOS.
 With no options this installs YuriOS's body, local memory, MCP tools, and real
 voice — faster-whisper ears, the kokoro voice, silero turn-taking — plus the
 local Diffusers camera runtime. It starts as a background daemon with no LLM or
-camera selected; open http://localhost:8768 and the first page asks for her
+camera selected. Open the dashboard from the tray and the first page asks for her
 model — YuriCore, the model made for YuriOS, is one click there, with the quant
 this machine's GPU should run marked (or run `yurios configure`). A
 detected working NVIDIA driver preselects CUDA; otherwise the CPU-only torch
@@ -246,15 +246,15 @@ log "Detected $PLATFORM"
 ENV_CREATED=false
 
 prepare_local_state() {
+    umask 077
     if [ ! -f .env ]; then
-        # Without the carriage returns a Windows checkout may have given it, or
-        # every value read back from .env (here and in configure_wsl_lmstudio)
-        # ends in \r and matches nothing.
-        tr -d '\r' < .env.example > .env
         ENV_CREATED=true
-        log "Created .env from .env.example"
+    fi
+    "$PYTHON" -I -m yurios.private_state
+    if [ "$ENV_CREATED" = true ]; then
+        log "Created private .env from .env.example"
     else
-        log "Keeping existing .env"
+        log "Keeping existing .env settings"
     fi
 }
 
@@ -1113,9 +1113,12 @@ log "Starting YuriOS daemon"
 printf '\nYuriOS setup is complete (extras: %s).\n' "$EXTRAS"
 cat <<'EOF'
 
-YuriOS is running as a background daemon. Open it in your browser:
+YuriOS is running as a background daemon. Open the dashboard from the tray.
+For a browser sign-in link, run this in a private terminal:
 
-  http://localhost:8768
+  yurios pair --url http://localhost:8768
+
+Keep the link, QR code and owner token private.
 
 A fresh install selects no language model, so the first page asks which one
 she should use, and starts her on it. Nothing more to run here. (`yurios

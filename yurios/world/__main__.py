@@ -15,6 +15,10 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+from pathlib import Path
+
+from yurios import private_state
 
 from .config import Config
 from .logsetup import configure as configure_logging
@@ -78,6 +82,9 @@ def main(argv: list[str] | None = None) -> None:
         from .window import attach
         attach(cfg, args.attach, title=args.title)
         return
+    if __name__ == "__main__":
+        os.umask(0o077)
+        private_state.tighten(Path.cwd())
     _warn_missing(cfg)
     if args.window:
         from .window import run

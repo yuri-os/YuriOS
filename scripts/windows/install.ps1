@@ -502,7 +502,8 @@ if ($code -ne 0) {
 
 $unc = "\\wsl.localhost\$Name" + ($LinuxRepo -replace '/', '\')
 Say 'YuriOS is installed'
-Note 'Open her in your browser:  http://localhost:8768'
+Note "For a browser sign-in link, open $Name and run in a private terminal:"
+Note '  yurios pair --url http://localhost:8768'
 Write-Host ''
 Note "She lives in WSL ($Name), at $unc"
 Note "To manage her, open $Name from the Start menu and use:"

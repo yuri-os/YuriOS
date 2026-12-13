@@ -6,8 +6,12 @@ its own --host/--port flags override these when you want them.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import uvicorn
 
+from yurios import private_state
 from yurios.app.config import Config
 
 
@@ -19,4 +23,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
+    private_state.tighten(Path.cwd())
     main()

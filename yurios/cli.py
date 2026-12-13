@@ -21,7 +21,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             is_configured, normalize_model, provider_connection,
                             provider_model, save_model_choice, update_env,
                             validate_model)
-from yurios import envfile, pairing, qr
+from yurios import envfile, pairing, private_state, qr
 from yurios.security import generate_owner_token
 from yurios.world.config import Config
 
@@ -1222,6 +1222,7 @@ def _start_search_instance(root: Path) -> None:
 
 def command_start(args) -> int:
     root = _root()
+    private_state.tighten(root)
     pid_path = _pid_path(root)
     running = _read_pid(pid_path)
     if running:
@@ -1286,7 +1287,11 @@ def command_start(args) -> int:
     # this supervisor if another start won the race.
     print(f"YuriOS started and is ready (pid {_read_pid(pid_path) or proc.pid}).")
     _report_tray(cfg)
-    print(f"Open http://{cfg.host}:{cfg.port}")
+    if cfg.owner_token:
+        print("Open the dashboard from the tray, or run in a private terminal: "
+              f"yurios pair --url http://localhost:{cfg.port}")
+    else:
+        print(f"Open http://{cfg.host}:{cfg.port}")
     return 0
 
 
@@ -1438,7 +1443,11 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"Cannot enter the YuriOS installation at {root}: {exc}", file=sys.stderr)
         return 1
-    return args.func(args)
+    previous_mask = os.umask(0o077)
+    try:
+        return args.func(args)
+    finally:
+        os.umask(previous_mask)
 
 
 if __name__ == "__main__":

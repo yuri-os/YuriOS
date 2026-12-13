@@ -56,6 +56,27 @@ than being suppressed. Remove the `llm` extra from deployments that do not need
 direct GGUF inference, or wait for a patched upstream dependency before claiming a
 clean Python advisory report.
 
+## Local access
+
+A fresh installation generates an owner token when it creates `.env`. The tray opens the dashboard
+with a one-use code. In a private terminal you can run `yurios pair --url http://localhost:8768`
+and open the link yourself. The link and QR code contain the reusable credential. Keep them out of
+screenshots and shared logs. A token supplied through the environment must remain available each
+time you start YuriOS.
+
+On a shared computer, give each user a separate installation under a private home directory.
+Other accounts on the same machine can connect to a loopback port. Upgrading preserves existing
+settings, including a blank token. Run the pairing command above to protect a tokenless installation.
+If someone else could read old credentials, restrict access first, then rotate them.
+
+The installer and runtime use a private creation mask. On startup YuriOS restricts its own state
+directories to the owner and removes group and other permissions from known credentials, logs and
+conversation files. It leaves custom storage, shared code and unrelated files alone. Run
+`yurios doctor` to check whether the filesystem honors private permissions and see warnings about
+writable application directories, links or custom storage. These warnings are advisory. On a
+dual-boot drive that ignores Unix permissions, protect access in both operating systems or move
+the installation to private storage before sharing the computer.
+
 ## Remote access
 
 Keep loopback binding for local-only use. For LAN or Internet access, put YuriOS

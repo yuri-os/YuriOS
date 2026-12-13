@@ -44,6 +44,7 @@ from types import SimpleNamespace
 from typing import Any, Iterable, Mapping
 
 from yurios import daemon
+from yurios.private_state import write_settings
 from yurios.app.config import REPLY_LENGTHS
 from yurios.security import MIN_TOKEN_LENGTH, is_loopback
 
@@ -619,7 +620,7 @@ def update_env(path: Path, updates: Mapping[str, str]) -> list[str]:
         for key, val in remaining.items():
             lines.append(f"{key}={val}")
 
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_settings(path, "\n".join(lines) + "\n")
     return list(updates)
 
 
@@ -665,7 +666,7 @@ def remove_env(path: Path, keys: Iterable[str]) -> list[str]:
         i += 1
     while tidy and not tidy[-1].strip():
         tidy.pop()
-    path.write_text("\n".join(tidy) + "\n", encoding="utf-8")
+    write_settings(path, "\n".join(tidy) + "\n")
     return removed
 
 

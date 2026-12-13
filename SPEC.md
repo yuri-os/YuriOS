@@ -2188,6 +2188,11 @@ the QR beside it a lie. Rotation is also revocation: the session cookie is an HM
 so every other device is signed out, and the response re-issues the caller's own cookie so the
 hand that turned the key is not locked out by it.
 
+The Docker entrypoint **MUST** generate and persist an owner token when neither the environment
+nor the volume supplies one. It **MUST** preserve an existing token across restarts. Startup
+output **MUST NOT** include a token, sign-in link, code or QR image. The owner can request the
+link explicitly with `yurios pair` in a private terminal through `docker compose exec`.
+
 The handover is a QR code (`yurios/qr.py`, in-repo — the payload is one URL and the format is
 frozen) around `GET /auth?token=…`, which trades the token for the HttpOnly session cookie and
 redirects. The phone never stores the token. It costs what every magic link costs — the token is

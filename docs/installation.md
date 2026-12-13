@@ -198,14 +198,19 @@ on CPU torch, held to `constraints.txt` — with the frontends prebuilt.
 ```bash
 cd YuriOS
 docker compose up -d --build       # Dockerfile + compose.yaml
-docker compose logs yurios         # the first boot prints the pairing link — open it once
+docker compose exec yurios yurios pair --url http://localhost:8768
 ```
 
 **The owner token.** Inside a container she has to bind every interface (`HOST=0.0.0.0`), and a
 non-loopback bind needs an `OWNER_TOKEN` — even for a browser on the same machine, because from in
-there it no longer looks like loopback. So the first boot generates one into `.env` and prints a
-`/auth?token=…` link; opening it signs that browser in with a cookie. To print it again:
-`docker compose exec yurios yurios pair --url http://localhost:8768`.
+there it no longer looks like loopback. First boot saves a token in the volume's `.env` unless
+you supplied one. Run the pairing command above in a private terminal and open the link it prints.
+The token, link and QR code all grant owner access. Keep them private. You can repeat the command
+to sign in on another browser.
+
+**Upgrading an older container.** Earlier versions printed the owner token in startup logs.
+Rebuilding keeps the existing token. If those logs were shared, rotate the token in House settings
+after upgrading. Other signed-in devices will need to pair again.
 
 **Where she lives.** The code is in `/opt/yurios`; the installation — `.env`, `data/` (every
 character's Vault, traces and photos), `.yurios/`, and the embedder's and voice's downloaded weights —
@@ -232,9 +237,14 @@ docker compose restart
 
 A hosted model needs only its key in `.env`.
 
-**From a phone.** `compose.yaml` publishes the port on `127.0.0.1` only. For the LAN, change it to
-`"8768:8768"` and set `YURIOS_URL` to the address the phone will use *before the first boot* (it is
-what the pairing link is built from; afterwards, pass it to `yurios pair --url` instead).
+**From a phone.** `compose.yaml` publishes the port on `127.0.0.1` only. Set up
+[secure remote access](security.md#remote-access) and pass the HTTPS address your phone uses to
+`--url`. You can also set `YURIOS_URL` in Compose and use the following command after recreating
+the container.
+
+```bash
+docker compose exec yurios sh -c 'yurios pair --url "$YURIOS_URL"'
+```
 
 **Build options.** `EXTRAS` picks the optional dependencies, as in the manual setup: `voice` by
 default, empty for a text-only image about 2 GB smaller, or a list (`voice,llm`).

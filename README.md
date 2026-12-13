@@ -126,8 +126,9 @@ OpenAI-compatible server, with its address and key. There is nothing else to run
 configure` asks the same questions in the terminal if you prefer; `yurios restart` then loads the
 choice.)
 
-Or, with nothing but Docker, `docker compose up -d --build` and open the link
-`docker compose logs yurios` prints — see [Installation → Docker](docs/installation.md#docker).
+For Docker, run `docker compose up -d --build`, then request the sign-in link in a private terminal
+with `docker compose exec yurios yurios pair --url http://localhost:8768`.
+See [Installation → Docker](docs/installation.md#docker).
 
 Use `yurios doctor` if something is not working.
 

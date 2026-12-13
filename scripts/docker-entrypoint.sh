@@ -2,10 +2,8 @@
 # The container's first-boot setup (Dockerfile), then whatever CMD says.
 #
 # A container binds every interface (HOST=0.0.0.0), and a non-loopback bind
-# refuses to boot without an owner token (SPEC §11.1). So the first boot does
-# what install.sh and `yurios pair` would have: start .env from .env.example,
-# generate the token into it, and print the link that signs a browser in. Every
-# later boot finds both in the volume and goes straight to CMD.
+# refuses to boot without an owner token (SPEC §11.1). Seed it privately.
+# Docker retains stdout and stderr, so only an explicit exec should run pair.
 set -eu
 
 ROOT="${YURIOS_ROOT:-/yurios}"
@@ -34,15 +32,22 @@ if [ ! -f .env ]; then
     echo "Created $ROOT/.env from .env.example (LM Studio and Ollama: host.docker.internal)"
 fi
 
-if ! grep -Eq '^OWNER_TOKEN=.+' .env && [ -z "${OWNER_TOKEN:-}" ]; then
-    # She is not running yet, so `pair` writes the token to .env and prints the
-    # link. The link names the address the published port is reached on, which
-    # nothing inside the container can know: YURIOS_URL says it.
-    yurios pair --no-color --url "${YURIOS_URL:-http://localhost:8768}"
-    echo
-    echo "Open that link once in each browser you use. Print it again with:"
-    echo "  docker compose exec yurios yurios pair --url ${YURIOS_URL:-http://localhost:8768}"
-    echo
+if [ -z "${OWNER_TOKEN:-}" ]; then
+    unset OWNER_TOKEN  # An empty override would mask the value in the volume.
+    python -I - <<'PY'
+from pathlib import Path
+from dotenv import dotenv_values, set_key
+
+# Match the case-insensitive settings reader, including older volumes.
+settings = {key.upper(): value for key, value in dotenv_values(".env").items()}
+if not settings.get("OWNER_TOKEN"):
+    from yurios.security import generate_owner_token
+
+    Path(".env").chmod(0o600)
+    set_key(".env", "OWNER_TOKEN", generate_owner_token(), quote_mode="never")
+    print("Owner token saved. To pair in a private terminal, run:")
+    print("""  docker compose exec yurios sh -c 'yurios pair --url "${YURIOS_URL:-http://localhost:8768}"'""")
+PY
 fi
 
 exec "$@"

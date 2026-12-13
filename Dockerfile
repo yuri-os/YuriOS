@@ -1,7 +1,7 @@
 # YuriOS in a container — an optional install method beside ./install.sh.
 #
 #   docker compose up -d                   # builds this, then starts her (compose.yaml)
-#   docker compose logs yurios             # the first boot prints the pairing link
+#   docker compose exec yurios yurios pair --url http://localhost:8768
 #
 # The code lives in /opt/yurios; the installation — .env, data/ (every character's
 # Vault, traces and photos), .yurios/ and the model caches — is the /yurios volume.

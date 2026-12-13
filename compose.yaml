@@ -1,7 +1,7 @@
 # YuriOS in a container (Dockerfile, docs/installation.md).
 #
 #   docker compose up -d --build
-#   docker compose logs yurios          # the first boot prints the pairing link
+#   docker compose exec yurios yurios pair --url http://localhost:8768
 #
 # Her whole installation is the `yurios` volume. `docker compose down` keeps it;
 # only `down -v` deletes it.
@@ -15,10 +15,10 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      # This machine only. For a phone on the LAN, drop the 127.0.0.1: and set
-      # YURIOS_URL to the address the phone will use, before the first boot.
+      # This machine only. See docs/installation.md for phone pairing.
       - "127.0.0.1:8768:8768"
     environment:
+      # Origin used by the interactive pairing command in the startup instructions.
       YURIOS_URL: http://localhost:8768
     extra_hosts:
       # LM Studio or Ollama on this machine is http://host.docker.internal:<port>

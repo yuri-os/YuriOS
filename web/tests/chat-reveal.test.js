@@ -208,6 +208,57 @@ it('remembers the last choice per character on reload without expanding old hist
   send(es, { ...event, clear: true });
 });
 
+it('takes a default another tab saved after this one connected', async () => {
+  const event = { type: 'reasoning', id: 'x', ms: 0, active: true, delta: 'Plan' };
+  const live = () => document.querySelector('.reasoning details');
+  const es = await room();
+  await settle(5);
+  // Another room on this character opens a disclosure, later closes one.
+  localStorage.setItem('yurios.pref.thoughtsOpen.yuri', '1');
+  send(es, event);
+  expect(live().open).toBe(true);
+  send(es, { ...event, clear: true });
+  localStorage.setItem('yurios.pref.thoughtsOpen.yuri', '0');
+  send(es, { ...event, id: 'y' });
+  expect(live().open).toBe(false);
+  send(es, { ...event, id: 'y', clear: true });
+});
+
+it('keeps both panels of a reply in step when her line lands before the clear', async () => {
+  // The muted voice room posts her line inside the reasoning observer, so the
+  // committed panel is drawn while the live one is still up.
+  const reasoned = (id) => fetch.mockResolvedValueOnce(
+    { ok: true, json: async () => ({ text: 'Plan ' + id }) });
+  const land = async (id) => {
+    send(es, { type: 'reasoning', id, ms: 100, active: false, delta: 'Plan' });
+    send(es, { type: 'message', id: 'm' + id, role: 'assistant', text: 'Tea.',
+      reasoning: { id, ms: 100 } });
+    await settle(20);
+    return [document.querySelector(`details[data-reasoning="${id}"]`),
+            document.querySelector('.reasoning details')];
+  };
+  localStorage.setItem('yurios.pref.thoughtsOpen.yuri', '1');
+  const es = await room();
+  await settle(5);
+  reasoned('v');
+  let [saved, live] = await land('v');
+  expect([saved.open, live.open]).toEqual([true, true]);
+  live.querySelector('summary').click();
+  send(es, { type: 'reasoning', id: 'v', clear: true });
+  await settle(5);
+  expect(saved.open).toBe(false);
+  expect(localStorage.getItem('yurios.pref.thoughtsOpen.yuri')).toBe('0');
+  // …and the other way: opening the live one opens and fills her line's.
+  [saved, live] = await land('w');
+  expect([saved.open, live.open]).toEqual([false, false]);
+  reasoned('w');
+  live.querySelector('summary').click();
+  send(es, { type: 'reasoning', id: 'w', clear: true });
+  await settle(20);
+  expect(saved.open).toBe(true);
+  expect(saved.textContent).toContain('Plan w');
+});
+
 it('clears live disclosures on a cancelled pass or lost connection', async () => {
   const es = await room();
   const event = { type: 'reasoning', id: 't', ms: 0, active: true, delta: 'a' };

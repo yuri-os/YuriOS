@@ -240,8 +240,14 @@
     return window.YuriOSRuntime?.sessionKey?.(key) ?? key;
   };
   let thoughtsOpen = false;
+  // Read per reply, not once per page: another tab or room on this character
+  // may have changed the default since this one connected.
   function startThought(id) {
     if (!id || thoughtStates.has(id)) return;
+    try {
+      const stored = window.localStorage?.getItem(thoughtPrefKey());
+      if (stored != null) thoughtsOpen = stored === '1';
+    } catch { /* Storage denied. Keep this page's last choice. */ }
     thoughtStates.set(id, thoughtsOpen);
   }
 
@@ -249,6 +255,12 @@
     const id = panel.dataset.thoughtId;
     if (!id || thoughtStates.get(id) === panel.open) return;
     thoughtStates.set(id, panel.open);
+    // The muted voice room commits her line before it clears the live panel,
+    // so one reply can briefly show two. A choice on either holds for both.
+    // A loop rather than an attribute selector: see markSpeaking on `CSS`.
+    for (const other of messages?.querySelectorAll('.msg-thought') ?? []) {
+      if (other !== panel && other.dataset.thoughtId === id) other.open = panel.open;
+    }
     thoughtsOpen = panel.open;
     try { window.localStorage?.setItem(thoughtPrefKey(), thoughtsOpen ? '1' : '0'); }
     catch { /* Keep the choice for this page when storage is unavailable. */ }
@@ -2100,8 +2112,6 @@
   async function connect({ onStatus } = {}) {
     await runtimeReady;
     if (es) return;                       // one stream per page
-    try { thoughtsOpen = window.localStorage?.getItem(thoughtPrefKey()) === '1'; }
-    catch { /* Storage denied. Start collapsed. */ }
     openStream(onStatus);
     // Browsers may freeze a background page without promptly noticing that its
     // TCP stream died. Native EventSource reconnect then never fires `onopen`,

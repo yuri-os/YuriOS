@@ -827,7 +827,7 @@ class MindLoop:
         # ---- ACT: at most one act, through the host's own surfaces ------------
         acted: dict = {"what": None, "result": "rest"}
         interrupt: dict = {}
-        yielded = False
+        yielded = waited = False
         if chosen is not None:
             considered = dict(self.considered)
             mused = self.last_mused
@@ -845,7 +845,12 @@ class MindLoop:
                          "result": f"yielded: {WAITS_FOR_CHAT}"}
             except ModelNotReady as e:
                 # her weights are still on their way (SPEC §2.4): a wait with a
-                # progress line, said once a tick — not a traceback every tick
+                # progress line, said once a tick — not a traceback every tick.
+                # A wait like a yield: the step did not happen, so the goal's
+                # history does not record it and its cooldown does not start —
+                # it comes back the first tick she can answer.
+                waited = True
+                self.considered, self.last_mused = considered, mused
                 log.info("ACT waiting: %s", e)
                 acted = {"what": "error", "result": f"waiting: {e}"}
             except Exception as e:  # noqa: BLE001 — a failed act never kills the loop
@@ -855,7 +860,7 @@ class MindLoop:
         # ---- REFLECT: journal + trace, always ----------------------------------
         if chosen is not None and chosen.kind in ("goal", "tool_step"):
             acted.setdefault("goal", chosen.subject.id)
-            if not yielded:
+            if not (yielded or waited):
                 goalwork.record_decision(self, chosen.subject, acted, interrupt)
         # Desk writes happened on the *turn's* task, outside this tick entirely
         # (§34.2). Drain them here so they are journalled in tick order with

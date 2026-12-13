@@ -33,6 +33,7 @@ from pathlib import Path
 from yurios import blocks
 from yurios.app.core.soul import apply_macros
 from yurios.app.memory import partner
+from yurios.app.providers.gguf import ModelNotReady
 from yurios.blocks import Block, BlockSpec
 from yurios.blocks import state as bstate
 from yurios.blocks.report import describe
@@ -311,8 +312,10 @@ class BlockEngine:
 
     async def run(self, block: Block, *, lane: str = "day",
                   dry_run: bool = False) -> BlockRun:
-        """One run. Raises `prompts.YieldedToChat` through (§17.4); every other
-        failure is caught, reported, and leaves no trace."""
+        """One run. Raises `prompts.YieldedToChat` through (§17.4), and
+        `ModelNotReady` (§2.4): her model still loading is a wait, not a failed
+        run — no backoff, no `block` event, no traceback; the tick logs it as
+        one. Every other failure is caught, reported, and leaves no trace."""
         spec = block.spec
         if spec is None:
             out = BlockRun(block.name, lane, dry_run)
@@ -331,7 +334,7 @@ class BlockEngine:
                 await self._run(block, spec, out)
             if not dry_run:
                 self.succeeded(spec.name)
-        except prompts.YieldedToChat:
+        except (prompts.YieldedToChat, ModelNotReady):
             raise
         except Exception as e:  # noqa: BLE001 — a failed run leaves no trace
             log.warning("block %s failed: %s", spec.name, e, exc_info=True)

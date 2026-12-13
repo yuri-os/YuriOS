@@ -604,9 +604,20 @@ restart) — one fetch per file however many characters share it. Its progress (
 rate, time left) **MUST** be on the character's boot line (`mind · language model`, which the enter
 gate waits on), under the picker's GGUF row, on the switchboard while it runs
 (`GET /api/models/gguf/downloads`), and in the log at each tenth. After the download, boot loads it
-once — the one-time preflight — so the line reads ready only when she can answer. A turn or tick that
+once — the one-time preflight — so the line reads ready only when she can answer. A tick that
 needs the model meanwhile **MUST** fail at once with that progress (`ModelNotReady`), not queue behind
-the transfer; the mind logs it as a wait, without a traceback. Before any byte is fetched, the
+the transfer; the mind logs it as a wait, without a traceback, and **MUST NOT** book it as a
+failure anywhere: a goal step's history and cooldown, a promise review's attempts, a block's or a
+night job's backoff are all left as they were, and a night stops with its day still undone rather
+than consolidating it from an empty answer. A run asked for by hand (a block, a night) answers 503
+with the progress. A turn somebody is waiting on — a
+line, a greeting, a redo, a spoken turn — **MUST NOT** fail for it: it waits for the fetch
+(`Runtime.model_ready`, before `turn_started`, like the §7.6 door), in view — `busy` (§2.6) reads
+`waking up`, with the fetch's line as its `detail`, repainted as the fetch moves — and goes ahead
+the moment the line reads ready. Waiting is the honest answer only while the fetch is under way: one
+that failed is not waited on, and the turn fails with its reason. On 14 Dec 2026 a restart's
+first-time check of a new quant took ten minutes, and every line sent in them came back
+`turn failed: her model isn't ready yet` to a room that had nothing wrong with it. Before any byte is fetched, the
 download **MUST** check that the disk it lands on has room for what is left of the file (a file
 already in the hub's cache needs none, an interrupted one only its remainder) plus a margin, and
 short of that fail at once naming the file, the bytes it needs and the bytes free, instead of
@@ -856,9 +867,11 @@ a short human label ("writing in her journal"), through `Runtime.busy`. The post
 **MUST** — it is the one that lands between her reply and your next line on every turn. Other
 holders (a goal step, a night's consolidation, a greeting) **MAY** adopt it; until they do the room
 shows dots for them, which is the honest fallback below. Holders may overlap: the label shown is
-the newest still running, and the event clears only when the last one returns. A room drawing the waiting
+the newest still running, and the event clears only when the last one returns. A hold that is not a
+moment **MAY** carry a `detail` — what it is waiting on, in its own words — and repaint it while it
+runs (her model waking after a restart, §2.4, which is minutes and says how far it has got). A room drawing the waiting
 indicator **SHOULD** show that label in place of the dots — `<her name> is <label> — just a
-sec.` — and **MUST** fall back to the dots when there is no label, or go back to them when the
+sec.`, or `<her name> is <label> — <detail>` when there is one — and **MUST** fall back to the dots when there is no label, or go back to them when the
 model is free again. It is the same indicator, not a second one: two lines of status for one
 wait is noise, and the room only ever needs to answer "what is she doing".
 

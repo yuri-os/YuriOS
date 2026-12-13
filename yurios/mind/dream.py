@@ -31,6 +31,7 @@ from typing import Awaitable, Callable
 
 from yurios.kernel.clock import Clock
 from yurios.app.providers.admission import InferenceBusy
+from yurios.app.providers.gguf import ModelNotReady
 
 from .util import day_of, read_json, utc_iso_of, write_json
 from .journal import is_canonical_day
@@ -237,7 +238,10 @@ class DreamConsolidator:
                 {"role": "user", "content": f"Journal for {day}:\n{text[:6000]}"}])
             facts = [l.strip("-• ").strip() for l in raw.splitlines() if l.strip()]
             return [f for f in facts if keep_fact(f)][:5]
-        except InferenceBusy:
+        except (InferenceBusy, ModelNotReady):
+            # Raised, not swallowed: an empty answer here marks the day
+            # consolidated, and a model still loading (§2.4) would cost that
+            # day's facts for good.
             raise
         except Exception:  # noqa: BLE001 — a failed night leaves the backlog intact
             log.exception("DREAM summarise failed for %s", day)

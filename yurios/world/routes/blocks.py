@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from yurios import blocks
 from yurios.app.core import stage_preview
+from yurios.app.providers.gguf import ModelNotReady
 from yurios.blocks.report import describe, panel_rows
 from yurios.blocks.spec import BlockError
 from yurios.mind.blockwork import Replaced
@@ -163,6 +164,8 @@ async def run(name: str, request: Request, body: RunRequest | None = None) -> di
     except YieldedToChat:
         raise HTTPException(409, "she's talking — a block run waits for the "
                                  "conversation (§17.4)") from None
+    except ModelNotReady as e:     # still loading (§2.4): try again when she's up
+        raise HTTPException(503, str(e)) from None
     if not body.dry_run and not out.failed and not out.stale:
         for line in out.journal:
             await mind.journal.write(line)

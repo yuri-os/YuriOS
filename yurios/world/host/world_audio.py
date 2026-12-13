@@ -288,6 +288,7 @@ class WorldAudioHub:
             async def _pump() -> None:
                 spoken: list[str] = []
                 committed_msg: dict[str, Any] | None = None
+                await rt.model_ready()             # her model waking (§2.4)
                 await rt.park_gate.wait()
                 rt.turn_started(proactive=False)
                 try:

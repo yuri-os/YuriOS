@@ -760,8 +760,10 @@ def _gpu_offload() -> bool:
 def get_model(model: str, cfg) -> _LoadedModel:
     """Her loaded model — or `ModelNotReady` while it is still being fetched.
 
-    A turn or a tick that arrives while her weights are downloading gets told
-    so at once, rather than queueing behind a 6 GB transfer it cannot see."""
+    A call that arrives while her weights are downloading gets told so at once,
+    rather than queueing behind a 6 GB transfer it cannot see. A tick takes that
+    as its answer; a turn somebody is waiting on has already waited for the
+    fetch at its door, in view (`Runtime.model_ready`, SPEC §2.4)."""
     gate(model, cfg)
     return _load_model(model, cfg)
 
@@ -969,6 +971,13 @@ class Fetch:
         with self._lock:
             self._listeners.append(listener)
         self._tell(listener)
+
+    def unlisten(self, listener) -> None:
+        """Stop telling `listener`. A fetch outlives every turn that waits on
+        it, so a waiter that leaves takes its listener with it."""
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
 
     def _tell(self, listener) -> None:
         try:

@@ -91,3 +91,29 @@ it('her first word takes the whole line down, busy label or not', async () => {
 
   expect(wait()).toBeNull();
 });
+
+it('a long wait says what it is waiting on instead of "just a sec"', async () => {
+  // her model loading after a restart (SPEC §2.4): minutes, not a sec
+  const es = await room();
+  send(es, { type: 'hello', character: 'Yuri' });
+  send(es, { type: 'typing', on: true });
+  send(es, { type: 'busy', on: true, label: 'waking up',
+             detail: 'loading YuriCore-9B-Q8_0.gguf into memory…' });
+
+  const note = wait().querySelector('.typing-note');
+  expect(note.textContent)
+    .toBe('Yuri is waking up — loading YuriCore-9B-Q8_0.gguf into memory…');
+  expect(wait().getAttribute('aria-label'))
+    .toBe('Yuri is waking up — loading YuriCore-9B-Q8_0.gguf into memory…');
+
+  // repainted as the load moves; text, never markup
+  send(es, { type: 'busy', on: true, label: 'waking up', detail: '<b>42%</b>' });
+  expect(wait().querySelector('b')).toBeNull();
+  expect(wait().querySelector('.typing-note').textContent)
+    .toBe('Yuri is waking up — <b>42%</b>');
+
+  // and a hold with no detail is a sec again
+  send(es, { type: 'busy', on: true, label: 'writing in her journal' });
+  expect(wait().querySelector('.typing-note').textContent)
+    .toBe('Yuri is writing in her journal — just a sec.');
+});

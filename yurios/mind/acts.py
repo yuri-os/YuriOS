@@ -23,6 +23,7 @@ import logging
 
 from yurios.app.conversation import drawn
 from yurios.app.core.assemble import OWN_VOICE
+from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
 
 
@@ -363,9 +364,10 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
                 messages, soul=False, thinking=True, reasoning_effort="low",
                 response_format=PROMISE_REVIEW_RESPONSE_FORMAT)
         decision = parse_promise_review(raw, candidate_count=len(candidates))
-    except YieldedToChat:
-        # Given up for a conversation, not failed (§17.4): back where it was,
-        # with no attempt counted and no backoff.
+    except (YieldedToChat, ModelNotReady):
+        # Given up for a conversation, not failed (§17.4) — or her model is
+        # still loading, which is a wait, not a fault (§2.4): back where it
+        # was, with no attempt counted and no backoff. The tick logs the wait.
         loop.promise_reviews.insert(index, review)
         raise
     except Exception as exc:  # noqa: BLE001 — a malformed review must not kill the tick

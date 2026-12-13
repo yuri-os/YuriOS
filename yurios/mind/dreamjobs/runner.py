@@ -21,6 +21,7 @@ import yaml
 
 from yurios.kernel.clock import Clock
 from yurios.app.providers.admission import InferenceBusy
+from yurios.app.providers.gguf import ModelNotReady
 
 from .builtins import (ConsolidateJob, DiaryJob, DreamJob, SelfieJob,
                        StrategyJob)
@@ -577,7 +578,10 @@ class DreamRunner:
         """
         try:
             return await job.work(ctx, day)
-        except InferenceBusy:
+        except (InferenceBusy, ModelNotReady):
+            # Not the job's fault, and every job behind it needs the same model:
+            # the night stops here, nothing backs off, and the tick logs the wait
+            # (§2.4). The day stays undone, so the next night picks it up.
             raise
         except Exception as e:  # noqa: BLE001
             log.exception("DREAM job %s failed on %s", job.name, day)

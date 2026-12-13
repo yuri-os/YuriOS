@@ -27,7 +27,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -50,6 +50,7 @@ from .boot import BootBoard
 from .brain_protocol import AutonomousBrain
 from .channels.manager import ChannelManager
 from yurios.app.config import REPLY_LENGTHS
+from yurios.app.providers import gguf
 from yurios.app.conversation import (INTERNAL_FIELDS, RECORD_ROLES, ConversationLog, swipeable,
                                     unanswered)
 from yurios.app.corpus import CorpusLogger, UnratableLine
@@ -412,8 +413,9 @@ class Runtime:
         # in-flight turn count + its idle gate (§7.6): the selfie lab's parker
         # must never unload her LLM while a turn streams from it.
         self._turns_in_flight = 0
-        #: who holds the model right now, newest last (`busy`, §2.6)
-        self._busy: list[tuple[object, str]] = []
+        #: who holds the model right now, newest last: (token, label, detail)
+        #: (`busy`, §2.6)
+        self._busy: list[tuple[object, str, str]] = []
         self.turns_idle = asyncio.Event()
         self.turns_idle.set()
         self._tasks: list[asyncio.Task] = []
@@ -1216,7 +1218,8 @@ class Runtime:
             self.mind.turn_started(proactive=proactive)
 
     @asynccontextmanager
-    async def busy(self, label: str):
+    async def busy(self, label: str,
+                   detail: str = "") -> AsyncIterator[Callable[[str, str], None]]:
         """The model is hers, not yours, for a moment — and the room says so.
 
         One process-wide inference gate means a background call (the memory
@@ -1229,22 +1232,123 @@ class Runtime:
 
         The event is sticky so a room opened mid-call learns it too, and it is
         published through the hub like everything else — no polling, and the
-        CLI and the switchboard see the same sentence the room does."""
+        CLI and the switchboard see the same sentence the room does.
+
+        A wait that is not a moment says what it is waiting for: `detail`,
+        which the room shows in place of "just a sec" (her model waking, §2.4).
+        The context yields `say(label, detail)`, so a hold still running can
+        repaint itself; the room hears it while it is the newest holder."""
         # Holders may overlap (§2.6): the label shown is the newest still
         # running, and `on: false` waits for the last of them — one returning
         # must not tell the room the model is free while another holds it.
         token = object()
-        self._busy.append((token, label))
-        self.hub.publish("busy", {"on": True, "label": label}, sticky="busy")
+        self._busy.append((token, label, detail))
+        self._say_busy()
+
+        def say(new_label: str, new_detail: str = "") -> None:
+            for i, held in enumerate(self._busy):
+                if held[0] is token:
+                    if held[1:] != (new_label, new_detail):
+                        self._busy[i] = (token, new_label, new_detail)
+                        if i == len(self._busy) - 1:
+                            self._say_busy()
+                    return
+
         try:
-            yield
+            yield say
         finally:
             self._busy[:] = [held for held in self._busy if held[0] is not token]
-            if self._busy:
-                self.hub.publish("busy", {"on": True, "label": self._busy[-1][1]},
-                                 sticky="busy")
-            else:
-                self.hub.publish("busy", {"on": False, "label": ""}, sticky="busy")
+            self._say_busy()
+
+    def _say_busy(self) -> None:
+        """Put the newest holder on the bus — or that the model is free."""
+        if not self._busy:
+            self.hub.publish("busy", {"on": False, "label": ""}, sticky="busy")
+            return
+        _token, label, detail = self._busy[-1]
+        payload = {"on": True, "label": label}
+        if detail:
+            payload["detail"] = detail
+        self.hub.publish("busy", payload, sticky="busy")
+
+    #: How often a turn waiting on her model repaints the progress it shows.
+    #: A step (downloaded → checking → ready) wakes it at once; this is for the
+    #: bytes of a download, which move every second and are not worth a bus
+    #: event every second in every open room.
+    MODEL_WAIT_REPAINT_S = 2.0
+
+    def model_waking(self) -> gguf.Fetch | None:
+        """The fetch her chat model is still waiting on, or None (SPEC §2.4).
+
+        Read off `cfg` at call time, so a model picked live is the one asked
+        about. Only a `gguf/` model has one: a hosted or LM Studio model has a
+        server that does its own waiting."""
+        model = self.cfg.chat_model or ""
+        if not model.startswith("gguf/"):
+            return None
+        fetch = gguf.fetch_for(model, self.cfg)
+        return fetch if fetch is not None and fetch.active else None
+
+    async def model_ready(self) -> None:
+        """Hold a turn someone is waiting on until her model can answer (§2.4).
+
+        A restart loads her in-process model again: seconds when its preflight
+        is on record, minutes the first time, longer still while the file is
+        downloading. A line sent in that window used to come straight back as
+        "turn failed: her model isn't ready yet", from a room with nothing wrong
+        with it; she was waking up. So the turn waits here, and the room is told
+        what it is waiting for: `busy` reads "waking up", with the fetch's own
+        line (downloading, checking it loads, loading into memory) as its
+        detail, repainted as the fetch moves. The turn goes ahead the moment
+        the fetch is done.
+
+        Only a fetch still under way is waited on. None at all, one already
+        ready, or one that failed returns at once — the last so the turn fails
+        with the reason, the honest answer to a download that broke or a file
+        that will not load. Called *before* `turn_started`, like the park gate:
+        a turn waiting on a load is not yet talking to her brain. The mind does
+        not come through here; a tick has nobody waiting on it, and logs the
+        wait instead (mind/loop.py)."""
+        model = self.cfg.chat_model or ""
+        failed = gguf.fetch_for(model, self.cfg) if model.startswith("gguf/") else None
+        if failed is not None and failed.state == gguf.FAILED and failed.retryable:
+            # A download that broke is started again by the next caller once it
+            # has rested (`gate` does it too) — and this turn is that caller, so
+            # it waits on the retry rather than being the one told "not yet".
+            gguf.ensure_downloaded(model, self.cfg)
+        fetch = self.model_waking()
+        if fetch is None:
+            return
+        loop = asyncio.get_running_loop()
+        moved = asyncio.Event()
+        last = [fetch.state]
+
+        def heard(f: gguf.Fetch) -> None:          # on the fetch's own thread
+            if f.state == last[0]:
+                return              # bytes, not a step: the repaint has those
+            last[0] = f.state
+            try:
+                loop.call_soon_threadsafe(moved.set)
+            except RuntimeError:    # the loop is gone, and its waiter with it
+                pass
+
+        log.info("turn waiting for her model: %s", fetch.line())
+        fetch.listen(heard)
+        try:
+            async with self.busy("waking up", fetch.line()) as say:
+                while True:
+                    moved.clear()
+                    if not fetch.active:
+                        break
+                    say("waking up", fetch.line())
+                    try:
+                        await asyncio.wait_for(moved.wait(),
+                                               self.MODEL_WAIT_REPAINT_S)
+                    except asyncio.TimeoutError:
+                        pass
+        finally:
+            fetch.unlisten(heard)
+        log.info("turn done waiting for her model: %s", fetch.line())
 
     def turn_ended(self) -> None:
         if self._turns_in_flight > 0:      # a stray end must not spend a

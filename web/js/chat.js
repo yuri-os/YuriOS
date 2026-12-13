@@ -184,18 +184,25 @@
    * (`busy {on, label}`), the same bubble says what that work is instead:
    * "Yuri is writing in her journal — just a sec." The dots would be a lie
    * while the gate is held by the memory extractor, and on a local model that
-   * is exactly the minute you are sitting through. */
+   * is exactly the minute you are sitting through.
+   *
+   * A wait that is not a moment comes with its own words (`detail`), and they
+   * take the place of "just a sec.": her model loading after a restart can be
+   * minutes, and the line says how far it has got (SPEC §2.4). */
   let busyLabel = '';
+  let busyDetail = '';
 
   function paintTyping() {
     if (!typingEl) return;
+    const tail = busyDetail ? ` — ${esc(busyDetail)}` : ' — just a sec.';
     typingEl.innerHTML = busyLabel
-      ? `<span class="typing-note">${herName()} is ${esc(busyLabel)} — just a sec.</span>`
+      ? `<span class="typing-note">${herName()} is ${esc(busyLabel)}${tail}</span>`
       : `<span class="who">${herName()}</span>` +
         '<span class="typing-dots" aria-hidden="true">' +
         '<span></span><span></span><span></span></span>';
     typingEl.setAttribute('aria-label',
-      busyLabel ? `${charName || 'She'} is ${busyLabel}`
+      busyLabel ? `${charName || 'She'} is ${busyLabel}` +
+                  (busyDetail ? ` — ${busyDetail}` : '')
                 : `${charName || 'She'} is typing`);
     scroll();
   }
@@ -2107,6 +2114,7 @@
       } else if (m.type === 'busy') {
         // Her own work is holding the model — say which work (SPEC §2.6).
         busyLabel = m.on ? String(m.label || '') : '';
+        busyDetail = m.on ? String(m.detail || '') : '';
         paintTyping();
       } else if (m.type === 'typing') {
         // She is composing — or stopped (SPEC §2.6). Sticky, so this also

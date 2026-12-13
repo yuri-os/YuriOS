@@ -19,6 +19,7 @@ import yaml
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field, StrictInt, field_validator
 
+from yurios.app.providers.gguf import ModelNotReady
 from yurios.characters.soulfiles import RETIRED_BOOTSTRAP, SoulReader
 from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
                                   DreamRunner, load_job_files,
@@ -531,6 +532,8 @@ async def dream_run(request: Request, body: DreamRunRequest | None = None) -> di
         report = await mind.dream_now(**kw)
     except KeyError as e:
         raise HTTPException(404, str(e)) from None
+    except ModelNotReady as e:     # still loading (§2.4): try again when she's up
+        raise HTTPException(503, str(e)) from None
     return report.as_dict()
 
 

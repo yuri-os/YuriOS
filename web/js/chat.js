@@ -231,13 +231,40 @@
       + (m.truncated ? ' · truncated' : '');
   }
 
+  // The last user choice seeds future replies. Keep each variant's own state
+  // through the live-to-committed handoff and swipes. Backfilling history
+  // must not expand and fetch a whole page of older replies.
+  const thoughtStates = new Map();
+  const thoughtPrefKey = () => {
+    const key = 'yurios.pref.thoughtsOpen';
+    return window.YuriOSRuntime?.sessionKey?.(key) ?? key;
+  };
+  let thoughtsOpen = false;
+  function startThought(id) {
+    if (!id || thoughtStates.has(id)) return;
+    thoughtStates.set(id, thoughtsOpen);
+  }
+
+  function rememberThought(panel) {
+    const id = panel.dataset.thoughtId;
+    if (!id || thoughtStates.get(id) === panel.open) return;
+    thoughtStates.set(id, panel.open);
+    thoughtsOpen = panel.open;
+    try { window.localStorage?.setItem(thoughtPrefKey(), thoughtsOpen ? '1' : '0'); }
+    catch { /* Keep the choice for this page when storage is unavailable. */ }
+  }
+
   function disclosure(m, live = false) {
     const panel = document.createElement('details');
     panel.className = 'msg-thought';
+    panel.dataset.thoughtId = m.id;
+    if (!thoughtStates.has(m.id)) thoughtStates.set(m.id, false);
+    panel.open = thoughtStates.get(m.id);
     const label = document.createElement('summary');
     label.textContent = thoughtLabel(m);
     const text = document.createElement('div');
     text.className = 'thought-text';
+    text.setAttribute('aria-live', 'off');
     panel.append(label, text);
     if (!live) panel.dataset.reasoning = m.id;
     return panel;
@@ -247,6 +274,7 @@
   // its HTML also restores the ability to open it.
   messages?.addEventListener('toggle', async (e) => {
     const panel = e.target;
+    rememberThought(panel);
     const key = panel.dataset.reasoning;
     if (!key || !panel.open || panel.dataset.loaded) return;
     const body = panel.querySelector('.thought-text');
@@ -270,6 +298,9 @@
   function clearThought(id) {
     const live = liveThoughts.get(id);
     if (!live) return;
+    // Native toggle is asynchronous. The last click can precede the commit
+    // by less than one event-loop turn.
+    rememberThought(live.panel);
     clearInterval(live.timer);
     live.row.remove();
     liveThoughts.delete(id);
@@ -284,12 +315,12 @@
       const row = document.createElement('div');
       row.className = 'msg her reasoning';
       row.innerHTML = '<span class="who">' + herName() + '</span>';
+      startThought(m.id);
       const panel = disclosure(m, true);
       row.append(panel);
       messages.insertBefore(row, (m.again && lineOf(m.again)) || draftAnchor() || firstQueued());
       live = { row, panel, timer: null };
       liveThoughts.set(m.id, live);
-      panel.open = Boolean(m.active);
     }
     const { panel } = live;
     const body = panel.lastElementChild;
@@ -304,7 +335,6 @@
     clearInterval(live.timer);
     refresh();
     if (m.active) live.timer = setInterval(refresh, 500);
-    else panel.open = false;
     scroll();
   }
 
@@ -501,6 +531,7 @@
     // a reply more than this line had is the redo that was streaming into it
     // — asked for here or in another room — arriving for good
     if (Number(m.swipes || 1) > had) {
+      startThought(m.reasoning?.id);
       againLines.delete(m.id);
       for (const [clientId, id] of againAsked) if (id === m.id) againAsked.delete(clientId);
     }
@@ -1683,6 +1714,7 @@
   let recoveryPending = false;
 
   function receiveMessage(message) {
+    startThought(message.reasoning?.id);
     // her line landing is the end of the waiting, whichever room sent it.
     // The draft goes with it here rather than only in `addMsg`, because a line
     // that arrives twice (SSE and the response body) is deduped there — and a
@@ -2068,6 +2100,8 @@
   async function connect({ onStatus } = {}) {
     await runtimeReady;
     if (es) return;                       // one stream per page
+    try { thoughtsOpen = window.localStorage?.getItem(thoughtPrefKey()) === '1'; }
+    catch { /* Storage denied. Start collapsed. */ }
     openStream(onStatus);
     // Browsers may freeze a background page without promptly noticing that its
     // TCP stream died. Native EventSource reconnect then never fires `onopen`,

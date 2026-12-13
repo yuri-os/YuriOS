@@ -17,6 +17,7 @@ class FakeEventSource {
 }
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
   FakeEventSource.instances = [];
   delete window.WorldChat;
@@ -25,18 +26,19 @@ afterEach(() => {
 });
 
 /* A room with its transcript mounted and the bus attached. */
-async function room({ reduced = false } = {}) {
+async function room({ reduced = false, character = 'yuri', history = [] } = {}) {
   document.body.innerHTML = '<div id="messages"></div>';
   window.YuriOSRuntime = {
     apiPath: (path) => path,
     httpPath: (path) => path,
+    sessionKey: (key) => key + '.' + character,
   };
   if (reduced) {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
   }
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     if (String(url).startsWith('/api/history')) {
-      return { ok: true, json: async () => ({ messages: [] }) };
+      return { ok: true, json: async () => ({ messages: history }) };
     }
     if (url === '/api/inbox') {
       return { ok: true, json: async () => ({ entries: [] }) };
@@ -48,7 +50,7 @@ async function room({ reduced = false } = {}) {
   // eslint-disable-next-line no-new-func
   new Function(SOURCE)();
   await window.WorldChat.connect();
-  const es = FakeEventSource.instances[0];
+  const es = FakeEventSource.instances.at(-1);
   es.onopen();
   return es;
 }
@@ -112,14 +114,14 @@ it('her committed line takes the unfolded draft down', async () => {
 
 const send = (es, data) => es.onmessage({ data: JSON.stringify(data) });
 
-it('shows live provider text safely, collapses and fetches the committed variant on demand', async () => {
+it('shows just the timer by default and fetches the committed variant on demand', async () => {
   const es = await room();
   await settle(5);
   const thought = { type: 'reasoning', id: 'a', ms: 11000 };
   send(es, { type: 'typing', on: true });
   send(es, { ...thought, active: true, delta: '<img src=x> **a**' });
   const panel = document.querySelector('.msg-thought');
-  expect(panel.open).toBe(true);
+  expect(panel.open).toBe(false);
   expect(panel.querySelector('summary').textContent).toContain('Thinking for 11 seconds');
   expect(document.querySelector('.typing')).toBeNull();
   send(es, { ...thought, active: false, delta: ' b' });
@@ -146,6 +148,64 @@ it('shows live provider text safely, collapses and fetches the committed variant
   expect(document.querySelector('.msg-thought').open).toBe(true);
   send(es, { ...message, type: 'swipe', swipe: 1, swipes: 2, reasoning: null });
   expect(document.querySelector('.msg-thought')).toBeNull();
+});
+
+it('keeps the live choice through tools and commit, and uses it for future replies', async () => {
+  const es = await room();
+  await settle(5);
+  const thought = { type: 'reasoning', id: 'a', ms: 1000, active: true, delta: 'Plan' };
+  const live = () => document.querySelector('.reasoning details');
+  send(es, thought);
+  live().querySelector('summary').click();
+  expect(live().open).toBe(true);
+  send(es, { ...thought, active: false, delta: ' one' });
+  expect(live().open).toBe(true);
+  send(es, { ...thought, delta: ' two' });
+  expect(live().querySelector('.thought-text').textContent).toBe('Plan one two');
+  send(es, { ...thought, clear: true });
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ text: 'Plan one two' }) });
+  send(es, { type: 'message', id: 'm', role: 'assistant', text: 'Tea.',
+    reasoning: { id: 'a', ms: 2000 } });
+  await settle(20);
+  const saved = document.querySelector('details[data-reasoning="a"]');
+  expect(saved.open).toBe(true);
+  expect(saved.textContent).toContain('Plan one two');
+  send(es, { ...thought, id: 'b' });
+  expect(live().open).toBe(true);
+  live().querySelector('summary').click();
+  send(es, { ...thought, id: 'b', active: false });
+  expect(live().open).toBe(false);
+  send(es, { ...thought, id: 'b', clear: true });
+  send(es, { ...thought, id: 'c' });
+  expect(live().open).toBe(false);
+  expect(saved.open).toBe(true);
+  send(es, { ...thought, id: 'c', clear: true });
+});
+
+it('remembers the last choice per character on reload without expanding old history', async () => {
+  const event = { type: 'reasoning', id: 'next', ms: 2000, active: true, delta: 'Plan' };
+  const history = [{ id: 'old', role: 'assistant', text: 'Tea.', reasoning: { id: 'old', ms: 50 } }];
+  let es = await room({ history });
+  await settle(10);
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ text: 'Earlier plan' }) });
+  document.querySelector('.msg-thought summary').click();
+  await settle(15);
+  es = await room({ character: 'other' });
+  send(es, event);
+  expect(document.querySelector('.reasoning details').open).toBe(false);
+  send(es, { ...event, clear: true });
+  es = await room({ history });
+  await settle(10);
+  expect(document.querySelector('.msg-thought').open).toBe(false);
+  expect(fetch.mock.calls.some(([url]) => url.includes('reasoning'))).toBe(false);
+  send(es, event);
+  expect(document.querySelector('.reasoning details').open).toBe(true);
+  document.querySelector('.reasoning summary').click();
+  send(es, { ...event, clear: true });
+  es = await room();
+  send(es, event);
+  expect(document.querySelector('.reasoning details').open).toBe(false);
+  send(es, { ...event, clear: true });
 });
 
 it('clears live disclosures on a cancelled pass or lost connection', async () => {

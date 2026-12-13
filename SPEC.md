@@ -776,8 +776,12 @@ including a muted room on the voice socket. A leading reasoning block on each mo
 **MUST** be separated before tool parsing. Markers inside it cannot run. A provider may instead
 send separate reasoning deltas or a readable summary. Summaries **MUST** be labelled, and
 encrypted data, token counts alone and empty blocks **MUST NOT** produce a disclosure.
-The room **MUST** display the contents as plain text, collapse it when the answer starts,
-and allow reopening. The duration sums observed intervals from first reasoning text to the
+The room **MUST** show the timer with the plain-text contents collapsed by default. Opening
+or closing the disclosure **MUST** set the default for future replies in this browser for
+this character, surviving reloads when browser storage is available. Streaming, tool passes,
+completion and swipes **MUST NOT** override the chosen state of a reply. Loading older
+history **MUST NOT** automatically open every past disclosure or fetch its text.
+The duration sums observed intervals from first reasoning text to the
 end of each pass's reasoning, excluding prefill and tool execution. Token counts are optional
 and **MUST** come from the provider.
 

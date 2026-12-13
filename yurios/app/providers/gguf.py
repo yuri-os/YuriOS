@@ -127,6 +127,81 @@ def _describe_options(options: _Options) -> str:
     return f"{options.context_length} ctx, {device}, {flash}"
 
 
+# ---- where she runs, said where a person looks (§2.4) ----
+#
+# On 14 Dec 2026 a fresh install chose CUDA at the installer's GPU question and
+# got a CPU-only llama.cpp anyway: that question is torch's, and llama.cpp came
+# as the prebuilt CPU wheel. Her 9B then answered "hey there!" in minutes, from
+# 11.7 GB of system RAM, beside an idle 16 GB card — and the only place that said
+# so was a "CPU" inside one boot log line. So every load records where it landed
+# and, when that is the CPU on a machine with a GPU, why; `yurios status`, the
+# boot line and every room's model readout show it.
+
+@dataclass(frozen=True)
+class Placement:
+    """Where one loaded GGUF runs, for a person: the device, and why if it matters."""
+    device: str             # "gpu" | "split" | "cpu"
+    gpu_layers: int         # as loaded: -1 every layer, 0 none, else how many
+    detail: str             # the sentence `status`, the boot line and the rooms show
+    warn: bool              # a GPU is sitting unused — slow, and fixable
+
+    def to_dict(self) -> dict[str, object]:
+        return {"device": self.device, "gpu_layers": self.gpu_layers,
+                "detail": self.detail, "warn": self.warn}
+
+
+def place(options: _Options, *, asked: int | str, offload: bool,
+          card: gguf_fit.GPU | None) -> Placement:
+    """Say where a load landed. *asked* is GGUF_N_GPU_LAYERS as the key holds it
+    (`auto` or a number), *offload* whether this llama.cpp can use a GPU at all,
+    *card* the machine's NVIDIA card, None for none."""
+    layers = options.gpu_layers
+    name = card.name if card is not None else ""
+    if layers < 0:
+        return Placement("gpu", layers, f"GPU ({name})" if name else "GPU", False)
+    if layers > 0:
+        on = f"on the {name}" if name else "on the GPU"
+        return Placement("split", layers,
+                         f"GPU + CPU — {layers} layers {on}, the rest on the CPU", False)
+    if not offload:
+        if card is None:
+            return Placement("cpu", 0, "CPU", False)
+        return Placement("cpu", 0, f"CPU — this llama.cpp build has no GPU support, "
+                                   f"so the {name} sits unused", True)
+    if asked == 0:
+        return Placement("cpu", 0, "CPU — GGUF_N_GPU_LAYERS=0", False)
+    if card is None:
+        return Placement("cpu", 0, "CPU — loading on the GPU failed, so she fell back "
+                                   "to the CPU", True)
+    return Placement("cpu", 0, f"CPU — the {name} had no room for her when she loaded",
+                     True)
+
+
+_placements: dict[str, Placement] = {}               # model id → where it last loaded
+
+
+def placement(model: str) -> Placement | None:
+    """Where her GGUF `model` runs — None until it has loaded in this process."""
+    return _placements.get(model)
+
+
+def device_of(model: str | None) -> dict[str, object] | None:
+    """`placement` on the wire: the health route, the brain payload and its event."""
+    found = placement(model) if model and model.startswith("gguf/") else None
+    return found.to_dict() if found is not None else None
+
+
+def _record_placement(model: str, key: tuple, options: _Options) -> None:
+    """Called once per load, on the loading thread: nvidia-smi is a subprocess."""
+    try:
+        card = gguf_fit.gpu()
+    except Exception:  # noqa: BLE001 — a driver that won't answer is no card
+        card = None
+    found = place(options, asked=key[2], offload=_gpu_offload(), card=card)
+    _placements[model] = found
+    (log.warning if found.warn else log.info)("GGUF %s runs on: %s", model, found.detail)
+
+
 def _validate_gguf_file(path: Path) -> None:
     """Reject a bad cache entry before llama.cpp gets a chance to abort on it —
     or to render a poisoned chat template into her prompt (SPEC §2.4)."""
@@ -769,6 +844,15 @@ def get_model(model: str, cfg) -> _LoadedModel:
 
 
 def _load_model(model: str, cfg) -> _LoadedModel:
+    loaded, fresh = _load_model_locked(model, cfg)
+    if fresh is not None:
+        # outside the lock: saying where she landed asks nvidia-smi
+        _record_placement(model, fresh[0], fresh[1])
+    return loaded
+
+
+def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Options] | None]:
+    """Her model, and — when this call is the one that loaded it — its key and options."""
     deadline = time.monotonic() + _PARK_WAIT_SECONDS
     # Outside the cache lock: a parked render holds this gate for its whole
     # window, and a load that queues here must not freeze every other reader.
@@ -780,7 +864,7 @@ def _load_model(model: str, cfg) -> _LoadedModel:
         _registry[key] = (model, cfg)
         loaded = _models.get(key)
         if loaded is not None:
-            return loaded                      # already resident: nothing to load
+            return loaded, None                # already resident: nothing to load
         # The park may have started while we resolved the file above — that gap
         # is a network round trip wide, and it is where the OOM lived. Building
         # the context now would put her brain back onto the card the render is
@@ -796,7 +880,7 @@ def _load_model(model: str, cfg) -> _LoadedModel:
                             _PARK_WAIT_SECONDS, model)
             loaded = _models.get(key)
             if loaded is not None:
-                return loaded                  # unpark() reloaded it while we waited
+                return loaded, None            # unpark() reloaded it while we waited
         # From here to the `return` the lock is never dropped, and `park()` needs
         # it to declare itself — so no park can begin underneath this load. One
         # already waiting for the lock gets a live context to close, which is the
@@ -852,7 +936,7 @@ def _load_model(model: str, cfg) -> _LoadedModel:
                 _preflight_forget(store, probe_key)
             raise
         _models[key] = loaded
-        return loaded
+        return loaded, (key, options)
 
 
 # ---- fetching: her weights onto the disk, where someone can watch (§2.4) ----
@@ -954,7 +1038,8 @@ class Fetch:
             return (f"{name} downloaded — checking it loads (first time only, can take minutes)…"
                     if self.first_load else f"loading {name} into memory…")
         if self.state == READY:
-            return f"{name} ready"
+            where = placement(self.model)
+            return f"{name} ready · {where.detail}" if where is not None else f"{name} ready"
         return f"{name} failed: {self.error}"
 
     def snapshot(self) -> dict:

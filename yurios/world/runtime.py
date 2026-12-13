@@ -266,9 +266,14 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
             "mind · chat model" if model == cfg.chat_model else "mind · utility model")
         rt.boot.declare(key, label)
 
-        def heard(fetch, key=key) -> None:
+        def heard(fetch, key=key, model=model) -> None:
             if fetch.state == gguf.READY:
                 rt.boot.done(key, detail=fetch.line())
+                if model == cfg.chat_model:
+                    # where she landed is known only now: tell the open rooms (§2.4)
+                    publish = getattr(rt, "_publish_brain", None)
+                    if callable(publish):
+                        publish()
             elif fetch.state == gguf.FAILED:
                 rt.boot.done(key, state="failed", detail=fetch.line()[:160])
             else:

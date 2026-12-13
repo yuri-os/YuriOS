@@ -1725,6 +1725,7 @@ class Runtime:
     def _publish_brain(self) -> None:
         """The live reply model and reasoning switch, for every room (SPEC §31.4)."""
         self.hub.publish("brain", {"chat_model": self.cfg.chat_model,
+                                   "chat_device": gguf.device_of(self.cfg.chat_model),
                                    "chat_thinking": self.cfg.chat_thinking},
                          sticky="brain")
 

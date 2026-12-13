@@ -166,3 +166,35 @@ it('says thinking is held off while her voice is on, and back on when muted (SPE
     delete window.WorldControls;
   }
 });
+
+it('says where her model runs beside its name, and why when it is the slow case (SPEC §2.4)', async () => {
+  document.body.innerHTML = `<details id="chat-options"><summary>
+      <span class="chat-model-readout"><span class="option-label">Chat model</span>
+        <span id="chat-model"></span></span></summary>
+    <button id="chat-thinking" disabled></button><p id="chat-options-note" hidden></p></details>`;
+  const cpu = { device: 'cpu', gpu_layers: 0, warn: true,
+    detail: 'CPU — this llama.cpp build has no GPU support, so the RTX sits unused' };
+  fetch.mockResolvedValue(response({ ...payload(false, 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0'),
+    effective: { chat_model: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0', chat_device: cpu } }));
+  initChatOptions();
+  await vi.waitFor(() => expect(button().disabled).toBe(false));
+
+  const chip = document.querySelector('.option-label .chat-device');
+  const detail = document.querySelector('.chat-device-detail');
+  expect(chip.textContent).toBe(' · CPU');
+  expect(chip.classList.contains('warn')).toBe(true);
+  expect(detail.textContent).toBe(cpu.detail);          // shown when the drawer opens
+  expect(model().title).toBe(`gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0 — ${cpu.detail}`);
+
+  // her load finished on the GPU after all: the room hears it on the bus
+  window.dispatchEvent(new CustomEvent('world-ev', { detail: { type: 'brain',
+    chat_model: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0', chat_thinking: false,
+    chat_device: { device: 'gpu', gpu_layers: -1, warn: false, detail: 'GPU (RTX)' } } }));
+  expect(chip.textContent).toBe(' · GPU');
+  expect(chip.classList.contains('warn')).toBe(false);
+
+  // a model on a server has no device of ours to name
+  announce(false, 'lm_studio/qwen');
+  expect(chip.hidden).toBe(true);
+  expect(detail.hidden).toBe(true);
+});

@@ -154,8 +154,11 @@ async def test_model_and_thinking_changes_reach_open_and_later_rooms(cfg):
     await rt.retune({"temperature": 0.2})
 
     expected = [
-        {"type": "brain", "chat_model": "ollama/first", "chat_thinking": True},
-        {"type": "brain", "chat_model": "ollama/second", "chat_thinking": True},
+        # no device: a server's model is the server's to place (§2.4)
+        {"type": "brain", "chat_model": "ollama/first", "chat_device": None,
+         "chat_thinking": True},
+        {"type": "brain", "chat_model": "ollama/second", "chat_device": None,
+         "chat_thinking": True},
     ]
     for room in rooms:
         events = [room.get_nowait() for _ in range(room.qsize())]

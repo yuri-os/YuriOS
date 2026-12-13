@@ -891,6 +891,12 @@ def _runtime_rows(status: dict, *, indent: str, configured_model: object = None)
     rows = []
     active_model = status.get("model") or "unknown"
     rows.append(_status_line("Model", active_model, indent=indent))
+    device = status.get("model_device")
+    if isinstance(device, dict) and device.get("detail"):
+        # where a direct gguf/ model landed (§2.4) — a CPU beside an idle GPU
+        # is the answer to "why is she so slow?", so it is never left to the log
+        mark = "  ← slow" if device.get("warn") else ""
+        rows.append(_status_line("Runs on", f"{device['detail']}{mark}", indent=indent))
     if configured_model and active_model != configured_model:
         rows.append(_status_line("Configured", f"{configured_model} (restart required)",
                                  indent=indent))

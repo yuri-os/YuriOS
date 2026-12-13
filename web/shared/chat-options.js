@@ -15,6 +15,18 @@
       if (composer && bar) bar.appendChild(composer);
     }
     const model = document.getElementById('chat-model');
+    // Where her model runs (SPEC §2.4): a word beside the label, the sentence
+    // under the name when the options are open. Built here, not in each room's
+    // markup, so the three rooms cannot drift apart.
+    const DEVICE = { gpu: 'GPU', split: 'GPU + CPU', cpu: 'CPU' };
+    const deviceChip = document.createElement('span');
+    deviceChip.className = 'chat-device';
+    deviceChip.hidden = true;
+    model.parentElement?.querySelector('.option-label')?.append(deviceChip);
+    const deviceDetail = document.createElement('span');
+    deviceDetail.className = 'chat-device-detail';
+    deviceDetail.hidden = true;
+    model.after(deviceDetail);
     const thinking = document.getElementById('chat-thinking');
     const note = document.getElementById('chat-options-note');
     const runtime = window.YuriOSRuntime;
@@ -37,8 +49,13 @@
 
     function render() {
       const name = state?.chat_model || 'No model configured';
+      const device = state?.chat_device || null;
       model.textContent = name;
-      model.title = name;
+      model.title = device ? `${name} — ${device.detail}` : name;
+      deviceChip.hidden = deviceDetail.hidden = !device;
+      deviceChip.textContent = device ? ` · ${DEVICE[device.device] || device.device}` : '';
+      deviceDetail.textContent = device?.detail || '';
+      for (const el of [deviceChip, deviceDetail]) el.classList.toggle('warn', Boolean(device?.warn));
       const held = Boolean(state?.chat_thinking) && voiceOn;
       thinking.textContent = held ? 'Thinking: off while voice is on'
         : `Thinking: ${state?.chat_thinking ? 'on' : 'off'}`;
@@ -66,6 +83,7 @@
         (field?.value === '' || field?.value == null ? field?.inherited : field?.value);
       if (value == null) throw new Error('chat thinking setting unavailable');
       return { type: 'brain', chat_model: data.effective?.chat_model,
+        chat_device: data.effective?.chat_device ?? null,
         chat_thinking: ['true', '1', 'yes', 'on'].includes(String(value).trim().toLowerCase()) };
     }
 

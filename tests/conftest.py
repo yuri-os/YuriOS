@@ -95,6 +95,8 @@ def no_gpu_here(monkeypatch):
 
     monkeypatch.setattr(gguf_fit, "gpu", lambda: None)
     monkeypatch.setattr(gguf, "_gpu_offload", lambda: False)
+    # where a stub load landed (§2.4) is that test's: never another's boot line
+    monkeypatch.setattr(gguf, "_placements", {})
 
 
 @pytest.fixture(autouse=True)

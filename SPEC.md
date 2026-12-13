@@ -597,6 +597,17 @@ request, so a later start loads it directly; a recorded answer that then fails t
 with less free than when it was measured) **MUST** be forgotten, so the next start probes again
 rather than failing the same way at every start.
 
+**Where her GGUF runs is said where a person looks.** Every load of a `gguf/` model **MUST**
+record where it landed — every layer on the GPU, a split, or the CPU — and, for the CPU on a
+machine with an NVIDIA card, why: a llama.cpp build with no GPU support, `GGUF_N_GPU_LAYERS=0`,
+or a card with no room. That sentence **MUST** be on her boot line once she is ready, in
+`/api/health` (`model_device`) and `yurios status` (`Runs on`), and in every room's chat-model
+readout (§6.7) through the `brain` payload and event (`chat_device`), which is published again
+when the load finishes; a CPU beside an idle GPU is marked as the slow case it is. On 14 Dec 2026
+a fresh install answered its installer's GPU question and got a CPU-only llama.cpp anyway, and
+her 9B took minutes over "hey there!" beside an idle 16 GB card, with "CPU" in one log line
+the only place that said so.
+
 **A GGUF is fetched where someone can watch.** A `gguf/` model that is not on disk **MUST** be
 downloaded in the background — started when a character boots on it, and when it is saved in the
 settings picker (download only: the running process may still be on another model until the
@@ -1159,7 +1170,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   switch **MUST** sit in a collapsible options bar above a separate input/send row.
   The bar starts collapsed and **MAY** remember its open state per character in the browser.
   The current chat model **MUST** remain visible with the bar collapsed, with its full route
-  readable on expansion. The controls **MUST** fit a phone viewport without horizontal page
+  readable on expansion — and, for a `gguf/` model, the device it runs on beside it, with the
+  reason on expansion (§2.4). The controls **MUST** fit a phone viewport without horizontal page
   scrolling; the input and send button **MUST** stay together on one row.
   The Live2D (§6.6) and VRM (§6.5) bodies **MUST** use the same controls and brain-state
   handling as the text room. The VRM body's rain mute belongs in that drawer too. On a phone,

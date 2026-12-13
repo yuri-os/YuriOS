@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from yurios.app.providers import gguf
+
 router = APIRouter()
 
 
@@ -53,6 +55,9 @@ async def health(request: Request) -> dict:
         # her own model rather than the one in .env, and that can be changed
         # mid-conversation (§31.4), so this reads the live Config, not the file.
         "model": rt.cfg.chat_model,
+        # where that model runs, once it has loaded — a direct gguf/ route only;
+        # a server's models are the server's to place (§2.4)
+        "model_device": gguf.device_of(rt.cfg.chat_model),
         "model_configured": rt.model_configured,
         # does the server behind that model answer, and can we start it (§31.5)
         "connection": (rt.connection.snapshot()

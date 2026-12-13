@@ -311,7 +311,7 @@ def test_stream_opens_with_hello_then_sticky_and_honours_the_stop_flag(client):
     assert r.headers["content-type"].startswith("text/event-stream")
     events = sse_events(r.text)
     assert events[0] == {"type": "hello", "character": "yuri"}
-    assert {"type": "brain", "chat_model": rt.cfg.chat_model,
+    assert {"type": "brain", "chat_model": rt.cfg.chat_model, "chat_device": None,
             "chat_thinking": rt.cfg.chat_thinking} in events
     # The rain is off by default (SPEC §6.2): no weather, so no scene to replay.
     assert not [e for e in events if e.get("op") == "rain"]

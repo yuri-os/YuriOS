@@ -17,6 +17,8 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 
+from yurios.app.providers import gguf
+
 from yurios.characters import (
     CharacterRecord,
 )
@@ -80,6 +82,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                 key_env and _env_values(base, None).get(key_env, "").strip()),
             "effective": {
                 "chat_model": effective.chat_model,
+                # where it runs once loaded (§2.4): the rooms' readout says "CPU"
+                "chat_device": gguf.device_of(effective.chat_model),
                 "utility_model": effective.utility_model,
                 "endpoint": getattr(effective, endpoint_field) if endpoint_field else "",
                 "api_key_env": key_env,

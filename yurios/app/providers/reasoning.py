@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 
+from .thoughts import Thoughts
+
 _OPENS = re.compile(r"\s*<think>", re.IGNORECASE)
 _CLOSES = re.compile(r"</think>", re.IGNORECASE)
 
@@ -40,7 +42,10 @@ def answer_of(text: str) -> str:
 
 #: The reasoning tags a pass may open with — the family the reply parser drops
 #: (`desktop/voice/emotion.py`): qwen and r1 write `<think>`, gemma `<thought>`.
-_NAMES = ("think", "thought", "thinking", "reasoning", "scratchpad")
+PRIVATE_CHANNELS = ("think", "thought", "thinking", "reasoning")
+_NAMES = (*PRIVATE_CHANNELS, "scratchpad")
+_CHANNELS = tuple("<|channel>" + name for name in PRIVATE_CHANNELS)
+_CHANNEL_CLOSE = re.compile(r"<channel\|>")
 _PASS_OPENS = re.compile(
     r"<\s*(" + "|".join(_NAMES) + r")\s*>", re.IGNORECASE)
 #: What might still become an opener once the next chunk arrives: `<`, `<thi`.
@@ -62,10 +67,15 @@ class PassHead:
     that never closed is all reasoning, and `finish` drops it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, viewer: Thoughts | None = None) -> None:
+        self._viewer = viewer
         self._held = ""
         self._closer: re.Pattern[str] | None = None
         self._through = False
+
+    @property
+    def stripped(self) -> bool:
+        return self._closer is not None
 
     def push(self, text: str) -> str:
         if self._through:
@@ -76,27 +86,51 @@ class PassHead:
             if not head:
                 return ""
             opens = _PASS_OPENS.match(head)
-            if opens is None:
+            if opens:
+                self._closer = re.compile(
+                    r"<\s*/\s*" + opens.group(1) + r"\s*>", re.IGNORECASE)
+                self._held = head[opens.end():]
+            else:
                 half = _HALF_OPEN.fullmatch(head)
                 if half and any(n.startswith(half.group(1).lower()) for n in _NAMES):
                     return ""
-                self._through = True
-                out, self._held = self._held, ""
-                return out
-            self._closer = re.compile(
-                r"<\s*/\s*" + opens.group(1) + r"\s*>", re.IGNORECASE)
-            self._held = head[opens.end():]
+                # Gemma's named channel can itself be split across chunks.
+                prefix = head[:32].lower()
+                if any(tag.startswith(prefix) for tag in _CHANNELS):
+                    return ""
+                channel = next((tag for tag in _CHANNELS if prefix.startswith(tag)
+                                and (head[len(tag)].isspace() or head[len(tag)] == "<")), None)
+                if not channel:
+                    self._through = True
+                    out, self._held = self._held, ""
+                    return out
+                self._closer = _CHANNEL_CLOSE
+                self._held = head[len(channel):]
         closes = self._closer.search(self._held)
         if closes is None:
-            self._held = self._held[-_CLOSER_TAIL:]
+            # Hold only a possible split closer. A short first word should
+            # start the timer immediately, even on a slow local model.
+            cut = self._held.rfind("<", -_CLOSER_TAIL)
+            if cut < 0:
+                cut = len(self._held)
+            if self._viewer and cut:
+                self._viewer.push(self._held[:cut])
+            self._held = self._held[cut:]
             return ""
         self._through = True
+        if self._viewer:
+            self._viewer.push(self._held[:closes.start()])
+            self._viewer.stop()
         out, self._held = self._held[closes.end():], ""
         return out
 
     def finish(self) -> str:
         """End of the pass: a head that never became an opener is text; a
         block that never closed is reasoning, and goes."""
+        if self._viewer:
+            if self._closer and not self._through:
+                self._viewer.push(self._held)
+            self._viewer.stop()
         out = "" if self._closer is not None or self._through else self._held
         self._held = ""
         return out

@@ -32,6 +32,7 @@ from typing import AsyncIterator, Callable, Optional
 
 from yurios.app.core import assemble as asm
 from yurios.app.providers.reasoning import PassHead
+from yurios.app.providers.thoughts import CURRENT
 from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter, spoken_params
@@ -485,6 +486,7 @@ class ToolBrain(BrainAdapter):
             again=again, speaker=speaker)
 
         raw: list[str] = []
+        said: list[str] = []
         outcomes: list[dict] = []
         # The image part goes on the wire only (`with_image` copies): the
         # continuation passes below carry it too, so a tool she reaches for
@@ -495,11 +497,13 @@ class ToolBrain(BrainAdapter):
             blocked = {"list_notes", "read_note", "count_note_lines"} \
                 if goal_status else set()
             async for token in self._stream_with_tools(
-                    messages, raw, outcomes, blocked_tools=blocked,
+                    messages, raw, outcomes, said=said, blocked_tools=blocked,
                     goal_about=text):
                 yield token
         finally:
             self._raw[session_id] = "".join(raw)
+            if session_id in self._pending:
+                self._pending[session_id].said = native_to_markers("".join(said))
             self._tool_outcomes[session_id] = outcomes
 
     def abandon(self, session_id: str) -> None:
@@ -574,11 +578,14 @@ class ToolBrain(BrainAdapter):
     # -- the loop of passes (SPEC §7.4) -----------------------------------------
     async def _stream_with_tools(self, messages: list[dict], raw: list[str],
                                   outcomes: list[dict] | None = None, *,
+                                  said: list[str] | None = None,
                                   blocked_tools: set[str] | None = None,
                                   goal_about: str = ""
                                   ) -> AsyncIterator[str]:
         messages = list(messages)
         blocked_tools = blocked_tools or set()
+        if said is None:
+            said = []
         calls_made = 0
         retried = False                # one re-emit per turn for a broken marker
         prev_spoken = ""               # the last pass's speech, for the echo skip
@@ -590,7 +597,8 @@ class ToolBrain(BrainAdapter):
             # parser only knows the head of the whole reply: a second pass's
             # `<think>` would read to it as words she wrote (§2.4). Taken off
             # what she says only — `raw` keeps the pass verbatim.
-            head = PassHead()
+            head = PassHead(CURRENT.get())
+            at_head = True
             spoken_this_pass: list[str] = []
             # "Continue from where you left off" is an instruction the model takes
             # as "say it again, then continue": every live tool turn came out with
@@ -606,6 +614,16 @@ class ToolBrain(BrainAdapter):
             try:
                 async for token in stream:
                     raw.append(token)
+                    # Never interpret a marker she considered as a call.
+                    token = head.push(token)
+                    if not token:
+                        continue
+                    # Match the stored reply's leading whitespace rule after
+                    # a stripped pass, but preserve the stream's own layout.
+                    clean = token.lstrip() if at_head and head.stripped else token
+                    if clean:
+                        said.append(clean)
+                        at_head = False
                     speak, closed = parser.push(token)
                     if closed and armed:
                         # The pass ends at the call, so nothing after it in
@@ -615,9 +633,7 @@ class ToolBrain(BrainAdapter):
                         speak = echo.push(speak)
                     if speak:
                         spoken_this_pass.append(speak)
-                        shown = head.push(speak)
-                        if shown:
-                            yield shown
+                        yield speak
                     if closed and armed:
                         call = closed[0]           # first closed marker ends the pass
                         break
@@ -631,13 +647,14 @@ class ToolBrain(BrainAdapter):
             finally:
                 await stream.aclose()
 
+            held = head.finish()
             if call is None:                       # the pass ran to completion
-                tail = parser.finish()
+                said.append(held)
+                tail = parser.finish() + held
                 if echo is not None:
                     tail = echo.push(tail) + echo.finish()
                 if tail:
                     spoken_this_pass.append(tail)
-                tail = head.push(tail) + head.finish()
                 if tail:
                     yield tail
                 if parser.salvaged and armed:
@@ -654,6 +671,7 @@ class ToolBrain(BrainAdapter):
                     retried = True
                     prev_spoken = "".join(spoken_this_pass)
                     raw.append("\n[[the call above did not parse — nothing ran]]\n")
+                    said.append(raw[-1])
                     self.guard.audit("(unparsed marker)", {},
                                      "dropped: malformed marker", 0.0, "")
                     messages = messages + [
@@ -672,10 +690,6 @@ class ToolBrain(BrainAdapter):
                     continue
                 else:
                     return
-            else:
-                held = head.finish()               # a head the call cut short
-                if held:
-                    yield held
 
             calls_made += 1
             prev_spoken = "".join(spoken_this_pass)
@@ -699,6 +713,7 @@ class ToolBrain(BrainAdapter):
                 result = await self._execute(
                     call, turn, outcomes=outcomes, goal_about=goal_about)
             raw.append(f'\n[[{call.tool} → {result}]]\n')
+            said.append(raw[-1])
             # the continuation: her partial reply + the result, back to the model
             # as the SAME turn (§7.4). The partial must be in the messages or she
             # restarts the sentence.

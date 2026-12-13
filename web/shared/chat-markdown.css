@@ -25,3 +25,14 @@
 .msg .md-p em{ color:var(--soft); }
 .msg .md-p strong{ font-weight:600; color:var(--ink); }
 
+
+/* Reply reasoning lives outside the markdown body, including in Live2D. */
+.msg .msg-thought{ margin:0 0 8px; white-space:normal; color:var(--soft); }
+.msg.reasoning .msg-thought{ margin-bottom:0; }
+.msg-thought summary{ cursor:pointer; width:fit-content; padding:3px 0;
+  font-size:.9em; font-variant-numeric:tabular-nums; user-select:none; }
+.msg-thought summary:hover, .msg-thought summary:focus-visible{ color:var(--ink); }
+.msg-thought summary::marker{ color:var(--acid, var(--amber)); font-size:.85em; }
+.msg-thought .thought-text{ white-space:pre-wrap; overflow-wrap:anywhere;
+  margin:6px 0 2px; padding:0 10px; border-left:2px solid var(--rule);
+  max-height:min(32vh, 22em); overflow:auto; font-size:.92em; line-height:1.55; }

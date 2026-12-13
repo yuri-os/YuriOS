@@ -320,7 +320,7 @@ the full prompt as sent, the completion — as generated, a reasoning model's `<
 since that is part of what it did — the model, and a `collection_scope` that **MUST**
 be one of `self` or `consented_hosted` (asserted in code) — a shipped card never logs a
 stranger's conversation home. Ratings arrive later in a sidecar and merge at export (§37).
-The corpus is the only place the pass is kept: the journal line, the memory index, the partner
+The corpus may also hold the separate display copy (§2.6). The journal line, the memory index, the partner
 extraction and the summary all take what she *said*, with the pass removed. From 1 to 3 Dec 2026
 they took it whole, and her reasoning was journalled, recalled and filed as facts about you as if
 she had said it.
@@ -770,10 +770,35 @@ composer's queue — has no `ts` yet, and the host stamps it only when its turn 
 anything committed meanwhile was said before it: her lines, her draft and her typing indicator go
 **above** it, never under it.
 
+**Expandable reply reasoning.** When reply thinking is enabled (§2.4) and the provider
+streams readable reasoning, every browser room **MUST** show a timed disclosure for that reply,
+including a muted room on the voice socket. A leading reasoning block on each model pass
+**MUST** be separated before tool parsing. Markers inside it cannot run. A provider may instead
+send separate reasoning deltas or a readable summary. Summaries **MUST** be labelled, and
+encrypted data, token counts alone and empty blocks **MUST NOT** produce a disclosure.
+The room **MUST** display the contents as plain text, collapse it when the answer starts,
+and allow reopening. The duration sums observed intervals from first reasoning text to the
+end of each pass's reasoning, excluding prefill and tool execution. Token counts are optional
+and **MUST** come from the provider.
+
+The host streams bounded, non-sticky `reasoning` deltas with a per-reply id, elapsed
+milliseconds and active state. Completion, failure and cancellation **MUST** clear the live
+display. Only a committed reply may carry the reference. Each alternative (§39) has its own.
+`GET /api/reasoning/{key}` returns that character's display text on demand with `no-store`,
+or 404 when unavailable. The text **MUST NOT** enter `conversation.jsonl`, speech, tool
+calls, subsequent prompts, memory or the journal. The training record keeps its original
+inline completion (§2.1).
+
+`SAVE_CHAT_REASONING` defaults on. The separate display store in
+`corpus/reasoning.sqlite3` keeps up to 2,000 replies, each capped at 131,072 characters
+with truncation indicated. With retention off, the host **MUST** hide previous saves and
+keep only the latest 100 new display copies in memory. This setting does not erase prior
+saves or change corpus logging. A display storage failure **MUST NOT** fail the reply.
+
 **Waiting is hers to show.** Between your line and her first word sits a turn — the prompt's
 prefill, her reasoning pass, her hands — and on a local model that is where a minute goes. The
 column **MUST** say so as hers: a typing indicator in her column (her name and animated dots, in
-her draft's own bubble) from the moment the turn starts until her first `draft` or committed
+her draft's own bubble) from the moment the turn starts until her live reasoning, first `draft` or committed
 `message`, or until that turn ends without one. It **MUST NOT** be the composer's busy button
 alone, because that says "your line went out", not "she is writing": the host publishes
 `typing {on}` on the bus — sticky, last-write-wins — so every room draws the same indicator for a
@@ -859,8 +884,8 @@ file — is what a turn depends on.
 is one append-only row carrying both of its versions: `text`, the sentences the page drew, and
 `raw`, what the model actually produced — tags and `*narration*` intact — because those differ and
 both are needed. `raw` is what she *said*, not every token: a reasoning pass at the head of each
-of a turn's passes **MUST** be taken out (its calls and their results stay), and only the corpus
-keeps it (§2.1). Left in, YuriCore's template — which drops a past reply's reasoning by keeping
+of a turn's passes **MUST** be taken out (its calls and their results stay). Only a reference
+and display metadata may point to the separate reasoning in the corpus directory (§2.1). Left in, YuriCore's template — which drops a past reply's reasoning by keeping
 what follows its *last* `</think>` — dropped every pass but the final one, so a turn that read a
 note came back the next turn with no read in it. Either half may be written first (a reply is drawn before it is admitted; a
 greeting the other way round), so each patches the row the other made. A row reaches the window
@@ -1883,7 +1908,7 @@ keeps a socket of its own is sound.
 
 - **`EventHub`** (`yurios/kernel/hub.py`) — the single outbound fan-out. Every host→frontend
   event is one typed JSON dict: `hello` (her name), `message` (chat entries, including
-  `image_url` selfies, and the originating `channel`), `draft` / `draft_cancel`, `typing` (she is
+  `image_url` selfies, and the originating `channel`), `draft` / `draft_cancel`, `reasoning` (§2.6), `typing` (she is
   composing — sticky, §2.6), `avatar` (§4,
   scene channels included), `timers` (the sticky pending-countdown snapshot, §7.5), `rating`
   (§37), `reply_length` (the sticky rung, §38), `swipe` (her last line, redrawn, §39), and — with

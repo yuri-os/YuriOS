@@ -96,6 +96,7 @@ def test_api_chat_hides_reasoning_blocks_from_the_message(cfg):
     with TestClient(make_app(cfg, brain)) as c:
         entry = c.post("/api/chat", json={"text": "hi"}).json()["message"]
 
+    assert entry["reasoning"]["id"]
     assert entry["text"] == "I'm glad you're here."
     assert brain.persisted is not None
     assert "<think>private model work</think>" in brain.persisted[2]
@@ -118,6 +119,7 @@ def test_api_chat_hides_gemma_channel_markup_from_the_message(cfg):
 
     assert entry["text"] == "I'm glad you're here."
     assert brain.persisted is not None
+    assert entry["reasoning"]["id"]
     assert "<|channel>thought" in brain.persisted[2]   # raw kept for the corpus
 
 

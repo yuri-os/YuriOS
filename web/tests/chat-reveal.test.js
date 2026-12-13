@@ -109,3 +109,52 @@ it('her committed line takes the unfolded draft down', async () => {
   });
   expect(document.querySelector('.msg.her.draft')).toBeNull();
 });
+
+const send = (es, data) => es.onmessage({ data: JSON.stringify(data) });
+
+it('shows live provider text safely, collapses and fetches the committed variant on demand', async () => {
+  const es = await room();
+  await settle(5);
+  const thought = { type: 'reasoning', id: 'a', ms: 11000 };
+  send(es, { type: 'typing', on: true });
+  send(es, { ...thought, active: true, delta: '<img src=x> **a**' });
+  const panel = document.querySelector('.msg-thought');
+  expect(panel.open).toBe(true);
+  expect(panel.querySelector('summary').textContent).toContain('Thinking for 11 seconds');
+  expect(document.querySelector('.typing')).toBeNull();
+  send(es, { ...thought, active: false, delta: ' b' });
+  expect(panel.open).toBe(false);
+  expect(panel.querySelector('img')).toBeNull();
+  expect(panel.textContent).toContain('<img src=x> **a** b');
+  send(es, { ...thought, clear: true });
+  expect(panel.isConnected).toBe(false);
+
+  const message = { type: 'message', id: 'm', role: 'assistant', text: 'Tea.',
+    reasoning: { id: 'a', ms: 11000, tokens: 327 } };
+  send(es, message);
+  const saved = document.querySelector('.msg-thought');
+  expect(saved.open).toBe(false);
+  expect(saved.textContent).toBe('Thought for 11 seconds · 327 tokens');
+  expect(fetch.mock.calls.some(([url]) => url.includes('reasoning'))).toBe(false);
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ text: '<b>tea</b>' }) });
+  saved.querySelector('summary').click();
+  await settle(20);
+  expect(fetch).toHaveBeenCalledWith('/api/reasoning/a', { cache: 'no-store' });
+  expect(saved.textContent).toContain('<b>tea</b>');
+  expect(saved.querySelector('b')).toBeNull();
+  send(es, { ...message, type: 'swipe', regenerable: true });
+  expect(document.querySelector('.msg-thought').open).toBe(true);
+  send(es, { ...message, type: 'swipe', swipe: 1, swipes: 2, reasoning: null });
+  expect(document.querySelector('.msg-thought')).toBeNull();
+});
+
+it('clears live disclosures on a cancelled pass or lost connection', async () => {
+  const es = await room();
+  const event = { type: 'reasoning', id: 't', ms: 0, active: true, delta: 'a' };
+  send(es, event);
+  send(es, { ...event, clear: true });
+  expect(document.querySelector('.reasoning')).toBeNull();
+  send(es, event);
+  es.onerror();
+  expect(document.querySelector('.reasoning')).toBeNull();
+});

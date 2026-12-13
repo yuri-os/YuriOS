@@ -64,6 +64,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from yurios.app.providers.reasoning import PRIVATE_CHANNELS
+from yurios.app.providers.thoughts import Thoughts
+
 # A real expression tag is a single short palette word; the longest ("surprised")
 # is 9 chars. Anything longer inside brackets is not a tag but *narration* the
 # model wrote in brackets (`[She goes still, …]`, `[tender, almost fragile]`) —
@@ -77,10 +80,9 @@ _REASONING_TAG = re.compile(
 
 # Gemma 4's channel markup (job 3c). A `<|channel>` opens a named channel; the
 # name runs to the first whitespace, the content to `<channel|>`. Names in
-# _PRIVATE_CHANNELS are the model's reasoning — dropped like a <think> block;
+# PRIVATE_CHANNELS are the model's reasoning — dropped like a <think> block;
 # any other channel's content is speech and only the markers go. Turn markers
 # bracket whole turns and are never content.
-_PRIVATE_CHANNELS = ("thought", "think", "thinking", "reasoning")
 _TURN_MARKERS = ("<turn|>", "<|think|>")
 #: Role names a `<|turn>` marker carries — structure, never speech.
 _TURN_ROLES = ("system", "user", "model", "developer", "tool")
@@ -143,6 +145,9 @@ class EmotionParser:
     #: already an answer — a `tell_them` message (SPEC §18.2b) — where any such
     #: tag is text she wrote. Channel markup (3c) is structure either way.
     strip_reasoning: bool = True
+    # For brains that stream raw markup directly. The tool loop has already
+    # removed and observed its own pass heads before reaching this parser.
+    viewer: Thoughts | None = None
     clean: str = ""                                  # all clean text so far
     events: list[ExpressionEvent] = field(default_factory=list)
     _buf: str = ""                                   # open-tag buffer (after '[')
@@ -225,11 +230,19 @@ class EmotionParser:
             if ch == ">":
                 if self._closes_reasoning(self._angle_buf):
                     self._reasoning_tag = ""
+                    if self.viewer:
+                        self.viewer.stop()
+                elif self.viewer:
+                    self.viewer.push(self._angle_buf)
                 self._angle_buf = ""
             elif len(self._angle_buf) > 64:
+                if self.viewer:
+                    self.viewer.push(self._angle_buf)
                 self._angle_buf = ""      # a '<' in the reasoning, not a tag
         elif ch == "<":
             self._angle_buf = ch
+        elif self.viewer:
+            self.viewer.push(ch)
 
     def _closes_reasoning(self, tag: str) -> bool:
         """Is `tag` the closer for the private block currently being dropped?"""
@@ -257,7 +270,7 @@ class EmotionParser:
             self._channel_name += ch
 
     def _open_channel(self) -> None:
-        if self._channel_name.strip().lower() in _PRIVATE_CHANNELS:
+        if self._channel_name.strip().lower() in PRIVATE_CHANNELS:
             self._reasoning_tag = "channel"
         self._channel_name = ""
         self._angle_buf = ""

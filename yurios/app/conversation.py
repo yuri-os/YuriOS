@@ -108,7 +108,7 @@ _WINDOW_ONLY = ("raw", "turn_id")
 
 #: What one of a line's alternative replies carries (§39): the words drawn, the
 #: model's own, and the corpus record that a rating or a preference joins to.
-_ALT_FIELDS = ("text", "raw", "turn_id")
+_ALT_FIELDS = ("text", "raw", "turn_id", "reasoning")
 
 #: Kept on the row for the fold and the runtime, never sent to a page — it holds
 #: every reply's raw text, and the page only needs to know which one and of how many.
@@ -118,7 +118,7 @@ INTERNAL_FIELDS = ("alts",)
 #: exactly these (`world/main.py`), and a line missing them was never drawn.
 _DRAWN_ONLY = ("text", "ts", "role", "image_url", "proactive", "origin",
                "channel", "client_id", "selfie_id", "report_path",
-               "report_title", "report_job", "unheard", "speaker")
+               "report_title", "report_job", "unheard", "speaker", "reasoning")
 
 GITIGNORE = (
     "# the conversation itself: one line per sentence either of you says, plus\n"
@@ -379,12 +379,13 @@ class ConversationLog:
         if message_id:
             self._append({"unwind": message_id})
 
-    def add_swipe(self, message_id: str, text: str) -> None:
+    def add_swipe(self, message_id: str, text: str, reasoning: dict | None = None) -> None:
         """Another reply in place of `message_id`'s, drawn and standing (§39).
         Its model half arrives later through `attach_raw`, exactly as a first
         reply's does, and lands on the reply this made current."""
         if message_id:
-            self._append({"swipe_for": message_id, "text": text})
+            self._append({"swipe_for": message_id, "text": text,
+                          **({"reasoning": reasoning} if reasoning else {})})
 
     def discard(self, message_id: str) -> None:
         """Take an unanswered line of yours off the page as well (§2.6). The
@@ -635,7 +636,8 @@ def fold(path: Path) -> tuple[list[dict], int | None]:
                         row["unwound"] = True
                     elif rec.get("swipe_for"):
                         alts = _alts(row)
-                        alts.append({"text": rec.get("text") or ""})
+                        alts.append({"text": rec.get("text") or "",
+                                     **({"reasoning": rec["reasoning"]} if rec.get("reasoning") else {})})
                         _stand(row, len(alts) - 1)
                     elif rec.get("pick_for"):
                         alts = _alts(row)

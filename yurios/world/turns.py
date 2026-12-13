@@ -45,6 +45,8 @@ from typing import NoReturn
 from yurios.app.providers.usage import ACTED, LAST_STREAM, unanswered
 from yurios.desktop.voice.emotion import EmotionParser
 
+from .thoughts import viewer
+
 log = logging.getLogger("world.turns")
 
 
@@ -165,6 +167,7 @@ class _Drafts:
         # called once, as her first words reach the room: the typing dots have
         # done their job the moment there is something to read (§2.6)
         self._first_word = first_word
+        self.reasoning: dict | None = None
 
     def push(self, speakable: str) -> None:
         """Accumulate one token's shown text, publishing if it closes a beat."""
@@ -498,7 +501,8 @@ class TextTurns:
                 reply_kw["speaker"] = speaker
             raw, drafts = await self._pump(
                 rt.brain.stream_reply(session_id, text, **reply_kw),
-                session_id=session_id, channel=channel, client_id=client_id)
+                session_id=session_id, channel=channel, client_id=client_id,
+                user_reply=is_user)
 
             entry = None
             reply = drafts.text
@@ -515,7 +519,8 @@ class TextTurns:
                 # that key is the *user* line's, and the column confirms a pending
                 # line by it.
                 entry = rt.post_message("assistant", reply, channel=channel,
-                                        session_id=session_id, reply_to=client_id)
+                                        session_id=session_id, reply_to=client_id,
+                                        reasoning=drafts.reasoning)
         finally:
             # Posted before `turn_ended` (SPEC §7.7): a background research run
             # waiting on `wait_no_turn` always lands under this reply, never
@@ -550,7 +555,8 @@ class TextTurns:
 
     async def _pump(self, agen, *, session_id: str, channel: str,
                     client_id: str | None,
-                    again: str | None = None) -> tuple[list[str], _Drafts]:
+                    again: str | None = None,
+                    user_reply: bool = True) -> tuple[list[str], _Drafts]:
         """Stream one reply into the room: tags to the face, clean text out as
         drafts. Returns the model's own tokens and the drafts. A stream that
         fails is cancelled on the page and rolled back in the brain, and raises;
@@ -577,8 +583,12 @@ class TextTurns:
         # She is composing (§2.6): from here until her first draft, or until
         # this turn ends without one — every path below runs the `finally`.
         self._typing(True)
+        view = viewer(rt, again)
+        capture = user_reply and rt.cfg.chat_thinking
+        if capture:
+            parser.viewer = view
         try:
-            with context:
+            with context, view.observe() if capture else nullcontext():
                 async for token in agen:
                     raw.append(token)
                     speakable = parser.push(token)
@@ -593,6 +603,8 @@ class TextTurns:
                 if tail:
                     drafts.shown.append(tail)
                 drafts.flush()
+                if drafts.text and capture:
+                    drafts.reasoning = await rt.thoughts.save(view)
             report_turn(rt, "turn_ok")
         except asyncio.CancelledError:
             rt.hub.publish("draft_cancel", drafts.tag)
@@ -669,7 +681,7 @@ class TextTurns:
                     # words to put in her line, and the line is the whole point.
                     rt.hub.publish("draft_cancel", drafts.tag)
                     self._empty(session_id, channel)
-                rt.add_swipe(message_id, reply)
+                rt.add_swipe(message_id, reply, drafts.reasoning)
             finally:
                 rt.turn_ended()
             rt.committing()

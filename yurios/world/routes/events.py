@@ -89,6 +89,14 @@ async def events(request: Request, presence: bool = Query(default=True),
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 
+@router.get("/api/reasoning/{key}")
+async def reasoning(request: Request, key: str):
+    """One reply's display text, only when its disclosure is opened."""
+    body = await request.app.state.rt.thoughts.get(key)
+    return JSONResponse({"text": body}, status_code=200 if body is not None else 404,
+                        headers={"Cache-Control": "no-store"})
+
+
 @router.get("/api/history")
 async def history(request: Request,
                   limit: int = Query(default=HISTORY_PAGE, ge=1, le=HISTORY_MAX),

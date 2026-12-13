@@ -59,6 +59,7 @@ from . import gallery, raw_assets, runtime
 from .context import ContextMeter
 from ..kernel.hub import EventHub
 from .inbox import Inbox
+from .thoughts import ThoughtStore
 from .turns import NotSwipeable, NotUnanswered, RuntimeStopping, TextTurns
 from .selfies import SelfieLab
 from .uploads import Uploads
@@ -251,6 +252,7 @@ class Runtime:
         # writes there: what you thought of a reply (SPEC §37). The brain keeps
         # its own handle for the turns; both only ever append.
         self.corpus = CorpusLogger(cfg.corpus_dir)
+        self.thoughts = ThoughtStore(cfg.corpus_dir, cfg.save_chat_reasoning)
         # how full her context window is (SPEC §11): the masthead readout, fed by
         # the chat provider on every model pass and published as a sticky
         # `context` event. CONTEXT_LENGTH names the initial ceiling; a direct GGUF
@@ -640,6 +642,7 @@ class Runtime:
                      proactive: bool = False, channel: str | None = None,
                      client_id: str | None = None,
                      reply_to: str | None = None,
+                     reasoning: dict | None = None,
                      selfie_id: str | None = None,
                      report_path: str | None = None,
                      report_title: str | None = None,
@@ -701,6 +704,8 @@ class Runtime:
             entry["channel"] = channel
         if client_id:
             entry["client_id"] = client_id
+        if reasoning:
+            entry["reasoning"] = reasoning
         if reply_to:
             # the request this line answers (§10.5) — the sending room's cue
             # that its turn is over, though the request is still writing memory
@@ -821,9 +826,9 @@ class Runtime:
             raise NotSwipeable(message_id)
         return session_id, pair[0], pair[1]
 
-    def add_swipe(self, message_id: str, text: str) -> dict:
+    def add_swipe(self, message_id: str, text: str, reasoning: dict | None = None) -> dict:
         """Another reply of hers drawn in `message_id`'s place, and standing."""
-        self.chatlog.add_swipe(message_id, text)
+        self.chatlog.add_swipe(message_id, text, reasoning)
         return self._publish_swipe(self.chatlog.line(message_id) or {},
                                    regenerable=True)
 
@@ -847,7 +852,7 @@ class Runtime:
             if row.get("turn_id") else None
         if rating:
             entry["thumbs"] = rating["thumbs"]
-        return entry
+        return self.thoughts.visible(entry)
 
     def _publish_swipe(self, row: dict, *, regenerable: bool) -> dict:
         """Tell every room what her line says now (§39.5): the whole line, the
@@ -858,7 +863,8 @@ class Runtime:
         with self._transcript_lock:
             for e in self.transcript:
                 if e.get("id") == row.get("id"):
-                    for k in ("text", "swipe", "swipes"):
+                    e.pop("reasoning", None)
+                    for k in ("text", "swipe", "swipes", "reasoning"):
                         if k in entry:
                             e[k] = entry[k]
         self.hub.publish("swipe", entry)
@@ -1001,6 +1007,7 @@ class Runtime:
         # a line of yours whose turn never happened says so after a reload too,
         # with the same two buttons it had live (SPEC §2.6)
         window = [{**e, "unanswered": True} if unanswered(e) else e for e in window]
+        window = [self.thoughts.visible(e) for e in window]
         return {"messages": window, "has_more": len(window) < len(entries)}
 
     @staticmethod

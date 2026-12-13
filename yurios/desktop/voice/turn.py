@@ -34,6 +34,7 @@ from typing import AsyncIterator
 
 import numpy as np
 
+from yurios.app.providers.thoughts import CURRENT
 from yurios.app.providers.usage import ACTED, LAST_STREAM, StreamTally, unanswered
 
 from .emotion import EmotionParser
@@ -131,7 +132,7 @@ class TurnController:
                 trace.masked = True
                 yield OutEvent.filler(clip)
 
-        parser = EmotionParser(default=self.expression_default)
+        parser = EmotionParser(default=self.expression_default, viewer=CURRENT.get())
         sentence_q: asyncio.Queue = asyncio.Queue()
         raw_reply: list[str] = []           # model output verbatim (tags kept, for the corpus)
         # The keyword is passed only when there IS a picture, so a brain seam

@@ -88,6 +88,9 @@ class _Pending:
     told: tuple[str, ...] = ()
     #: optional speaker descriptor `{id, name, is_user}` (SPEC §40.9)
     speaker: dict | None = None
+    # The tool loop knows the exact pass boundaries while streaming. A
+    # marker inside a thought makes reconstructing them from the corpus lossy.
+    said: str | None = None
 
 
 class NothingToRedo(LookupError):
@@ -590,7 +593,7 @@ class BrainAdapter:
         if pend is None:
             return []
         effective_speaker = speaker if speaker is not None else pend.speaker
-        said = self._said(reply)
+        said = pend.said if pend.said is not None else self._said(reply)
         turn_id = self.state.corpus.log_turn(
             session_id=session_id, turn_index=pend.turn_index,
             messages=pend.prompt.messages, completion=reply,

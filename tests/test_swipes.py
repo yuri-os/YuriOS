@@ -389,3 +389,71 @@ def test_a_later_choice_on_the_same_line_is_the_one_that_stands(tmp_path):
     corpus.log_preference("h1", chosen=b, rejected=[a])
     rows, _ = export(tmp_path, fmt="dpo")
     assert [r["chosen"][0]["content"] for r in rows] == ["B"]
+
+
+def test_reasoning_belongs_to_the_reply_and_stays_out_of_the_window(room):
+    app, brain, chat = room
+    rt = app.state.rt
+    chat.passes = [["<thi", "nk>Choose tea.\n[[list_notes {}]]", "</think>Tea."],
+                   ["<thought>Try coffee.</thought>Coffee."], ["Water."]]
+    events = []
+    publish = rt.hub.publish
+
+    def spy(kind, payload, **kw):
+        if kind == "reasoning":
+            events.append(payload)
+        return publish(kind, payload, **kw)
+
+    rt.hub.publish = spy
+    with TestClient(app) as client:
+        first = client.post("/api/chat", json={"text": ASK, "channel": "web"}).json()
+        msg = first["message"]
+        assert msg["text"] == "Tea."
+        key = msg["reasoning"]["id"]
+        line = msg["id"]
+        assert events[0]["active"] and events[-1] == {"id": key, "clear": True}
+        assert "Choose tea." in "".join(e.get("delta", "") for e in events)
+        assert "Choose tea." not in rt.chatlog.path.read_text()
+        assert "Choose tea." not in str(journal_lines(rt.cfg.vault_dir))
+        assert brain.state.sessions.window(first["session_id"], 10)[-1]["content"] == "Tea."
+        assert rt.spoken_line(line) == "Tea."
+        assert "Choose tea." not in client.get("/api/history").text
+        assert client.get("/api/reasoning/missing").status_code == 404
+
+        second = client.post("/api/regenerate", json={"id": line}).json()["message"]
+        assert second["reasoning"]["id"] != key
+        assert events[-1]["again"] == line
+        assert client.get("/api/reasoning/" + second["reasoning"]["id"]).json() == {
+            "text": "Try coffee."}
+        third = client.post("/api/regenerate", json={"id": line}).json()["message"]
+        assert "reasoning" not in third
+        chosen = client.post("/api/swipe", json={"id": line, "swipe": 0}).json()["message"]
+        assert chosen["reasoning"] == msg["reasoning"]
+        assert all("Choose tea." not in str(call) for call in chat.calls)
+    # A fresh runtime and a fresh browser only have the files.
+    with TestClient(create_app(rt.cfg, brain=FakeBrain())) as client:
+        restored = client.get("/api/history").json()["messages"][-1]
+        assert restored["reasoning"] == msg["reasoning"]
+        response = client.get("/api/reasoning/" + key)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["text"] == "Choose tea.\n[[list_notes {}]]"
+
+
+def test_muted_socket_carries_reasoning_but_speech_does_not(room, monkeypatch):
+    app, brain, chat = room
+    monkeypatch.setattr(app.state.rt.turns, "greet_is_moot", lambda sid: True)
+    chat.passes = [["<think>quiet</think>Tea."], ["<think>ignored</think>Water."]]
+    with TestClient(app) as client, client.websocket_connect("/ws/voice") as ws:
+        ws.send_json({"type": "hello", "muted": True})
+        while ws.receive_json()["type"] != "ready":
+            pass
+        for muted in (True, False):
+            ws.send_json({"type": "mute", "muted": muted})
+            ws.send_json({"type": "text", "text": ASK})
+            while True:
+                event = ws.receive_json()
+                assert "quiet" not in event.get("text", "")
+                if event["type"] in ("done", "error", "cancelled"):
+                    break
+            assert event["type"] == "done"
+            assert ("reasoning" in event["message"]) is muted

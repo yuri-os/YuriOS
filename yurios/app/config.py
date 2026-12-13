@@ -100,6 +100,7 @@ class Config(BaseSettings):
     # before it speaks); set chat_thinking=false to disable it for speed. A reply
     # that will be heard skips it whatever this says (SPEC §2.4, Origin.spoken).
     chat_thinking: bool = True
+    save_chat_reasoning: bool = True
     # Optional provider effort while reply reasoning is on. Empty leaves the
     # provider's own default intact; common hosted values are low/medium/high.
     chat_reasoning_effort: str = ""

@@ -103,6 +103,9 @@ CURATED: list[dict] = [
         {"key": "CHAT_THINKING", "attr": "chat_thinking", "type": "bool",
           "help": "reply <think> pass — skipped anyway while her voice is unmuted, so speech "
                  "stays real-time"},
+        {"key": "SAVE_CHAT_REASONING", "attr": "save_chat_reasoning", "type": "bool",
+         "help": "save expandable reasoning for the last 2000 replies locally. Off keeps "
+                 "100 in memory only and hides prior saves. Does not change training logs."},
         {"key": "CHAT_REASONING_EFFORT", "attr": "chat_reasoning_effort", "type": "select",
          "options": ["", "low", "medium", "high"],
          "help": "reply reasoning effort when thinking is on — blank uses the provider default"},
@@ -731,6 +734,7 @@ PAGES: list[dict] = [
          ]},
          {"title": "Thinking and length", "fields": [
              ("CHAT_THINKING", "Think before replying"),
+             ("SAVE_CHAT_REASONING", "Save reasoning for chat history"),
              ("CHAT_REASONING_EFFORT", "Reply reasoning effort"),
              ("UTILITY_THINKING", "Think during utility work"),
              ("UTILITY_MAX_TOKENS", "Utility token budget"),

@@ -85,6 +85,7 @@ from yurios.desktop.voice.ws_session import (
     Utterance, encode_event, heard_mute, loads_frame, make_sender, open_session, serve,
     stop_turn, turn_controller,
 )
+from yurios.world.thoughts import viewer
 from yurios.world.turns import report_turn
 
 log = logging.getLogger("world.ws")
@@ -203,7 +204,9 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                                    proactive=proactive,
                                    spoken=not guard.muted) \
                 if turn_context else nullcontext()
-            with context:
+            view = viewer(rt)
+            capture = guard.muted and not proactive and rt.cfg.chat_thinking
+            with context, view.observe() if capture else nullcontext():
                 async for ev in agen:
                     if ev.kind == "expression":        # one lane for the face (§10)
                         rt.controller.set_expression(ev.expression, 1.0, reset_ms=0)
@@ -221,7 +224,8 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                                 "assistant", commit_text or " ".join(spoken),
                                 proactive=proactive, channel="voice",
                                 session_id=session_id,
-                                origin=origin)
+                                origin=origin,
+                                reasoning=await rt.thoughts.save(view) if capture else None)
                         if user_text:                  # the SignalBus tee
                             rt.signals.post("turn_committed",
                                             {"text": user_text,

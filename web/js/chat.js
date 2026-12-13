@@ -219,6 +219,95 @@
     typingEl = null;
   }
 
+  // SPEC §2.6 — a disclosure is always plain text. Don't turn a path or a
+  // link the model considered into an action on the page.
+  function thoughtLabel(m, ms = m.ms) {
+    const seconds = Math.round(ms / 1000);
+    const duration = ms < 1000 ? 'under a second'
+      : seconds === 1 ? '1 second' : seconds + ' seconds';
+    return (m.active ? 'Thinking for ' : 'Thought for ') + duration
+      + (m.tokens ? ' · ' + m.tokens + ' tokens' : '')
+      + (m.summary ? ' · summary' : '')
+      + (m.truncated ? ' · truncated' : '');
+  }
+
+  function disclosure(m, live = false) {
+    const panel = document.createElement('details');
+    panel.className = 'msg-thought';
+    const label = document.createElement('summary');
+    label.textContent = thoughtLabel(m);
+    const text = document.createElement('div');
+    text.className = 'thought-text';
+    panel.append(label, text);
+    if (!live) panel.dataset.reasoning = m.id;
+    return panel;
+  }
+
+  // Delegate so a cancelled regeneration that restores the old bubble from
+  // its HTML also restores the ability to open it.
+  messages?.addEventListener('toggle', async (e) => {
+    const panel = e.target;
+    const key = panel.dataset.reasoning;
+    if (!key || !panel.open || panel.dataset.loaded) return;
+    const body = panel.querySelector('.thought-text');
+    panel.dataset.loaded = '1';
+    body.textContent = 'Loading…';
+    try {
+      const response = await getFresh('/api/reasoning/' + encodeURIComponent(key));
+      if (response.status === 404) {
+        body.textContent = 'This reasoning is no longer available.';
+        return;
+      }
+      if (!response.ok) throw new Error();
+      body.textContent = (await response.json()).text;
+    } catch {
+      delete panel.dataset.loaded;
+      body.textContent = 'Couldn’t load reasoning. Close and reopen to retry.';
+    }
+  }, true);
+
+  const liveThoughts = new Map();
+  function clearThought(id) {
+    const live = liveThoughts.get(id);
+    if (!live) return;
+    clearInterval(live.timer);
+    live.row.remove();
+    liveThoughts.delete(id);
+  }
+
+  function receiveThought(m) {
+    if (!messages || !m.id) return;
+    if (m.clear) { clearThought(m.id); return; }
+    let live = liveThoughts.get(m.id);
+    if (!live) {
+      dropTyping();
+      const row = document.createElement('div');
+      row.className = 'msg her reasoning';
+      row.innerHTML = '<span class="who">' + herName() + '</span>';
+      const panel = disclosure(m, true);
+      row.append(panel);
+      messages.insertBefore(row, (m.again && lineOf(m.again)) || draftAnchor() || firstQueued());
+      live = { row, panel, timer: null };
+      liveThoughts.set(m.id, live);
+      panel.open = Boolean(m.active);
+    }
+    const { panel } = live;
+    const body = panel.lastElementChild;
+    const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+    if (m.delta) body.append(m.delta);
+    if (follow) body.scrollTop = body.scrollHeight;
+    const start = performance.now();
+    const refresh = () => {
+      const elapsed = m.active ? performance.now() - start : 0;
+      panel.firstElementChild.textContent = thoughtLabel(m, m.ms + elapsed);
+    };
+    clearInterval(live.timer);
+    refresh();
+    if (m.active) live.timer = setInterval(refresh, 500);
+    else panel.open = false;
+    scroll();
+  }
+
   const seen = new Set();               // a message can arrive live AND in the
                                         // history backfill — the id resolves it
 
@@ -1227,7 +1316,14 @@
     // it is anchored on without keeping a second map of the column
     if (m.id) div.dataset.messageId = m.id;
     if (m.ts) div.dataset.ts = m.ts;
+    const previous = div.querySelector('.msg-thought');
     div.innerHTML = body(m, her, receipt);
+    if (her && m.reasoning?.id) {
+      // A rating/swipe update on the same variant must not close the panel.
+      const panel = previous?.dataset.reasoning === m.reasoning.id
+        ? previous : disclosure(m.reasoning);
+      div.querySelector('.who').after(panel);
+    }
     return div;
   }
 
@@ -1897,7 +1993,10 @@
       recoverHistory();
     };
     source.onerror = () => {
-      if (source === es) onStatus?.(false); // EventSource auto-reconnects
+      if (source === es) {
+        liveThoughts.forEach((_, id) => clearThought(id));
+        onStatus?.(false);
+      } // EventSource auto-reconnects
     };
     source.onmessage = (e) => {
       if (source !== es) return;
@@ -1949,6 +2048,7 @@
       else if (m.type === 'swipe') receiveSwipe(m);
       else if (m.type === 'unanswered') receiveUnanswered(m);
       else if (m.type === 'message_removed') removeLine(m.id);
+      else if (m.type === 'reasoning') receiveThought(m);
       else if (m.type === 'draft') {
         if (m.again) againDraft(m.again, m.text); else addDraft(m.text);
       } else if (m.type === 'draft_cancel') {
@@ -1975,6 +2075,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible' || !es) return;
       es.close();
+      liveThoughts.forEach((_, id) => clearThought(id));
       es = null;
       dropDraft();
       // …and the dots: a turn that ended while the tab was frozen published its

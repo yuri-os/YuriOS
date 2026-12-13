@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 
+from .thoughts import CURRENT
+
 
 def chunk_text(chunk) -> str:
     """The content this chunk carries, or "" — usage-only and empty-delta chunks
@@ -82,6 +84,23 @@ def _field(obj, name: str):
     return getattr(obj, name, None)
 
 
+def _readable_parts(delta):
+    """Some routes provide both layouts. Read one and skip opaque state."""
+    thought = _field(delta, "reasoning_content") or _field(delta, "reasoning")
+    if isinstance(thought, str) and thought:
+        yield thought, False
+        return
+    details = _field(delta, "reasoning_details")
+    if isinstance(details, list):
+        for item in details:
+            kind = _field(item, "type")
+            if kind in ("reasoning.text", "reasoning.summary"):
+                summary = kind == "reasoning.summary"
+                part = _field(item, "summary" if summary else "text")
+                if isinstance(part, str) and part:
+                    yield part, summary
+
+
 class StreamTally:
     """What one reply stream carried besides its text, for when it carried none."""
 
@@ -90,6 +109,7 @@ class StreamTally:
         #: The ask was cut to what the context window had left (world/context.py
         #: `reply_room`), so the knob that would have helped is the window's.
         self.window_bound = window_bound
+        self.split = False
         self.spoke = False
         self.finish_reason = ""
         self.reasoning_chars = 0
@@ -105,10 +125,14 @@ class StreamTally:
             choice = choices[0]
             self.finish_reason = _field(choice, "finish_reason") or self.finish_reason
             delta = _field(choice, "delta")
-            thought = (_field(delta, "reasoning_content")
-                       or _field(delta, "reasoning") or "")
-            if isinstance(thought, str):
-                self.reasoning_chars += len(thought)
+            viewer = CURRENT.get()
+            for part, summary in _readable_parts(delta):
+                self.reasoning_chars += len(part)
+                self.split = True
+                if viewer:
+                    viewer.push(part, summary=summary)
+            if viewer and self.split and text:
+                viewer.stop()
             refusal = _field(delta, "refusal") or _field(
                 _field(delta, "provider_specific_fields"), "refusal")
             if isinstance(refusal, str):
@@ -155,6 +179,10 @@ class StreamTally:
         a pass mid-stream, and that is not silence. Nor does it warn: a pass
         after a tool call often has nothing left to say, and only the turn knows
         whether the reply as a whole came back empty."""
+        viewer = CURRENT.get()
+        if viewer and self.reasoning_tokens:
+            viewer.tokens += self.reasoning_tokens
+            viewer.counted += 1
         LAST_STREAM.set(self)
 
 

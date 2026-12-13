@@ -86,17 +86,23 @@ second fully-driven puppet.
 ### Fetching the runtime
 
 The Cubism Core runtime and the rigs are third-party and are **not** in this repo (proprietary
-Cubism Core, plus rig licensing). Fetch the runtime and sample rigs once. The default Hiyori rig
-also needs the `hiyori_free_zh.zip` archive from the [Live2D Free Material
-page](https://www.live2d.com/en/learn/sample/):
+Cubism Core, plus rig licensing). You don't have to fetch them yourself: the first time a Live2D
+room opens on a house without them, the house downloads the runtime and the default Hiyori rig
+(about 46 MB, from Live2D's own CDN) into `web/live2d/vendor/`, the stage says so while it
+works, and she appears when it lands. Her voice and the chat column work meanwhile. If the fetch
+fails, the stage says why and offers **Try again**.
+
+To fetch ahead of time, or to add the other rigs below, run the same fetcher from a shell:
 
 ```bash
+python scripts/fetch_live2d.py                                  # runtime + every rig
 python scripts/fetch_live2d.py --model-zip /path/to/hiyori_free_zh.zip
 ```
 
-`--airi /path/to/airi` is an alternative when a local AIRI checkout already contains that archive.
-
-With `web/live2d/vendor/` empty the page runs voice-only and says so.
+`--model-zip` (or `--airi /path/to/airi`, for a local AIRI checkout) installs Hiyori from an
+archive you already have instead of downloading it. The runtime is checked against pinned
+SHA-256s either way. Cubism Core is Live2D-proprietary (free under ¥10M JPY annual revenue);
+Hiyori and the other rigs are Live2D Free Material.
 
 ### Choosing a rig
 

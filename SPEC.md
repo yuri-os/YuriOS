@@ -1124,8 +1124,15 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   the record when the window opens (`CharacterHost.desktop_body`), so a body changed in the
   switchboard is the one the next window wears without restarting her, and two characters
   out at once may float different bodies. The host passes it as `--attach <id> --body …`.
-- §6.6 **The second body.** A Live2D web client is served at `/live2d/` (`web/live2d/`); its
-  Cubism runtime and rig ship with the build. It carries the §2.6 chat column and one
+- §6.6 **The second body.** A Live2D web client is served at `/live2d/` (`web/live2d/`). Its
+  Cubism runtime and default rig are third-party and are never committed — they live in the
+  ignored `web/live2d/vendor/` — so a room that opens without them (its config answers
+  `runtime_ready: false`) **MUST** ask the house to fetch them, `POST /api/live2d/runtime`
+  (`world/live2d_vendor.py`): one download however many rooms ask, the runtime held to its
+  reviewed SHA-256s, the Hiyori rig from Live2D's Sample Data CDN. While it runs, and when
+  it fails, the stage **MUST** say so and why; a blank stage is never the answer, and the
+  room's voice and composer **MUST NOT** wait on it. `scripts/fetch_live2d.py` fetches the
+  same pieces, and the alternative rigs, ahead of time. The room carries the §2.6 chat column and one
   `events.js` that maps
   `avatar`/`expression` events from `/api/events` onto the pixi body. Audio rides `/ws/voice`
   unchanged; `/api/config` answers which rig to mount — on a host, `GET

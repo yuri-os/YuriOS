@@ -179,7 +179,11 @@ about refusal-trained models in [Models → LM Studio](models.md#lm-studio).
   desktop card usually means something else is holding the GPU. See
   [Bodies → Performance](bodies.md#performance). If this machine simply has no GPU to spare,
   open her [text room](bodies.md#the-text-room--no-body) instead — same conversation, no renderer.
-- The Live2D page runs voice-only — the runtime isn't fetched: `python scripts/fetch_live2d.py`.
+- The Live2D stage says it couldn't fetch her body — the first time a Live2D room opens, the
+  house downloads the Cubism runtime and the Hiyori rig (~46 MB) from Live2D's CDN, and the
+  stage names whatever stopped it: no network, the CDN moved, or a `web/live2d/vendor/` it
+  can't write. **Try again** retries; `python scripts/fetch_live2d.py` does the same from a
+  shell, and `--model-zip` installs a Hiyori zip you already have.
 - A Live2D rig shows the default body — that key isn't installed. `GET /api/config` lists which
   ones are.
 

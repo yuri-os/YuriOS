@@ -89,6 +89,12 @@
     <!-- the body: pixi mounts the Live2D canvas here (avatar.js) -->
     <section class="scene" id="scene">
       <canvas id="live2d"></canvas>
+      <!-- what is happening to her body while there is none to show: fetching it
+           the first time, or why it isn't there (avatar.js, SPEC §6.6) -->
+      <div class="stage-note" id="stage-note" role="status" hidden>
+        <p id="stage-note-text"></p>
+        <button type="button" class="button" id="stage-note-retry" hidden>Try again</button>
+      </div>
       <p class="caption" id="caption" aria-live="polite"></p>
     </section>
 
@@ -157,9 +163,11 @@
     </div>
   </aside>
 
-  <!-- Live2D runtime + renderer, fetched into web/vendor by scripts/fetch_avatar.py
-       (kept out of git; proprietary Cubism Core + the Hiyori sample model, §8.2).
-       If vendor/ is empty the avatar is skipped and the voice loop still runs. -->
+  <!-- Live2D runtime + renderer, fetched into web/live2d/vendor (kept out of git;
+       proprietary Cubism Core + the Hiyori sample model, B2 §8.2). If vendor/ is
+       empty these 404, the room asks the house to fetch them and avatar.js loads
+       them again once they land (world/live2d_vendor.py); the voice loop runs
+       either way. -->
   <script src="/shared/runtime.js"></script>
   <!-- FORK(B4): the shared footer switches (SPEC §10.5) — before voice.js, which
        hands them its mute hook the moment it loads -->

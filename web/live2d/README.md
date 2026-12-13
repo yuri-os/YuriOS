@@ -20,11 +20,15 @@ Files:
 ## The Live2D runtime is fetched, not committed
 
 The Cubism Core runtime and the Live2D Free-Material rigs are **third-party** and are
-**not** in this repo (proprietary Cubism Core + rig licensing — B2 §8.2's rule). Fetch
-them into `web/live2d/vendor/` with:
+**not** in this repo (proprietary Cubism Core + rig licensing — B2 §8.2's rule). They
+live in `web/live2d/vendor/`, and the room fills it itself: when `/api/config` answers
+`runtime_ready: false`, `avatar.js` asks `POST /api/live2d/runtime`, the house fetches
+the runtime and Hiyori (`yurios/world/live2d_vendor.py`), and the page loads the vendor
+scripts again and mounts her. The stage says what is happening the whole time
+(`#stage-note`), and voice and the composer don't wait on it. The same fetcher, with
+the alternative rigs, from a shell:
 
     python scripts/fetch_live2d.py
 
-With `vendor/` empty the page runs voice-only and says so. `web/live2d/vendor/` is
-gitignored — it is the one genuinely vendored (external) piece under this directory;
-everything else here is ours.
+`web/live2d/vendor/` is gitignored — it is the one genuinely vendored (external) piece
+under this directory; everything else here is ours.

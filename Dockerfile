@@ -81,8 +81,12 @@ ENV YURIOS_ROOT=/yurios \
     HOST=0.0.0.0 \
     SOUL_SRC=/opt/yurios/soul-src \
     HF_HOME=/yurios/models/huggingface
+# web/live2d/vendor/ is the one folder under the code the house writes: a Live2D
+# room's first open fetches her runtime and default rig into it (SPEC §6.6).
 RUN useradd --create-home --uid 1000 yurios \
-    && mkdir /yurios && chown yurios:yurios /yurios
+    && mkdir /yurios && chown yurios:yurios /yurios \
+    && mkdir -p /opt/yurios/web/live2d/vendor \
+    && chown yurios:yurios /opt/yurios/web/live2d/vendor
 USER yurios
 WORKDIR /yurios
 VOLUME /yurios

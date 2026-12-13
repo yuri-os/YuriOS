@@ -5,10 +5,11 @@ import stat
 import warnings
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from scripts import fetch_live2d as fetch
+from yurios.world import live2d_vendor as fetch
 
 
 ANCHOR = fetch.HIYORI_MODEL3
@@ -278,3 +279,184 @@ def test_browser_and_downloader_pin_the_same_runtime_bytes():
     for name, digest in fetch.JS_SHA256.items():
         sri = "sha256-" + base64.b64encode(bytes.fromhex(digest)).decode()
         assert f'src="vendor/{name}" integrity="{sri}"' in html
+
+
+# ---- the host's side: a room that opens on a house without her body (SPEC §6.6) ----
+
+def runtime_bytes(name: str) -> bytes:
+    return f"// {name}".encode()
+
+
+@pytest.fixture
+def cdn(tmp_path, monkeypatch):
+    """Live2D's CDN and the runtime's, served from memory: what each URL returns,
+    and every URL asked for, in order."""
+    import hashlib
+    served: dict[str, bytes] = {url: runtime_bytes(name) for name, url in fetch.JS.items()}
+    monkeypatch.setattr(fetch, "JS_SHA256", {
+        name: hashlib.sha256(runtime_bytes(name)).hexdigest() for name in fetch.JS})
+    served[fetch.HIYORI_CDN] = make_zip(
+        tmp_path / "hiyori_en.zip",
+        # the real zip's shape: the pro rig beside the free one the anchor picks
+        [("hiyori_pro/runtime/hiyori_pro_t11.model3.json", b"pro")]
+        + valid_entries("hiyori_free/runtime"),
+    ).read_bytes()
+    asked: list[str] = []
+
+    def urlopen(request, timeout=None):  # noqa: ARG001
+        asked.append(request.full_url)
+        if request.full_url not in served:
+            raise OSError(f"nothing at {request.full_url}")
+        body = served[request.full_url]
+        return Response(body, content_length=str(len(body)))
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", urlopen)
+    return SimpleNamespace(served=served, asked=asked)
+
+
+def test_an_empty_house_is_missing_the_runtime_and_her_default_rig(tmp_path):
+    vendor = tmp_path / "live2d" / "vendor"
+    assert fetch.missing(vendor) == [*fetch.JS, "hiyori"]
+    assert fetch.missing_runtime(vendor) == list(fetch.JS)
+
+
+def test_ensure_default_fetches_the_runtime_and_hiyori_from_the_cdn(tmp_path, cdn):
+    vendor = tmp_path / "live2d" / "vendor"
+
+    assert fetch.ensure_default(vendor) == [*fetch.JS, "hiyori"]
+
+    assert fetch.missing(vendor) == []
+    for name in fetch.JS:
+        assert (vendor / name).read_bytes() == runtime_bytes(name)
+    rig = vendor.parent / fetch.MODELS["hiyori"]
+    assert rig.read_bytes() == b'{"Version": 3}'          # the free rig, not the pro one
+    assert not list(vendor.glob(".live2d-download-*"))   # the 46 MB zip is not kept
+    assert fetch.ensure_default(vendor) == []            # and a second call is a no-op
+    assert len(cdn.asked) == len(fetch.JS) + 1
+
+
+def test_ensure_default_fetches_only_what_is_missing(tmp_path, cdn):
+    vendor = tmp_path / "live2d" / "vendor"
+    fetch.ensure_default(vendor)
+    (vendor / "pixi.min.js").unlink()
+    cdn.asked.clear()
+
+    assert fetch.ensure_default(vendor) == ["pixi.min.js"]
+    assert cdn.asked == [fetch.JS["pixi.min.js"]]
+
+
+def test_a_failed_fetch_names_the_piece_and_keeps_what_landed(tmp_path, cdn):
+    vendor = tmp_path / "live2d" / "vendor"
+    del cdn.served[fetch.HIYORI_CDN]
+
+    with pytest.raises(RuntimeError, match="^hiyori: nothing at"):
+        fetch.ensure_default(vendor)
+
+    assert fetch.missing(vendor) == ["hiyori"]           # the runtime stays fetched
+
+
+def test_a_runtime_that_is_not_the_reviewed_bytes_is_refused(tmp_path, cdn):
+    vendor = tmp_path / "live2d" / "vendor"
+    cdn.served[fetch.JS["pixi.min.js"]] = b"// something else"
+
+    with pytest.raises(RuntimeError, match="^pixi.min.js: .*SHA-256"):
+        fetch.ensure_default(vendor)
+    assert not (vendor / "pixi.min.js").exists()
+
+
+def test_a_vendor_folder_it_cannot_write_is_named(tmp_path, cdn):  # noqa: ARG001
+    blocker = tmp_path / "live2d"
+    blocker.write_text("a file where the folder should be")
+    with pytest.raises(RuntimeError, match="can't write"):
+        fetch.ensure_default(blocker / "vendor")
+
+
+def test_leftovers_of_a_killed_fetch_are_cleared_but_a_running_ones_are_not(tmp_path):
+    import os
+    import time
+    stale_zip = tmp_path / ".live2d-download-old"
+    stale_rig = tmp_path / ".hiyori-install-old"
+    young_zip = tmp_path / ".live2d-download-new"
+    stale_zip.write_bytes(b"partial")
+    (stale_rig / "new").mkdir(parents=True)
+    young_zip.write_bytes(b"still downloading")
+    hour_ago = time.time() - 3600
+    for path in (stale_zip, stale_rig):
+        os.utime(path, (hour_ago, hour_ago))
+    kept = tmp_path / "pixi.min.js"
+    kept.write_bytes(b"runtime")
+    os.utime(kept, (hour_ago, hour_ago))
+
+    fetch.clear_leftovers(tmp_path)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".live2d-download-new", "pixi.min.js"]
+
+
+def test_rooms_opening_together_share_one_fetch(tmp_path, monkeypatch):
+    import asyncio
+    import threading
+    vendor = tmp_path / "live2d" / "vendor"
+    release = threading.Event()
+    calls: list[Path] = []
+
+    def slow_fetch(where):
+        calls.append(where)
+        release.wait(5)
+        return ["hiyori"]
+
+    monkeypatch.setattr(fetch, "ensure_default", slow_fetch)
+
+    async def scenario():
+        fetcher = fetch.Fetcher(vendor)
+        rooms = [asyncio.create_task(fetcher.ensure()) for _ in range(3)]
+        await asyncio.sleep(0.05)
+        rooms[0].cancel()                     # one room closes mid-fetch…
+        release.set()
+        return await asyncio.gather(*rooms[1:])
+
+    assert asyncio.run(scenario()) == [["hiyori"], ["hiyori"]]
+    assert calls == [vendor]                  # …and the one download carried on for the rest
+
+
+def test_a_failed_fetch_reaches_every_room_and_the_next_one_tries_again(tmp_path, monkeypatch):
+    import asyncio
+    vendor = tmp_path / "live2d" / "vendor"
+    outcomes: list = [RuntimeError("hiyori: offline"), ["hiyori"]]
+
+    def flaky_fetch(_where):
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(fetch, "ensure_default", flaky_fetch)
+
+    async def scenario():
+        fetcher = fetch.Fetcher(vendor)
+        with pytest.raises(RuntimeError, match="offline"):
+            await fetcher.ensure()
+        return await fetcher.ensure()
+
+    assert asyncio.run(scenario()) == ["hiyori"]
+
+
+def test_a_house_with_her_body_starts_no_fetch(tmp_path, monkeypatch):
+    import asyncio
+    vendor = tmp_path / "live2d" / "vendor"
+    vendor.mkdir(parents=True)
+    for name in fetch.JS:
+        (vendor / name).write_text("//")
+    rig = vendor.parent / fetch.MODELS["hiyori"]
+    rig.parent.mkdir(parents=True)
+    rig.write_text("{}")
+    monkeypatch.setattr(fetch, "ensure_default", lambda _where: pytest.fail("fetched"))
+
+    assert asyncio.run(fetch.Fetcher(vendor).ensure()) == []
+
+
+def test_the_cli_takes_hiyori_from_the_cdn_without_a_local_zip(tmp_path):
+    import argparse
+    args = argparse.Namespace(model_zip=None, airi=str(tmp_path / "no-airi"))
+    assert fetch.resolve_zip(args) is None
+    args.model_zip = str(tmp_path / "hiyori_free_zh.zip")
+    assert fetch.resolve_zip(args) == tmp_path / "hiyori_free_zh.zip"

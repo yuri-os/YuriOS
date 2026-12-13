@@ -18,20 +18,30 @@
  */
 (() => {
   const apiPath = (path) => window.YuriOSRuntime?.apiPath(path) || path;
-  // Which rig she wears is set in .env (AVATAR_MODEL) and resolved by the server
-  // (/api/config, → desktop/routes/avatar.py). We fetch that at init; if the call
-  // fails (server not up, offline) we fall back to Hiyori so the body still loads.
+  // Which rig she wears is her record's (or AVATAR_MODEL's), resolved by the server
+  // (/api/config → world/host/bodies.py). We fetch that at init; if the call fails
+  // (server not up, offline) we fall back to Hiyori so the body still loads.
   const DEFAULT_MODEL_URL = "vendor/hiyori/runtime/hiyori_free_t08.model3.json";
 
-  async function resolveModelUrl() {
+  async function readConfig() {
     try {
       const r = await fetch(apiPath("/api/config"));
-      if (r.ok) {
-        const j = await r.json();
-        if (j && j.avatar_model_url) return j.avatar_model_url;
-      }
+      if (r.ok) return await r.json();
     } catch (_) { /* server not ready / offline — fall back below */ }
-    return DEFAULT_MODEL_URL;
+    return null;
+  }
+
+  // The stage's own line (SPEC §6.6): what is happening to her body when there is
+  // none to show yet, so the room is never just blank.
+  const note = document.getElementById("stage-note");
+  const noteText = document.getElementById("stage-note-text");
+  const retry = document.getElementById("stage-note-retry");
+  function say(text, { error = false, canRetry = false } = {}) {
+    if (!note) return;
+    note.hidden = !text;
+    note.classList.toggle("error", error);
+    noteText.textContent = text || "";
+    retry.hidden = !canRetry;
   }
 
   // name → target parameter values (SPEC §6.1). Absent params fall back to rest.
@@ -72,10 +82,85 @@
     });
   }
 
+  // The vendor <script>s in index.html 404'd before the house fetched them: load
+  // the ones whose global is still missing again, in their order (Core, then Pixi,
+  // then the Cubism 4 plugin that needs both), keeping each tag's pinned digest.
+  const RUNTIME_GLOBALS = {
+    "live2dcubismcore.min.js": () => window.Live2DCubismCore,
+    "pixi.min.js": () => window.PIXI,
+    "cubism4.min.js": () => window.PIXI && window.PIXI.live2d,
+  };
+  async function loadRuntimeScripts() {
+    for (const tag of document.querySelectorAll('script[src^="vendor/"]')) {
+      const src = tag.getAttribute("src");
+      const loaded = RUNTIME_GLOBALS[src.slice("vendor/".length)];
+      if (loaded && loaded()) continue;
+      await new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = `${src}?fetched=${Date.now()}`;           // never the cached 404
+        const integrity = tag.getAttribute("integrity");
+        if (integrity) s.integrity = integrity;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error(`${src} did not load`));
+        document.head.appendChild(s);
+      });
+    }
+    return waitForRuntime(2000);
+  }
+
+  // A house that has never fetched her body fetches it now, once, for every room
+  // (POST /api/live2d/runtime → world/live2d_vendor.py). Unscoped on purpose: the
+  // vendor folder is the house's, not this character's.
+  let fetching = false;
+  async function fetchThenMount() {
+    if (fetching) return;
+    fetching = true;
+    try {
+      say("Fetching her Live2D body from live2d.com — the first time takes a minute…");
+      let r;
+      try {
+        r = await fetch("/api/live2d/runtime", { method: "POST" });
+      } catch (_) {
+        say("Couldn't reach the house to fetch her Live2D body.", { error: true, canRetry: true });
+        return;
+      }
+      if (!r.ok) {
+        let detail = "";
+        try { detail = (await r.json()).detail || ""; } catch (_) { /* not JSON */ }
+        say(detail || `Couldn't fetch her Live2D body (HTTP ${r.status}).`,
+            { error: true, canRetry: true });
+        return;
+      }
+      let loaded = false;
+      try { loaded = await loadRuntimeScripts(); } catch (e) { console.warn("[avatar]", e); }
+      if (!loaded) {
+        say("Her Live2D body was fetched, but its runtime didn't load. Reload the page.",
+            { error: true });
+        return;
+      }
+      if (await mount(await readConfig())) say("");
+    } finally {
+      fetching = false;
+    }
+  }
+  retry?.addEventListener("click", () => fetchThenMount());
+
   async function init() {
+    const cfg = await readConfig();
+    if (cfg && cfg.runtime_ready === false) {
+      // Nothing to draw yet. Fetch in the background: voice and the composer
+      // (voice.js waits on this promise) come up now, and she appears when it lands.
+      fetchThenMount();
+      return false;
+    }
+    return mount(cfg);
+  }
+
+  async function mount(cfg) {
     if (!(await waitForRuntime())) {
-      console.info("[avatar] Live2D runtime not present (vendor/ empty) — " +
-                   "running voiceonly. `python scripts/fetch_avatar.py` to add her body.");
+      console.info("[avatar] Live2D runtime not present (vendor/ empty) — running voice-only. " +
+                   "`python scripts/fetch_live2d.py` to add her body.");
+      say("Her Live2D body isn't installed, so this room is voice-only.");
       return false;
     }
     const app = new PIXI.Application({
@@ -83,11 +168,13 @@
       resizeTo: document.getElementById("scene"),
       backgroundAlpha: 0, antialias: true,
     });
-    const url = await resolveModelUrl();
+    const url = (cfg && cfg.avatar_model_url) || DEFAULT_MODEL_URL;
     try {
       model = await PIXI.live2d.Live2DModel.from(url, { autoInteract: false });
     } catch (e) {
       console.warn(`[avatar] model failed to load (${url}):`, e);
+      app.destroy(false);
+      say("Her Live2D body didn't load — the browser console has the reason.", { error: true });
       return false;
     }
     app.stage.addChild(model);

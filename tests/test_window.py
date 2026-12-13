@@ -27,7 +27,7 @@ from yurios.desktop.voice.backends.fakes import FakeBrain    # noqa: E402
 from yurios.world import window                              # noqa: E402
 from yurios.world.config import Config                       # noqa: E402
 from yurios.world.main import create_app                     # noqa: E402
-from yurios.world.routes import live2d as live2d_route       # noqa: E402
+from yurios.world import live2d_vendor                       # noqa: E402
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 
@@ -456,24 +456,31 @@ def test_raw_frontend_assets_are_revalidated(client):
         assert client.get(path).headers.get("Cache-Control") == "no-cache", path
 
 
-def test_live2d_config_falls_back_to_the_default_rig(client):
-    # nothing fetched (vendor/ absent in a fresh checkout, and in CI) → the
-    # page still gets *a* body URL, relative so it resolves under /live2d/
+def test_live2d_config_falls_back_to_the_default_rig(client, tmp_path, monkeypatch):
+    # nothing fetched (vendor/ absent in a fresh checkout) → the page still gets
+    # *a* body URL, relative so it resolves under /live2d/ — and is told it is not
+    # there yet, so it asks the host to fetch it rather than drawing nothing (§6.6)
+    monkeypatch.setattr(live2d_vendor, "VENDOR", tmp_path / "vendor")
     body = client.get("/api/config").json()
     assert body["avatar_model"] == "hiyori"
     assert not body["avatar_model_url"].startswith("/")
     assert body["avatar_model_url"].endswith(".model3.json")
+    assert body["runtime_ready"] is False
 
 
 def test_live2d_config_resolves_an_installed_rig(client, tmp_path, monkeypatch):
     (tmp_path / "vendor/miara/runtime").mkdir(parents=True)
     (tmp_path / "vendor/miara/runtime/miara_pro_t03.model3.json").write_text("{}")
-    monkeypatch.setattr(live2d_route, "LIVE2D_DIR", tmp_path)
+    monkeypatch.setattr(live2d_vendor, "VENDOR", tmp_path / "vendor")
     client.app.state.rt.cfg.avatar_model = "miara"
     body = client.get("/api/config").json()
     assert body["avatar_model"] == "miara"
     assert body["avatar_model_url"] == "vendor/miara/runtime/miara_pro_t03.model3.json"
     assert body["avatar_available"] == ["miara"]
+    assert body["runtime_ready"] is False            # a rig, but no runtime to draw it with
+    for name in live2d_vendor.JS:
+        (tmp_path / "vendor" / name).write_text("//")
+    assert client.get("/api/config").json()["runtime_ready"] is True
 
 
 def test_settings_router_answers_here_too(client):

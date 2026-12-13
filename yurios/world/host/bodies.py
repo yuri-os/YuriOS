@@ -9,6 +9,11 @@ Every room asks the host, not its own runtime, what to load: `GET
 /api/characters/<id>/body` for a VRM room and `GET /api/characters/<id>/config`
 for the Live2D one. Both read her record at request time, which is what lets a
 body change without rebuilding her (§31.4).
+
+The Live2D runtime and its default rig are third-party and never committed, so
+a Live2D room told `runtime_ready: false` asks `POST /api/live2d/runtime` to
+fetch them (SPEC §6.6, `world/live2d_vendor.py`) — the house's, not a
+character's, since every room on the node loads the same vendor/ folder.
 """
 from __future__ import annotations
 
@@ -23,7 +28,9 @@ from fastapi.responses import FileResponse
 from yurios.characters import CharacterRecord, bodylib, vrmbody
 from yurios.characters.bodylib import BodyLibrary
 
+from .. import live2d_vendor
 from .hosting import CharacterHost
+from .house import _require_local
 
 log = logging.getLogger("world.host")
 
@@ -31,7 +38,7 @@ log = logging.getLogger("world.host")
 def library_for(host: CharacterHost) -> BodyLibrary:
     from yurios.world.main import WEB_DIR
     return BodyLibrary(host.base.data_dir / "bodies",
-                       live2d_vendor_dir=WEB_DIR / "live2d",
+                       live2d_vendor_dir=live2d_vendor.VENDOR.parent,
                        vrm_bundled=WEB_DIR / "models" / "avatar.vrm")
 
 
@@ -67,6 +74,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     library = library_for(host)
     adopt_legacy_bodies(host, library)
     app.state.bodies = library
+    live2d_runtime = live2d_vendor.Fetcher(live2d_vendor.VENDOR)
 
     def _kind(kind: str) -> str:
         if kind not in bodylib.KINDS:
@@ -229,5 +237,25 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         record = require(character_id)
         rigs = await asyncio.to_thread(library.entries, "live2d")
         rig = await asyncio.to_thread(library.resolve, "live2d", record.body.model)
+        available = [r.id for r in rigs]
+        # `resolve` names the default even when nothing is fetched; only a rig the
+        # library lists is one the room can draw, and only with the runtime beside it
+        ready = rig.id in available and not await asyncio.to_thread(
+            live2d_vendor.missing_runtime, live2d_runtime.vendor)
         return {"avatar_model": rig.id, "avatar_model_url": rig.url,
-                "avatar_available": [r.id for r in rigs]}
+                "avatar_available": available, "runtime_ready": ready}
+
+    @app.post("/api/live2d/runtime")
+    async def fetch_live2d_runtime(request: Request):
+        """Fetch what the default Live2D body lacks, so an opened room is never a blank
+        stage (SPEC §6.6). Answers when it is there; every room asking meanwhile shares
+        the one download. Owner-or-loopback: it spends bandwidth and fills a disk."""
+        _require_local(request)
+        try:
+            fetched = await live2d_runtime.ensure()
+        except Exception as exc:                # noqa: BLE001 — the room shows the reason
+            log.warning("live2d: fetching the runtime failed: %s", exc)
+            raise HTTPException(502, f"Couldn't fetch her Live2D body — {exc}") from exc
+        if fetched:
+            log.info("live2d: fetched %s into %s", ", ".join(fetched), live2d_runtime.vendor)
+        return {"fetched": fetched}

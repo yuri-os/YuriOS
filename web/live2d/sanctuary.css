@@ -116,6 +116,16 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 }
 #live2d{ width:100%; height:100%; display:block; }
 
+/* the stage's own line while there is no body to show (avatar.js) */
+.stage-note{
+  position:absolute; inset:0; margin:auto; height:max-content; max-width:min(44ch, 86%);
+  display:flex; flex-direction:column; align-items:center; gap:12px;
+  text-align:center; color:var(--soft); font:11px/1.6 var(--font-mono);
+}
+.stage-note[hidden], .stage-note [hidden]{ display:none; }   /* beats .button's inline-flex */
+.stage-note p{ margin:0; }
+.stage-note.error p{ color:var(--red); }
+
 .caption{
   position:absolute; bottom:22px; left:20px; right:20px;
   text-align:center; color:var(--ink); font-size:15px; line-height:1.5;

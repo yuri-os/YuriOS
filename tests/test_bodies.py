@@ -312,6 +312,65 @@ def test_the_live2d_room_asks_the_host_which_rig(house):
     assert json.loads(model.content)["FileReferences"]["Moc"] == "Mika.moc3"
 
 
+@pytest.fixture
+def empty_house(tmp_path, monkeypatch):
+    """A house whose web/live2d/vendor/ was never fetched — a fresh clone's."""
+    from yurios.world import live2d_vendor
+    vendor = tmp_path / "web-live2d" / "vendor"
+    monkeypatch.setattr(live2d_vendor, "VENDOR", vendor)
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, "yuri"))
+    app = create_host_app(Config(data_dir=tmp_path, tray_enabled=False), registry)
+    return app, vendor
+
+
+def test_a_live2d_room_on_a_house_without_her_body_fetches_it(empty_house, monkeypatch):
+    """The room is told there is nothing to draw, asks the house, and then gets
+    Hiyori — never a blank stage on a fresh install (SPEC §6.6)."""
+    from yurios.world import live2d_vendor
+    app, vendor = empty_house
+
+    def fetched(where):
+        for name in live2d_vendor.JS:
+            where.mkdir(parents=True, exist_ok=True)
+            (where / name).write_text("//")
+        rig = where.parent / live2d_vendor.MODELS["hiyori"]
+        rig.parent.mkdir(parents=True)
+        rig.write_text("{}")
+        return ["hiyori"]
+
+    monkeypatch.setattr(live2d_vendor, "ensure_default", fetched)
+    with TestClient(app) as client:
+        before = client.get("/api/characters/yuri/config").json()
+        answer = client.post("/api/live2d/runtime")
+        after = client.get("/api/characters/yuri/config").json()
+        again = client.post("/api/live2d/runtime").json()
+
+    assert before["runtime_ready"] is False and before["avatar_available"] == []
+    assert answer.status_code == 200 and answer.json() == {"fetched": ["hiyori"]}
+    assert after["runtime_ready"] is True
+    assert after["avatar_model"] == "hiyori" and after["avatar_available"] == ["hiyori"]
+    assert again == {"fetched": []}                     # nothing missing: no second fetch
+
+
+def test_a_fetch_that_fails_tells_the_room_why(empty_house, monkeypatch):
+    from yurios.world import live2d_vendor
+    app, _vendor = empty_house
+
+    def offline(_where):
+        raise RuntimeError("hiyori: <urlopen error [Errno -3] Temporary failure in name resolution>")
+
+    monkeypatch.setattr(live2d_vendor, "ensure_default", offline)
+    with TestClient(app) as client:
+        answer = client.post("/api/live2d/runtime")
+        config = client.get("/api/characters/yuri/config").json()
+
+    assert answer.status_code == 502
+    assert answer.json()["detail"].startswith("Couldn't fetch her Live2D body — hiyori:")
+    assert config["runtime_ready"] is False
+
+
 def test_a_body_from_the_old_layout_is_filed_into_the_library(tmp_path, monkeypatch):
     """Bodies used to live in each character's folder; the first start files them."""
     monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)

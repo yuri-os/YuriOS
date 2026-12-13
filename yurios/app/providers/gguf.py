@@ -17,6 +17,7 @@ in-process half of the loan).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gc
 import json
 import logging
@@ -151,10 +152,11 @@ class Placement:
 
 
 def place(options: _Options, *, asked: int | str, offload: bool,
-          card: gguf_fit.GPU | None) -> Placement:
+          card: gguf_fit.GPU | None, wsl: bool = False) -> Placement:
     """Say where a load landed. *asked* is GGUF_N_GPU_LAYERS as the key holds it
     (`auto` or a number), *offload* whether this llama.cpp can use a GPU at all,
-    *card* the machine's NVIDIA card, None for none."""
+    *card* the machine's NVIDIA card, None for none, *wsl* whether this is WSL,
+    where the installer keeps the CPU build and recommends LM Studio (SPEC §2.4)."""
     layers = options.gpu_layers
     name = card.name if card is not None else ""
     if layers < 0:
@@ -166,8 +168,9 @@ def place(options: _Options, *, asked: int | str, offload: bool,
     if not offload:
         if card is None:
             return Placement("cpu", 0, "CPU", False)
+        where = "; on Windows, LM Studio runs her on it" if wsl else ""
         return Placement("cpu", 0, f"CPU — this llama.cpp build has no GPU support, "
-                                   f"so the {name} sits unused", True)
+                                   f"so the {name} sits unused{where}", True)
     if asked == 0:
         return Placement("cpu", 0, "CPU — GGUF_N_GPU_LAYERS=0", False)
     if card is None:
@@ -197,7 +200,8 @@ def _record_placement(model: str, key: tuple, options: _Options) -> None:
         card = gguf_fit.gpu()
     except Exception:  # noqa: BLE001 — a driver that won't answer is no card
         card = None
-    found = place(options, asked=key[2], offload=_gpu_offload(), card=card)
+    found = place(options, asked=key[2], offload=_gpu_offload(), card=card,
+                  wsl=bool(os.environ.get("WSL_DISTRO_NAME")))
     _placements[model] = found
     (log.warning if found.warn else log.info)("GGUF %s runs on: %s", model, found.detail)
 
@@ -774,6 +778,42 @@ def preflight_pending(model: str, cfg) -> bool:
         return False
 
 
+#: A GPU backend builds its kernels the first time each shape runs, in every new
+#: process (SPEC §2.4). Measured 14 Dec 2026 (Vulkan llama.cpp, RTX 5070 Ti,
+#: YuriCore-9B Q8_0): 17 s of a first 2,000-token prompt, and 0.38 s once a
+#: 600-token batch and a few single-token steps had run. One batch past the
+#: 512-token micro-batch compiles the prompt path and the steps the decode path,
+#: so that cost lands in her boot line ("loading … into memory…"), not in the
+#: first reply somebody waits on.
+_WARM_PROMPT_TOKENS = 600
+_WARM_STEPS = 4
+
+
+def _warm_up(llama, context_length: int) -> None:
+    """Run her GPU kernels once, then forget it: nothing of this reaches a prompt.
+
+    `reset()` zeroes the evaluated tokens and, for a recurrent or hybrid model
+    like YuriCore, clears its memory too, so her first prompt evaluates whole
+    rather than matching a prefix of this. Never fails her load: a cold first
+    reply is slower, not broken."""
+    n = min(_WARM_PROMPT_TOKENS, max(1, context_length - _WARM_STEPS - 8))
+    started = time.monotonic()
+    try:
+        seed = llama.tokenize(b" warm" * (n + 8))[:n]
+        llama.eval(seed)
+        for _ in range(_WARM_STEPS):
+            llama.eval(seed[-1:])
+        llama.reset()
+    except Exception:  # noqa: BLE001
+        log.warning("GGUF warm-up failed; her first reply pays for it instead",
+                    exc_info=True)
+        with contextlib.suppress(Exception):
+            llama.reset()
+        return
+    log.info("GGUF warm-up: %.1fs (the GPU's kernels, built once per start)",
+             time.monotonic() - started)
+
+
 class _LoadedModel:
     def __init__(self, path: Path, *, context_length: int, gpu_layers: int, threads: int,
                  flash_attn: bool):
@@ -781,6 +821,8 @@ class _LoadedModel:
                                 threads=threads, flash_attn=flash_attn)
         self.context_length = context_length
         self.llama = _load_llama(path, self.options)
+        if gpu_layers != 0:             # the CPU has nothing to build, and minutes to lose
+            _warm_up(self.llama, context_length)
         self.no_think_handler = _no_think_handler(self.llama)
         self.opens_think = _opens_think(self.llama)
         self.lock = threading.Lock()

@@ -150,8 +150,8 @@ GGUF fit: 10.1 GiB free of 15.9 GiB on NVIDIA GeForce RTX 5070 Ti; this file nee
 The answer is recorded with the preflight, so later starts load directly. If a recorded answer
 stops loading — the card has less free than when it was measured — it is forgotten, and the next
 start measures and probes again. `-1` forces every layer,
-`0` the CPU, and a number that many layers. Offload needs `llama-cpp-python` built with CUDA or
-Metal; its standard wheel is CPU-only, and `auto` then means the CPU. A model choice made through
+`0` the CPU, and a number that many layers. Offload needs a GPU build of `llama-cpp-python`
+(Vulkan, CUDA or Metal); with the CPU-only wheel, `auto` means the CPU. A model choice made through
 the first page, Settings or `yurios configure` writes `auto`, a 32k context and Flash Attention.
 
 For a YuriCore quant the same arithmetic runs before the download, which is how the first page,
@@ -160,13 +160,30 @@ README's [YuriCore](../README.md#yuricore) section).
 
 ### GPU offload
 
-`./install.sh` installs the prebuilt CPU wheel of `llama-cpp-python`, because PyPI ships only its
-source and building that needs a compiler a fresh Ubuntu does not have. That wheel runs every GGUF on
-the processor. On a machine with an NVIDIA GPU, the installer says so as it finishes. To use the card
-you have two options. You can serve the model from LM Studio or Ollama, which use the GPU
-themselves; under WSL that means LM Studio on Windows with `./install.sh --lmstudio-bridge`. Or
-you can build `llama-cpp-python` with CUDA, which needs the CUDA toolkit (`nvcc`) and takes tens of
-minutes:
+PyPI ships only `llama-cpp-python`'s source, and building it needs a compiler a fresh machine does
+not have, so `./install.sh` takes a prebuilt wheel from its author's index instead:
+
+- **Linux with an NVIDIA card:** the **Vulkan** wheel, checked against a hash the installer
+  carries, plus the system's Vulkan loader (`libvulkan1`). It reaches the card through the
+  graphics driver's own Vulkan support, so there is no CUDA toolkit to install. On an RTX 5070 Ti,
+  YuriCore-9B Q8_0 runs with every layer on the card at about 5,000 tokens a second reading a
+  prompt and 63 writing. If it won't install or load, the installer says so and takes the CPU
+  wheel; a rerun tries again.
+- **Windows (WSL):** the CPU wheel. Inside WSL the card is reached through a translation layer,
+  so the installer recommends **LM Studio on Windows** as the way to run her model (it asks, and
+  yes is the default), with YuriCore loaded in it.
+- **No NVIDIA card:** the CPU wheel.
+
+A GPU build compiles its kernels the first time each shape runs, about 17 seconds for YuriCore on
+the card above. She does that as she loads, before her boot line says she is ready, so your first
+message doesn't wait on it.
+
+`yurios status` (`Runs on`), `/api/health` and the chat-model readout in every room say where her
+model landed, and why when it is the CPU beside a card.
+
+Reruns of `./install.sh` replace a CPU build on a machine with a card and keep any GPU build. That
+includes a CUDA build you compiled yourself, which needs the CUDA toolkit (`nvcc`) and takes tens
+of minutes:
 
 ```bash
 CMAKE_ARGS="-DGGML_CUDA=on -DGGML_NATIVE=off -DCMAKE_CUDA_ARCHITECTURES=75-real;80-real;86-real;89-real;90" \
@@ -174,12 +191,6 @@ CMAKE_ARGS="-DGGML_CUDA=on -DGGML_NATIVE=off -DCMAKE_CUDA_ARCHITECTURES=75-real;
   --reinstall-package llama-cpp-python "llama-cpp-python==$(sed -n 's/^llama-cpp-python==//p' constraints.txt)"
 .venv/bin/python -c "import llama_cpp; print(llama_cpp.llama_supports_gpu_offload())"   # True
 ```
-
-The architecture list compiles for Turing through Ada and leaves PTX for newer cards, which the
-driver compiles the first time they load, so that first run is slow. Under WSL the GPU driver is the
-Windows one. Install only the toolkit, from NVIDIA's *WSL-Ubuntu* CUDA packages, which carry no
-driver. Reruns of `./install.sh` keep a build that is at least the version in `constraints.txt`, so
-this is done once.
 
 ### Context length
 

@@ -113,7 +113,8 @@ Options:
   --no-tray      Never offer it, and turn her tray icon off in .env
   --lmstudio-bridge  WSL only: connect WSL to LM Studio running on Windows,
                  through a portproxy and firewall rule if it has to (one UAC
-                 prompt). Asked when a terminal is attached
+                 prompt). Asked when a terminal is attached, yes by default:
+                 on Windows, LM Studio is the recommended way to run her model
   --no-lmstudio-bridge  Never offer it
   --desktop      Also install the native transparent desktop-window dependencies
   --pinned       Install against constraints.txt — the exact versions this project
@@ -381,6 +382,15 @@ select_torch_build() {
         default_choice="cuda"
     fi
     printf '\n==> Which torch build?%s\n' "$gpu_note" >&2
+    printf '    Torch runs her voice, memory embeddings and local selfies. Her language\n' >&2
+    printf '    model is separate, and this choice does not change it: ' >&2
+    if [ "$PLATFORM" = "wsl" ]; then
+        printf 'on Windows, LM\n    Studio runs it on the GPU (asked next).\n' >&2
+    elif [ -n "$gpu_note" ]; then
+        printf 'a GPU build of\n    llama.cpp is installed for it either way.\n' >&2
+    else
+        printf 'it runs on the CPU.\n' >&2
+    fi
     printf '    [1] CPU  (~750 MB)  — voice and embeddings run fine on CPU; local\n' >&2
     printf '        selfies (SELFIE_BACKEND=diffusers) will crawl\n' >&2
     printf '    [2] CUDA (~4.5 GB)  — fast local selfies and GPU voice, on your NVIDIA GPU\n' >&2
@@ -446,17 +456,22 @@ select_lmstudio_bridge() {
     grep -Eq '^(CHAT|UTILITY)_MODEL=lm_studio/' .env 2>/dev/null && return 0
     [ -t 0 ] || return 0            # unattended: configure_wsl_lmstudio says how
 
-    printf '\n==> Will she use LM Studio running on Windows?\n' >&2
+    # Recommended, so yes is the default: LM Studio runs on Windows itself and
+    # uses the card, where a gguf/ model loaded inside WSL runs on the processor
+    # (install_llama_cpp takes the CPU build here).
+    printf '\n==> Run her model in LM Studio on Windows? (recommended)\n' >&2
+    printf '    On Windows, LM Studio is the best way to run her model: it uses your\n' >&2
+    printf '    GPU, while a model loaded inside WSL runs on the processor, slowly.\n' >&2
     printf '    WSL cannot always reach a server on the Windows side. If LM Studio\n' >&2
     printf '    only listens on localhost, the installer connects the two with a\n' >&2
     printf '    Windows port forward and firewall rule, which asks for one UAC\n' >&2
-    printf '    approval. Say no for OpenRouter, Ollama, or a gguf/ model; rerun\n' >&2
-    printf '    with --lmstudio-bridge whenever you change your mind.\n' >&2
+    printf '    approval. Say no for OpenRouter or Ollama; rerun with\n' >&2
+    printf '    --lmstudio-bridge whenever you change your mind.\n' >&2
     local answer=""
-    read -r -p "    Connect WSL to LM Studio on Windows? [y/N]: " answer || true
+    read -r -p "    Connect WSL to LM Studio on Windows? [Y/n]: " answer || true
     case "$answer" in
-        y|Y|yes|YES|Yes) LMSTUDIO_BRIDGE=true ;;
-        *) LMSTUDIO_BRIDGE=false ;;
+        n|N|no|NO|No) LMSTUDIO_BRIDGE=false ;;
+        *) LMSTUDIO_BRIDGE=true ;;
     esac
     log "LM Studio bridge: $LMSTUDIO_BRIDGE"
 }
@@ -608,11 +623,15 @@ install_system_packages() {
     # deps — needed by the default install, but not by --thin, which gets away with
     # git and curl. Both stay empty when no voice extra was requested, and an empty
     # var word-splits to nothing, so the package simply drops off the command.
-    local ESPEAK="" SNDFILE="" DESKTOP_APT=""
+    local ESPEAK="" SNDFILE="" DESKTOP_APT="" VULKAN=false
     if [ "$INSTALL_VOICE" = true ] || [ "$INSTALL_GPU_VOICE" = true ]; then
         ESPEAK="espeak-ng"
         SNDFILE="libsndfile"
     fi
+    # The Vulkan loader, for the GPU build of llama-cpp-python (install_llama_cpp).
+    # The card's own Vulkan driver comes with its graphics driver; the loader is
+    # a separate package, and without it that build falls back to the CPU wheel.
+    case ",$EXTRAS," in *,llm,*) wants_gpu_llama && VULKAN=true ;; esac
     if [ "$INSTALL_DESKTOP" = true ] && [ "$PLATFORM" != "wsl" ]; then
         # PyQt's wheels contain Qt itself, but not Chromium's NSS runtime or the
         # libraries used by Qt's XCB platform plugin. Minimal Ubuntu images do not
@@ -668,20 +687,24 @@ install_system_packages() {
         fi
         log "Installing Debian/Ubuntu system packages"
         run_root apt-get update
-        # shellcheck disable=SC2086
-        run_root apt-get install -y git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} $DESKTOP_APT
+        # shellcheck disable=SC2086,SC2046
+        run_root apt-get install -y git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} $DESKTOP_APT \
+            $([ "$VULKAN" = true ] && echo libvulkan1)
     elif command -v dnf >/dev/null 2>&1; then
         log "Installing Fedora/RHEL system packages"
-        # shellcheck disable=SC2086
-        run_root dnf install -y git curl ca-certificates $ESPEAK $SNDFILE
+        # shellcheck disable=SC2086,SC2046
+        run_root dnf install -y git curl ca-certificates $ESPEAK $SNDFILE \
+            $([ "$VULKAN" = true ] && echo vulkan-loader)
     elif command -v pacman >/dev/null 2>&1; then
         log "Installing Arch system packages"
-        # shellcheck disable=SC2086
-        run_root pacman -Sy --needed --noconfirm git curl ca-certificates $ESPEAK $SNDFILE
+        # shellcheck disable=SC2086,SC2046
+        run_root pacman -Sy --needed --noconfirm git curl ca-certificates $ESPEAK $SNDFILE \
+            $([ "$VULKAN" = true ] && echo vulkan-icd-loader)
     elif command -v zypper >/dev/null 2>&1; then
         log "Installing openSUSE system packages"
-        # shellcheck disable=SC2086
-        run_root zypper --non-interactive install git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1}
+        # shellcheck disable=SC2086,SC2046
+        run_root zypper --non-interactive install git curl ca-certificates $ESPEAK ${SNDFILE:+libsndfile1} \
+            $([ "$VULKAN" = true ] && echo libvulkan1)
     else
         fail "unsupported Linux package manager; install git, curl, espeak-ng, and libsndfile, then rerun with --skip-system"
     fi
@@ -945,26 +968,96 @@ install_launcher() {
 # llama-cpp-python runs gguf/ models (the llm extra, always installed). PyPI has
 # only its source, and building that needs a C++ compiler and CMake, which a
 # fresh Ubuntu (WSL's included) does not have: the install died there. Its
-# author publishes prebuilt CPU wheels for Linux, so take one of those first,
-# alone (--no-deps, nothing else from that index), and build only if none fits.
+# author publishes prebuilt wheels, so take one of those, alone (--no-deps,
+# nothing else from that index), and build only if none fits.
 LLAMA_CPU_WHEELS="https://abetlen.github.io/llama-cpp-python/whl/cpu"
+# The GPU build nobody has to compile (SPEC §2.4). The same author's Vulkan wheel
+# reaches the card through the driver's own Vulkan support: no CUDA toolkit, and
+# only libvulkan1 from the system. His CUDA wheels stop at 0.3.37, which cannot
+# read YuriCore. Before this, a GPU install got the CPU wheel and her 9B took
+# minutes a reply beside an idle card.
+LLAMA_VULKAN_WHEELS="https://abetlen.github.io/llama-cpp-python/whl/vulkan"
+
+llama_vulkan_sha256() {
+    # The reviewed manylinux x86_64 Vulkan wheel, by version. 0.3.38 measured on
+    # 14 Dec 2026 on an RTX 5070 Ti: YuriCore-9B Q8_0 with every layer on the card,
+    # ~5,000 tokens/s reading a prompt and 63 writing. A version with no line here
+    # gets the CPU wheel, and says so, until its wheel is reviewed — add one when
+    # constraints.txt moves llama-cpp-python.
+    case "$1" in
+        0.3.38) echo "0529ca02aa28116b417d54214c2c722405b8d416b8bed14348abe82e203ed899" ;;
+        *) return 1 ;;
+    esac
+}
+
+nvidia_card() {
+    command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1
+}
+
+wants_gpu_llama() {
+    # Native Linux with an NVIDIA card: her VRAM fit is measured through
+    # nvidia-smi (providers/gguf_fit.py). WSL reaches the card through a D3D12
+    # translation, and LM Studio on Windows is the road recommended there
+    # (select_lmstudio_bridge); macOS builds Metal from source.
+    [ "$PLATFORM" = "linux" ] && nvidia_card
+}
+
+llama_offloads() {
+    # Imports at all (a Vulkan build without libvulkan.so.1 does not) and can
+    # put layers on a GPU.
+    "$PYTHON" -c 'import sys, llama_cpp; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)' \
+        >/dev/null 2>&1
+}
+
+install_llama_vulkan() {
+    # $1: the exact version to install. Succeeds only when that build is in and offloads.
+    local version="$1" sha req ok=false
+    if [ -z "$version" ] || ! sha="$(llama_vulkan_sha256 "$version")"; then
+        log "No reviewed GPU (Vulkan) wheel of llama-cpp-python ${version:-unpinned} yet; installing the CPU wheel"
+        return 1
+    fi
+    log "Installing llama-cpp-python $version for your GPU (prebuilt Vulkan wheel, ~130 MB)"
+    req="$(mktemp)"
+    printf 'llama-cpp-python==%s --hash=sha256:%s\n' "$version" "$sha" > "$req"
+    # --reinstall-package: the CPU build of the same version counts as installed
+    if uv pip install --python "$PYTHON" --no-deps --only-binary llama-cpp-python \
+        --index-url "$LLAMA_VULKAN_WHEELS" --require-hashes \
+        --reinstall-package llama-cpp-python -r "$req" && llama_offloads; then
+        ok=true
+    fi
+    rm -f "$req"
+    [ "$ok" = true ] && return 0
+    log "The GPU build of llama-cpp-python didn't load here; installing the CPU wheel instead"
+    return 1
+}
 
 install_llama_cpp() {
     case ",$EXTRAS," in *,llm,*) ;; *) return 0 ;; esac
     # macOS builds from source with Metal, and Homebrew brought the compiler.
     [ "$PLATFORM" != "macos" ] || return 0
-    local pin="" have="" want
+    local pin="" have="" want gpu=false
+    local reinstall=()
     pin="$(sed -n 's/^llama-cpp-python==//p' "$ROOT_DIR/constraints.txt" 2>/dev/null | head -1)"
     have="$("$PYTHON" -c 'from importlib.metadata import version; print(version("llama-cpp-python"))' \
         2>/dev/null || true)"
-    # Whatever is installed stays when it is new enough. That includes a CUDA
-    # build somebody compiled by hand, which a rerun must never replace.
+    wants_gpu_llama && gpu=true
+    # Whatever is installed stays when it is new enough — unless it is a CPU
+    # build on a machine with a card, which is what a fresh install used to get.
+    # A GPU build stays, including a CUDA one somebody compiled by hand, which a
+    # rerun must never replace.
     if [ -n "$have" ]; then
         if [ "$USE_PINS" = true ] && [ -n "$pin" ] && [ "$have" != "$pin" ]; then
             :
         elif [ -z "$pin" ] || [ "$(printf '%s\n%s\n' "$pin" "$have" | sort -V | head -1)" = "$pin" ]; then
-            return 0
+            if [ "$gpu" != true ] || llama_offloads; then
+                return 0
+            fi
         fi
+    fi
+    if [ "$gpu" = true ]; then
+        install_llama_vulkan "$pin" && return 0
+        # whatever it left behind is the pinned version, and must not count as installed
+        reinstall=(--reinstall-package llama-cpp-python)
     fi
     # constraints.txt's version is a floor even unpinned: it is the one known
     # to load YuriCore, and an older wheel fails on her tensors.
@@ -977,7 +1070,7 @@ install_llama_cpp() {
     fi
     log "Installing llama-cpp-python (prebuilt CPU wheel)"
     if uv pip install --python "$PYTHON" --no-deps --only-binary llama-cpp-python \
-        --index-url "$LLAMA_CPU_WHEELS" "$want"; then
+        ${reinstall[@]+"${reinstall[@]}"} --index-url "$LLAMA_CPU_WHEELS" "$want"; then
         return 0
     fi
     log "No prebuilt llama-cpp-python wheel fits this machine; it will be built from source"
@@ -1008,23 +1101,20 @@ install_build_tools() {
 }
 
 gguf_gpu_note() {
-    # Say it, rather than let a GPU owner find out from the speed: the wheel
-    # install_llama_cpp takes is CPU-only, so gguf/ models (YuriCore included)
-    # run on the processor even though the first page sized the quant to the card.
-    [ "$PLATFORM" != "macos" ] || return 0
+    # Say it, rather than let a GPU owner find out from the speed: when the GPU
+    # build could not go in (install_llama_cpp said why), gguf/ models (YuriCore
+    # included) run on the processor even though the first page sized the quant
+    # to the card. Linux only: on WSL the closing paragraph recommends LM Studio.
+    [ "$PLATFORM" = "linux" ] || return 0
     case ",$EXTRAS," in *,llm,*) ;; *) return 0 ;; esac
-    command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 || return 0
-    if "$PYTHON" -c 'import sys, llama_cpp; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)' \
-        >/dev/null 2>&1; then
-        return 0
-    fi
+    nvidia_card || return 0
+    llama_offloads && return 0
     cat <<'EOF'
 
-Your NVIDIA GPU is not used for gguf/ models yet: the llama-cpp-python installed
-here is the CPU build, so YuriCore and other GGUFs run on the processor (slowly).
-To use the GPU, either serve the model from LM Studio or Ollama (on WSL, LM
-Studio on Windows: ./install.sh --lmstudio-bridge), or build llama-cpp-python
-with CUDA as docs/models.md#gpu-offload describes.
+Your NVIDIA GPU is not used for gguf/ models: the GPU build of llama-cpp-python
+didn't install or load here (the log above says why), so YuriCore and other
+GGUFs run on the processor, slowly. A rerun of ./install.sh tries it again;
+meanwhile LM Studio or Ollama can serve her model on the GPU.
 EOF
 }
 
@@ -1128,7 +1218,9 @@ EOF
 # The easiest start, sized to this machine: both YuriCore quants, the one its
 # GPU should run first (models.describe_yuricore — the same answer the first
 # page and Settings give). Advisory, so a failure here never fails the install.
-"$PYTHON" -c "from yurios.models import describe_yuricore; print(describe_yuricore())" \
+LM_STUDIO_FIRST=False
+[ "$PLATFORM" = "wsl" ] && LM_STUDIO_FIRST=True
+"$PYTHON" -c "from yurios.models import describe_yuricore; print(describe_yuricore(lm_studio=$LM_STUDIO_FIRST))" \
     2>/dev/null || true
 gguf_gpu_note
 cat <<'EOF'

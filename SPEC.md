@@ -599,14 +599,33 @@ rather than failing the same way at every start.
 
 **Where her GGUF runs is said where a person looks.** Every load of a `gguf/` model **MUST**
 record where it landed — every layer on the GPU, a split, or the CPU — and, for the CPU on a
-machine with an NVIDIA card, why: a llama.cpp build with no GPU support, `GGUF_N_GPU_LAYERS=0`,
-or a card with no room. That sentence **MUST** be on her boot line once she is ready, in
+machine with an NVIDIA card, why: a llama.cpp build with no GPU support (under WSL naming LM Studio
+on Windows as the way onto the card), `GGUF_N_GPU_LAYERS=0`, or a card with no room. That sentence **MUST** be on her boot line once she is ready, in
 `/api/health` (`model_device`) and `yurios status` (`Runs on`), and in every room's chat-model
 readout (§6.7) through the `brain` payload and event (`chat_device`), which is published again
 when the load finishes; a CPU beside an idle GPU is marked as the slow case it is. On 14 Dec 2026
 a fresh install answered its installer's GPU question and got a CPU-only llama.cpp anyway, and
 her 9B took minutes over "hey there!" beside an idle 16 GB card, with "CPU" in one log line
 the only place that said so.
+
+**A GPU gets a GPU build without a compiler.** On Linux with an NVIDIA card, `install.sh` **MUST**
+install llama-cpp-python's prebuilt Vulkan wheel — the pinned version, from its author's wheel
+index, checked against a SHA-256 the installer carries — plus the system's Vulkan loader, and
+keep it only once it imports and reports GPU offload; otherwise it takes the CPU wheel and says
+so. A version with no reviewed hash takes the CPU wheel: a pin moves only with its hash. A rerun
+**MUST** replace a CPU build on such a machine and **MUST** keep any GPU build, one compiled by
+hand included. Nothing may ask a user to build llama.cpp to use their card: the CUDA wheels stop
+before the version YuriCore needs, and a fresh machine has no toolchain. Under WSL the card is
+reached through a translation layer, so there the installer **MUST** recommend LM Studio on
+Windows as the way to run her model — the LM Studio question defaults to yes, and its closing
+paragraph names YuriCore to load in it — and keeps the CPU wheel for `gguf/`.
+
+A GPU backend builds its kernels the first time each shape runs, in every process, so a `gguf/`
+load with layers on the GPU **MUST** run a short warm-up before she is ready — one batch past the
+512-token micro-batch, a few single-token steps, then `reset()`, so nothing of it reaches a
+prompt — and **MUST NOT** fail the load when the warm-up does. A CPU load is not warmed. Measured
+on 14 Dec 2026 (Vulkan, RTX 5070 Ti, YuriCore-9B Q8_0): 17 s of the first 2,000-token prompt
+without it, 0.38 s after it.
 
 **A GGUF is fetched where someone can watch.** A `gguf/` model that is not on disk **MUST** be
 downloaded in the background — started when a character boots on it, and when it is saved in the

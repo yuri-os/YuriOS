@@ -127,7 +127,7 @@ all other local data. Re-run `./install.sh` later to recreate the virtual enviro
 | `--cuda-torch` | PyPI's matched CUDA torch + torchaudio pair (~4.5 GB) |
 | `--web-search` | Gives her the web (`web_search`, `read_page`, `research`): pulls, configures and starts a SearXNG container, then points `.env` at it. Needs Docker |
 | `--no-web-search` | Leaves web search off — the default for unattended runs |
-| `--lmstudio-bridge` | WSL only: connects WSL to LM Studio running on Windows (see [WSL](#wsl)). Asked when a terminal is attached |
+| `--lmstudio-bridge` | WSL only: connects WSL to LM Studio running on Windows (see [WSL](#wsl)). Asked when a terminal is attached, yes by default (LM Studio is the recommended way to run her model on Windows) |
 | `--no-lmstudio-bridge` | Never offers it |
 | `--desktop` | Adds the native transparent desktop-window dependencies (pywebview + Qt) |
 | `--skip-system` | Don't install system packages (including the GNOME tray host) |
@@ -171,9 +171,10 @@ python3.12 -m venv .venv && source .venv/bin/activate
 
 # 2. YuriOS + everything .env.example selects: body, brain, direct GGUF runtime,
 #    local embeddings, MCP tools, text chat, her ears, her voice, turn-taking.
-#    Drop `,voice` for no voice. On Linux, take llama-cpp-python's prebuilt CPU
+#    Drop `,voice` for no voice. On Linux, take a prebuilt llama-cpp-python
 #    wheel first, so pip doesn't try to compile it (that needs a C++ compiler
-#    and CMake); ./install.sh does the same.
+#    and CMake): whl/vulkan with an NVIDIA card (and libvulkan1), whl/cpu
+#    without. ./install.sh does the same, checking the Vulkan wheel's hash.
 pip install --no-deps --only-binary llama-cpp-python \
     --index-url https://abetlen.github.io/llama-cpp-python/whl/cpu "llama-cpp-python>=0.3.38"
 pip install -e ".[test,llm,voice]"
@@ -396,9 +397,14 @@ be drawn by Windows rather than the VM. See [Bodies → desktop mode on WSL](bod
 
 Her ears are pinned to the CPU on WSL, where the GPU passthrough can't reliably load them.
 
-**LM Studio on Windows.** WSL can't always reach a server on the Windows side. An interactive install
-asks whether she'll use LM Studio there, since a fresh install has no model chosen yet to tell it.
-If she will, the installer finds the route and saves it as `LMSTUDIO_BASE_URL`:
+**LM Studio on Windows is the recommended way to run her model.** It runs on Windows itself and
+uses your GPU, while a model YuriOS loads inside WSL runs on the processor. So an interactive
+install asks whether she'll use LM Studio, with yes as the default, and its closing lines say
+which YuriCore quant to load there (`Yuri-OS/YuriCore-9B-GGUF`). On the first page, choose LM
+Studio and pick it.
+
+WSL can't always reach a server on the Windows side. If she'll use LM Studio, the installer finds
+the route and saves it as `LMSTUDIO_BASE_URL`:
 
 - **Localhost works** (mirrored networking): nothing to change.
 - **LM Studio serves on the network:** the installer uses its Windows-facing address.

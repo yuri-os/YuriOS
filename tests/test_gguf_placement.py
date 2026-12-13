@@ -32,6 +32,13 @@ def test_a_cpu_build_beside_a_card_says_the_card_sits_unused():
                             "so the NVIDIA GeForce RTX 5070 Ti sits unused")
 
 
+def test_under_wsl_the_unused_card_points_at_lm_studio():
+    """The installer keeps the CPU build there and recommends LM Studio (SPEC §2.4)."""
+    found = gguf.place(options(0), asked="auto", offload=False, card=CARD, wsl=True)
+    assert found.warn
+    assert found.detail.endswith("sits unused; on Windows, LM Studio runs her on it")
+
+
 @pytest.mark.parametrize("layers, asked, offload, card, device, warn, says", [
     (-1, "auto", True, CARD, "gpu", False, "GPU (NVIDIA GeForce RTX 5070 Ti)"),
     (20, "auto", True, CARD, "split", False, "20 layers on the NVIDIA GeForce RTX 5070 Ti"),
@@ -183,3 +190,56 @@ def test_the_rooms_are_told_again_when_her_load_finishes(cfg, monkeypatch, on_cp
     assert published == [on_cpu.to_dict()]
     assert board and "sits unused" in board[0]
 
+
+# --- the warm-up (SPEC §2.4): a GPU backend builds its kernels on first use -----
+
+class _Warming:
+    def __init__(self, fail: bool = False):
+        self.calls: list[tuple[str, int]] = []
+        self.fail = fail
+
+    def tokenize(self, text: bytes) -> list[int]:
+        return list(range(len(text.split())))
+
+    def eval(self, tokens: list[int]) -> None:
+        if self.fail:
+            raise RuntimeError("vk::DeviceLostError")
+        self.calls.append(("eval", len(tokens)))
+
+    def reset(self) -> None:
+        self.calls.append(("reset", 0))
+
+
+def _loaded(monkeypatch, tmp_path, llama, gpu_layers):
+    monkeypatch.setattr(gguf, "_load_llama", lambda _p, _o: llama)
+    return gguf._LoadedModel(tmp_path / "m.gguf", context_length=32768,
+                             gpu_layers=gpu_layers, threads=4, flash_attn=True)
+
+
+def test_a_gpu_load_runs_its_kernels_once_and_forgets_them(monkeypatch, tmp_path):
+    """One batch past the micro-batch, a few single-token steps, then reset:
+    the shader compile lands in her boot, and nothing of it in a prompt."""
+    llama = _Warming()
+    _loaded(monkeypatch, tmp_path, llama, gpu_layers=-1)
+
+    assert llama.calls[0] == ("eval", gguf._WARM_PROMPT_TOKENS)
+    assert gguf._WARM_PROMPT_TOKENS > 512
+    assert llama.calls[1:-1] == [("eval", 1)] * gguf._WARM_STEPS
+    assert llama.calls[-1] == ("reset", 0)
+
+
+def test_a_cpu_load_is_not_warmed(monkeypatch, tmp_path):
+    """Nothing to build on the CPU, and 600 tokens there cost real time."""
+    llama = _Warming()
+    _loaded(monkeypatch, tmp_path, llama, gpu_layers=0)
+
+    assert llama.calls == []
+
+
+def test_a_failed_warm_up_still_loads_her(monkeypatch, tmp_path, caplog):
+    llama = _Warming(fail=True)
+    loaded = _loaded(monkeypatch, tmp_path, llama, gpu_layers=-1)
+
+    assert loaded.llama is llama
+    assert llama.calls == [("reset", 0)]
+    assert "warm-up failed" in caplog.text

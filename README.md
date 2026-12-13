@@ -117,7 +117,10 @@ cd YuriOS
 PowerShell. YuriOS runs inside WSL. If WSL isn't installed, the script says so and offers to
 install it, which takes one UAC approval and one restart. It then reopens by itself, sets up
 Ubuntu, copies YuriOS into it (`~/YuriOS`, where it runs much faster than on `C:`) and runs
-`./install.sh` there. See [Installation → Windows](docs/installation.md#windows).
+`./install.sh` there. See [Installation → Windows](docs/installation.md#windows). On Windows,
+[LM Studio](https://lmstudio.ai) is the recommended way to run her model: it uses your GPU, while a
+model loaded inside WSL runs on the processor. The installer offers it, and
+[On LM Studio instead](#on-lm-studio-instead) walks through it.
 
 Open the dashboard from the tray to sign in automatically. Without a tray, run
 `yurios pair --url http://localhost:8768` in a private terminal (Ubuntu on Windows) and open the
@@ -172,12 +175,14 @@ GPU offload when she loads (`GGUF_N_GPU_LAYERS=auto`), against the memory free a
   yurios restart
   ```
 
-All three run it directly through llama.cpp inside YuriOS: nothing else to install.
+All three run it directly through llama.cpp inside YuriOS: nothing else to install. On Linux
+with an NVIDIA card the installer puts a prebuilt GPU (Vulkan) build of it in, so she runs on the
+card; on Windows, use LM Studio instead (below).
 
 ### On LM Studio instead
 
-If you already run [LM Studio](https://lmstudio.ai), YuriCore works there too, and YuriOS uses it
-like any LM Studio model.
+This is the recommended way on Windows, and works anywhere you already run
+[LM Studio](https://lmstudio.ai): YuriOS uses it like any LM Studio model.
 
 1. **Download it.** In LM Studio's *Discover* tab search `Yuri-OS/YuriCore-9B-GGUF` and download
    `Q8_0` or `Q4_K_M` (the table above says which). Or from a terminal:

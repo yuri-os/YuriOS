@@ -325,3 +325,13 @@ def test_the_installer_names_both_quants_recommended_first():
     assert "Q4_K_M" in lines[0] and "recommended — fits wholly on your RTX 4060" in lines[0]
     assert "Q8_0" in lines[1] and "recommended" not in lines[1]
     assert "huggingface.co/Yuri-OS/YuriCore-9B" in text
+
+
+def test_on_windows_the_installer_recommends_lm_studio_with_yuricore_in_it():
+    """WSL runs a gguf/ model on the processor; LM Studio on Windows has the card."""
+    text = models.describe_yuricore(GPU("RTX 4060", 8188 * MIB, 0), lm_studio=True)
+    assert text.startswith("On Windows, LM Studio is the best way to run her model")
+    assert "Yuri-OS/YuriCore-9B-GGUF" in text
+    lines = [line for line in text.splitlines() if "YuriCore 9B ·" in line]
+    assert "Q4_K_M" in lines[0] and "recommended" in lines[0]
+    assert "one click on that first page" not in text

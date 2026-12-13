@@ -107,15 +107,32 @@ def yuricore_choices(card: Any = ...) -> list[dict[str, Any]]:
     return sorted(choices, key=lambda c: not c["recommended"])
 
 
-def describe_yuricore(card: Any = ...) -> str:
-    """The installer's closing paragraph: YuriCore, sized to this machine."""
+def describe_yuricore(card: Any = ..., *, lm_studio: bool = False) -> str:
+    """The installer's closing paragraph: YuriCore, sized to this machine.
+
+    *lm_studio* is the Windows (WSL) form. A gguf/ model loaded inside WSL runs
+    on the processor, while LM Studio runs on Windows itself, on the card, so
+    there LM Studio is the recommendation and YuriCore is what to load in it."""
     choices = yuricore_choices(card)
-    lines = ["The easiest start is YuriCore, the model made for YuriOS",
-             "(huggingface.co/Yuri-OS/YuriCore-9B) — one click on that first page:", ""]
+    rows = []
     for c in choices:
         mark = "recommended — " if c["recommended"] else ""
-        lines.append(f"  {c['label']}  ({c['size']})  {mark}{c['hardware']}")
-    return "\n".join(lines)
+        rows.append(f"{c['label']}  ({c['size']})  {mark}{c['hardware']}")
+    if not lm_studio:
+        return "\n".join(["The easiest start is YuriCore, the model made for YuriOS",
+                          "(huggingface.co/Yuri-OS/YuriCore-9B) — one click on that first page:",
+                          ""] + [f"  {r}" for r in rows])
+    return "\n".join([
+        "On Windows, LM Studio is the best way to run her model. It runs on Windows",
+        "itself and uses your GPU; a model YuriOS loads inside WSL runs on the",
+        "processor, slowly.",
+        "",
+        "  1. Install LM Studio (lmstudio.ai) and start its local server.",
+        "  2. Download YuriCore there, the model made for YuriOS: search for",
+        f"     {YURICORE_REPO} and take",
+        *[f"       {r}" for r in rows],
+        "  3. On the first page, choose LM Studio and pick YuriCore.",
+    ])
 
 
 def gpu_summary(card: Any = ...) -> dict[str, Any] | None:

@@ -161,7 +161,11 @@ class _Reader:
             buf, pos, limit = self.buf, self.pos, len(self.buf)
         self.pos = pos
 
-    def skip_value(self, kind: int) -> None:
+    _MAX_ARRAY_DEPTH = 16
+
+    def skip_value(self, kind: int, _depth: int = 0) -> None:
+        if _depth > self._MAX_ARRAY_DEPTH:
+            raise _Malformed("nested metadata array exceeds maximum depth")
         if kind in _SCALARS:
             self.skip(_STRUCTS[_SCALARS[kind]].size)
         elif kind == _STRING:
@@ -175,7 +179,7 @@ class _Reader:
                 self.skip_strings(n)
             else:                        # arrays of arrays: legal, and rare
                 for _ in range(n):
-                    self.skip_value(inner)
+                    self.skip_value(inner, _depth + 1)
         else:
             raise _Malformed(f"unknown metadata type {kind}")
 
@@ -196,7 +200,7 @@ def audit(path: Path) -> list[str]:
             if version not in _LOADABLE_VERSIONS:
                 return []
             return _audit_body(reader)
-        except (_Malformed, struct.error) as exc:
+        except (_Malformed, struct.error, RecursionError) as exc:
             return [f"its header does not parse ({exc})"]
 
 

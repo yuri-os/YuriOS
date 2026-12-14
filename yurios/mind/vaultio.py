@@ -71,6 +71,8 @@ class MindVault:
         self._commit_lock = threading.Lock()
 
     def _check(self, rel: str, *, gate: bool) -> Path:
+        if not isinstance(rel, str) or "\x00" in rel or not rel.strip():
+            raise PermissionError(f"invalid vault path: {rel!r}")
         base = self.vault.resolve()
         p = (self.vault / rel).resolve()
         # Containment by path parts, not string prefix: "/data/vault-backup"
@@ -78,13 +80,20 @@ class MindVault:
         if not p.is_relative_to(base):
             raise PermissionError(f"path escapes the vault: {rel}")
         parts = p.relative_to(base).parts
-        if parts and parts[0] == "soul":
+        if not parts:
+            raise PermissionError(f"cannot write the vault root: {rel}")
+        if any(part.startswith(".") for part in parts):
+            raise PermissionError(f"dotfile/dotdir paths are off-limits: {rel}")
+        if parts[0].casefold() == "soul":
             name = parts[-1] if len(parts) > 1 else ""
-            if name == "CONSTITUTION.md":
+            if name.casefold() == "constitution.md":
                 raise ConstitutionReadOnly(rel)
-            if len(parts) == 2 and name in self.EDITABLE_SOUL and not gate:
+            if name.casefold() == "soul.yaml":
                 raise PermissionError(
-                    f"identity surface {name} requires the gated self-edit flow")
+                    "soul/soul.yaml is not writable through MindVault")
+            if not gate:
+                raise PermissionError(
+                    f"identity surface {name or rel} requires the gated self-edit flow")
         return p
 
     def write(self, rel: str, content: str, *, gate: bool = False) -> Path:
@@ -110,7 +119,15 @@ class MindVault:
         return p
 
     def read(self, rel: str, default: str = "") -> str:
-        p = self.vault / rel
+        if not isinstance(rel, str) or "\x00" in rel or not rel.strip():
+            raise PermissionError(f"invalid vault path: {rel!r}")
+        base = self.vault.resolve()
+        p = (self.vault / rel).resolve()
+        if not p.is_relative_to(base):
+            raise PermissionError(f"path escapes the vault: {rel}")
+        parts = p.relative_to(base).parts
+        if not parts or any(part.startswith(".") for part in parts):
+            raise PermissionError(f"dotfile/dotdir paths are off-limits: {rel}")
         return p.read_text(encoding="utf-8") if p.exists() else default
 
     def mark_dirty(self) -> None:

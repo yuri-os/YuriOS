@@ -26,3 +26,11 @@ test('the stream parser yields each event once it is complete, across chunks', (
   assert.deepEqual(parser.push('\n\r\ndata: x\ndata: y\n\n'), ['{"a":1}', 'x\ny']);
   assert.deepEqual(parser.push('event: ping\n\n'), []);
 });
+
+test('the stream parser drops oversized unterminated buffers instead of growing without bound', () => {
+  const parser = new EventStreamParser();
+  const huge = 'data: ' + 'x'.repeat(300 * 1024);
+  assert.deepEqual(parser.push(huge), []);
+  assert.equal(parser.buffer, '');
+  assert.deepEqual(parser.push('data: ok\n\n'), ['ok']);
+});

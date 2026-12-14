@@ -35,7 +35,7 @@ from urllib.parse import quote
 # Build #2 launcher internals, called not copied (§2.2's discipline):
 from yurios.desktop.window import (
     _is_wsl, _pick_gui, _require_webview, _run_wsl_window, _wait_for_server,
-    _wsl_bind_host, _wsl_window_url, shown,
+    _wsl_bind_host, _wsl_window_url, shown, single_use_window_url,
 )
 from yurios.characters import CharacterRegistry
 from yurios.daemon import install_root, runtime_dir
@@ -166,7 +166,7 @@ def _float(cfg: Config, url: str, *, title: str, storage: Path | None = None) ->
     # CSP forbids (SPEC §11.6). The page's ✕ asks the host instead (desktop-close.js).
     webview.create_window(
         title,
-        url,
+        single_use_window_url(url),
         width=cfg.window_width, height=cfg.window_height,
         frameless=True,            # no title bar / border — just her
         easy_drag=False,           # dragging is scoped to her (pywebview-drag-region)
@@ -191,8 +191,14 @@ def window_storage(character_id: str) -> Path:
     trusted to share; and stable per character so her session id, and a pairing
     cookie, survive the window being closed and opened again.
     """
-    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in character_id)
-    return runtime_dir(install_root()) / "windows" / (safe or "_")
+    base = (runtime_dir(install_root()) / "windows").resolve()
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in character_id).strip("_")
+    if not safe or safe in (".", ".."):
+        safe = "_"
+    target = (base / safe).resolve()
+    if target.parent != base:
+        target = base / "_"
+    return target
 
 
 def attach(cfg: Config | None, character_id: str, *, title: str | None = None) -> None:

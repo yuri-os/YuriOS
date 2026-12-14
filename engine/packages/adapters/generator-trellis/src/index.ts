@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { freemem, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { GeneratorError, type GeneratorContext, type GeneratorOutput, type GeneratorProvider } from '@yuri3d/asset-pipeline';
 import { Type, validate, type AssetLicense, type GenerationRequest } from '@yuri3d/schema';
@@ -174,6 +174,10 @@ export function trellisProvider(config: TrellisConfig | null, options: TrellisOp
 /** Runs the worker and follows its JSON lines. Aborting stops its whole process group. */
 function runWorker(python: string, args: string[], setup: string | undefined, signal: AbortSignal, progress: (fraction: number, stage: string) => void): Promise<void> {
   return new Promise((done, fail) => {
+    if (setup && !isAbsolute(setup)) {
+      fail(new GeneratorError('GENERATOR_UNAVAILABLE', `TRELLIS setup script must be an absolute path: ${setup}`));
+      return;
+    }
     const [command, argv] = setup
       ? ['bash', ['-c', 'source "$0" >/dev/null 2>&1 && exec "$@"', setup, python, ...args]]
       : [python, args];

@@ -38,6 +38,7 @@ from .models import (
     BodyBinding,
     CharacterPaths,
     CharacterRecord,
+    _validate_id,
     ConnectionBinding,
     DisplayMetadata,
     LifecycleFlags,
@@ -757,6 +758,11 @@ class CharacterImporter:
             if any(record.display.name.casefold() == name.casefold() for record in self.registry):
                 unavailable.add(new_character_id(name))
             character_id = new_character_id(name, unavailable)
+        else:
+            try:
+                _validate_id(character_id)
+            except ValueError as exc:
+                raise CharacterImportError(str(exc)) from exc
         if self.registry.get(character_id) is not None:
             raise CharacterImportError(f"character already exists: {character_id}")
         final_root = self.registry.data_root / "characters" / character_id

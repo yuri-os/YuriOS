@@ -659,6 +659,24 @@ def check(cfg: Any, updates: Mapping[str, str], *, root: Path | None = None) -> 
             if raw_path:
                 validate_house_file_path(raw_path, root=house_root, key=key,
                                          suffixes=suffixes)
+    if "COMFYUI_URL" in updates:
+        raw_comfy = _unquote(str(updates["COMFYUI_URL"])).strip()
+        if raw_comfy:
+            from urllib.parse import urlsplit
+            parts = urlsplit(raw_comfy)
+            if (parts.scheme.lower() not in ("http", "https") or not parts.hostname
+                    or parts.username is not None or parts.password is not None
+                    or any(ch.isspace() for ch in raw_comfy)):
+                raise ValueError(
+                    "COMFYUI_URL must be an http:// or https:// URL without credentials")
+    for exe_key in ("YURIOS_NODE_BIN", "TRELLIS_PYTHON", "TRELLIS_SETUP"):
+        if exe_key in updates:
+            raw_exe = _unquote(str(updates[exe_key])).strip()
+            if raw_exe:
+                p = Path(raw_exe)
+                if not p.is_absolute() or not p.is_file():
+                    raise ValueError(
+                        f"{exe_key} must be an existing absolute file path")
 
 
 def update_env(path: Path, updates: Mapping[str, str]) -> list[str]:

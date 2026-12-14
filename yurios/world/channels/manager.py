@@ -88,7 +88,8 @@ class ChannelManager:
             except Exception as e:  # noqa: BLE001 — one dead medium, not a dead host
                 self._release(claim)        # a dead channel holds nothing
                 log.exception("channel %s failed to start", ch.name)
-                details.append(f"{ch.name} failed: {str(e)[:60]}")
+                from yurios.world.logsetup import redact
+                details.append(f"{ch.name} failed: {redact(str(e))[:60]}")
         return " · ".join(details), ok
 
     def _release(self, claim: tuple[str, str] | None) -> None:

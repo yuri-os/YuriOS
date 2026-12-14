@@ -216,9 +216,15 @@ class KnowledgeStore:
             return []
         seen = read_json(self.seen_path, {}) or {}
         holds = read_json(self.holds_path, {}) or {}
+        ref_root = self.reference.resolve()
         out = []
         for p in sorted(self.reference.iterdir()):
-            if not p.is_file() or p.suffix.lower() not in SUFFIXES:
+            if p.is_symlink() or not p.is_file() or p.suffix.lower() not in SUFFIXES:
+                continue
+            try:
+                if p.resolve().parent != ref_root:
+                    continue
+            except OSError:
                 continue
             if (holds.get(p.name) or {}).get("state") == "held":
                 continue
@@ -827,8 +833,14 @@ class KnowledgeStore:
         if removed:
             self._rewrite_index(keep)
             seen = read_json(self.seen_path, {}) or {}
+            ref_root = self.reference.resolve()
             for p in list(self.reference.glob("*")):
-                if selector in p.name:
+                if selector in p.name and not p.is_symlink():
+                    try:
+                        if p.resolve().parent != ref_root:
+                            continue
+                    except OSError:
+                        continue
                     p.unlink()
                     seen.pop(p.name, None)
                     self.vault.mark_dirty()

@@ -229,8 +229,9 @@ def _git_env(vault: Path) -> dict | None:
 
 
 def _git(vault: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(vault), *args],
-                          capture_output=True, text=True, env=_git_env(vault))
+    return subprocess.run(
+        ["git", "-c", "core.hooksPath=/dev/null", "-C", str(vault), *args],
+        capture_output=True, text=True, env=_git_env(vault))
 
 
 #: Every function here that shells out to git, by name. Each one is a
@@ -366,11 +367,17 @@ def mv(vault: Path, src: str, dst: str, *, force: bool = False) -> None:
     this, either one leaves a greeting trying and failing to retire, on every
     arrival, for good.
     """
-    source, target = Path(vault, src), Path(vault, dst)
+    root = Path(vault).resolve()
+    source = in_vault(vault, src)
+    target = in_vault(vault, dst)
+    if source is None or target is None or source == root or target == root:
+        raise ValueError(f"vault mv path must stay inside the vault: {src!r} -> {dst!r}")
     if not source.exists():
         raise RuntimeError(f"vault mv failed: {src} is not there to move")
+    src_rel = source.relative_to(root).as_posix()
+    dst_rel = target.relative_to(root).as_posix()
     target.parent.mkdir(parents=True, exist_ok=True)
-    result = _git(vault, "mv", *(["-f"] if force else []), src, dst)
+    result = _git(vault, "mv", *(["-f"] if force else []), "--", src_rel, dst_rel)
     if result.returncode == 0:
         return
     if not force:
@@ -458,6 +465,8 @@ def log_records(vault: Path, *, skip: int = 0, limit: int = 25,
     if since is not None:
         args.append(f"--since=@{int(since)}")
     if rev:
+        if not is_rev(rev):
+            return []
         args.append(rev)
     if path:
         args += ["--follow", "--", path]
@@ -509,9 +518,12 @@ def read_at(vault: Path, rel: str, *, rev: str | None = None,
             return None
         raw = target.read_text(encoding="utf-8", errors="replace")
     else:
-        if in_vault(vault, rel) is None:
+        target = in_vault(vault, rel)
+        root = Path(vault).resolve()
+        if target is None or target == root:
             return None
-        result = _git(vault, "show", f"{rev}:{rel}")
+        norm_rel = target.relative_to(root).as_posix()
+        result = _git(vault, "show", f"{rev}:{norm_rel}")
         if result.returncode != 0:
             return None
         raw = result.stdout

@@ -992,9 +992,11 @@ def build_server(*, max_minutes: float | None = None,
 
     if blocks and vault_dir is not None:
         from yurios import blocks as blockstore
-        from yurios.blocks.spec import BlockError, owner_approval_reasons
+        from yurios.blocks.spec import BlockError, NAME_RE, owner_approval_reasons
 
         def block_author(name: str) -> str:
+            if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+                return ""
             try:
                 data = json.loads((vault_dir / "state" / "blocks" / f"{name}.json")
                                   .read_text(encoding="utf-8"))

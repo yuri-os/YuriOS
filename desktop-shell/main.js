@@ -19,8 +19,8 @@
  * installed. Run it by hand if you like — see README.md.
  */
 const { app, BrowserWindow, Notification, globalShortcut, net, shell } = require('electron');
-const { guardWindow, roomURL } = require('./security.cjs');
-const { EventStreamParser, feedFor, pairingURL } = require('./notifications.cjs');
+const { allowInsecureOriginForMic, guardWindow, isLocalOrPrivateOrigin, roomURL } = require('./security.cjs');
+const { EventStreamParser, feedFor } = require('./notifications.cjs');
 
 const DEFAULT_URL = 'http://127.0.0.1:8768/?desktop=1';
 const PASS_THROUGH_HOTKEY = 'Control+Alt+Y';
@@ -37,8 +37,10 @@ roomURL(url);                  // refuse file:, javascript: and embedded credent
 // The owner token, when the house has one (SPEC §11.1). The launcher hands it over
 // in the environment so it is in no command line and no log line (SPEC §11.7), and
 // it is taken out of the environment at once so nothing this shell starts inherits it.
-const ownerToken = process.env.YURI_OWNER_TOKEN || '';
+// Never transmit the owner token over plaintext HTTP to a non-local/public host (MED-15).
+const rawOwnerToken = process.env.YURI_OWNER_TOKEN || '';
 delete process.env.YURI_OWNER_TOKEN;
+const ownerToken = rawOwnerToken && isLocalOrPrivateOrigin(url) ? rawOwnerToken : '';
 const width = Number(argOf('width', process.env.WINDOW_WIDTH || 360));
 const height = Number(argOf('height', process.env.WINDOW_HEIGHT || 640));
 const onTop = String(argOf('on-top', process.env.WINDOW_ON_TOP || 'true'))
@@ -53,10 +55,12 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // Her ears are a getUserMedia stream, and Chromium hands those only to secure
 // contexts. `localhost` is exempt by fiat; the WSL VM's address is not, and that
 // is exactly the URL the launcher falls back to when Windows can't reach
-// loopback — so name the origin explicitly or the mic never opens.
+// loopback — so name the origin explicitly (local/private HTTP only, MED-15).
 try {
-  app.commandLine.appendSwitch(
-    'unsafely-treat-insecure-origin-as-secure', new URL(url).origin);
+  if (allowInsecureOriginForMic(url)) {
+    app.commandLine.appendSwitch(
+      'unsafely-treat-insecure-origin-as-secure', new URL(url).origin);
+  }
 } catch { /* a malformed --url will fail louder at load time */ }
 
 // A second instance would open a second her over the first.
@@ -98,13 +102,43 @@ function createWindow() {
     `);
   });
 
-  // She may be started before the server finishes waking (the voice stack takes
-  // the long minute), or the WSL address may come up a moment late. Keep asking
-  // rather than showing Chromium's error page. With an owner token the window
-  // goes in through the pairing link, which trades it for a session cookie and
-  // lands on the room; every log line still names the room alone.
-  const entry = ownerToken ? pairingURL(url, ownerToken) : url;
-  const load = () => { win.loadURL(entry).catch(() => {}); };
+  // Authenticate via POST /api/auth/session + session.cookies.set rather than
+  // putting the reusable owner token into a navigation URL or browser history (MED-15).
+  let sessionReady = !ownerToken;
+  const ensureSession = async () => {
+    if (sessionReady || !ownerToken) return true;
+    const parsed = new URL(url);
+    const resp = await net.fetch(`${parsed.origin}/api/auth/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: ownerToken }),
+    });
+    if (!resp.ok) throw new Error(`auth HTTP ${resp.status}`);
+    const setCookie = resp.headers.get('set-cookie') || '';
+    const match = /(?:^|;\s*)yurios_owner=([^;\s]+)/.exec(setCookie);
+    if (match) {
+      await win.webContents.session.cookies.set({
+        url: parsed.origin,
+        name: 'yurios_owner',
+        value: match[1],
+        path: '/',
+        httpOnly: true,
+        secure: parsed.protocol === 'https:',
+        sameSite: 'lax',
+      });
+    }
+    sessionReady = true;
+    return true;
+  };
+  const load = async () => {
+    try {
+      await ensureSession();
+      await win.loadURL(url);
+    } catch (err) {
+      console.log(`[shell] ${url} not answering yet (${err?.message || err}); retrying…`);
+      setTimeout(load, 2000);
+    }
+  };
   win.webContents.on('did-fail-load', (_e, code, desc, _u, isMainFrame) => {
     if (!isMainFrame) return;
     console.log(`[shell] ${url} not answering yet (${desc || code}); retrying…`);

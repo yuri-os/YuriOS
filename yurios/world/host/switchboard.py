@@ -178,7 +178,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         never returned, and never written to the registry. Without this, a
         server with "Require API key" on could only be reached by hand-editing
         two files the switchboard otherwise owns."""
-        owner_or_loopback(request)
+        if not owner_or_loopback(request):
+            raise HTTPException(403, "owner access required")
         require_json(request)
         body = await request.json()
         if not isinstance(body, Mapping):
@@ -222,7 +223,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         address is untouched, every character on it is retuned, and with
         `provider` the listing that was refused is asked again, so the picker
         fills in the same step."""
-        owner_or_loopback(request)
+        if not owner_or_loopback(request):
+            raise HTTPException(403, "owner access required")
         require_json(request)
         record = require(character_id)
         body = await request.json()

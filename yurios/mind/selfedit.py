@@ -66,10 +66,18 @@ def proposable(surface: str) -> bool:
     """Whether a proposal may change this file at all (§23.2, §41.5): any
     working surface, and of `soul/` only `MindVault.PROPOSABLE_SOUL`.
     `surface` is normalised — `memory/../soul/USER.md` is a soul file."""
+    if not isinstance(surface, str) or "\x00" in surface or not surface.strip():
+        return False
     surface = posixpath.normpath(surface.replace("\\", "/"))
-    if surface.split("/", 1)[0] != "soul":
-        return True
-    return surface[len("soul/"):] in MindVault.PROPOSABLE_SOUL
+    if surface in ("", ".") or surface.startswith("/") or surface.startswith(".."):
+        return False
+    parts = surface.split("/")
+    if any(not part or part == ".." or part.startswith(".") for part in parts):
+        return False
+    if parts[0].casefold() == "soul":
+        return (parts[0] == "soul" and len(parts) == 2
+                and parts[1] in MindVault.PROPOSABLE_SOUL)
+    return True
 
 
 def _block_name(surface: str) -> str:
@@ -140,7 +148,9 @@ class SelfEdit:
         # normalised first: the low-risk test below reads the prefix, and
         # `memory/../soul/USER.md` must be judged as the soul file it is
         surface = posixpath.normpath(surface.replace("\\", "/"))
-        if surface.endswith("soul/CONSTITUTION.md"):
+        parts = surface.split("/")
+        if (len(parts) >= 2 and parts[0].casefold() == "soul"
+                and parts[-1].casefold() == "constitution.md"):
             raise ConstitutionReadOnly(surface)   # not even a queued proposal
         if not proposable(surface):
             # USER.md, soul.yaml and the rest: refused whoever asks, so no

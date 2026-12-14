@@ -711,8 +711,26 @@ class SkillStore(Workspace):
 
     # ------------------------------------------------------------------ write
 
+    @staticmethod
+    def _is_safe_folder_name(name: str) -> bool:
+        return (
+            isinstance(name, str)
+            and bool(name.strip())
+            and "\x00" not in name
+            and "/" not in name
+            and "\\" not in name
+            and name not in (".", "..")
+            and not name.startswith(".")
+        )
+
     def write_file(self, name: str, text: str) -> None:
         """Save the human editor's whole file, including custom metadata."""
+        if not self._is_safe_folder_name(name):
+            raise ValueError(f"invalid skill folder name: {name!r}")
+        if not SKILL_NAME_RE.match(name) and not (self.root / name).is_dir():
+            raise ValueError(
+                "a skill name is lowercase letters, digits and hyphens "
+                f"(1-49 chars); {name!r} isn't one")
         if len(text.encode("utf-8")) > self.max_file_bytes:
             raise DeskFull(f"SKILL.md exceeds the {self.max_file_bytes}-byte limit")
         front, _ = self._split(text, strict=True)
@@ -756,11 +774,17 @@ class SkillStore(Workspace):
         """Delete a skill folder and everything in it. Unlike `Workspace.delete`
         this one recurses, because a skill *is* its folder and leaving the
         supporting files behind would leave a half-skill nothing can name."""
+        if not self._is_safe_folder_name(name):
+            return False
+        raw = self.root / name
+        if raw.is_symlink():
+            return False
         try:
             folder = self.resolve(name)
         except OutsideTheDesk:
             return False
-        if not folder.is_dir():
+        root = self.root.resolve()
+        if folder == root or folder.parent != root or not folder.is_dir():
             return False
         shutil.rmtree(folder)
         return True

@@ -46,6 +46,7 @@ notification and unplugging it degrades gracefully instead of going quiet.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import shutil
 
@@ -56,6 +57,8 @@ log = logging.getLogger("world.notify")
 #: A notification is a doorbell, not the message. Anything longer is truncated
 #: by the notification daemon anyway, usually mid-word and without an ellipsis.
 MAX_BODY_CHARS = 180
+MAX_LISTENER_QUEUE = 128
+MAX_LISTENERS = 16
 
 BACKENDS = ("auto", "shell", "libnotify", "off")
 
@@ -96,7 +99,15 @@ class NotifyChannel(Channel):
             self.rt.hub.unsubscribe(self._queue)
             self._queue = None
         for q in list(self._listeners):
-            q.put_nowait(None)              # end the open /api/notifications streams
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(None)              # end the open /api/notifications streams
+            except asyncio.QueueFull:
+                pass
         self._listeners.clear()
 
     # ---- the shell's stream --------------------------------------------------
@@ -104,7 +115,9 @@ class NotifyChannel(Channel):
     def subscribe(self) -> asyncio.Queue:
         """Attach a desktop shell. Posts no presence signal and takes no
         `EventHub` slot: a shell sitting in your system tray is not company."""
-        q: asyncio.Queue = asyncio.Queue()
+        if len(self._listeners) >= MAX_LISTENERS:
+            raise RuntimeError("too many notification stream listeners")
+        q: asyncio.Queue = asyncio.Queue(maxsize=MAX_LISTENER_QUEUE)
         self._listeners.append(q)
         return q
 
@@ -175,7 +188,15 @@ class NotifyChannel(Channel):
                    "kind": "selfie" if event.get("image_url") else "message"}
         if self.backend in ("auto", "shell") and self.shell_attached:
             for q in list(self._listeners):
-                q.put_nowait(payload)
+                if q.full():
+                    try:
+                        q.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                try:
+                    q.put_nowait(payload)
+                except asyncio.QueueFull:
+                    pass
             return
         if self.backend == "shell":
             log.debug("notify: no shell attached; %s waits in her inbox", title)
@@ -200,9 +221,12 @@ class NotifyChannel(Channel):
                 "notify-send isn't installed. Install libnotify-bin, or run the "
                 "desktop shell")
             return
+        # `--` ends option parsing so a leading `-` in title/body cannot be
+        # interpreted as notify-send flags; XML-escape body for Pango daemons.
+        safe_body = html.escape(body, quote=False)
         proc = await asyncio.create_subprocess_exec(
             exe, "--app-name", self.app_name, "--expire-time", "12000",
-            title, body,
+            "--", title, safe_body,
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
         _, stderr = await proc.communicate()
         if proc.returncode != 0:

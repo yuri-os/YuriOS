@@ -38,7 +38,8 @@ from yurios import envfile, pairing
 from yurios.app.providers.catalog import provider_models
 from yurios.security import (boundary_for, external_request_origin,
                              generate_owner_token, issue_session_cookie,
-                             is_direct_local, is_loopback, owner_or_loopback)
+                             is_direct_local, is_loopback, owner_or_loopback,
+                             request_is_https)
 
 router = APIRouter()
 
@@ -463,7 +464,8 @@ def _rotated(request: Request, written: list[str], payload: dict, body: dict):
 async def get_pairing(request: Request):
     """The owner token as a set of scannable links, one per address that might work."""
     _require_local(request)
-    return _pairing(request, _config(request))
+    return JSONResponse(_pairing(request, _config(request)),
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/pairing/token")
@@ -499,5 +501,5 @@ def _keep_caller_signed_in(request: Request, response, boundary):
     """
     if boundary is not None and boundary.token and owner_or_loopback(request):
         issue_session_cookie(response, boundary,
-                             https=request.url.scheme == "https")
+                             https=request_is_https(request))
     return response

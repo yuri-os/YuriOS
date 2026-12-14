@@ -17,6 +17,7 @@ from .models import (
     CharacterPaths,
     CharacterRecord,
     DisplayMetadata,
+    _validate_id,
     new_character_id,
 )
 from .registry import CharacterRegistry
@@ -52,6 +53,11 @@ def clone_character(
         unavailable = {record.id for record in registry}
         unavailable.update(path.name for path in characters_dir.iterdir())
         character_id = new_character_id(new_name, unavailable)
+    else:
+        try:
+            _validate_id(character_id)
+        except ValueError as exc:
+            raise CharacterCloneError(str(exc)) from exc
     if registry.get(character_id) is not None:
         raise CharacterCloneError(f"character already exists: {character_id}")
     final_root = characters_dir / character_id

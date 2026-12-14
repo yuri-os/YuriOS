@@ -120,7 +120,12 @@ class DesktopWindows:
             raise WindowUnavailable(reason)
         argv = [self._python, "-m", "yurios.world", "--attach", character_id]
         if title:
-            argv += ["--title", title]
+            # Use `--title=...` when a display name begins with `-` so argparse
+            # does not mistake the title for an option flag (LOW-10).
+            if title.startswith("-"):
+                argv.append(f"--title={title}")
+            else:
+                argv += ["--title", title]
         body = self._body_for(character_id)
         if body:
             argv += ["--body", body]

@@ -276,18 +276,29 @@ class TelegramChannel(Channel):
             described = await self._api("getFile", file_id=file["file_id"])
             # The file itself is served off a different path than the API, so
             # this is the one absolute URL this adapter builds by hand.
-            response = await self._client.get(
-                f"{self.api_base}/file/bot{self.token}/{described['file_path']}")
-            response.raise_for_status()
-            data = response.content
+            max_bytes = self.rt.cfg.upload_max_bytes
+            raw = bytearray()
+            async with self._client.stream(
+                    "GET",
+                    f"{self.api_base}/file/bot{self.token}/{described['file_path']}"
+            ) as response:
+                response.raise_for_status()
+                declared = int(response.headers.get("content-length") or 0)
+                if declared and declared > max_bytes:
+                    log.warning("telegram: picture is %d bytes, over UPLOAD_MAX_BYTES",
+                                declared)
+                    return None
+                async for chunk in response.aiter_bytes():
+                    if len(raw) + len(chunk) > max_bytes:
+                        log.warning("telegram: picture exceeded UPLOAD_MAX_BYTES (%d)",
+                                    max_bytes)
+                        return None
+                    raw.extend(chunk)
+            data = bytes(raw)
         except asyncio.CancelledError:
             raise
         except Exception as e:      # noqa: BLE001 — a flaky net, an expired id
             log.warning("telegram: could not fetch the picture (%s)", e)
-            return None
-        if len(data) > self.rt.cfg.upload_max_bytes:
-            log.warning("telegram: picture is %d bytes, over UPLOAD_MAX_BYTES",
-                        len(data))
             return None
         try:
             return await self.rt.save_upload(data)

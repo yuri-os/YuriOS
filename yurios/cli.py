@@ -331,6 +331,8 @@ def command_configure_selfies_interactively(args, cfg: Config, root: Path) -> in
 
 
 def command_configure(args) -> int:
+    if getattr(args, "api_key_stdin", False):
+        args.api_key = sys.stdin.readline().rstrip("\r\n")
     root = _root()
     cfg = _configured_cfg(root)
     selfie_backend = getattr(args, "selfie_backend", None)
@@ -1396,6 +1398,8 @@ def main(argv: list[str] | None = None) -> int:
     configure.add_argument("--api-key", help="OpenRouter API key, or the server's with "
                                              "--provider lmstudio / openai_compatible "
                                              "(saved in .env)")
+    configure.add_argument("--api-key-stdin", action="store_true",
+                           help="read the API key from stdin (keeps it out of argv)")
     configure.add_argument("--clear-character-models", action="store_true",
                            help="clear every character's own model settings so they "
                                 "use the configured one")

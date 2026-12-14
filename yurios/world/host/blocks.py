@@ -138,10 +138,23 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         overwrite = str(form.get("overwrite") or "").lower() in ("1", "true", "on")
         found: dict[str, dict[str, str]] = {}
         refused: list[dict] = []
+        total_raw_bytes = 0
+        total_expanded_bytes = 0
+        upload_count = 0
+        max_uploads = 32
         for upload in form.getlist("files"):
             if not isinstance(upload, UploadFile):
                 continue
-            data = await upload.read(blockfiles.MAX_IMPORT_BYTES + 1)
+            upload_count += 1
+            if upload_count > max_uploads:
+                raise HTTPException(413, f"too many files in one block import (max {max_uploads})")
+            remaining = blockfiles.MAX_IMPORT_BYTES - total_raw_bytes
+            if remaining <= 0:
+                raise HTTPException(413, "block import exceeds cumulative byte limit")
+            data = await upload.read(remaining + 1)
+            total_raw_bytes += len(data)
+            if total_raw_bytes > blockfiles.MAX_IMPORT_BYTES:
+                raise HTTPException(413, "block import exceeds cumulative byte limit")
             filename = Path(upload.filename or "BLOCK.md").name
             try:
                 parsed = await asyncio.to_thread(blockfiles.read_upload, data, filename)
@@ -149,6 +162,10 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                 refused.append({"file": filename, "reason": str(e)})
                 continue
             for bname, bfiles in parsed.items():
+                expanded = sum(len(v.encode("utf-8")) for v in bfiles.values())
+                total_expanded_bytes += expanded
+                if total_expanded_bytes > blockfiles.MAX_IMPORT_BYTES:
+                    raise HTTPException(413, "block import exceeds cumulative expanded size limit")
                 if bname in found:
                     refused.append({"file": filename,
                                     "reason": f"duplicate block {bname!r} in the same upload"})

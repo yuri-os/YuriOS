@@ -596,6 +596,16 @@ def register(
     # The sanctuary page route (pages.py) is registered after this module and asks for her home here.
     app.state.world_home = home_for
 
+    @app.post("/api/characters/{character_id}/home")
+    async def ensure_character_home(character_id: str):
+        """Explicit POST route to create/assign a character's default home world (MED-07)."""
+        record: CharacterRecord = require(character_id)
+        try:
+            wid = await home_for(record)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"character_id": character_id, "world": wid}
+
     # --- World HTTP asset proxy (/worlds/{wid}/world/*) (SPEC §40.4) ---
 
     @app.api_route("/worlds/{wid}/world/{asset_path:path}", methods=["GET", "HEAD"])
@@ -669,6 +679,8 @@ def register(
             raise HTTPException(502, "world host unreachable") from exc
 
     # --- Bounded coalescing view WebSocket proxy (/ws/worlds/{wid}/view) (SPEC §40.4) ---
+    view_ws_counts: dict[str, int] = {}
+    max_view_ws_per_world = 16
 
     @app.websocket("/ws/worlds/{wid}/view")
     async def proxy_world_view(websocket: WebSocket, wid: str):
@@ -681,7 +693,20 @@ def register(
         if target is None or target.port <= 0:
             await websocket.close(code=1013, reason="world is not running")
             return
+        if view_ws_counts.get(wid, 0) >= max_view_ws_per_world:
+            await websocket.close(code=4429, reason="too many world view connections")
+            return
+        view_ws_counts[wid] = view_ws_counts.get(wid, 0) + 1
+        try:
+            await _serve_world_view(websocket, wid, target)
+        finally:
+            remaining = view_ws_counts.get(wid, 1) - 1
+            if remaining <= 0:
+                view_ws_counts.pop(wid, None)
+            else:
+                view_ws_counts[wid] = remaining
 
+    async def _serve_world_view(websocket: WebSocket, wid: str, target) -> None:
         await websocket.accept()
         tab_id = f"tab-{secrets.token_hex(6)}"
         queue = CoalescingViewQueue()

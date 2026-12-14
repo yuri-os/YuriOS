@@ -288,6 +288,14 @@ function buildChrome() {
     const desk = ev.target.closest("[data-desk]");
     if (desk) openDesk(desk);
   });
+  // CSP-safe replacement for inline onerror on inspector photos (LOW-12).
+  root.addEventListener("error", (ev) => {
+    const img = ev.target;
+    if (img && img.tagName === "IMG") {
+      const fig = img.closest("figure.gx-photo");
+      if (fig) fig.classList.add("missing");
+    }
+  }, true);
 
   ws.keyHandler = onKey;
   window.addEventListener("keydown", ws.keyHandler);

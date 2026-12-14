@@ -202,12 +202,15 @@ class SoulSnapshot:
 
 def read_soul(record: CharacterRecord) -> SoulSnapshot:
     soul_dir = Path(record.paths.vault) / "soul"
+    soul_root = soul_dir.resolve()
     manifest_path = soul_dir / "soul.yaml"
-    if not manifest_path.is_file():
-        raise CardExportError("this character has no soul.yaml to export from",
+    if (manifest_path.is_symlink() or not manifest_path.is_file()
+            or manifest_path.resolve().parent != soul_root):
+        raise CardExportError("this character has no safe soul.yaml to export from",
                               surface="vault/soul/soul.yaml")
     try:
-        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+        manifest_text = manifest_path.read_text(encoding="utf-8")
+        manifest = yaml.safe_load(manifest_text) or {}
     except yaml.YAMLError as exc:
         raise CardExportError(f"soul.yaml is not valid YAML: {exc}",
                               surface="vault/soul/soul.yaml") from exc
@@ -218,14 +221,23 @@ def read_soul(record: CharacterRecord) -> SoulSnapshot:
     runtime_only = manifest.get("runtime_only") or []
     forbidden = PRIVATE_SOUL_FILES | {
         str(name).strip() for name in runtime_only if isinstance(name, str)}
+    forbidden_folded = {n.casefold() for n in forbidden}
     reader = SoulReader(soul_dir, forbidden=frozenset(forbidden))
 
-    files: dict[str, str] = {"soul.yaml": manifest_path.read_text(encoding="utf-8")}
+    files: dict[str, str] = {"soul.yaml": manifest_text}
     for path in sorted(soul_dir.glob("*.md")):
-        if path.name.casefold() in {n.casefold() for n in forbidden}:
+        if path.is_symlink():
             continue
         try:
-            files[path.name] = path.read_text(encoding="utf-8")
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if (resolved.parent != soul_root
+                or path.name.casefold() in forbidden_folded
+                or resolved.name.casefold() in forbidden_folded):
+            continue
+        try:
+            files[path.name] = resolved.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
     return SoulSnapshot(manifest=manifest, reader=reader, files=files,

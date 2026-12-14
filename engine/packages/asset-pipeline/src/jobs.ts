@@ -325,7 +325,7 @@ export class GenerationJobs implements AssetJobService {
       const same = sources.find((source) => source.sha256 === sha);
       if (same) throw new JobError('DUPLICATE_ASSET', `${fileName} is already in the project, as ${same.id}`);
       const taken = new Set(sources.map((source) => source.id));
-      if (request.id !== undefined && !ASSET_ID.test(request.id)) throw new JobError('BAD_ASSET_ID', `${request.id} is not a usable ID. Use letters, digits, dots, dashes and underscores`);
+      if (request.id !== undefined && (!ASSET_ID.test(request.id) || request.id === '.' || request.id === '..' || request.id.includes('..'))) throw new JobError('BAD_ASSET_ID', `${request.id} is not a usable ID. Use letters, digits, dots, dashes and underscores`);
       if (request.id !== undefined && taken.has(request.id)) throw new JobError('ASSET_EXISTS', `The project already has an asset called ${request.id}`);
       const id = request.id ?? importedIdFor(fileName, kind, request.texture === true, taken);
       const described = this.cleanChanges({ ...(request.label ? { label: request.label } : {}), ...(request.category ? { category: request.category } : {}), ...(request.tags ? { tags: request.tags } : {}) });
@@ -485,8 +485,10 @@ export class GenerationJobs implements AssetJobService {
 
   restore(entry: string): Promise<{ asset: AssetEntry }> {
     return this.exclusive(async () => {
-      if (!/^[A-Za-z0-9._-]+$/.test(entry)) throw new JobError('NOT_FOUND', `No deleted asset ${entry}`);
-      const dir = resolve(this.projectDir, DELETED_DIR, entry);
+      if (!/^[A-Za-z0-9._-]+$/.test(entry) || entry === '.' || entry === '..' || entry.includes('..')) throw new JobError('NOT_FOUND', `No deleted asset ${entry}`);
+      const deletedRoot = resolve(this.projectDir, DELETED_DIR);
+      const dir = resolve(deletedRoot, entry);
+      if (!dir.startsWith(deletedRoot + sep)) throw new JobError('NOT_FOUND', `No deleted asset ${entry}`);
       let source: AssetSource;
       try {
         source = (JSON.parse(await readFile(resolve(dir, 'entry.json'), 'utf8')) as { source: AssetSource }).source;
@@ -715,7 +717,7 @@ export class GenerationJobs implements AssetJobService {
   private async reference(hash: string): Promise<Uint8Array> {
     const source = (await this.readSources()).find((candidate) => candidate.sha256 === hash);
     if (!source) throw new GeneratorError('UNKNOWN_REFERENCE', `No asset has the SHA-256 ${hash}`);
-    const bytes = new Uint8Array(await readFile(resolve(this.assetsDir, source.file)));
+    const bytes = new Uint8Array(await readFile(this.assetPath(source.file)));
     if (sha256(bytes) !== hash) throw new GeneratorError('UNKNOWN_REFERENCE', `${source.id} has changed since it was referenced`);
     return bytes;
   }

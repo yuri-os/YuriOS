@@ -15,7 +15,7 @@
 #                  extras comma-separated (EXTRAS=voice,llm).
 
 # --- the 3D world engine + web frontends (Node >=22.18, SPEC §40.13) ----------
-FROM node:22-bookworm-slim AS frontend
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS frontend
 WORKDIR /src
 COPY engine/package.json engine/package-lock.json engine/
 COPY engine/packages engine/packages
@@ -30,8 +30,9 @@ RUN cd web && npm run build
 
 # --- the house -----------------------------------------------------------------
 # 3.12 is the installer target; requires-python is >=3.11,<3.14.
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 ARG EXTRAS=voice
+ARG TORCH_VERSION=2.11.0
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -56,7 +57,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /opt/yurios
 COPY pyproject.toml constraints.txt ./
 RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
+    && /opt/venv/bin/pip install "torch==${TORCH_VERSION}+cpu" "torchaudio==${TORCH_VERSION}+cpu" --index-url https://download.pytorch.org/whl/cpu \
     && mkdir yurios && touch yurios/__init__.py \
     && /opt/venv/bin/pip install -c constraints.txt -e ".${EXTRAS:+[$EXTRAS]}" \
     && rm -rf yurios

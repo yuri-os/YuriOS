@@ -279,15 +279,36 @@ function Install-Wsl {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
     Set-Content -Path $RebootMarker -Value (Get-BootTime)
     # Pick up where we left off after the restart, without the user having
-    # to find this folder again. RunOnce removes the entry as it runs it.
-    $command = '"' + (Join-Path $RepoRoot 'install.bat') + '"'
-    foreach ($a in $PassArgs) { $command += ' "' + $a + '"' }
-    if ($Distro) { $command += ' --distro "' + $Distro + '"' }
-    try {
-        New-ItemProperty -Path $RunOnceKey -Name 'YuriOS install' -Value $command `
-            -PropertyType String -Force | Out-Null
-        $resume = 'After the restart this installer opens again by itself and carries on.'
-    } catch {
+    # to find this folder again. RunOnce executes under cmd.exe, so reject
+    # any cmd.exe metacharacters and allowlist forwarded installer flags (MED-16).
+    $allowedFlags = @(
+        '--desktop', '--no-desktop', '--voice', '--thin', '--no-voice',
+        '--forge-local', '--forge-krea2', '--gpu-voice',
+        '--web-search', '--no-web-search', '--tray', '--no-tray',
+        '--lmstudio-bridge', '--no-lmstudio-bridge',
+        '--cpu-torch', '--cuda-torch', '--pinned', '--latest', '--skip-system'
+    )
+    $cmdUnsafe = '["&|<>%^!;`\r\n]'
+    $batPath = Join-Path $RepoRoot 'install.bat'
+    $safeRunOnce = ($batPath -notmatch $cmdUnsafe)
+    foreach ($a in $PassArgs) {
+        if ($allowedFlags -notcontains $a) { $safeRunOnce = $false; break }
+    }
+    if ($Distro -and ($Distro -notmatch '^[A-Za-z0-9._-]+$')) {
+        $safeRunOnce = $false
+    }
+    if ($safeRunOnce) {
+        $command = '"' + $batPath + '"'
+        foreach ($a in $PassArgs) { $command += ' ' + $a }
+        if ($Distro) { $command += ' --distro ' + $Distro }
+        try {
+            New-ItemProperty -Path $RunOnceKey -Name 'YuriOS install' -Value $command `
+                -PropertyType String -Force | Out-Null
+            $resume = 'After the restart this installer opens again by itself and carries on.'
+        } catch {
+            $resume = "After the restart, run install.bat again (in $RepoRoot) to carry on."
+        }
+    } else {
         $resume = "After the restart, run install.bat again (in $RepoRoot) to carry on."
     }
 
@@ -455,7 +476,7 @@ if (-not $InPlace) {
         Say "Copying YuriOS into $Name at ~/$LinuxDirName"
         Note 'Linux tools are many times faster on WSL''s own disk than on C:,'
         Note 'so YuriOS installs and runs from there. This folder stays as it is.'
-        $r = Invoke-In $Name @('git', '-c', 'safe.directory=*', 'clone', '--quiet', $source, $LinuxRepo)
+        $r = Invoke-In $Name @('git', '-c', "safe.directory=$source", 'clone', '--quiet', $source, $LinuxRepo)
         if ($r.Code -ne 0) { Warn 'git clone failed'; Note $r.Text; Finish 1 }
         # Later `git pull`s should come from where this folder came from.
         $origin = ''
@@ -471,7 +492,7 @@ if (-not $InPlace) {
         Say "Using your YuriOS in $Name at ~/$LinuxDirName"
         # Bring it up to this folder's commit when that is a plain fast-forward
         # (you pulled on Windows and ran this again); otherwise leave it alone.
-        $f = Invoke-In $Name @('git', '-c', 'safe.directory=*', '-C', $LinuxRepo, 'fetch', '--quiet', $source, 'HEAD')
+        $f = Invoke-In $Name @('git', '-c', "safe.directory=$source", '-C', $LinuxRepo, 'fetch', '--quiet', $source, 'HEAD')
         if ($f.Code -eq 0) {
             $m = Invoke-In $Name @('git', '-C', $LinuxRepo, 'merge', '--ff-only', '--quiet', 'FETCH_HEAD')
             if ($m.Code -ne 0) {

@@ -324,7 +324,19 @@ export async function importWorld(options: ImportOptions): Promise<ImportResult>
     const tilejson = (await response.json()) as { tiles?: string[] };
     tileUrl = tilejson.tiles?.[0];
     if (!tileUrl) throw new ImportError('OpenFreeMap sent no tile address');
-    tileVersion = /planet\/([^/]+)\//.exec(tileUrl)?.[1] ?? 'unknown';
+    let parsedTile: URL;
+    try {
+      parsedTile = new URL(tileUrl.replace(/\{[zxy]\}/g, '0'));
+    } catch {
+      throw new ImportError('OpenFreeMap sent an invalid tile address');
+    }
+    if (parsedTile.protocol !== 'https:' || parsedTile.username || parsedTile.password) {
+      throw new ImportError('OpenFreeMap sent a non-HTTPS or credentialed tile address');
+    }
+    const rawVersion = /planet\/([^/]+)\//.exec(tileUrl)?.[1] ?? 'unknown';
+    tileVersion = /^[A-Za-z0-9._-]+$/.test(rawVersion) && rawVersion !== '.' && rawVersion !== '..' && !rawVersion.includes('..')
+      ? rawVersion
+      : 'unknown';
   }
   const demUrl = options.demUrl ?? TERRARIUM_URL;
 

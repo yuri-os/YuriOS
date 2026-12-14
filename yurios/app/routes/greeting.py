@@ -91,7 +91,14 @@ def _last_words(state) -> list[dict]:
 
 
 @router.get("/api/greeting")
+@router.post("/api/greeting")
 async def greeting(session_id: str, request: Request):
+    if request.method == "GET":
+        # Block cross-site top-level GET navigations from triggering bootstrap
+        # retirement or LLM calls under SameSite=Lax cookies (MED-07).
+        if (request.headers.get("sec-fetch-site", "").lower() == "cross-site"
+                or request.headers.get("sec-fetch-mode", "").lower() == "navigate"):
+            raise HTTPException(403, "cross-site GET greeting not allowed; use POST /api/greeting")
     state = request.app.state.mvw
     session = state.sessions.get(session_id)
     if session is None:

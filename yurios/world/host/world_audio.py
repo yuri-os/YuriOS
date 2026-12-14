@@ -86,14 +86,22 @@ class WorldAudioHub:
         clients = list(self._clients.get(world_id, {}).values())
         if not clients:
             return 0
+
+        async def _send_one(client: _AudioClient) -> tuple[str, bool]:
+            try:
+                ok = await asyncio.wait_for(client.send(payload), timeout=2.0)
+                return client.client_id, bool(ok)
+            except asyncio.TimeoutError:
+                return client.client_id, False
+
+        results = await asyncio.gather(*(_send_one(c) for c in clients))
         delivered = 0
         dead: list[str] = []
-        for client in clients:
-            ok = await client.send(payload)
+        for cid, ok in results:
             if ok:
                 delivered += 1
             else:
-                dead.append(client.client_id)
+                dead.append(cid)
         for cid in dead:
             self.unregister(world_id, cid)
         return delivered
@@ -191,6 +199,17 @@ class WorldAudioHub:
             await ws.close(code=1008, reason="no such world")
             return
 
+        limiter = getattr(self.host, "voice_ws_limiter", None)
+        if limiter is not None and not limiter.try_acquire():
+            await ws.close(code=4429, reason="too many voice connections")
+            return
+        try:
+            await self._serve_socket(ws, wid)
+        finally:
+            if limiter is not None:
+                limiter.release()
+
+    async def _serve_socket(self, ws: WebSocket, wid: str) -> None:
         await ws.accept()
         safe_send = make_sender(ws)
         guard = VoiceSocketGuard(ws, self.host.base)
@@ -232,6 +251,9 @@ class WorldAudioHub:
                 await rt.voice.acquire()
                 stt_acquired = True
             if getattr(rt, "stt", None) is None:
+                if stt_acquired and getattr(rt, "voice", None) is not None:
+                    rt.voice.release()
+                    stt_acquired = False
                 return None
             stt_rt = rt
             utterance = Utterance(rt, guard)

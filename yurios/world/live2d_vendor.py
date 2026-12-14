@@ -71,9 +71,8 @@ JS_SHA256 = {
     "live2dcubismcore.min.js": "25ae938cb4fe282ce189b357bcc97e603d1e1f7ec78bf04150d401c23cdc792f",
 }
 
-# The user pointed at a local AIRI checkout as the model source (it ships the
-# Hiyori Free sample). Default to it; override with --airi or --model-zip.
-DEFAULT_AIRI = Path("/mnt/6870C6B170C68572/AI/airi")
+# Optional local AIRI checkout as a model source (pass via --airi).
+DEFAULT_AIRI: Path | None = None
 AIRI_HIYORI_ZIP = "packages/stage-ui/src/assets/live2d/models/hiyori_free_zh.zip"
 
 # AIRI also vendors the Cubism SDK for Web, whose Samples/Resources ship several
@@ -113,6 +112,22 @@ HIYORI_MODEL3 = "hiyori_free_t08.model3.json"
 # free rig out of it (checked 2026-12-14: ~46 MB, most of it the .cmo3 sources,
 # which `_preflight_archive` leaves behind). It is what a room fetches by itself.
 HIYORI_CDN = CDN_BASE.format(stem="hiyori")
+
+# Verified HTTPS SHA-256 digests for Live2D Sample Data ZIPs (2026-12-15).
+# Fail closed if the CDN archive changes unexpectedly (MED-12).
+CDN_SAMPLE_SHA256 = {
+    "hiyori": "1e4254d561f2a151562aa67036d78e17e4ffee08869b8ce10ab6052a05e2b3a4",
+    "miara":  "021f44d062d7cc1cbe6ac13e25ef7e1b981db187b8b5c4af521f2cba3613d9a4",
+    "kei":    "5b615a94b64808aac218ea4f4b7d5058e9af11345ca707d68da1e7369a37f71b",
+    "ren":    "fd4c8a363178669721a71e57b32959d0f1da660ed1c16f08f88ba13c966388dc",
+}
+
+# Only static Live2D runtime assets may be extracted into the same-origin web
+# root under web/live2d/vendor/<model>/runtime/ (MED-12).
+ALLOWED_LIVE2D_EXTENSIONS = frozenset({
+    ".moc3", ".json", ".png", ".jpg", ".jpeg", ".webp",
+    ".wav", ".mp3", ".ogg", ".bin",
+})
 
 # Downloads and archives are untrusted input. These limits are deliberately well
 # above the current runtime and sample sizes, but low enough to bound a bad CDN or
@@ -298,6 +313,13 @@ def _preflight_archive(
     ]
     if not selected:
         raise RuntimeError(f"no files under selected runtime/{expected_anchor} anchor")
+    for info, rel_parts in selected:
+        suffix = Path(rel_parts[-1]).suffix.lower()
+        if suffix not in ALLOWED_LIVE2D_EXTENSIONS:
+            raise RuntimeError(
+                f"disallowed file type in Live2D archive: {info.filename!r} "
+                f"(allowed: {', '.join(sorted(ALLOWED_LIVE2D_EXTENSIONS))})"
+            )
     return selected
 
 
@@ -393,6 +415,18 @@ def install_samples(airi: Path) -> None:
         print(f"✓ {folder} installed → {dest}/runtime  (AVATAR_MODEL={key})")
 
 
+def _verify_archive_sha256(path: Path, expected_sha256: str) -> None:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(DOWNLOAD_CHUNK_SIZE):
+            hasher.update(chunk)
+    actual = hasher.hexdigest()
+    if actual != expected_sha256.lower():
+        raise RuntimeError(
+            f"SHA-256 mismatch for Live2D archive: expected {expected_sha256}, got {actual}"
+        )
+
+
 def install_cdn_samples() -> None:
     """Download the modern female rigs from Live2D's Sample Data CDN → vendor/<key>."""
     for key, (stem, model3) in CDN_SAMPLES.items():
@@ -401,6 +435,9 @@ def install_cdn_samples() -> None:
             print(f"↓ {key}  ({url})")
             archive_path = _download(url, VENDOR, MAX_ARCHIVE_BYTES, timeout=60)
             try:
+                expected = CDN_SAMPLE_SHA256.get(key)
+                if expected:
+                    _verify_archive_sha256(archive_path, expected)
                 count = _install_archive(archive_path, VENDOR / key, model3)
             finally:
                 archive_path.unlink(missing_ok=True)
@@ -415,6 +452,9 @@ def _fetch_hiyori(vendor: Path, timeout: int) -> int:
     """Hiyori from Live2D's Sample Data CDN → vendor/hiyori/runtime; files installed."""
     archive_path = _download(HIYORI_CDN, vendor, MAX_ARCHIVE_BYTES, timeout=timeout)
     try:
+        expected = CDN_SAMPLE_SHA256.get("hiyori")
+        if expected:
+            _verify_archive_sha256(archive_path, expected)
         return _install_archive(archive_path, vendor / "hiyori", HIYORI_MODEL3)
     finally:
         archive_path.unlink(missing_ok=True)
@@ -564,7 +604,7 @@ class Fetcher:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Fetch the Live2D avatar assets.")
-    ap.add_argument("--airi", default=str(DEFAULT_AIRI),
+    ap.add_argument("--airi", default="",
                     help="path to a local AIRI checkout that ships the Hiyori sample")
     ap.add_argument("--model-zip", help="explicit path to a hiyori_free_zh.zip "
                                         "(default: Live2D's Sample Data CDN)")
@@ -582,7 +622,7 @@ def main() -> None:
         install_model(zip_path)
     else:
         install_model_from_cdn()
-    if not args.skip_samples:
+    if not args.skip_samples and args.airi:
         install_samples(Path(args.airi))
     if not args.skip_cdn_samples:
         install_cdn_samples()

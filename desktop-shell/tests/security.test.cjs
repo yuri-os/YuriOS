@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { guardWindow, roomURL } = require('../security.cjs');
+const { allowInsecureOriginForMic, guardWindow, isLocalOrPrivateOrigin, roomURL } = require('../security.cjs');
 
 function guarded(url = 'http://127.0.0.1:8768/characters/yuri/sanctuary/') {
   const handlers = {};
@@ -80,4 +80,18 @@ test('refuses unsafe initial URL schemes and embedded credentials', () => {
   for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'http://user:secret@host/']) {
     assert.throws(() => roomURL(url));
   }
+});
+
+test('denies microphone auto-grant and insecure-origin flag for public HTTP origins', () => {
+  assert.equal(allowInsecureOriginForMic('http://127.0.0.1:8768/'), true);
+  assert.equal(allowInsecureOriginForMic('http://172.20.2.4:8768/'), true);
+  assert.equal(allowInsecureOriginForMic('https://room.example/'), false);
+  assert.equal(allowInsecureOriginForMic('http://public.example/'), false);
+  assert.equal(isLocalOrPrivateOrigin('http://public.example/'), false);
+
+  const { wc, handlers, details, origin } = guarded('http://public.example/');
+  let granted;
+  handlers.request(wc, 'media', value => { granted = value; }, details);
+  assert.equal(granted, false);
+  assert.equal(handlers.check(wc, 'media', origin, details), false);
 });

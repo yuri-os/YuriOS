@@ -102,6 +102,16 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         home = getattr(app.state, "world_home", None)
         if home is None:
             return RedirectResponse(f"/characters/{character_id}/text/")
+        # Prevent SameSite=Lax cross-site top-level GET navigations from creating
+        # a new world or mutating characters.json (MED-07).
+        worlds = getattr(app.state, "worlds", None)
+        existing_wid = record.residence.world
+        has_home = bool(
+            existing_wid and worlds is not None
+            and worlds.registry.get(existing_wid) is not None
+        )
+        if not has_home and request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            raise HTTPException(403, "cross-site navigation may not create a character home")
         try:
             wid = await home(record)
         except (ValueError, HTTPException) as exc:

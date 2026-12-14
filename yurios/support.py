@@ -22,11 +22,13 @@ from __future__ import annotations
 import datetime
 import io
 import json
+import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from collections import Counter
 from importlib import metadata
@@ -135,10 +137,11 @@ def secret_values(cfg: Any, env_path: Path, data_dir: Path | None = None) -> set
             if isinstance(value, str) and value:
                 found.add(value)
     named = _profile_key_names(data_dir) if data_dir is not None else set()
-    for key, value in _env_values(env_path).items():
-        if value and (_SECRET_PARTS & set(key.upper().split("_"))
-                      or key.upper().endswith("_CHAT_ID") or key in named):
-            found.add(value)
+    for mapping in (_env_values(env_path), os.environ):
+        for key, value in mapping.items():
+            if value and (_SECRET_PARTS & set(key.upper().split("_"))
+                          or key.upper().endswith("_CHAT_ID") or key in named):
+                found.add(value)
     return found
 
 
@@ -146,7 +149,8 @@ def redactor(secrets: Iterable[str], *, user_name: str = "",
              home: str | None = None) -> Callable[[str], str]:
     """One function every line of text in the bundle passes through."""
     values = sorted({s for s in secrets if len(s) >= 6}, key=len, reverse=True)
-    name = re.compile(rf"\b{re.escape(user_name)}\b") if len(user_name.strip()) >= 2 else None
+    name = (re.compile(rf"\b{re.escape(user_name)}\b", re.IGNORECASE)
+            if len(user_name.strip()) >= 2 else None)
 
     def clean(text: str) -> str:
         for value in values:
@@ -383,8 +387,15 @@ def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
         "log-tail.txt": "\n".join(tail) + ("\n" if tail else ""),
         "recent-errors.json": _json(errors),
     }
-    temporary = dest.with_name(f".{dest.name}.tmp")
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{dest.name}.", suffix=".tmp", dir=dest.parent)
+    os.close(fd)
+    temporary = Path(tmp_name)
     try:
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
             for name, text in parts.items():
                 archive.writestr(f"yurios-support-{stamp}/{name}", text)

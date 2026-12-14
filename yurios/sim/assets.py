@@ -19,14 +19,17 @@ import json
 import math
 import os
 import re
+import signal
 import struct
 import tempfile
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -239,6 +242,27 @@ def _refusal_error(body: dict[str, Any]) -> AssetGenerationError:
     return AssetGenerationError("BAD_WORKFLOW", f"ComfyUI refused the request: {combined}")
 
 
+MAX_COMFY_IMAGE_BYTES = 64 * 1024 * 1024
+COMFY_MAX_WAIT_S = 600.0
+TRELLIS_MAX_WAIT_S = 900.0
+TRELLIS_STDERR_TAIL_BYTES = 16 * 1024
+
+
+def _validate_comfy_url(raw: str) -> str:
+    url = raw.strip().rstrip("/")
+    if not url:
+        return ""
+    parts = urlsplit(url)
+    if (parts.scheme.lower() not in ("http", "https") or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or any(ch.isspace() for ch in url)):
+        raise AssetGenerationError(
+            "GENERATOR_UNAVAILABLE",
+            "COMFYUI_URL must be an http:// or https:// URL without credentials",
+        )
+    return url
+
+
 class ComfyUIClient:
     """Async ComfyUI client configured from house ``COMFYUI_URL`` (SPEC §40.10)."""
 
@@ -249,39 +273,49 @@ class ComfyUIClient:
     def configured(self) -> bool:
         return bool(self.base_url)
 
-    async def check(self, *, timeout_s: float = 5.0) -> None:
-        if not self.base_url:
+    def _checked_url(self) -> str:
+        url = _validate_comfy_url(self.base_url)
+        if not url:
             raise AssetGenerationError(
                 "GENERATOR_UNAVAILABLE",
                 "ComfyUI is not configured. Set COMFYUI_URL in House Settings (.env).",
             )
+        return url
+
+    async def check(self, *, timeout_s: float = 5.0) -> None:
+        base_url = self._checked_url()
         timeout = aiohttp.ClientTimeout(total=timeout_s)
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.get(f"{self.base_url}/system_stats") as resp:
+                async with session.get(f"{base_url}/system_stats", allow_redirects=False) as resp:
                     if resp.status != 200:
                         raise AssetGenerationError(
                             "GENERATOR_UNAVAILABLE",
-                            f"ComfyUI at {self.base_url} answered HTTP {resp.status}",
+                            f"ComfyUI at {base_url} answered HTTP {resp.status}",
                         )
         except AssetGenerationError:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
             raise AssetGenerationError(
                 "GENERATOR_UNAVAILABLE",
-                f"ComfyUI is not running at {self.base_url}: {exc}",
+                f"ComfyUI is not running at {base_url}: {exc}",
             ) from exc
 
     async def free(self) -> None:
         """Ask ComfyUI to unload models and release GPU VRAM before another worker runs."""
         if not self.base_url:
             return
+        try:
+            base_url = _validate_comfy_url(self.base_url)
+        except AssetGenerationError:
+            return
         timeout = aiohttp.ClientTimeout(total=5.0)
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.post(
-                    f"{self.base_url}/free",
+                    f"{base_url}/free",
                     json={"unload_models": True, "free_memory": True},
+                    allow_redirects=False,
                 ) as _resp:
                     pass
         except Exception:
@@ -325,17 +359,25 @@ class ComfyUIClient:
             if on_progress:
                 on_progress(0.3, "drawing")
 
+            deadline = time.monotonic() + COMFY_MAX_WAIT_S
             while True:
+                if time.monotonic() > deadline:
+                    try:
+                        await session.post(f"{self.base_url}/queue", json={"delete": [prompt_id]}, allow_redirects=False)
+                        await session.post(f"{self.base_url}/interrupt", json={"prompt_id": prompt_id}, allow_redirects=False)
+                    except Exception:
+                        pass
+                    raise AssetGenerationError("GENERATION_FAILED", "ComfyUI generation timed out")
                 if cancel_event is not None and cancel_event.is_set():
                     try:
-                        await session.post(f"{self.base_url}/queue", json={"delete": [prompt_id]})
-                        await session.post(f"{self.base_url}/interrupt", json={"prompt_id": prompt_id})
+                        await session.post(f"{self.base_url}/queue", json={"delete": [prompt_id]}, allow_redirects=False)
+                        await session.post(f"{self.base_url}/interrupt", json={"prompt_id": prompt_id}, allow_redirects=False)
                     except Exception:
                         pass
                     raise AssetGenerationError("CANCELLED", "Generation was cancelled")
 
                 try:
-                    async with session.get(f"{self.base_url}/history/{prompt_id}") as hist_resp:
+                    async with session.get(f"{self.base_url}/history/{prompt_id}", allow_redirects=False) as hist_resp:
                         hist = await hist_resp.json(content_type=None)
                 except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
                     raise AssetGenerationError("GENERATOR_UNAVAILABLE", f"ComfyUI disconnected: {exc}") from exc
@@ -371,13 +413,21 @@ class ComfyUIClient:
                         }
                         if on_progress:
                             on_progress(0.9, "downloading image")
-                        async with session.get(f"{self.base_url}/view", params=params) as img_resp:
+                        async with session.get(f"{self.base_url}/view", params=params, allow_redirects=False) as img_resp:
                             if img_resp.status != 200:
                                 raise AssetGenerationError(
                                     "GENERATION_FAILED",
                                     f"Could not fetch ComfyUI image: HTTP {img_resp.status}",
                                 )
-                            raw = await img_resp.read()
+                            buf = bytearray()
+                            async for chunk in img_resp.content.iter_chunked(65536):
+                                if len(buf) + len(chunk) > MAX_COMFY_IMAGE_BYTES:
+                                    raise AssetGenerationError(
+                                        "GENERATION_FAILED",
+                                        "ComfyUI returned an image larger than the 64 MiB limit",
+                                    )
+                                buf.extend(chunk)
+                            raw = bytes(buf)
                         final_bytes = (
                             await asyncio.to_thread(make_tileable_png, raw, size=size)
                             if category == "texture" else raw
@@ -765,23 +815,33 @@ async def run_trellis_worker(
             "--texture-size", str(tex_size),
             "--seed", str(seed),
         ]
-        if settings.setup.strip():
+        setup_path = settings.setup.strip()
+        if setup_path:
+            if not Path(setup_path).is_absolute() or not Path(setup_path).is_file():
+                raise AssetGenerationError(
+                    "GENERATOR_UNAVAILABLE",
+                    f"TRELLIS_SETUP must be an existing absolute file path: {setup_path!r}",
+                )
             cmd = [
                 "bash",
                 "-c",
                 'source "$0" >/dev/null 2>&1 && exec "$@"',
-                settings.setup.strip(),
+                setup_path,
                 settings.python.strip(),
                 *worker_args,
             ]
         else:
             cmd = [settings.python.strip(), *worker_args]
 
+        popen_kwargs: dict[str, Any] = {}
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                **popen_kwargs,
             )
         except OSError as exc:
             raise AssetGenerationError(
@@ -790,7 +850,7 @@ async def run_trellis_worker(
             ) from exc
 
         reported_error: AssetGenerationError | None = None
-        stderr_chunks: list[bytes] = []
+        stderr_tail = bytearray()
 
         async def _read_stderr() -> None:
             assert proc.stderr is not None
@@ -798,7 +858,29 @@ async def run_trellis_worker(
                 chunk = await proc.stderr.read(4096)
                 if not chunk:
                     break
-                stderr_chunks.append(chunk)
+                stderr_tail.extend(chunk)
+                if len(stderr_tail) > TRELLIS_STDERR_TAIL_BYTES:
+                    del stderr_tail[:-TRELLIS_STDERR_TAIL_BYTES]
+
+        async def _kill_tree() -> None:
+            try:
+                if os.name == "posix" and proc.pid:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                else:
+                    proc.terminate()
+            except ProcessLookupError:
+                return
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            except asyncio.TimeoutError:
+                try:
+                    if os.name == "posix" and proc.pid:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
 
         async def _read_stdout() -> None:
             nonlocal reported_error
@@ -830,15 +912,14 @@ async def run_trellis_worker(
         stderr_task = asyncio.create_task(_read_stderr())
         stdout_task = asyncio.create_task(_read_stdout())
 
+        deadline = time.monotonic() + TRELLIS_MAX_WAIT_S
         try:
             while proc.returncode is None:
+                if time.monotonic() > deadline:
+                    await _kill_tree()
+                    raise AssetGenerationError("GENERATION_FAILED", "TRELLIS generation timed out")
                 if cancel_event is not None and cancel_event.is_set():
-                    proc.terminate()
-                    try:
-                        await asyncio.wait_for(proc.wait(), timeout=5.0)
-                    except asyncio.TimeoutError:
-                        proc.kill()
-                        await proc.wait()
+                    await _kill_tree()
                     raise AssetGenerationError("CANCELLED", "TRELLIS generation cancelled")
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=0.25)
@@ -850,7 +931,7 @@ async def run_trellis_worker(
         if reported_error is not None:
             raise reported_error
         if proc.returncode != 0 or not out_path.is_file():
-            tail = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()[-800:]
+            tail = bytes(stderr_tail).decode("utf-8", errors="replace").strip()[-800:]
             raise AssetGenerationError(
                 "GENERATION_FAILED",
                 f"TRELLIS worker exited with code {proc.returncode}" + (f": {tail}" if tail else ""),

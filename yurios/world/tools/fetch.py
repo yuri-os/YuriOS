@@ -94,6 +94,7 @@ async def system_resolver(host: str, port: int) -> list[str]:
 
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_IPV4_COMPAT = ipaddress.ip_network("::/96")
 
 
 def _public(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -104,9 +105,12 @@ def _public(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     — carrier-grade NAT, which Python counts as neither private nor global and
     which is exactly where a Tailscale network lives, MagicDNS included. An
     IPv6 address that only wraps an IPv4 one (`::ffff:a.b.c.d`, or NAT64's
-    `64:ff9b::a.b.c.d`) is judged by the address inside it.
+    `64:ff9b::a.b.c.d`) is judged by the address inside it. Deprecated IPv4-
+    compatible IPv6 (`::/96`, e.g. `::127.0.0.1`) is rejected unconditionally.
     """
     if isinstance(addr, ipaddress.IPv6Address):
+        if addr in _IPV4_COMPAT:
+            return False
         inner = addr.ipv4_mapped
         if inner is None and addr in _NAT64:
             inner = ipaddress.IPv4Address(addr.packed[-4:])
@@ -122,6 +126,8 @@ async def _validated_addresses(url: str, resolve) -> list[str]:
     if parsed.scheme not in ("http", "https"):
         raise UnsafeURL(
             f"only http and https can be read, not {parsed.scheme or 'that'}")
+    if parsed.username is not None or parsed.password is not None:
+        raise UnsafeURL("urls with embedded credentials cannot be read")
     host = parsed.hostname
     if not host:
         raise UnsafeURL("that url has no host")
@@ -315,9 +321,10 @@ class HttpFetcher:
                         url = urljoin(url, resp.headers["location"])
                         continue
                     resp.raise_for_status()
-                    ctype = (resp.headers.get("content-type") or "").split(";")[0].strip()
-                    if ctype and not any(ctype.startswith(t) for t in READABLE_TYPES):
-                        raise ValueError(f"{url} is {ctype}, which she can't read")
+                    ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                    if not ctype or not any(ctype.startswith(t) for t in READABLE_TYPES):
+                        raise ValueError(
+                            f"{url} is {ctype or 'missing content-type'}, which she can't read")
                     raw = bytearray()
                     async for chunk in resp.aiter_bytes():
                         remaining = self._max_bytes - len(raw)

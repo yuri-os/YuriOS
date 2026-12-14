@@ -427,7 +427,7 @@ async def reading_stop(request: Request) -> dict:
     body = {}
     try:
         body = await request.json()
-    except Exception:  # noqa: BLE001 — an empty body means "whatever she's reading"
+    except (ValueError, TypeError):  # an empty/non-JSON body means "whatever she's reading"
         pass
     rt = request.app.state.rt
     research = getattr(rt, "research", None)

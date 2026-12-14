@@ -21,6 +21,7 @@ the ones LiteLLM would send on our behalf are blanked (`_NO_ATTRIBUTION`).
 from __future__ import annotations
 
 import logging
+import os
 import re
 from typing import AsyncIterator
 
@@ -76,6 +77,13 @@ def _route_key(model: str, api_key: str) -> str | None:
     if model.startswith(_COMPATIBLE_LITELLM):
         return api_key or _NO_KEY
     return api_key or None
+
+
+def _litellm_api_key(model: str, api_key: str | None) -> str | None:
+    """Prevent LiteLLM from reading LM_STUDIO_API_KEY out of os.environ for a keyless route."""
+    if api_key is None and model.startswith("lm_studio/") and os.environ.get("LM_STUDIO_API_KEY"):
+        return _NO_KEY
+    return api_key
 
 
 # LiteLLM writes `HTTP-Referer: https://litellm.ai` and `X-Title: liteLLM` onto
@@ -264,7 +272,7 @@ class LiteLLMChatModel:
             response = await litellm.acompletion(
                 model=self.model,
                 messages=messages,
-                api_key=self.api_key,
+                api_key=_litellm_api_key(self.model, self.api_key),
                 api_base=self.api_base,
                 temperature=params.get("temperature", self.temperature),
                 max_tokens=max_tokens,
@@ -404,7 +412,7 @@ class LiteLLMUtilityModel:
         call = dict(
             model=self.model,
             messages=messages,
-            api_key=self.api_key,
+            api_key=_litellm_api_key(self.model, self.api_key),
             api_base=self.api_base,
             temperature=sampling["temperature"],
             max_tokens=params.get("max_tokens", self.max_tokens),

@@ -66,9 +66,19 @@ def _session_value(owner_token: str) -> str:
 
 
 def _safe_next(value: str | None) -> str:
-    if value and value.startswith("/") and not value.startswith("//"):
-        return value
-    return "/"
+    if not value or not isinstance(value, str):
+        return "/"
+    if not value.startswith("/") or value.startswith("//"):
+        return "/"
+    if "\\" in value or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in value):
+        return "/"
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return "/"
+    if parsed.scheme or parsed.netloc:
+        return "/"
+    return value
 
 
 def _header_hostname(value: str) -> str:
@@ -228,6 +238,12 @@ class SecurityHeadersMiddleware:
                     if b"content-security-policy" not in present:
                         raw.append((b"content-security-policy",
                                     _SANDBOX_CSP.encode("ascii")))
+                req_path = scope.get("path", "")
+                if (req_path.startswith("/live2d/vendor/")
+                        and "/" in req_path[len("/live2d/vendor/"):]
+                        and b"content-security-policy" not in present):
+                    raw.append((b"content-security-policy",
+                                _SANDBOX_CSP.encode("ascii")))
                 message = {**message, "headers": raw}
             await send(message)
 
@@ -248,8 +264,23 @@ def _cookie_value(raw: str, name: str) -> str:
         return ""
 
 
-class _RequestBodyTooLarge(Exception):
+def request_is_https(request: Request) -> bool:
+    """Whether the browser reached this request over HTTPS, honoring validated loopback proxies."""
+    if request.url.scheme == "https":
+        return True
+    configured_host = str(getattr(request.app.state, "owner_configured_host", "") or "")
+    headers = {name.lower(): value for name, value in request.headers.items()}
+    return external_request_origin(
+        headers, configured_host, request.url.scheme
+    ).startswith("https://")
+
+
+class _RequestBodyTooLarge(BaseException):
     pass
+
+
+#: Strict body cap for unauthenticated session unlock requests (LOW-02).
+AUTH_SESSION_MAX_BYTES = 8192
 
 
 class HTTPBodyLimitMiddleware:
@@ -266,6 +297,7 @@ class HTTPBodyLimitMiddleware:
         self.app = app
         self.default_maximum = max(1, int(maximum))
         self.larger = {path: max(1, int(limit)) for path, limit in (larger or {}).items()}
+        self.larger.setdefault("/api/auth/session", min(self.default_maximum, AUTH_SESSION_MAX_BYTES))
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -324,11 +356,49 @@ class OwnerBoundary:
     stops verifying the moment the new one lands.
     """
 
+    _AUTH_RATE_WINDOW_S = 60.0
+    _AUTH_MAX_FAILURES = 15
+    _AUTH_MAX_TRACKED_KEYS = 256
+
     def __init__(self, token: str = "") -> None:
         self.token = ""
         self.session = ""
         self._codes: dict[str, float] = {}
+        self._auth_failures: dict[str, list[float]] = {}
         self.set(token)
+
+    def _prune_failures(self, key: str, now: float) -> list[float]:
+        cutoff = now - self._AUTH_RATE_WINDOW_S
+        hits = [t for t in self._auth_failures.get(key, ()) if t > cutoff]
+        if hits:
+            self._auth_failures[key] = hits
+        else:
+            self._auth_failures.pop(key, None)
+        return hits
+
+    def auth_retry_after(self, key: str) -> int:
+        """Seconds until a rate-limited peer may retry auth, or 0 if allowed."""
+        now = time.monotonic()
+        hits = self._prune_failures(key, now)
+        if len(hits) < self._AUTH_MAX_FAILURES:
+            return 0
+        wait = self._AUTH_RATE_WINDOW_S - (now - hits[0])
+        return max(1, int(wait) + 1)
+
+    def record_auth_failure(self, key: str) -> None:
+        now = time.monotonic()
+        if len(self._auth_failures) >= self._AUTH_MAX_TRACKED_KEYS and key not in self._auth_failures:
+            for k in list(self._auth_failures):
+                self._prune_failures(k, now)
+            if len(self._auth_failures) >= self._AUTH_MAX_TRACKED_KEYS:
+                oldest = next(iter(self._auth_failures))
+                self._auth_failures.pop(oldest, None)
+        hits = self._prune_failures(key, now)
+        hits.append(now)
+        self._auth_failures[key] = hits
+
+    def clear_auth_failures(self, key: str) -> None:
+        self._auth_failures.pop(key, None)
 
     def set(self, token: str) -> None:
         token = str(token or "")
@@ -525,6 +595,14 @@ def issue_session_cookie(response, boundary: OwnerBoundary, *, https: bool):
     return response
 
 
+def _auth_rate_key(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+    if forwarded and is_loopback(peer):
+        return f"fwd:{forwarded}"
+    return peer
+
+
 @router.get("/auth", include_in_schema=False)
 async def login_page(request: Request, next: str = "/", token: str = "",
                      code: str = ""):
@@ -544,11 +622,21 @@ async def login_page(request: Request, next: str = "/", token: str = "",
     """
     target = _safe_next(next)
     boundary = boundary_for(request.app)
-    if boundary and boundary.token and (
-            (token and hmac.compare_digest(token, boundary.token)) or
-            (code and boundary.redeem(code))):
-        return issue_session_cookie(RedirectResponse(target, status_code=303),
-                                    boundary, https=request.url.scheme == "https")
+    rate_key = _auth_rate_key(request)
+    if boundary and boundary.token and (token or code):
+        retry_after = boundary.auth_retry_after(rate_key)
+        if retry_after:
+            return JSONResponse(
+                {"detail": "too many failed authentication attempts"},
+                status_code=429,
+                headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+            )
+        if ((token and hmac.compare_digest(token, boundary.token)) or
+                (code and boundary.redeem(code))):
+            boundary.clear_auth_failures(rate_key)
+            return issue_session_cookie(RedirectResponse(target, status_code=303),
+                                        boundary, https=request_is_https(request))
+        boundary.record_auth_failure(rate_key)
     if getattr(request.state, "owner_authenticated", False):
         return RedirectResponse(target, status_code=303)
     body = f"""<!doctype html>
@@ -572,8 +660,18 @@ async def login_page(request: Request, next: str = "/", token: str = "",
 
 @router.post("/api/auth/session", include_in_schema=False)
 async def create_owner_session(request: Request):
+    boundary = boundary_for(request.app)
+    rate_key = _auth_rate_key(request)
+    if boundary is not None:
+        retry_after = boundary.auth_retry_after(rate_key)
+        if retry_after:
+            return JSONResponse(
+                {"detail": "too many failed authentication attempts"},
+                status_code=429,
+                headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+            )
     raw = await request.body()
-    if len(raw) > 8192:
+    if len(raw) > AUTH_SESSION_MAX_BYTES:
         return JSONResponse({"detail": "request too large"}, status_code=413)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
     wants_json = content_type == "application/json"
@@ -586,18 +684,20 @@ async def create_owner_session(request: Request):
     except (UnicodeDecodeError, ValueError, TypeError):
         return JSONResponse({"detail": "invalid request"}, status_code=400)
 
-    boundary = boundary_for(request.app)
     supplied = str(payload.get("token", ""))
     if boundary is None or not boundary.token or \
             not hmac.compare_digest(supplied, boundary.token):
+        if boundary is not None:
+            boundary.record_auth_failure(rate_key)
         return JSONResponse({"detail": "invalid owner token"}, status_code=401,
-                            headers={"WWW-Authenticate": "Bearer"})
+                            headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
 
+    boundary.clear_auth_failures(rate_key)
     target = _safe_next(str(payload.get("next", "/")))
     response = (JSONResponse({"ok": True}) if wants_json else
                 RedirectResponse(target, status_code=303))
     return issue_session_cookie(response, boundary,
-                                https=request.url.scheme == "https")
+                                https=request_is_https(request))
 
 
 @router.post("/api/auth/sign-in-code", include_in_schema=False)
@@ -628,6 +728,7 @@ def install_owner_security(app, cfg) -> OwnerBoundary:
             "non-loopback HOST requires OWNER_TOKEN; generate one with "
             "`yurios pair --new`")
     app.state.owner_boundary = boundary
+    app.state.owner_configured_host = configured_host
     app.include_router(router)
     app.add_middleware(OwnerAccessMiddleware, configured_host=configured_host,
                        boundary=boundary)

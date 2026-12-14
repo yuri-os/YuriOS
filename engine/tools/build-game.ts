@@ -13,21 +13,24 @@ import { formatJson } from '@yuri3d/schema';
 import { checkRelease } from './release-check.ts';
 
 const SERVER = `// Serves this game on loopback, because browsers will not run it straight from a file.
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 
-const root = import.meta.dirname;
+const root = realpathSync(import.meta.dirname);
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.bin': 'application/octet-stream', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.vrm': 'model/gltf-binary', '.vrma': 'model/gltf-binary', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const port = Number(process.argv[2] ?? 8780);
 
 createServer((req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://local').pathname);
-  const file = resolve(join(root, path === '/' ? 'index.html' : path));
-  const type = types[extname(file).toLowerCase()];
   try {
+    const path = decodeURIComponent(new URL(req.url, 'http://local').pathname);
+    const candidate = resolve(join(root, path === '/' ? 'index.html' : path));
+    const file = realpathSync(candidate);
+    const type = types[extname(file).toLowerCase()];
     if (!type || !file.startsWith(root + sep) || !statSync(file).isFile()) throw new Error('not servable');
-    res.writeHead(200, { 'content-type': type });
+    const headers = { 'content-type': type, 'x-content-type-options': 'nosniff' };
+    if (type === 'image/svg+xml') headers['content-security-policy'] = "default-src 'none'; sandbox";
+    res.writeHead(200, headers);
     createReadStream(file).pipe(res);
   } catch {
     res.writeHead(404).end();

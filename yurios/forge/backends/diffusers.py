@@ -112,9 +112,13 @@ class DiffusersBackend(ImageBackend):
         return all(importlib.util.find_spec(m) is not None
                    for m in ("torch", "diffusers"))
 
+    @staticmethod
+    def _is_safetensors(model_path: str) -> bool:
+        return bool(model_path) and Path(model_path).suffix.lower() == ".safetensors"
+
     def health(self) -> bool:
         return (self.deps_available()
-                and bool(self.model_path)
+                and self._is_safetensors(self.model_path)
                 and Path(self.model_path).is_file())
 
     # ---- the pipeline (lazy; the seams stay importable with no GPU) ----
@@ -176,10 +180,14 @@ class DiffusersBackend(ImageBackend):
         # Recorded before the weights move, so a load that OOMs partway still
         # tells `generate` which mode died — that is what decides whether
         # there is a smaller way to try again.
+        if not self._is_safetensors(self.model_path):
+            raise ValueError(
+                f"diffusers: refusing non-.safetensors checkpoint {self.model_path!r} "
+                "(only .safetensors files are loaded to avoid pickle deserialization)")
         self._offloading = offload
         self._accel = accel
         pipe = StableDiffusionXLPipeline.from_single_file(
-            self.model_path, torch_dtype=dtype)
+            self.model_path, torch_dtype=dtype, use_safetensors=True)
         # DPM++ 2M is dpmsolver++'s default algorithm; Karras is the sigmas.
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(
             pipe.scheduler.config, use_karras_sigmas=True)

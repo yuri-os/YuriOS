@@ -33,15 +33,18 @@ logs a header that carries it.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import re
 import shutil
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -145,6 +148,58 @@ def _primary(files: list[dict]) -> Optional[dict]:
     return next((f for f in files if f.get("primary")), files[0] if files else None)
 
 
+_MAX_REDIRECTS = 8
+#: Hard upper ceiling on a single downloaded checkpoint stream (25 GiB).
+MAX_DOWNLOAD_BYTES = 25 * 1024**3
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+_IPV4_COMPAT = ipaddress.ip_network("::/96")
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _is_public_ip(raw: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return _is_public_ip(str(ip.ipv4_mapped))
+        if ip in _IPV4_COMPAT or ip in _NAT64:
+            return False
+    elif ip in _CGNAT:
+        return False
+    return ip.is_global
+
+
+def _validate_https_url(url: str, *, resolve_dns: bool = False) -> str:
+    """Ensure a Civitai download/redirect/preview URL is clean https:// to a public host."""
+    text = (url or "").strip()
+    if not text or any(ch.isspace() or ch in "\"'<>\\" for ch in text):
+        raise _Refused("Civitai sent an invalid download URL")
+    parts = urlsplit(text)
+    if parts.scheme.lower() != "https" or not parts.hostname:
+        raise _Refused("Civitai download redirected off HTTPS")
+    if parts.username is not None or parts.password is not None:
+        raise _Refused("Civitai download URL may not contain credentials")
+    host = parts.hostname.rstrip(".")
+    # Always reject literal private/loopback/reserved IP addresses.
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if resolve_dns:
+            try:
+                infos = socket.getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+            except OSError as exc:
+                raise _Refused(f"couldn't resolve download host {host}") from exc
+            ips = {str(info[4][0]) for info in infos if info[4]}
+            if not ips or not all(_is_public_ip(ip) for ip in ips):
+                raise _Refused("Civitai download redirected to a non-public address")
+    else:
+        if not _is_public_ip(host):
+            raise _Refused("Civitai download redirected to a non-public address")
+    return text
+
+
 def _images(version: dict) -> list[dict]:
     """A card's previews, in the gallery's order: the first few safe ones and
     the first few others. Counted apart, because a gallery that opens on R and
@@ -155,11 +210,15 @@ def _images(version: dict) -> list[dict]:
         level = int(image.get("nsfwLevel") or 1)
         if image.get("type", "image") != "image" or level >= 32 or not image.get("url"):
             continue
+        raw_url = str(image["url"]).replace("/original=true/", f"/width={IMAGE_WIDTH}/")
+        try:
+            url = _validate_https_url(raw_url, resolve_dns=False)
+        except _Refused:
+            continue
         safe = level <= SFW_IMAGE_LEVEL
         if kept[safe] == PREVIEWS_PER_KIND:
             continue
         kept[safe] += 1
-        url = str(image["url"]).replace("/original=true/", f"/width={IMAGE_WIDTH}/")
         out.append({"url": url, "nsfw_level": level})
     return out
 
@@ -661,42 +720,64 @@ class Downloads:
             log.warning("civitai: %s failed: %s", job.file, job.error)
 
     def _stream(self, job: Job, part: Path, have: int, api_key: str) -> None:
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        if have:
-            headers["Range"] = f"bytes={have}-"
+        resolve_dns = TRANSPORT is None
+        current_url = _validate_https_url(job.url, resolve_dns=resolve_dns)
         timeout = httpx.Timeout(30.0, read=120.0)
-        with httpx.Client(follow_redirects=True, timeout=timeout, transport=TRANSPORT) as client:
-            with client.stream("GET", job.url, headers=headers) as response:
-                if response.status_code == 416 and have:
-                    job.done = job.total = have        # it was already all there
-                    return
-                if response.status_code in (401, 403):
-                    raise _Refused("Civitai refused the download: check your API key, and "
-                                   "whether the model asks you to sign in or accept its "
-                                   "terms on the site first")
-                response.raise_for_status()
-                if "text/html" in response.headers.get("content-type", ""):
-                    raise _Refused("Civitai sent a web page instead of the file: the API "
-                                   "key is probably missing or wrong")
-                resumed = response.status_code == 206
-                if not resumed:
-                    have = 0
-                length = int(response.headers.get("content-length") or 0)
-                if length:
-                    job.total = have + length
-                job.done, job.state = have, "downloading"
-                mark, mark_done = time.monotonic(), have
-                with part.open("ab" if resumed else "wb") as out:
-                    for chunk in response.iter_bytes(CHUNK):
-                        if job.cancel.is_set():
-                            return
-                        out.write(chunk)
-                        job.done += len(chunk)
-                        now = time.monotonic()
-                        if now - mark >= 1.0:
-                            rate = (job.done - mark_done) / (now - mark)
-                            job.speed = rate if not job.speed else 0.7 * job.speed + 0.3 * rate
-                            mark, mark_done = now, job.done
+        with httpx.Client(follow_redirects=False, timeout=timeout, transport=TRANSPORT) as client:
+            for _hop in range(_MAX_REDIRECTS + 1):
+                host = (urlsplit(current_url).hostname or "").lower().rstrip(".")
+                headers: dict[str, str] = {}
+                if api_key and (host == "civitai.com" or host.endswith(".civitai.com")):
+                    headers["Authorization"] = f"Bearer {api_key}"
+                if have:
+                    headers["Range"] = f"bytes={have}-"
+                with client.stream("GET", current_url, headers=headers) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        location = response.headers.get("location", "")
+                        if not location:
+                            raise _Refused("Civitai sent a redirect without a destination")
+                        current_url = _validate_https_url(
+                            urljoin(current_url, location), resolve_dns=resolve_dns)
+                        continue
+                    if response.status_code == 416 and have:
+                        job.done = job.total = have        # it was already all there
+                        return
+                    if response.status_code in (401, 403):
+                        raise _Refused("Civitai refused the download: check your API key, and "
+                                       "whether the model asks you to sign in or accept its "
+                                       "terms on the site first")
+                    response.raise_for_status()
+                    if "text/html" in response.headers.get("content-type", ""):
+                        raise _Refused("Civitai sent a web page instead of the file: the API "
+                                       "key is probably missing or wrong")
+                    resumed = response.status_code == 206
+                    if not resumed:
+                        have = 0
+                    length = int(response.headers.get("content-length") or 0)
+                    if length:
+                        if have + length > MAX_DOWNLOAD_BYTES:
+                            raise _Refused(
+                                f"download exceeds maximum size limit ({_gb(MAX_DOWNLOAD_BYTES)})")
+                        job.total = have + length
+                    job.done, job.state = have, "downloading"
+                    mark, mark_done = time.monotonic(), have
+                    with part.open("ab" if resumed else "wb") as out:
+                        for chunk in response.iter_bytes(CHUNK):
+                            if job.cancel.is_set():
+                                return
+                            if job.done + len(chunk) > MAX_DOWNLOAD_BYTES:
+                                raise _Refused(
+                                    f"download exceeded maximum size limit ({_gb(MAX_DOWNLOAD_BYTES)})")
+                            out.write(chunk)
+                            job.done += len(chunk)
+                            now = time.monotonic()
+                            if now - mark >= 1.0:
+                                rate = (job.done - mark_done) / (now - mark)
+                                job.speed = rate if not job.speed else 0.7 * job.speed + 0.3 * rate
+                                mark, mark_done = now, job.done
+                    break
+            else:
+                raise _Refused("Civitai download exceeded redirect limit")
         if job.total and job.done < job.total:
             raise _Refused(f"the download stopped at {_gb(job.done)} of {_gb(job.total)}; "
                            f"start it again to resume")

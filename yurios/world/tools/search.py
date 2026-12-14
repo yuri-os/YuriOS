@@ -14,8 +14,10 @@ sends you looking at auth, which is not the problem.
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -27,6 +29,17 @@ log = logging.getLogger("world.search")
 #: mid-word, taking the last three URLs with it. Trimming here means she loses
 #: the tail of one snippet instead of losing whole results.
 SNIPPET_MAX_CHARS = 160
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+
+def _safe_url_for_display(url: str) -> str:
+    """Strip any embedded userinfo from a configured search URL before echoing it."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = f"{host}:{parts.port}" if parts.port else host
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
 class SearchProvider(Protocol):
@@ -53,20 +66,29 @@ class SearxngProvider:
         query = (query or "").strip()
         if not query:
             raise ValueError("query must not be empty")
+        display_url = _safe_url_for_display(self.base_url)
         async with httpx.AsyncClient(transport=self._transport,
-                                     timeout=self._timeout) as client:
-            resp = await client.get(f"{self.base_url}/search", params={
+                                     timeout=self._timeout,
+                                     trust_env=False) as client:
+            async with client.stream("GET", f"{self.base_url}/search", params={
                 "q": query, "format": "json", "language": self.language,
-                "safesearch": self.safesearch})
-        if resp.status_code == 403:
-            # The one failure worth naming, because the status code lies about
-            # the cause: this is almost never authentication.
-            raise RuntimeError(
-                f"{self.base_url} refused a JSON search — SearXNG disables the "
-                "json format by default. Add it to `search.formats` in the "
-                "instance's settings.yml and restart it.")
-        resp.raise_for_status()
-        payload = resp.json()
+                "safesearch": self.safesearch}) as resp:
+                if resp.status_code == 403:
+                    # The one failure worth naming, because the status code lies about
+                    # the cause: this is almost never authentication.
+                    raise RuntimeError(
+                        f"{display_url} refused a JSON search — SearXNG disables the "
+                        "json format by default. Add it to `search.formats` in the "
+                        "instance's settings.yml and restart it.")
+                resp.raise_for_status()
+                raw = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    if len(raw) + len(chunk) > MAX_RESPONSE_BYTES:
+                        raise RuntimeError(
+                            f"{display_url} returned a search response over "
+                            f"{MAX_RESPONSE_BYTES} bytes")
+                    raw.extend(chunk)
+        payload = json.loads(raw.decode("utf-8", errors="replace"))
         out = []
         for row in payload.get("results") or []:
             url = (row.get("url") or "").strip()

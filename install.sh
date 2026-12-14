@@ -6,6 +6,11 @@ LAUNCH_PATH="$PATH"
 
 PYTHON_VERSION="3.12"
 NVM_VERSION="v0.40.3"
+NVM_INSTALL_SHA256="2d8359a64a3cb07c02389ad88ceecd43f2fa469c06104f92f98df5b6f315275f"
+UV_VERSION="0.13.15"
+UV_INSTALL_SHA256="5a0906a450d34d1fe2a5436538ca85129d0bd906a358aad064e0a4936ea4c277"
+BREW_INSTALL_REV="6096e4c85b4908be92dafd6e9a49633622a0003e"
+BREW_INSTALL_SHA256="1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
 NODE_VERSION="22"
 INSTALL_DESKTOP=false
 # Her desktop window (SPEC §6.5) is offered rather than assumed: --desktop/
@@ -25,13 +30,12 @@ SKIP_SYSTEM=false
 # packages but retains the local sentence-transformer embedder.
 INSTALL_VOICE=true
 INSTALL_THIN=false
-# Off by default, and that is the honest default: a fresh install should take the
-# security updates its dependencies have shipped since constraints.txt was written.
-# --pinned is for the other case — reproducing an install that worked, or one that
-# didn't. It constrains only the versions of packages that get installed anyway; the
+# On by default so fresh installs resolve against the tested constraints.txt pin
+# set (MED-17); pass --latest to resolve unconstrained upstream versions instead.
+# It constrains only the versions of packages that get installed anyway; the
 # torch build stays wherever install_torch put it (constraints.txt says nothing about
 # torch, on purpose — see scripts/pin_deps.sh).
-USE_PINS=false
+USE_PINS=true
 INSTALL_GPU_VOICE=false
 INSTALL_FORGE_LOCAL=true
 INSTALL_FORGE_KREA2=false
@@ -124,10 +128,10 @@ Options:
                  (pywebview + Qt, ~800 MB). Asked when a terminal is attached
                  on a machine with a screen, yes by default
   --no-desktop   Never offer it
-  --pinned       Install against constraints.txt — the exact versions this project
-                 was last known to work with, instead of whatever resolves today.
-                 Your torch build stays your choice either way; regenerate the
-                 file with ./scripts/pin_deps.sh
+  --pinned       Install against constraints.txt (the default) — the exact versions
+                 this project was last known to work with. Your torch build stays
+                 your choice either way; regenerate with ./scripts/pin_deps.sh
+  --latest       Resolve unconstrained latest package versions instead of constraints.txt
   --print-extras Print the extras the other flags resolve to and exit — a dry run
                  that touches nothing (the test suite uses it)
   --skip-system  Do not install system packages (git, curl, and — unless --thin
@@ -153,6 +157,24 @@ fail() {
     exit 1
 }
 
+fetch_verified_script() {
+    # Download a remote installer script and verify its SHA-256 before executing it (MED-16).
+    local url="$1" expected="$2" dest="$3" actual=""
+    curl -fsSL "$url" -o "$dest" || fail "failed to download $url"
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$dest" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "$dest" | awk '{print $1}')"
+    else
+        rm -f "$dest"
+        fail "sha256sum or shasum is required to verify $url"
+    fi
+    if [ "$actual" != "$expected" ]; then
+        rm -f "$dest"
+        fail "SHA-256 mismatch for $url (expected $expected, got $actual)"
+    fi
+}
+
 for arg in "$@"; do
     case "$arg" in
         --desktop) INSTALL_DESKTOP=true; DESKTOP_EXPLICIT=true ;;
@@ -172,6 +194,7 @@ for arg in "$@"; do
         --cpu-torch) TORCH_CHOICE="cpu"; TORCH_EXPLICIT=true ;;
         --cuda-torch) TORCH_CHOICE="cuda"; TORCH_EXPLICIT=true ;;
         --pinned) USE_PINS=true ;;
+        --latest) USE_PINS=false ;;
         --print-extras) PRINT_EXTRAS=true ;;
         --skip-system) SKIP_SYSTEM=true ;;
         -h|--help) usage; exit 0 ;;
@@ -665,7 +688,13 @@ install_system_packages() {
         fi
         if ! command -v brew >/dev/null 2>&1; then
             log "Installing Homebrew"
-            NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+            local brew_script
+            brew_script="$(mktemp)"
+            fetch_verified_script \
+                "https://raw.githubusercontent.com/Homebrew/install/$BREW_INSTALL_REV/install.sh" \
+                "$BREW_INSTALL_SHA256" "$brew_script"
+            NONINTERACTIVE=1 /bin/bash "$brew_script"
+            rm -f "$brew_script"
             if [ -x /opt/homebrew/bin/brew ]; then
                 eval "$(/opt/homebrew/bin/brew shellenv)"
             elif [ -x /usr/local/bin/brew ]; then
@@ -945,7 +974,13 @@ install_node() {
     if [ ! -s "$NVM_DIR/nvm.sh" ]; then
         command -v curl >/dev/null 2>&1 || fail "curl is required to install Node.js"
         log "Installing nvm $NVM_VERSION"
-        PROFILE=/dev/null bash -c "$(curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh)"
+        local nvm_script
+        nvm_script="$(mktemp)"
+        fetch_verified_script \
+            "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VERSION/install.sh" \
+            "$NVM_INSTALL_SHA256" "$nvm_script"
+        PROFILE=/dev/null bash "$nvm_script"
+        rm -f "$nvm_script"
     fi
     # shellcheck source=/dev/null
     . "$NVM_DIR/nvm.sh"
@@ -964,8 +999,14 @@ install_uv() {
         return
     fi
     command -v curl >/dev/null 2>&1 || fail "curl is required to install uv"
-    log "Installing uv"
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    log "Installing uv $UV_VERSION"
+    local uv_script
+    uv_script="$(mktemp)"
+    fetch_verified_script \
+        "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-installer.sh" \
+        "$UV_INSTALL_SHA256" "$uv_script"
+    sh "$uv_script"
+    rm -f "$uv_script"
     export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     command -v uv >/dev/null 2>&1 || fail "uv installed but was not found on PATH"
 }

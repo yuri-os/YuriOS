@@ -23,6 +23,8 @@ function pairingURL(room, token) {
     `&next=${encodeURIComponent(next)}`;
 }
 
+const MAX_SSE_BUFFER_CHARS = 256 * 1024;
+
 /** Cut a text/event-stream into the `data` of each event, chunk by chunk. */
 class EventStreamParser {
   constructor() { this.buffer = ''; }
@@ -43,6 +45,11 @@ class EventStreamParser {
         .filter(line => line.startsWith('data:'))
         .map(line => line.slice(line.startsWith('data: ') ? 6 : 5));
       if (data.length) events.push(data.join('\n'));
+    }
+    if (this.buffer.length + held.length > MAX_SSE_BUFFER_CHARS) {
+      // Drop oversized unterminated event frame rather than growing unboundedly (LOW-12).
+      this.buffer = '';
+      return events;
     }
     this.buffer += held;
     return events;

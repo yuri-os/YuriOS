@@ -205,7 +205,7 @@ export function inspectHtml(e, model, { pinnedStory = null } = {}) {
       `<button type="button" class="gx-rowbtn" data-go="#/vault/file/${esc(f.path)}"><span class="mono">${esc(f.path)}</span><time>+${esc(f.added ?? "?")} −${esc(f.deleted ?? "?")}</time></button>`).join("")
       + (d.more_files ? `<p class="muted gx-small">+${d.more_files} more in the commit</p>` : "") + `</div>`;
   }
-  if (d.image) html += `<figure class="gx-photo"><img src="${esc(d.image)}" alt="${esc(clip(d.look || e.title, 120))}" loading="lazy" onerror="this.closest('figure').classList.add('missing')"><figcaption class="muted">${esc(d.file || d.selfie_id || "photo")}</figcaption></figure>`;
+  if (d.image) html += `<figure class="gx-photo"><img src="${esc(d.image)}" alt="${esc(clip(d.look || e.title, 120))}" loading="lazy"><figcaption class="muted">${esc(d.file || d.selfie_id || "photo")}</figcaption></figure>`;
   if (d.look) html += `<div class="gx-block"><b>the look she asked for</b>\n${esc(d.look)}</div>`;
   if (d.ops && d.ops.length) {
     html += `<h3 class="gx-h">${d.applied ? "Applied" : "Proposed"} (${d.ops.length})</h3>`;

@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -120,7 +121,10 @@ def resolve_node_bin(configured: str = "") -> str | None:
         if candidate in seen:
             continue
         seen.add(candidate)
-        if not Path(candidate).is_file():
+        p = Path(candidate)
+        if not p.is_absolute() or not p.is_file():
+            continue
+        if p.name.lower() not in ("node", "node.exe") and not p.name.lower().startswith("node-"):
             continue
         if _node_ok(_node_version_of(candidate)):
             return candidate
@@ -775,6 +779,8 @@ class WorldSupervisor:
     ) -> WorldJob:
         """Start an async world creation job and stream progress on ``/api/worlds/events``."""
         in_flight = {j.world_id for j in self._jobs.values() if j.status in ("queued", "running")}
+        if len(in_flight) >= 4:
+            raise WorldCapacityError("too many world creation jobs already running")
         wid = new_world_id(name, self.registry.taken_ids() | in_flight)
         job_id = f"job-{secrets.token_hex(6)}"
         job = WorldJob(id=job_id, kind=kind, world_id=wid, status="queued", progress=0.0, detail="queued")
@@ -870,6 +876,9 @@ class WorldSupervisor:
             library_dir=self.library_dir,
         )
         cli = self.engine_dir / "tools" / "yuri3d.ts"
+        popen_kwargs: dict[str, Any] = {}
+        if os.name == "posix":
+            popen_kwargs["start_new_session"] = True
         proc = await asyncio.create_subprocess_exec(
             node_bin,
             str(cli),
@@ -884,8 +893,27 @@ class WorldSupervisor:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(self.engine_dir),
+            **popen_kwargs,
         )
-        _, stderr = await proc.communicate()
+        try:
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=300.0)
+        except asyncio.TimeoutError as exc:
+            try:
+                if os.name == "posix" and proc.pid:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                else:
+                    proc.terminate()
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            except (ProcessLookupError, asyncio.TimeoutError):
+                try:
+                    if os.name == "posix" and proc.pid:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+            raise RuntimeError("map import timed out after 300s") from exc
         if proc.returncode != 0:
             raise RuntimeError(
                 f"map import failed (exit {proc.returncode}): "

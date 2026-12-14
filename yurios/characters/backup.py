@@ -873,7 +873,14 @@ def list_snapshots(data_root: Path, character_id: str | None = None) -> list[dic
     root = snapshots_root(data_root)
     if not root.is_dir():
         return []
-    folders = [root / character_id] if character_id else sorted(root.iterdir())
+    if character_id is not None:
+        try:
+            _validate_id(character_id)
+        except ValueError:
+            return []
+        folders = [root / character_id]
+    else:
+        folders = sorted(root.iterdir())
     rows: list[dict[str, Any]] = []
     for folder in folders:
         if not folder.is_dir():

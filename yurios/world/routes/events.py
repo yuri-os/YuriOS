@@ -36,7 +36,13 @@ async def events(request: Request, presence: bool = Query(default=True),
     being in the room (SPEC §10, §24.3). Default is a chat room or the CLI.
     `body=0` is a room that draws no body — the text room — so the situation
     block can tell her whether her face is on a screen right now (§2.5)."""
+    headers = getattr(request, "headers", None) or {}
+    if (headers.get("sec-fetch-site", "").lower() == "cross-site"
+            or (presence and headers.get("sec-fetch-mode", "").lower() == "navigate")):
+        return JSONResponse({"detail": "cross-site event stream not allowed"}, status_code=403)
     rt = request.app.state.rt
+    if len(getattr(rt.hub, "_queues", ())) >= 32:
+        return JSONResponse({"detail": "too many open event streams"}, status_code=429)
     q = rt.hub.subscribe(viewer=presence, body=body)
     # presence is a signal, not a guess (SPEC §16.2, §40.7): a non-world room
     # attaching contributes to combined presence `(non_world_viewers > 0) OR
@@ -124,7 +130,11 @@ async def selfie_file(request: Request, name: str):
     """One saved selfie. The dir may not exist until the first shot lands, so
     this is a route, not a static mount; the name is pinned to the flat dir."""
     base = request.app.state.rt.cfg.selfie_dir.resolve()
-    path = (base / name).resolve()
-    if path.parent != base or not path.is_file():
+    raw = base / name
+    if raw.is_symlink():
         return JSONResponse({"error": "no such selfie"}, status_code=404)
-    return FileResponse(path, media_type="image/png")
+    path = raw.resolve()
+    if path.parent != base or path.suffix.lower() != ".png" or not path.is_file():
+        return JSONResponse({"error": "no such selfie"}, status_code=404)
+    return FileResponse(path, media_type="image/png",
+                        headers={"X-Content-Type-Options": "nosniff"})

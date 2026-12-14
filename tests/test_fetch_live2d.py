@@ -295,12 +295,17 @@ def cdn(tmp_path, monkeypatch):
     served: dict[str, bytes] = {url: runtime_bytes(name) for name, url in fetch.JS.items()}
     monkeypatch.setattr(fetch, "JS_SHA256", {
         name: hashlib.sha256(runtime_bytes(name)).hexdigest() for name in fetch.JS})
-    served[fetch.HIYORI_CDN] = make_zip(
+    hiyori_bytes = make_zip(
         tmp_path / "hiyori_en.zip",
         # the real zip's shape: the pro rig beside the free one the anchor picks
         [("hiyori_pro/runtime/hiyori_pro_t11.model3.json", b"pro")]
         + valid_entries("hiyori_free/runtime"),
     ).read_bytes()
+    served[fetch.HIYORI_CDN] = hiyori_bytes
+    monkeypatch.setattr(fetch, "CDN_SAMPLE_SHA256", {
+        **fetch.CDN_SAMPLE_SHA256,
+        "hiyori": hashlib.sha256(hiyori_bytes).hexdigest(),
+    })
     asked: list[str] = []
 
     def urlopen(request, timeout=None):  # noqa: ARG001

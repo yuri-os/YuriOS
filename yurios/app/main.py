@@ -179,7 +179,12 @@ def model_api_key(cfg: Config, model: str) -> str:
         return cfg.lmstudio_api_key
     if model.startswith("openai_compatible/"):
         return cfg.openai_compatible_api_key
-    return cfg.connection_api_key if model_api_base(cfg, model) else cfg.openrouter_api_key
+    if model_api_base(cfg, model):
+        return cfg.connection_api_key
+    if model.startswith(("openai/", "anthropic/")):
+        # Never forward OPENROUTER_API_KEY to direct OpenAI/Anthropic endpoints.
+        return ""
+    return cfg.openrouter_api_key
 
 
 def _lmstudio_available(cfg: Config) -> bool:

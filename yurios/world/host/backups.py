@@ -246,6 +246,9 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         list here (SPEC §29.8), so a changed or damaged backup is refused while
         the answer is still "what is in it", before anybody picks *replace*."""
         token, dest = _new_pending("upload")
+        # Reserve the pending slot before streaming so concurrent uploads cannot
+        # bypass MAX_PENDING while still writing to disk (LOW-06).
+        pending[token] = Pending(dest, "upload", time.monotonic() + PENDING_TTL_S)
         limit = backup_model.DEFAULT_LIMITS.archive_bytes
         size = 0
         buffer = bytearray()
@@ -267,6 +270,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             verified = await _guarded(asyncio.to_thread(backup_model.verify_backup, dest))
             manifest = verified.manifest
         except BaseException:
+            _drop(token)
             dest.unlink(missing_ok=True)
             raise
         pending[token] = Pending(dest, "upload", time.monotonic() + PENDING_TTL_S,

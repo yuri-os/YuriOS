@@ -28,10 +28,32 @@ QUIET = ("httpx", "httpcore")
 #: inside a `/bot<token>/` URL path. The id is kept: it is public (it is the
 #: bot's user id), and it says which bot a line was about.
 _BOT_TOKEN = re.compile(r"(?<![A-Za-z0-9_])(bot)?(\d{6,12}):[A-Za-z0-9_-]{30,}")
+_BEARER_TOKEN = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}")
+_PROVIDER_KEY = re.compile(
+    r"(?<![A-Za-z0-9_-])("
+    r"sk-or-v1-[A-Za-z0-9]{16,}"
+    r"|sk-ant-[A-Za-z0-9_-]{16,}"
+    r"|sk-proj-[A-Za-z0-9_-]{16,}"
+    r"|sk-[A-Za-z0-9]{20,}"
+    r"|gh[pousr]_[A-Za-z0-9]{20,}"
+    r"|hf_[A-Za-z0-9]{20,}"
+    r"|AIza[0-9A-Za-z_-]{30,}"
+    r"|xox[baprs]-[A-Za-z0-9-]{16,}"
+    r")"
+)
+_QUERY_TOKEN = re.compile(r"(?i)([?&](?:token|api_key|key|access_token)=)[^&\s\"']{12,}")
+_ASSIGNED_SECRET = re.compile(
+    r"(?i)(\b(?:OWNER_TOKEN|[A-Z0-9_]*(?:API_KEY|BOT_TOKEN|SECRET|PASSWORD))\s*[=:]\s*)([^\s\"',;]{12,})"
+)
 
 
 def redact(text: str) -> str:
-    return _BOT_TOKEN.sub(lambda m: f"{m.group(1) or ''}{m.group(2)}:<redacted>", text)
+    text = _BOT_TOKEN.sub(lambda m: f"{m.group(1) or ''}{m.group(2)}:<redacted>", text)
+    text = _BEARER_TOKEN.sub(r"\1<redacted>", text)
+    text = _PROVIDER_KEY.sub("<redacted>", text)
+    text = _QUERY_TOKEN.sub(r"\1<redacted>", text)
+    text = _ASSIGNED_SECRET.sub(r"\1<redacted>", text)
+    return text
 
 
 class RedactingFormatter(logging.Formatter):

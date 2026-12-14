@@ -196,6 +196,11 @@ def create_character(registry: CharacterRegistry, draft: Draft, *,
         if characters_dir.is_dir():
             unavailable.update(path.name for path in characters_dir.iterdir())
         character_id = new_character_id(name, unavailable)
+    else:
+        try:
+            _validate_id(character_id)
+        except ValueError as exc:
+            raise CharacterImportError(str(exc)) from exc
     if registry.get(character_id) is not None:
         raise CharacterImportError(f"character already exists: {character_id}")
     final_root = characters_dir / character_id

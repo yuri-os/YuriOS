@@ -117,18 +117,25 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.get("/api/characters/{character_id}/selfies/{name}")
     async def selfie(character_id: str, name: str):
         base = require(character_id).paths.selfies.resolve()
-        path = (base / name).resolve()
-        if path.parent != base or not path.is_file():
+        raw = base / name
+        if raw.is_symlink():
             raise HTTPException(404, "no such selfie")
-        return FileResponse(path, media_type="image/png")
+        path = raw.resolve()
+        if path.parent != base or path.suffix.lower() != ".png" or not path.is_file():
+            raise HTTPException(404, "no such selfie")
+        return FileResponse(path, media_type="image/png",
+                            headers={"X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/characters/{character_id}/selfies/{name}/thumb")
     async def selfie_thumb(character_id: str, name: str):
         """A small WebP of one selfie, for the face picker (`characters/thumbs.py`)."""
         record = require(character_id)
         base = record.paths.selfies.resolve()
-        path = (base / name).resolve()
-        if path.parent != base or not path.is_file():
+        raw = base / name
+        if raw.is_symlink():
+            raise HTTPException(404, "no such selfie")
+        path = raw.resolve()
+        if path.parent != base or path.suffix.lower() != ".png" or not path.is_file():
             raise HTTPException(404, "no such selfie")
         try:
             thumb = await asyncio.to_thread(

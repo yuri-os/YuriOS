@@ -75,11 +75,16 @@ async def notifications(request: Request):
     404 when the channel is off, so the shell can stop asking rather than
     reconnect into a stream that will never carry anything.
     """
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        raise HTTPException(403, "cross-site notification stream not allowed")
     channel = _notify_channel(request)
     if channel is None:
         raise HTTPException(404, "notifications are off (NOTIFY_ENABLED)")
     rt = request.app.state.rt
-    q = channel.subscribe()
+    try:
+        q = channel.subscribe()
+    except RuntimeError as exc:
+        raise HTTPException(429, str(exc)) from exc
     server = getattr(request.app.state, "server", None)
 
     async def stream():

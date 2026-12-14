@@ -264,8 +264,10 @@ def _wsl_vm_ip() -> str | None:
 def _windows_can_reach(host: str, port: int) -> bool:
     """Ask WINDOWS to open the socket. Whether *we* can reach it proves nothing:
     the window lives on the other side of the VM boundary."""
+    host_literal = str(host).replace("'", "''")
+    port_num = int(port)
     script = (f"$c = New-Object Net.Sockets.TcpClient\n"
-              f"try {{ $c.Connect('{host}', {port}); 'open' }} "
+              f"try {{ $c.Connect('{host_literal}', {port_num}); 'open' }} "
               f"catch {{ 'shut' }} finally {{ $c.Dispose() }}")
     try:
         probe = subprocess.run(
@@ -409,8 +411,23 @@ def _run_electron_shell(exe: str, app_dir: str, url: str, cfg: Config) -> None:
             env=env, check=True)
     except (FileNotFoundError, subprocess.CalledProcessError) as e:
         raise SystemExit(f"the Windows desktop shell wouldn't run: {e}\n"
-                         "(reinstall it from Windows: cd desktop-shell && npm install)"
+                         "(reinstall it from Windows: cd desktop-shell && npm ci)"
                          ) from e
+
+
+def single_use_window_url(url: str) -> str:
+    """Trade a `/auth?token=` pairing link for a single-use `/auth?code=` link so
+    the reusable OWNER_TOKEN never lands in persistent pywebview history (MED-15)."""
+    room, token = unpaired(url)
+    if not token:
+        return url
+    parts = urlsplit(room)
+    origin = parts._replace(path="", query="", fragment="").geturl()
+    code = _exchange_sign_in_code(origin, token)
+    if not code:
+        return url
+    target = parts.path + (f"?{parts.query}" if parts.query else "")
+    return f"{origin}/auth?{urlencode({'code': code, 'next': target or '/'})}"
 
 
 def _framed(url: str) -> str:
@@ -448,7 +465,7 @@ def _run_wsl_window(url: str, cfg: Config) -> None:
     print("[window] WSL: no Windows shell installed — using a browser window "
           "(opaque, titled).\n"
           "[window] For the transparent one: from Windows, "
-          "`cd desktop-shell && npm install` (see desktop-shell/README.md).",
+          "`cd desktop-shell && npm ci` (see desktop-shell/README.md).",
           flush=True)
     url = _framed(url)
     room, token = unpaired(url)
@@ -613,7 +630,7 @@ def run(cfg: Config | None = None) -> None:
     import webview                  # already imported by _require_webview above
     webview.create_window(
         "yuri",
-        desktop_url(cfg),
+        single_use_window_url(desktop_url(cfg)),
         width=cfg.window_width, height=cfg.window_height,
         frameless=True,            # no title bar / border — just her
         easy_drag=False,           # dragging is scoped to the avatar (pywebview-drag-region)

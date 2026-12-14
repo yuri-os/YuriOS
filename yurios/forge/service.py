@@ -15,6 +15,7 @@ the rest of the runtime noticing.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -224,14 +225,24 @@ class ImageForge:
 
     # ---- shared tail ----
 
+    @staticmethod
+    def _safe_slug(value: Any, *, fallback: str = "image", limit: int = 64) -> str:
+        slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(value or "")).strip("-")[:limit]
+        return slug or fallback
+
     def _finish(self, result: ImageResult, label: str, save: bool) -> ImageResult:
         result.data = _prov.apply(result.data, result.meta, self.provenance_mode)
         result.meta["provenance"] = self.provenance_mode
         result.meta["character"] = self.character.name
         if save:
             stamp = time.strftime("%Y%m%d-%H%M%S")
-            seed = result.meta.get("seed", "x")
-            path = result.save(self.out_dir / f"{stamp}-{label}-{seed}.png")
+            seed = self._safe_slug(result.meta.get("seed", "x"), fallback="x", limit=32)
+            safe_label = self._safe_slug(label, fallback="image", limit=64)
+            out_root = self.out_dir.resolve()
+            target = (out_root / f"{stamp}-{safe_label}-{seed}.png").resolve()
+            if not target.is_relative_to(out_root) or target.parent != out_root:
+                raise ValueError(f"unsafe forge output path for label {label!r}")
+            path = result.save(target)
             self._write_provenance(path, result.meta)
         return result
 

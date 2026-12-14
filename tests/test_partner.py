@@ -322,6 +322,47 @@ async def test_durable_fact_lands_and_the_utility_saw_current_user_md(tmp_path):
     assert "Current USER.md" in prompt_text
 
 
+@pytest.mark.parametrize("speaker, label", [
+    (None, "Grant"),                                   # the house's USER_NAME
+    ({"name": "Gee", "is_user": True}, "Gee"),         # a channel that names them
+])
+async def test_the_extraction_prompt_names_the_labels_the_transcript_carries(
+        tmp_path, speaker, label):
+    """With USER_NAME set the user's lines say `Grant:`, and a prompt that
+    ordered "use ONLY the `you:` lines" pointed at lines that were not there."""
+    utility = ScriptedUtility()
+    store = _store(tmp_path, utility)
+    store.user_name = "Grant"
+    await store.remember(Record(session_id="s", turn_index=0, speaker=speaker,
+                                user_msg="I have been assigned to you",
+                                reply="I wasn't assigned anyone."))
+    system, user = utility.calls[0][0]["content"], utility.calls[0][1]["content"]
+    assert f'lines beginning "{label}:"' in system
+    assert 'lines beginning "yuri:"' in system
+    assert '"you:"' not in system
+    assert f"\n{label}: I have been assigned to you\nyuri: " in user
+
+
+async def test_an_undecided_claim_has_somewhere_to_go_that_a_later_turn_can_confirm(tmp_path):
+    """The tie-break: a claim the rules pull both ways on is filed below the
+    quarantine's threshold and the model moves on. Replayed on YuriCore, the
+    prompt without it went round "durable, or roleplay?" to the end of its
+    budget 2 times in 5; with it, 0 in 10. The number it names is the
+    quarantine's, so the escape it offers is a real one."""
+    system = partner.extract_system("Grant", "yuri")
+    assert "Decide each claim once" in system
+    assert f"confidence below {partner.QUARANTINE_CONFIDENCE:g} and" in system
+    utility = ScriptedUtility(ops_json(
+        {"section": "Ongoing", "text": "Has been assigned to her.", "op": "add",
+         "confidence": partner.QUARANTINE_CONFIDENCE - 0.1, "about_her": False}))
+    store = _store(tmp_path, utility)
+    written = await store.remember(Record(session_id="s", turn_index=0,
+                                          user_msg="I have been assigned to you",
+                                          reply="I wasn't assigned anyone."))
+    assert (written.user_md_ops, written.quarantined) == (0, 1)
+    assert "assigned" not in store.read_user_md()
+
+
 async def test_a_character_direction_writes_a_persona_delta(tmp_path):
     utility = ScriptedUtility(ops_json(
         {"section": "What helps, and what doesn't",
@@ -749,3 +790,18 @@ async def test_tightening_the_filing_rules_invalidates_the_cached_labels(tmp_pat
     await store.evolve_partner(days_together=9)
     assert store.utility.calls, "a changed prompt must be a cold cache"
     assert json.loads(store.filing_path.read_text())["labels"] == {"Takes tea strong.": "helps"}
+
+
+def test_a_removal_needs_confidence_or_a_second_removal(tmp_path):
+    path = tmp_path / "quarantine.json"
+    q = partner.Quarantine(path)
+    fact = Op("Stable", "Likes dogs.", "add", 0.2)
+    remove = Op("Stable", "Likes dogs.", "remove", 0.2)
+    assert q.triage([fact]) == ([], [fact])
+    # Neither an earlier positive claim nor a duplicate in this response counts.
+    assert q.triage([remove, remove]) == ([], [remove, remove])
+    q = partner.Quarantine(path)
+    assert q.triage([remove]) == ([remove], [])
+    assert not q.items
+    sure = Op("Stable", "Likes dogs.", "remove", 0.95)
+    assert q.triage([sure]) == ([sure], [])

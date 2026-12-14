@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import gc
 import json
 import logging
@@ -34,11 +35,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
-from yurios.app.providers import gguf_audit, gguf_fit, gguf_room
+from yurios.app.providers import gguf_audit, gguf_fit, gguf_room, gguf_stream
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
 from yurios.app.providers.reasoning import answer_of
+from yurios.app.providers.sampling import sampling_params, utility_sampling
 from yurios.app.providers.usage import StreamTally
 from yurios.kernel.heap import trim_heap
 
@@ -241,7 +243,7 @@ def _load_llama(path: Path, options: _Options):
     except Exception:
         pass
     try:
-        from llama_cpp import Llama
+        import llama_cpp
     except ImportError as e:
         raise RuntimeError("GGUF fallback needs `pip install -e '.[llm]'`") from e
     kwargs = {"model_path": str(path), "n_ctx": options.context_length,
@@ -250,10 +252,129 @@ def _load_llama(path: Path, options: _Options):
               "flash_attn": options.flash_attn, "verbose": False}
     if options.threads > 0:
         kwargs["n_threads"] = options.threads
-    llama = Llama(**kwargs)
+    llama = gguf_stream.llama_class(llama_cpp, GrowingDetokenizer)(**kwargs)
     # SPEC §2.4: keep state in the native context. The optional disk cache deserializes pickle.
     llama.set_cache(None)
+    _install_growing_detokenizer(llama)
     return llama
+
+
+class GrowingDetokenizer:
+    """llama-cpp-python's own tokenizer, minus re-reading what it just read.
+
+    `Llama._create_completion` (0.3.x) detokenizes the *whole* completion so far
+    for every token it generates (`all_text = self.detokenize(completion_tokens,
+    …)`), and `LlamaTokenizer.detokenize` is a Python loop of one ctypes call
+    per token growing a `bytes`. So the cost of each token grows with the
+    reply: on YuriCore's vocabulary 18 ms a call at 10,000 tokens, about 104 s
+    of one core across a 10,048-token completion with the GPU waiting on it —
+    the bulk of a 7-minute memory extraction on 14 Dec 2026 (SPEC §2.4).
+
+    This keeps the last long answer and decodes only the tokens added since.
+    Short calls (the loop's per-token pieces, which run between the long ones)
+    go straight through and leave the kept answer alone. The library's answer
+    is the tokens' pieces end to end — which `agrees` checks against it before
+    this is installed — except that a list *starting* with BOS loses a leading
+    space. So the kept bytes are the raw pieces, each new run decoded behind a
+    guard token that is not BOS (the strip never fires mid-text), and the strip
+    is applied on the way out exactly where the library applies it. BOS is not
+    always a special token: YuriCore's is 11, which is `,`.
+    """
+
+    #: Below this, the library's own loop is as cheap as checking the cache.
+    MIN_TOKENS = 64
+
+    def __init__(self, inner, bos: int):
+        self._inner = inner
+        self._bos = bos
+        self._guard = 1 if bos == 0 else 0
+        self._lock = threading.Lock()      # a tokenizer call can come from any thread
+        self._tokens: list[int] = []
+        self._bytes = bytearray()
+        self._special = False
+
+    def tokenize(self, text: bytes, add_bos: bool = True,
+                 special: bool = True) -> list[int]:
+        return self._inner.tokenize(text, add_bos=add_bos, special=special)
+
+    def _raw(self, tokens: list[int], special: bool) -> bytes:
+        """The pieces of `tokens` end to end, with no BOS strip."""
+        guard = self._inner.detokenize([self._guard], special=special)
+        return self._inner.detokenize([self._guard, *tokens],
+                                      special=special)[len(guard):]
+
+    def piece(self, token: int) -> bytes:
+        """An append-only stream knows its prefix, so it never has to copy it."""
+        if token == self._bos:
+            return self._raw([token], False)
+        return self._inner.detokenize([token], special=False)
+
+    def detokenize(self, tokens, prev_tokens=None, special: bool = False) -> bytes:
+        if not isinstance(tokens, list) or len(tokens) < self.MIN_TOKENS:
+            return self._inner.detokenize(tokens, prev_tokens=prev_tokens,
+                                          special=special)
+        with self._lock:
+            kept = len(self._tokens)
+            if (special == self._special and 0 < kept <= len(tokens)
+                    and tokens[:kept] == self._tokens):
+                added = tokens[kept:]
+            else:                          # another text: keep this one instead
+                self._tokens, self._bytes, self._special = [], bytearray(), special
+                added = list(tokens)
+            if added:
+                self._bytes += self._raw(added, special)
+                self._tokens.extend(added)
+            if tokens[0] == self._bos and self._bytes[:1] == b" ":
+                return bytes(memoryview(self._bytes)[1:])
+            return bytes(self._bytes)
+
+    def agrees(self, sample: list[int]) -> bool:
+        """Whether growing `sample` a token at a time reads exactly as the
+        library reads it whole, at every length — from a BOS start too. Forgets
+        the sample after."""
+        try:
+            return all(
+                self.detokenize(seq[:n]) == self._inner.detokenize(seq[:n])
+                for seq in (sample, [self._bos, *sample])
+                for n in range(1, len(seq) + 1))
+        finally:
+            with self._lock:
+                self._tokens, self._bytes, self._special = [], bytearray(), False
+
+    def __getattr__(self, name: str):      # encode, decode, …: the library's own
+        return getattr(self._inner, name)
+
+
+#: Text for the self-check: words, spaces, a line break and multi-byte
+#: characters, long enough to cross `GrowingDetokenizer.MIN_TOKENS` twice over.
+_DETOKENIZE_SAMPLE = (
+    "She looks up from the window seat — rain on the glass, the city's lights "
+    "still running below. “You’re up early,” she says, and smiles; café, naïve, "
+    "日本語, 🌧️.\n" * 3)
+
+
+def _install_growing_detokenizer(llama) -> None:
+    """Give `llama` a `GrowingDetokenizer` when its tokenizer is the library's
+    own and the wrapper reads the self-check sample exactly as it does."""
+    try:
+        from llama_cpp.llama_tokenizer import LlamaTokenizer
+    except ImportError:
+        return
+    inner = getattr(llama, "tokenizer_", None)
+    if type(inner) is not LlamaTokenizer:
+        return
+    try:
+        wrapper = GrowingDetokenizer(inner, llama.token_bos())
+        sample = llama.tokenize(_DETOKENIZE_SAMPLE.encode("utf-8"),
+                                add_bos=False, special=False)
+        if not wrapper.agrees(sample):
+            log.warning("GGUF: this llama-cpp-python reads tokens differently "
+                        "in pieces; keeping its own detokenizer")
+            return
+    except Exception:
+        log.exception("GGUF: detokenizer self-check failed; keeping the library's")
+        return
+    llama.tokenizer_ = wrapper
 
 
 def _process_detail(output: str | bytes | None, returncode: int) -> str:
@@ -1461,10 +1582,49 @@ async def _acquire_current(provider) -> _LoadedModel:
     """
     while True:
         loaded = await asyncio.to_thread(provider._load)
-        await asyncio.to_thread(loaded.lock.acquire)
+        await _take(loaded.lock)
         if not loaded.closed:
             return loaded
         loaded.lock.release()
+
+
+class _Claim:
+    """Who ends up holding a lock taken on a worker thread for a caller."""
+
+    def __init__(self) -> None:
+        self.settle = threading.Lock()
+        self.taken = False
+        self.abandoned = False
+
+
+async def _take(lock) -> None:
+    """`lock.acquire()` on a worker thread, safe to cancel.
+
+    Cancelling an awaited `to_thread` stops the waiting, not the thread: left
+    alone, it takes the lock the moment the holder lets go — usually the last
+    call's worker finishing its token after giving way — with nobody left to
+    hand it back, and every later call on the model waits forever. A person
+    arriving cancels exactly such a waiting call (SPEC §2.6), and so does Stop.
+    So the thread and the caller settle it between them: whichever of them is
+    second to know releases it."""
+    claim = _Claim()
+
+    def take() -> None:
+        lock.acquire()
+        with claim.settle:
+            if claim.abandoned:
+                lock.release()
+            else:
+                claim.taken = True
+
+    try:
+        await asyncio.to_thread(take)
+    except BaseException:
+        with claim.settle:
+            claim.abandoned = True
+            if claim.taken:             # taken, but the caller was cancelled first
+                lock.release()
+        raise
 
 
 def _safe_put(loop: asyncio.AbstractEventLoop,
@@ -1594,6 +1754,11 @@ class GGUFUtilityModel:
         self._cfg = cfg
         self.max_tokens = max_tokens
         self.thinking = thinking
+        #: Temperature and the truncation around it, when a call names none —
+        #: YuriCore's card's, or 0.2 and llama.cpp's own (SPEC §2.4).
+        # GGUF_REPO can name a different model from LM Studio's route.
+        resolved = getattr(cfg, "gguf_repo", "") and _repo_for(model, cfg)
+        self.sampling = utility_sampling(resolved or model)
         self._loaded: _LoadedModel | None = None
         _providers.add(self)
 
@@ -1636,7 +1801,7 @@ class GGUFUtilityModel:
                     response_format = None
                 args = {
                     "messages": send_messages,
-                    "temperature": params.get("temperature", 0.2),
+                    **sampling_params(self.sampling, params),
                     "max_tokens": params.get("max_tokens", self.max_tokens),
                     "repeat_penalty": params.get("repeat_penalty", 1.0),
                     "stream": True,
@@ -1653,6 +1818,8 @@ class GGUFUtilityModel:
             def run() -> tuple[str, dict]:
                 raw = None
                 try:
+                    if cancel.is_set():
+                        return "", {}
                     raw = (handler(llama=loaded.llama, **args)
                            if use_no_think
                            else loaded.llama.create_chat_completion(**args))
@@ -1705,9 +1872,18 @@ class GGUFUtilityModel:
                     loaded.lock.release()
 
             try:
-                content, meta = await asyncio.to_thread(run)
+                # The lock already belongs to run(). If the executor is full,
+                # cancelling its queued future would skip even its finally.
+                worker = asyncio.get_running_loop().run_in_executor(
+                    None, contextvars.copy_context().run, run)
+            except BaseException:
+                loaded.lock.release()
+                raise
+            try:
+                content, meta = await asyncio.shield(worker)
             except BaseException:
                 cancel.set()
+                worker.add_done_callback(lambda f: None if f.cancelled() else f.exception())
                 raise
             if not use_no_think and opens_think:
                 content = _with_open_think(

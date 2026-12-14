@@ -7,6 +7,11 @@ making independently constructed chat and utility providers contend globally.
 Waiters are admitted by priority (lowest number first, FIFO within a priority)
 so an interactive chat turn jumps ahead of queued background mind/utility calls
 on a single-slot local model.
+
+Priority only orders the queue: a call already holding the slot keeps it. So the
+gate also knows when a person is waiting for a reply anywhere on the node
+(`person_waiting`), and background work that opts in (`gives_way`) stands down
+for them instead of holding the model in front of them (SPEC §2.6).
 """
 from __future__ import annotations
 
@@ -15,7 +20,8 @@ import heapq
 import threading
 import weakref
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from contextvars import ContextVar
+from typing import AsyncIterator, Awaitable, Callable, TypeVar
 
 
 DEFAULT_ACTIVE = 1
@@ -25,9 +31,43 @@ CHAT_PRIORITY = 0
 DEFAULT_PRIORITY = 5
 UTILITY_PRIORITY = 10
 
+T = TypeVar("T")
+
 
 class InferenceBusy(RuntimeError):
     """Raised when inference is active and its bounded waiting queue is full."""
+
+
+class GaveWay(Exception):
+    """A background model call stood down because a person is waiting for a
+    reply (SPEC §2.6). Not a failure: the work is owed, and its caller does it
+    again once nobody is waiting."""
+
+
+class _Waiting:
+    """One person waiting for her reply, somewhere on this node."""
+
+    __slots__ = ("_gate", "_open", "handed_off")
+
+    def __init__(self, gate: InferenceAdmission):
+        self._gate = gate
+        self._open = True
+        self.handed_off = False
+
+    def follow(self, task: asyncio.Task) -> None:
+        """Transfer the mark to a voice pump created in this context.
+
+        The task inherited the mark for reply_given(). Its callback also
+        covers cancellation before the pump even starts.
+        """
+        task.add_done_callback(lambda _: self.release())
+        self.handed_off = True
+
+    def release(self) -> None:
+        """They have their reply, or never will. Idempotent."""
+        if self._open:
+            self._open = False
+            self._gate._left()
 
 
 class InferenceAdmission:
@@ -44,10 +84,65 @@ class InferenceAdmission:
         self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
         self._seq = 0
         self._waiting = 0
+        self._persons = 0
+        self._quiet = asyncio.Event()
+        self._quiet.set()
+        self._giving_way: set[asyncio.Task] = set()
+        self._gave_way: set[asyncio.Task] = set()
 
     @property
     def waiting(self) -> int:
         return self._waiting
+
+    @property
+    def persons_waiting(self) -> int:
+        """People waiting for a reply on this node right now (SPEC §2.6)."""
+        return self._persons
+
+    def person_arrived(self) -> _Waiting:
+        """A person is waiting for her reply: every call that gives way stands
+        down now, queued or mid-generation, and none starts until they have it.
+        Release the returned mark when the reply is done (`reply_given`)."""
+        self._persons += 1
+        self._quiet.clear()
+        for task in list(self._giving_way):
+            if not task.done():
+                self._gave_way.add(task)
+                task.cancel()
+        return _Waiting(self)
+
+    def _left(self) -> None:
+        self._persons = max(0, self._persons - 1)
+        if not self._persons:
+            self._quiet.set()
+
+    async def quiet(self) -> None:
+        """Return once nobody on the node is waiting for a reply."""
+        while self._persons:
+            await self._quiet.wait()
+
+    async def gives_way(self, call: Callable[[], Awaitable[T]]) -> T:
+        """Run one background model call that a person's turn may take back.
+
+        Raises `GaveWay` without starting it while someone is waiting, and
+        cancels it — in the queue or mid-generation — when someone arrives:
+        cancelling is what makes a local model stop generating and frees the
+        slot for their reply. A cancel from outside (shutdown) stays a cancel.
+        """
+        if self._persons:
+            raise GaveWay("a person is waiting for a reply")
+        task = asyncio.ensure_future(call())
+        self._giving_way.add(task)
+        try:
+            return await task
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if task in self._gave_way and not (current and current.cancelling()):
+                raise GaveWay("a person is waiting for a reply") from None
+            raise
+        finally:
+            self._giving_way.discard(task)
+            self._gave_way.discard(task)
 
     @property
     def active(self) -> int:
@@ -123,3 +218,38 @@ def inference_admission() -> InferenceAdmission:
             gate = InferenceAdmission()
             _gates[loop] = gate
         return gate
+
+
+#: The mark of the person whose turn this context is running, if any.
+_WAITING: ContextVar[_Waiting | None] = ContextVar("yurios_person_waiting",
+                                                  default=None)
+
+
+@asynccontextmanager
+async def person_waiting(waiting: bool = True) -> AsyncIterator[_Waiting | None]:
+    """Mark the turn this context runs as a person waiting for her reply
+    (SPEC §2.6), from the moment their line arrives — before the character's
+    turn lock, which the last turn's memory write may still be holding.
+
+    The mark lifts when the post-turn pipeline starts (`reply_given`): from
+    there her reply is drawn, and her own memory write must not give way to
+    the very turn it is writing down. It lifts on the way out regardless.
+    `waiting=False` marks nothing (her own greeting, another resident)."""
+    if not waiting:
+        yield None
+        return
+    mark = inference_admission().person_arrived()
+    token = _WAITING.set(mark)
+    try:
+        yield mark
+    finally:
+        if not mark.handed_off:
+            mark.release()
+        _WAITING.reset(token)
+
+
+def reply_given() -> None:
+    """The reply this context's person was waiting for is done (SPEC §2.6)."""
+    mark = _WAITING.get()
+    if mark is not None:
+        mark.release()

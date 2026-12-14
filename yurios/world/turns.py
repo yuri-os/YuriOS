@@ -42,6 +42,7 @@ import sys
 from contextlib import nullcontext
 from typing import NoReturn
 
+from yurios.app.providers.admission import InferenceAdmission, person_waiting
 from yurios.app.providers.usage import ACTED, LAST_STREAM, unanswered
 from yurios.desktop.voice.emotion import EmotionParser
 
@@ -407,6 +408,7 @@ class TextTurns:
             return {"session_id": session_id, "message": entry}
 
     async def run(self, text: str, *, channel: str,
+                  admission: InferenceAdmission | None = None,
                   session_id: str | None = None,
                   client_id: str | None = None,
                   image_id: str | None = None,
@@ -440,7 +442,12 @@ class TextTurns:
             attachment = rt.uploads.get(image_id)
             if attachment is None:
                 raise LookupError(f"no such picture: {image_id}")
-        async with self._lock:
+        # You are waiting before both the HTTP queue and the turn lock,
+        # which her last turn's memory write may still hold. Her memory
+        # work, on any character here, gives way to you (SPEC §2.6). Another
+        # resident's line is not a person waiting.
+        is_user = not isinstance(speaker, dict) or bool(speaker.get("is_user", True))
+        async with person_waiting(is_user), admission or nullcontext(), self._lock:
             if rt.stopping.is_set():
                 raise RuntimeStopping("character is stopping")
             if replaces:
@@ -644,6 +651,7 @@ class TextTurns:
         raise EmptyReply(why)
 
     async def regenerate(self, message_id: str, *, channel: str = "web",
+                         admission: InferenceAdmission | None = None,
                          client_id: str | None = None) -> dict:
         """Ask her for another reply in the place of her last one (SPEC §39.2).
 
@@ -658,7 +666,7 @@ class TextTurns:
         left the shelf, and `EmptyReply` when she has nothing new to say. Every
         failure leaves the line exactly as it was."""
         rt = self.rt
-        async with self._lock:
+        async with person_waiting(), admission or nullcontext(), self._lock:
             if rt.stopping.is_set():
                 raise RuntimeStopping("character is stopping")
             session_id, you, _her = await asyncio.to_thread(

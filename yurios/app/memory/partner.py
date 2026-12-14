@@ -99,19 +99,32 @@ CANONICAL_ORDER = (
 PHASES = ("early", "mid", "late")
 PHASE_RANK = {"early": 0, "mid": 1, "late": 2}
 
+#: The extraction prompt, with `{user}` and `{companion}` standing for the
+#: labels the transcript really carries — `extract_system` fills them. They
+#: were once written in as `you:` and `yuri:`, and a house that sets USER_NAME
+#: labels its lines with that name: the prompt then ordered "use ONLY the
+#: `you:` lines" of a transcript holding none (SPEC §2.1).
+#:
+#: "Decide each claim once" is the tie-break, and `{hold}` is the quarantine's
+#: own threshold, so an undecided claim lands where a later turn can confirm
+#: it. Without it a claim the rules pull both ways on — "I have been assigned
+#: to you", in character — sent YuriCore round "durable, or roleplay?" until it
+#: repeated itself to the end of its budget: 2 replays in 5 on 14 Dec 2026, and
+#: 0 in 10 with it.
 EXTRACT_SYSTEM = """\
 You maintain a living partner-model file about THE USER (the human).
 
 The transcript has two speakers:
-  - the user — lines beginning "you:"
-  - the companion (the AI) — lines beginning with the companion's name (e.g. "yuri:")
+  - the user — lines beginning "{user}:"
+  - you, the companion — lines beginning "{companion}:"
+In the user's lines, "I" is the user and "you" is you, the companion.
 
 Extract only DURABLE facts THE USER stated, worth remembering across sessions.
 This is a revision pass, not a log: if the new claim restates or contradicts a
 line already in USER.md, UPDATE or REMOVE that line. Never add a paraphrase.
 
 Rules:
-  - Use ONLY the user's ("you:") lines as the source of facts.
+  - Use ONLY the user's ("{user}:") lines as the source of facts.
   - NEVER record the companion's self-description as a fact about the user. If the
     companion says "My name is Yuri", that is the COMPANION's name, not the user's.
   - Identity (name, job, tastes) → section "Stable".
@@ -145,13 +158,18 @@ Rules:
   - If the user only asked a question or stated nothing durable about themselves,
     return {"ops": []}.
   - Ignore ephemeral chit-chat and roleplay stage directions.
+  - Decide each claim once. If you cannot tell whether a claim is durable —
+    it may be roleplay, a joke, or true — give it a confidence below {hold} and
+    move on: such a claim is held until a later turn bears it out, so a wrong
+    guess costs nothing.
   - "text" is the bullet itself. Do not prefix it with "-" or any other marker.
 
 Return JSON, nothing else:
 { "ops": [ { "section": "Stable"|"Ongoing"|"Don't forget"|"What helps, and what doesn't"|"Current relationship phase"|"Who they seem to be",
             "text": string, "op": "add"|"update"|"remove", "confidence": 0..1,
             "about_her": true|false } ] }
-Return {"ops": []} if nothing durable was stated."""
+Return {"ops": []} if nothing durable was stated.""".replace(
+    "{hold}", f"{QUARANTINE_CONFIDENCE:g}")
 
 
 @dataclass
@@ -210,12 +228,21 @@ def parse_ops(raw: str) -> list[Op]:
     return ops
 
 
-async def extract_ops(utility, user_md: str, exchange: str) -> tuple[str, list[Op]]:
+def extract_system(user: str, companion: str) -> str:
+    """The extraction prompt for a transcript whose lines are labelled `user:`
+    and `companion:` — the very labels, so the rules name lines that exist."""
+    return EXTRACT_SYSTEM.replace("{user}", user).replace("{companion}", companion)
+
+
+async def extract_ops(utility, user_md: str, exchange: str, *,
+                      user: str = "you", companion: str = "yuri") -> tuple[str, list[Op]]:
     """One cheap utility-model call per exchange (§6.2 step 3). Returns the raw
     reply *and* the parsed ops so the caller can log both (the raw reply is the
-    only faithful record of what the model actually proposed — §2.1)."""
+    only faithful record of what the model actually proposed — §2.1).
+
+    `user` and `companion` are the labels `exchange` carries on each line."""
     raw = await utility.complete([
-        {"role": "system", "content": EXTRACT_SYSTEM},
+        {"role": "system", "content": extract_system(user, companion)},
         {"role": "user", "content":
             f"Current USER.md:\n\n{user_md}\n\n---\nLast exchange:\n\n{exchange}"},
     ])
@@ -1106,29 +1133,37 @@ class Quarantine:
     def _save(self) -> None:
         vaultgit.atomic_write(self.path, json.dumps(self.items, indent=2))
 
+    def forget(self, selector: str) -> None:
+        kept = [q for q in self.items if selector.lower() not in q["text"].lower()]
+        if len(kept) != len(self.items):
+            self.items = kept
+            self._save()
+
     def triage(self, ops: list[Op]) -> tuple[list[Op], list[Op]]:
         """Split ops into (apply_now, newly_quarantined). An op that matches a
         quarantined claim corroborates it → promote (apply now, clear entry)."""
         apply_now: list[Op] = []
         held: list[Op] = []
+        # Only earlier turns can corroborate this one. A removal needs
+        # another removal, never a positive claim in the same slot. Legacy
+        # entries were all positive (removals used to bypass this check).
+        pending = []
         for op in ops:
-            if op.op == "remove":       # removals are always honored
+            removing = op.op == "remove"
+            matches = [q for q in self.items
+                       if q["section"] == op.section
+                       and (same_slot(q["text"], op.text, names=self.names)
+                            or _overlap(q["text"], op.text, self.names)
+                            >= CORROBORATION_OVERLAP)]
+            confirmed = any((q.get("op") == "remove") == removing for q in matches)
+            for q in matches:
+                self.items.remove(q)
+            if confirmed or op.confidence >= QUARANTINE_CONFIDENCE:
                 apply_now.append(op)
-                continue
-            match = next((q for q in self.items
-                          if q["section"] == op.section
-                          and (same_slot(q["text"], op.text, names=self.names)
-                               or _overlap(q["text"], op.text, self.names)
-                               >= CORROBORATION_OVERLAP)),
-                         None)
-            if match is not None:       # second sighting — promote (§2.1)
-                self.items.remove(match)
-                apply_now.append(op)
-            elif op.confidence < QUARANTINE_CONFIDENCE:
-                self.items.append({"section": op.section, "text": op.text,
-                                   "confidence": op.confidence})
-                held.append(op)
             else:
-                apply_now.append(op)
+                pending.append({"section": op.section, "text": op.text,
+                                "confidence": op.confidence, "op": op.op})
+                held.append(op)
+        self.items.extend(pending)
         self._save()
         return apply_now, held

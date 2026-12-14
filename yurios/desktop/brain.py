@@ -265,11 +265,12 @@ class BrainAdapter:
                 # here in its context. The block said what the files are and how
                 # to open them, and never that they are real things with real
                 # names worth saying out loud.
-                "These are real files with real paths, not a feeling about "
-                "having remembered something. If you are asked where something "
-                "is, or whether you wrote it down, answer with the path from "
-                "this list — and if it isn't here, say that instead of implying "
-                "it is.\n\n" + desk)
+                "This index proves only that a path exists. Before saying a "
+                "fact is in a file, call `read_note` and check the returned "
+                "lines. Cite only what those lines show. Never claim to have "
+                "checked a note without a successful read. If you know a fact "
+                "from conversation or memory, answer from there. If you have "
+                "no record, say so.\n\n" + desk)
         return "\n\n".join(parts)
 
     def _mind_block(self) -> str:
@@ -366,7 +367,7 @@ class BrainAdapter:
             goals_complete=goals_complete,
             goal_creation_available=self.goal_creation_available,
             lore=lore,
-            window=window,
+            window=self.state.store.prompt_history(window),
             user_msg=text,
             user_name=self.cfg.user_name,
             reply_length=self.cfg.reply_length,

@@ -244,10 +244,19 @@ file-backed:
   decide, two bullets survive. The topic key discounts the two speakers' names,
   which are **passed in** — a host holds every character on the node, so a name
   compiled into the matcher would discount one character's bullets and not the
-  rest. `Who {{user}} seems to be` is one prose slot, so an op replaces it whole; a rewrite
-  that does not mention the name the old text held **MUST** keep that name ahead of the new
-  text, while one that names someone is a correction and stands as written — measured on
-  the relationship bench, one interest filed into Who cost her Sam's name for ten weeks.
+  rest. The extraction prompt **MUST** name the same two labels the exchange's lines
+  carry — the user's name where the house or a channel gives one — and never a fixed
+  `you:`: with `USER_NAME` set it ordered "use ONLY the `you:` lines" of a transcript
+  that held none. It **MUST** also give an undecided claim a way out: decide each claim
+  once, and file one it cannot call durable or not below the quarantine's threshold
+  (the number named is `QUARANTINE_CONFIDENCE` itself), where a later turn can bear it
+  out. Without that, a line the rules pull both ways on — "I have been assigned to
+  you", said in character — sent a reasoning model round "durable, or roleplay?" to
+  the end of its budget (§2.4). `Who {{user}} seems to be` is one prose slot, so an op
+  replaces it whole; a rewrite that does not mention the name the old text held **MUST**
+  keep that name ahead of the new text, while one that names someone is a correction and
+  stands as written — measured on the relationship bench, one interest filed into Who
+  cost her Sam's name for ten weeks.
   An `add` to a Who that already holds text and states no name **MUST** be filed as a
   `Stable` bullet instead: an add means "and also", and as a rewrite each fact erased the
   last (the generic track lost a job and a pet to the next fact said).
@@ -267,7 +276,11 @@ file-backed:
   available the honest answer is **no delta**, not a guess. Externally-sourced or
   low-confidence claims
   are **quarantined** until a second turn corroborates, including claims in the
-  Who and relationship-phase prose sections. A corrected persona direction **MUST**
+  Who and relationship-phase prose sections. This includes low-confidence removals.
+  A removal **MUST** be confirmed by a removal on a later turn or meet the
+  confidence threshold itself. A positive claim in the same slot or a second
+  copy in the same response cannot confirm it. An explicit `forget` takes effect
+  immediately. A corrected persona direction **MUST**
   replace its previous pending value; an obsolete generated approval entry **MUST**
   be withdrawn when its replacement is proposed. A stale approval **MUST NOT**
   apply the old direction once a correction is recorded. `remember` **MUST** tolerate a
@@ -294,7 +307,14 @@ file-backed:
   Removal **MUST** include matching prose in `USER.md`, including derived copies in
   Who and the relationship phase, while preserving the file's headings and frontmatter.
   The old value survives in `git log` but is gone from every future prompt — assembly never
-  reads `forgotten.md`, and `recall` drops any chunk whose source text is tombstoned.
+  includes the ledger in the prompt, and `recall` drops any chunk whose source text is
+  tombstoned. Recent conversation supplied to the model for a reply, regeneration,
+  greeting, goal step or free-time reflection **MUST** omit messages containing a
+  forgotten selector, including raw tool results. This leaves the transcript and
+  the person's current input intact. Partner extraction and rolling summaries **MUST**
+  respect the same case-insensitive selectors, including queued exchanges. They **MUST** exclude matching
+  input before asking the model and recheck before filing its answer. Forgetting also
+  clears matching claims waiting in quarantine.
 - `inspect(selector)` returns what she knows and why (source, confidence) — the file
   backend gets it almost free (`cat`, `git diff`). The debug view reads memory *through*
   `inspect()`, never around it.
@@ -487,8 +507,9 @@ the mic is on. Every turn run on a socket whose room is not muted, a typed one i
 muted room thinks again. A client that never says is treated as unmuted, as every client was
 before it could say. The room's Thinking switch **MUST** show the hold ("off while voice is on")
 rather than a setting it isn't following. The **utility model keeps thinking**
-(`UTILITY_THINKING=true`): it runs off the hot path where extraction quality matters and its
-latency is free. Thinking-on needs
+(`UTILITY_THINKING=true`): it runs off the hot path where extraction quality matters. Its latency
+is free only while nobody is waiting — on a local model it holds the one inference slot, which is
+why her memory work gives way to a person (§2.6). Thinking-on needs
 token headroom so the pass *and* the answer both fit; thinking-off rides `reasoning_effort:
 "none"` in the raw request body (`extra_body`) — passed as a top-level LiteLLM arg it is
 rewritten and never applied — with a `/no_think` system-token fallback. Both are inert on a
@@ -499,6 +520,22 @@ the model to read. An `openai_compatible/` route sends the `reasoning_effort: "n
 likewise **MUST NOT** append the token, since what model a gateway serves is unknown. The utility path **MUST** strip a leading `<think>…</think>` before
 parsing its JSON, and **MUST** budget enough tokens (`UTILITY_MAX_TOKENS`) that a reasoning
 pass does not truncate the answer to an empty string and silently lose the fact.
+
+**YuriCore samples as its card says.** A utility call that names no sampling of its own **MUST**,
+on YuriCore, ask for its base model card's set — temperature 0.6, top_p 0.95, top_k 20, min_p 0
+(`providers/sampling.py`) — as far as its route carries it: all four on the direct GGUF route;
+temperature and top_p on any server; top_k as well on LM Studio, which lists it (it lists no
+min_p, so that one stays the server's). Every other model keeps temperature 0.2 and its server's
+defaults. A call that names a supported knob keeps it on every model.
+An LM Studio fallback **MUST** use the sampling of the GGUF repository it resolves to.
+The card warns that near-greedy decoding loops a
+reasoning model of its class, which 0.2 is; the setting does not by itself stop one. On
+14 Dec 2026 an extraction reasoned to its whole 10,048-token budget and answered nothing.
+Replayed on the same model, the reasoning went round one undecided question ("is this durable,
+or roleplay?") until it repeated itself word for word: with the speaker labels fixed (§2.1), 2
+runs in 5 at 0.2 and 2 in 5 at the card's set, and a loop at the card's set ran on to the
+ceiling just the same. What stopped it was the prompt's tie-break (§2.1): 0 runs in 10.
+
 A template that opens the `<think>` block in the generation prompt (Qwen3.5's, so YuriCore's) leaves
 the completion with only the closing tag; the direct GGUF route **MUST** give the block its opening
 tag back — before the first chunk of a thinking reply, and on a utility completion that closed one or
@@ -631,6 +668,24 @@ load with layers on the GPU **MUST** run a short warm-up before she is ready —
 prompt — and **MUST NOT** fail the load when the warm-up does. A CPU load is not warmed. Measured
 on 14 Dec 2026 (Vulkan, RTX 5070 Ti, YuriCore-9B Q8_0): 17 s of the first 2,000-token prompt
 without it, 0.38 s after it.
+
+**A long completion is decoded incrementally.** For the pinned llama-cpp-python
+0.3.38 streaming path with a tokenized prompt and the built-in tokenizer, the direct
+GGUF route **MUST** decode only new tokens and buffer only incomplete UTF-8 and possible
+stop-string prefixes. It **MUST NOT** copy, compare or search the full completion each
+token. For fixed stop strings this makes the text processing linear in the output size.
+The library still formats the prompt, builds the grammar, samples and runs stopping
+criteria. A stop string split across tokens **MUST NOT** leak into the output. A partial
+match at end of generation **MUST** be emitted if it is valid text.
+
+The tokenizer **MUST** give the library's bytes at every length, including its rule
+that a list starting with BOS loses a leading space (YuriCore's BOS is a comma).
+Install the optimization only after checking a sample grown a token at a time against
+the library. Keep foreign tokenizers unchanged and fall back on a failed check.
+Other versions and unsupported requests keep the library's completion loop. On that
+path `GrowingDetokenizer` saves native token lookups, but the full-prefix API still
+copies the answer on every token. On 14 Dec 2026 the cache alone reduced the measured
+time for 10,048 tokens from 101.9 s to 0.67 s.
 
 **A GGUF is fetched where someone can watch.** A `gguf/` model that is not on disk **MUST** be
 downloaded in the background — started when a character boots on it, and when it is saved in the
@@ -909,6 +964,38 @@ indicator **SHOULD** show that label in place of the dots — `<her name> is <la
 sec.`, or `<her name> is <label> — <detail>` when there is one — and **MUST** fall back to the dots when there is no label, or go back to them when the
 model is free again. It is the same indicator, not a second one: two lines of status for one
 wait is noise, and the room only ever needs to answer "what is she doing".
+
+**…and when it is only her memory, it gives way.** Priority orders the gate's queue, but a call
+already holding the model keeps it, and the memory write runs inside its turn, holding that
+character's turn lock — so it stood in front of the next line to her whatever its priority, and in
+front of every other character's on the node. So a person's line **MUST** mark them as waiting,
+node-wide, from the moment it arrives — before HTTP admission and the turn lock — until
+her reply is done and its post-turn write begins (`person_waiting`, `reply_given`).
+This applies to typed lines, redos and spoken lines, including standalone streaming
+chat, native voice, browser voice and
+addressed World audio. A queued HTTP send, resend or regeneration **MUST** be
+cancellable and release its mark on cancellation or refusal. A new voice turn **MUST**
+mark the wait before joining the previous turn on the same socket. Her own greeting,
+a murmur and another resident's
+line mark nobody. While anyone is marked,
+the post-turn write's model calls — the partner-model extraction and the summary — **MUST** give
+way (`InferenceAdmission.gives_way`): one in flight, queued or generating, is cancelled, which
+stops a local model within a token and frees the slot; one not yet started does not start. The
+journal line and the index row need no model and never wait. Work given up this way is **owed**,
+not failed: the turn finishes without it, and the work is done again outside the turn, under the
+Vault lock, at the next moment nobody on the node is waiting — giving way again if someone
+arrives, and reading `USER.md` as it stands then. Each character **MUST** file the
+unfinished model steps in turn order, including later turns received while there is
+a backlog. A completed step **MUST NOT** run again when a later step gives way.
+Retries wait outside the Vault lock for the shared GPU park to end and hold the
+park gate while working (§7.6a). Cancelling a GGUF call while it acquires the model
+or waits for its worker to start **MUST** leave the model available to the next call.
+This holds when the utility model is local. A
+hosted one is somebody else's machine and its calls are paid for, so they run out. Her own
+thinking gives way by §17.4's rule, which this does not change. Live, 14 Dec 2026: one
+character's extraction reasoned for seven minutes on the shared GGUF model and returned nothing,
+and a selfie request to the other character waited 3 minutes 21 seconds behind it for a reply
+that then took five.
 
 **A draft is unfolded, not swapped in.** The runner publishes a `draft` a sentence or a line at a
 time, on purpose (§10.5) — but replacing the bubble's whole text in one frame reads as a new
@@ -4402,8 +4489,13 @@ Vaults remain isolated.
   turns before closing their model, voice, and memory dependencies or reporting Stop complete.
   A turn whose reply has already posted is past cancelling: its post-turn writes **MUST** run
   to completion, and Stop waits for them — for a text turn, for the whole turn, so its request
-  is answered as the turn it was. A request whose turn Stop cancelled is answered 503, and an
-  open voice socket is closed with 1012 (service restart), not dropped.
+  is answered as the turn it was. Memory work a turn gave way on (§2.6) is waited out the same
+  way once an attempt at it has begun; owed work still waiting for a quiet moment **MUST** be
+  dropped at Stop, with a log line naming the turn and what it owed. Stop **MUST**
+  prevent new retry attempts and wait for shielded writes that can still enqueue work
+  before it discards the queue and closes the index. A request whose turn Stop
+  cancelled is answered 503, and an open voice socket is closed with 1012 (service restart), not
+  dropped.
   Disabling a running character through her profile **MUST** stop that runtime, including when
   the same save changes a setting that would otherwise require a restart.
 - §29.6 **Archive and purge are different acts.** `archive` stops the runtime and *renames* her
@@ -4902,8 +4994,10 @@ the things she *is* and the wrong shape for the things she is *doing*.
   Twenty skills therefore cost twenty lines of context until one is used. The `description` is
   written as *when to reach for this*, not as a title. The desk gets the same treatment: the prompt
   carries a listing of the newest `WORKSPACE_DIGEST_FILES` files, never their contents — the one
-  exception is §34.5's bounded block of her own recent thinking. A mangled
-  `SKILL.md` **MUST** cost that one entry, never the block.
+  exception is §34.5's bounded block of her own recent thinking. The prompt
+  **MUST** distinguish a listed path from evidence of a file's contents and
+  direct her to verify a claim about a note against the lines returned by
+  `read_note`. A mangled `SKILL.md` **MUST** cost that one entry, never the block.
 
 - §34.4 **Nothing here executes.** The desk holds inert text. The coming code harness (§28's
   workshop) gets its own workspace **outside** the Vault precisely so that "she can write here" and

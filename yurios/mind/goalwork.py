@@ -193,7 +193,7 @@ def said_since(loop, goal: Goal, limit: int = 6) -> str:
     if chatlog is None:
         return ""
     try:
-        rows = chatlog.said(40)             # speech only: a tool notice is not a line
+        rows = loop.store.prompt_history(chatlog.said(40))
     except Exception:  # noqa: BLE001 — no transcript is not a failed step
         log.debug("goal work: no transcript", exc_info=True)
         return ""

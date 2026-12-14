@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import logging
 import threading
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+
+from yurios.app.routes.chat import drop_owed
 
 from .brain import BrainAdapter
 from .config import Config
@@ -145,8 +148,16 @@ class Runtime:
 def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
                utility_model=None, embedder=None) -> FastAPI:
     cfg = cfg or Config()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            await drop_owed(getattr(app.state.rt.brain, "state", None))
+
     app = FastAPI(title="desktop-companion", docs_url=None, redoc_url=None,
-                  openapi_url=None)
+                  openapi_url=None, lifespan=lifespan)
     app.state.rt = Runtime(cfg, brain=brain, chat_model=chat_model,
                            utility_model=utility_model, embedder=embedder)
     from yurios.security import install_http_boundaries, install_owner_security

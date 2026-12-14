@@ -419,24 +419,21 @@ def test_the_hands_before_answer_block_is_additive():
 
 
 
-def test_a_goal_step_hears_what_was_said_not_the_tool_notices(tmp_path):
+def test_a_goal_step_hears_what_was_said_not_the_tool_notices(cfg, seeded_vault):
     """`said_since` labels every row that isn't yours as hers. A notice read
     that way is her "saying" `list_notes · diary` — and forty of them push the
     real conversation out of the window it reads."""
     from types import SimpleNamespace
 
-    from yurios.app.conversation import ConversationLog
     from yurios.mind.goalwork import said_since
 
-    log = ConversationLog(tmp_path)
+    loop = make_mind(cfg, seeded_vault).mind
+    log = loop.brain.state.sessions.log
     log.add({"id": "u1", "role": "user", "text": "how did the tiles go?",
              "ts": "2026-09-24T10:00:00"})
     for i in range(45):
         log.add({"id": f"t{i}", "role": "tool", "tool": "list_notes",
                  "text": "list_notes · diary", "ts": "2026-09-24T10:01:00"})
-    loop = SimpleNamespace(
-        brain=SimpleNamespace(state=SimpleNamespace(sessions=SimpleNamespace(log=log))),
-        store=SimpleNamespace(user_name="Grant", char_name="Yuri"))
     goal = SimpleNamespace(created="2026-09-24T09:00:00")
 
     heard = said_since(loop, goal)  # type: ignore[arg-type]

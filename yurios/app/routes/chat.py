@@ -9,17 +9,23 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import deque
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from yurios.app.providers.admission import InferenceBusy
+from yurios.app.providers.admission import (
+    GaveWay, InferenceBusy, inference_admission, person_waiting, reply_given,
+)
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.core import assemble as asm
 from yurios.app.memory import summarise
 from yurios.app.memory.store import Record
 from yurios.app import vaultgit
+from yurios.models import model_is_local
 
 log = logging.getLogger("mvw.chat")
 router = APIRouter()
@@ -35,7 +41,21 @@ def sse(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-_settling: set[asyncio.Task] = set()      # post-turn writes a cancel walked away from
+@dataclass
+class MemoryWrites:
+    """One character's in-flight file writes and FIFO of deferred model work."""
+    settling: set[asyncio.Task] = field(default_factory=set)
+    queue: deque[_Owed] = field(default_factory=deque)
+    worker: asyncio.Task | None = None
+    stopping: bool = False
+    attempting: bool = False
+
+
+def _writes(state) -> MemoryWrites:
+    writes = getattr(state, "writes", None)
+    if writes is None:                   # a standalone brain or test state
+        state.writes = writes = MemoryWrites()
+    return writes
 
 
 async def post_turn(state, record: Record, session_id: str, turn_count: int) -> None:
@@ -46,10 +66,18 @@ async def post_turn(state, record: Record, session_id: str, turn_count: int) -> 
     workers a cancel cannot stop: cancelling here would only release
     `vault_lock` while a worker is still writing the index. The pipeline keeps
     the lock until its last write lands, so a runtime that is stopping waits on
-    that lock before it closes her memory (SPEC §29.5)."""
+    that lock before it closes her memory (SPEC §29.5).
+
+    Her reply is done by the time this runs, so the person who asked for it is
+    no longer waiting (`reply_given`), and the model calls below give way to
+    anyone who still is, on any character on the node (SPEC §2.6)."""
+    # Schedule the journal/index write before waking the FIFO. Otherwise a
+    # retry can take the Vault for an entire generation ahead of this write.
     task = asyncio.create_task(_post_turn(state, record, session_id, turn_count))
-    _settling.add(task)
-    task.add_done_callback(_settling.discard)
+    reply_given()
+    settling = _writes(state).settling
+    settling.add(task)
+    task.add_done_callback(settling.discard)
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:
@@ -63,11 +91,63 @@ def _log_orphan(task: asyncio.Task) -> None:
                   exc_info=task.exception())
 
 
+def _gives_way(state):
+    """The gate's `gives_way` when her memory's model calls stand down for a
+    person (SPEC §2.6), else None. A local utility model is the machine their
+    reply needs; a hosted one is somebody else's, and its calls are paid for."""
+    if getattr(state, "utility", None) is None:
+        return None
+    if not model_is_local(str(getattr(state.cfg, "utility_model", "") or "")):
+        return None
+    return inference_admission().gives_way
+
+
+async def _summarise(state, exchanges: str, gives_way) -> None:
+    """The rolling summary over `exchanges`, written and indexed. Raises
+    `GaveWay` when its model call stood down for a person (SPEC §2.6)."""
+    exchanges = state.store.without_forgotten(exchanges)
+    if not exchanges.strip():
+        return
+
+    def call():
+        return summarise.update_summary(
+            state.utility,
+            prev_summary=state.store.read_summary(),
+            exchanges=exchanges,
+            char_name=state.soul_name, user_name=state.cfg.user_name,
+            budget_tokens=state.cfg.summary_budget_tokens)
+
+    text = await (gives_way(call) if gives_way is not None else call())
+    if state.store.without_forgotten(exchanges) != exchanges:
+        return
+    text = state.store.without_forgotten(text)
+    if not text.strip():
+        return
+    state.utility_log.log(kind="summarise", exchanges=exchanges, raw_reply=text)
+    # a worker: indexing the summary embeds it (§2.4)
+    await asyncio.to_thread(
+        summarise.write_summary, state.cfg.vault_dir, text,
+        state.store.index, state.embedder)
+
+
+async def _defer(call):
+    """Keep a new model call behind a previous turn's unfinished work."""
+    raise GaveWay("an earlier turn is still owed")
+
+
 async def _post_turn(state, record: Record, session_id: str, turn_count: int) -> None:
+    writes = _writes(state)
+    owed_partner = owed_exchanges = ""
     async with state.vault_lock:
+        # Check and enqueue under the same lock the worker holds while filing.
+        gives_way = _defer if writes.queue else _gives_way(state)
         retired_bootstrap = False
         try:
-            await state.store.remember(record)
+            if gives_way is None:
+                await state.store.remember(record)
+            else:
+                written = await state.store.remember(record, gives_way=gives_way)
+                owed_partner = getattr(written, "partner_owed", "") or ""
             bootstrap = state.cfg.vault_dir / "soul" / "BOOTSTRAP.md"
             if bootstrap.is_file():
                 try:
@@ -91,21 +171,15 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
 
                 exchanges = "\n".join(
                     f"{_who(m)}: {m['content']}" for m in window)
-                text = await summarise.update_summary(
-                    state.utility,
-                    prev_summary=state.store.read_summary(),
-                    exchanges=exchanges,
-                    char_name=state.soul_name, user_name=state.cfg.user_name,
-                    budget_tokens=state.cfg.summary_budget_tokens)
-                state.utility_log.log(kind="summarise", exchanges=exchanges,
-                                      raw_reply=text)
-                # a worker: indexing the summary embeds it (§2.4)
-                await asyncio.to_thread(
-                    summarise.write_summary, state.cfg.vault_dir, text,
-                    state.store.index, state.embedder)
+                try:
+                    await _summarise(state, exchanges, _defer if owed_partner else gives_way)
+                except GaveWay:
+                    owed_exchanges = exchanges
         except Exception:
             log.exception("post-turn pipeline error (turn already served)")
         finally:
+            if owed_partner or owed_exchanges:
+                _owe(state, _Owed(record, partner=owed_partner, exchanges=owed_exchanges))
             # every durable change reaches a commit — the diary of how she grew,
             # one entry a day rather than one a turn (§2.1)
             message = f"turn {session_id[:8]}:{record.turn_index}"
@@ -118,15 +192,119 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
                                     now=retired_bootstrap)
 
 
+@dataclass
+class _Owed:
+    """What a turn's memory write gave way on (SPEC §2.6), still to be done."""
+    record: Record
+    partner: str = ""          # the exchange whose partner-model update is owed
+    exchanges: str = ""        # the window whose summary update is owed
+
+    def pending(self) -> bool:
+        return bool(self.partner or self.exchanges)
+
+    def __str__(self) -> str:
+        what = [name for name, owed in (("partner-model update", self.partner),
+                                        ("summary", self.exchanges)) if owed]
+        return (f"turn {self.record.session_id[:8]}:{self.record.turn_index} "
+                + " and ".join(what))
+
+
+def _owe(state, owed: _Owed) -> None:
+    """Append under the Vault lock. A later turn cannot pass the head."""
+    writes = _writes(state)
+    writes.queue.append(owed)
+    if not writes.stopping and (writes.worker is None or writes.worker.done()):
+        writes.worker = asyncio.create_task(_pay_owed(state, writes))
+
+
+async def _pay_owed(state, writes: MemoryWrites) -> None:
+    """Wait outside the Vault. Stop may cancel these waits, never a write."""
+    gate = inference_admission()
+    park = getattr(state, "park_gate", None)
+    while writes.queue and not writes.stopping:
+        await gate.quiet()
+        if park is not None and not await park.wait():
+            continue
+        async with state.vault_lock:
+            # A person or a render may have arrived while we waited for the lock.
+            if writes.stopping:
+                return
+            if gate.persons_waiting or (park is not None and not park.is_open):
+                continue
+            owed = writes.queue[0]
+            writes.attempting = True
+            try:
+                async with park.hold() if park is not None else nullcontext():
+                    await _settle_owed(state, owed)
+                if not owed.pending():
+                    writes.queue.popleft()
+            finally:
+                writes.attempting = False
+
+
+async def _settle_owed(state, owed: _Owed) -> None:
+    """Clear each completed step before the next one can give way."""
+    done = False
+    try:
+        if owed.partner:
+            await state.store.update_partner(owed.record, gives_way=_gives_way(state))
+            owed.partner, done = "", True
+        if owed.exchanges:
+            await _summarise(state, owed.exchanges, _gives_way(state))
+            owed.exchanges, done = "", True
+    except GaveWay:
+        pass
+    except Exception:
+        log.exception("%s failed (turn already served)", owed)
+        owed.partner = owed.exchanges = ""
+    finally:
+        if done:
+            try:
+                await asyncio.to_thread(
+                    vaultgit.commit, state.cfg.vault_dir,
+                    f"turn {owed.record.session_id[:8]}:{owed.record.turn_index}")
+            except Exception:
+                log.exception("deferred memory commit failed")
+
+
+async def drop_owed(state) -> None:
+    """Close admission before draining shielded writes (SPEC §29.5).
+
+    A cancelled voice turn may still be filing and enqueue more work. Wait for
+    that producer as well as an active consumer before discarding the queue.
+    """
+    writes = getattr(state, "writes", None)
+    if writes is None:
+        return
+    writes.stopping = True
+    worker = writes.worker
+    if worker is not None:
+        if not writes.attempting:
+            worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+    # Standalone SSE schedules post_turn in a task that may not yet have
+    # created its shielded child.
+    if pending := getattr(state, "pending_tasks", None):
+        await asyncio.gather(*pending, return_exceptions=True)
+    if writes.settling:
+        await asyncio.gather(*writes.settling, return_exceptions=True)
+    while writes.queue:
+        log.warning("%s dropped at stop: it gave way to a conversation and "
+                    "never found a quiet moment", writes.queue.popleft())
+
+
 async def refile_turn(state, record: Record) -> None:
     """The exchange again, with the reply of hers that now stands (SPEC §39.3):
     its journal line and its index row, rewritten under the Vault lock, then
     the day's commit. Not the partner model or the summary — a different reply
     is not a different you, and the turn was already counted. Shielded for
-    `post_turn`'s reason: a cancel must not release the lock mid-write."""
+    `post_turn`'s reason: a cancel must not release the lock mid-write.
+    Like `post_turn`, it runs once her reply is done (`reply_given`)."""
     task = asyncio.create_task(_refile_turn(state, record))
-    _settling.add(task)
-    task.add_done_callback(_settling.discard)
+    reply_given()
+    settling = _writes(state).settling
+    settling.add(task)
+    task.add_done_callback(settling.discard)
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:
@@ -145,7 +323,13 @@ async def _refile_turn(state, record: Record) -> None:
             await asyncio.to_thread(vaultgit.commit, state.cfg.vault_dir, message)
 
 
-@router.post("/api/chat")
+async def _waiting_for_stream():
+    # Request scope includes waiting for admission, streaming and disconnect.
+    async with person_waiting():
+        yield
+
+
+@router.post("/api/chat", dependencies=[Depends(_waiting_for_stream)])
 async def chat(req: ChatRequest, request: Request):
     state = request.app.state.mvw
     session = state.sessions.get(req.session_id)
@@ -173,7 +357,8 @@ async def chat(req: ChatRequest, request: Request):
             summary=state.store.read_summary(),
             memories=memories,
             lore=soul.lorebook_hits(req.message),
-            window=state.sessions.window(req.session_id, state.cfg.raw_window_turns),
+            window=state.store.prompt_history(
+                state.sessions.window(req.session_id, state.cfg.raw_window_turns)),
             user_msg=req.message,
             user_name=state.cfg.user_name,
             reply_length=state.cfg.reply_length,

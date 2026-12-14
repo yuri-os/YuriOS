@@ -26,7 +26,7 @@ import math
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Awaitable, Callable, Protocol
 
 import numpy as np
 
@@ -34,6 +34,7 @@ from yurios import blocks
 from yurios.app import vaultgit
 from yurios.app.memory import partner
 from yurios.app.memory.index import Chunk, ChunkIndex
+from yurios.app.providers.admission import GaveWay
 
 log = logging.getLogger("mvw.memory")
 
@@ -86,6 +87,9 @@ class WriteResult:
     chunks_indexed: int
     user_md_ops: int
     quarantined: int
+    #: The exchange, when its partner-model update gave way to a person's turn
+    #: (SPEC §2.6) and is still owed; "" when it ran or had nothing to do.
+    partner_owed: str = ""
 
 
 @dataclass
@@ -173,7 +177,7 @@ class FileMemoryStore:
 
     def read_summary(self) -> str:
         p = self.vault / "memory" / "summary.md"
-        return p.read_text(encoding="utf-8") if p.exists() else ""
+        return self.without_forgotten(p.read_text(encoding="utf-8")) if p.exists() else ""
 
     def partner_evolution_pending(self) -> bool:
         """Whether USER.md contains learned state beyond a fresh card's seed."""
@@ -315,9 +319,16 @@ class FileMemoryStore:
                        reply=record.reply, ts=when, speaker=record.speaker)
         return self._journal_append(moved)[1]
 
-    async def remember(self, record: Record) -> WriteResult:
+    async def remember(self, record: Record, *,
+                       gives_way: Callable | None = None) -> WriteResult:
         """journal → index → partner model (§6.2, §40.9). Tolerant by contract: a
-        malformed utility reply is logged and dropped, never fatal to the turn."""
+        malformed utility reply is logged and dropped, never fatal to the turn.
+
+        `gives_way` is the inference gate's (`InferenceAdmission.gives_way`):
+        passed, the partner-model call stands down for a person waiting on the
+        node, and the exchange comes back as `partner_owed` for the caller to
+        run through `update_partner` later (SPEC §2.6). The journal and the
+        index never wait — they need no model."""
         # Every write below fsyncs, and this runs after each turn: the file
         # work goes to workers, or the loop every room shares stalls (§15.4).
         rel, span = await asyncio.to_thread(self._journal_append, record)
@@ -340,31 +351,71 @@ class FileMemoryStore:
         # SPEC §40.9: non-user speakers (other residents in a shared World)
         # MUST NOT trigger USER.md extraction so peer dialogue never pollutes
         # the human partner model.
-        applied, held = 0, 0
+        applied, held, owed = 0, 0, ""
         if self.utility is not None and is_user:
             try:
-                raw, ops = await partner.extract_ops(
-                    self.utility, self.read_user_md(), text)
-                apply_now, quarantined = await asyncio.to_thread(self._file_ops, ops)
-                applied, held = len(apply_now), len(quarantined)
-                # transparency sidecar: what the model proposed and how triage
-                # handled it — makes "why did this fact land?" answerable (§2.1)
-                if self.utility_log is not None:
-                    self.utility_log.log(
-                        kind="extract", exchange=text, raw_reply=raw,
-                        parsed=[asdict(o) for o in ops],
-                        applied=[asdict(o) for o in apply_now],
-                        quarantined=[asdict(o) for o in quarantined])
-            except Exception:
-                log.exception("partner-model update dropped (non-fatal, §6.2)")
+                applied, held = await self.update_partner(record, gives_way=gives_way)
+            except GaveWay:
+                owed = text
 
         return WriteResult(journal_path=rel, chunks_indexed=1,
-                           user_md_ops=applied, quarantined=held)
+                           user_md_ops=applied, quarantined=held,
+                           partner_owed=owed)
 
-    def _file_ops(self, ops: list[partner.Op]) -> tuple[list[partner.Op], list[partner.Op]]:
+    async def update_partner(
+        self, record: Record, *,
+        gives_way: Callable[[Callable[[], Awaitable]], Awaitable] | None = None,
+    ) -> tuple[int, int]:
+        """`remember`'s partner-model step for one exchange: what the model
+        proposes about the user, triaged into `USER.md` and the quarantine.
+        Returns (applied, quarantined). The prompt names the labels this
+        exchange's lines carry, the user's own name among them (§2.1).
+
+        Tolerant like `remember`: a failed call or a malformed reply is logged
+        and counts as nothing. The one thing it raises is `GaveWay`, when
+        `gives_way` stood it down for a person's turn — owed, not failed. It
+        reads `USER.md` at call time, so an update run later merges into the
+        model as it stands then."""
+        exchange = self._exchange_text(record)
+        speaker, _is_user = self._speaker_of(record)
+
+        if self.without_forgotten(exchange) != exchange:
+            return 0, 0
+
+        def extract():
+            return partner.extract_ops(self.utility, self.read_user_md(), exchange,
+                                       user=speaker, companion=self.char_name)
+
+        try:
+            raw, ops = await (gives_way(extract) if gives_way is not None
+                              else extract())
+            apply_now, quarantined = await asyncio.to_thread(self._file_ops, ops, exchange)
+            # transparency sidecar: what the model proposed and how triage
+            # handled it — makes "why did this fact land?" answerable (§2.1)
+            if self.utility_log is not None:
+                self.utility_log.log(
+                    kind="extract", exchange=exchange, raw_reply=raw,
+                    parsed=[asdict(o) for o in ops],
+                    applied=[asdict(o) for o in apply_now],
+                    quarantined=[asdict(o) for o in quarantined])
+            return len(apply_now), len(quarantined)
+        except GaveWay:
+            raise
+        except Exception:
+            log.exception("partner-model update dropped (non-fatal, §6.2)")
+            return 0, 0
+
+    def _file_ops(
+        self, ops: list[partner.Op], exchange: str,
+    ) -> tuple[list[partner.Op], list[partner.Op]]:
         """Triage the extracted ops and write what lands: the quarantine,
         USER.md and the persona delta. Blocking: `remember` runs it on a worker."""
         with vaultgit.file_lock(self.user_md_path):
+            # Forget may have run while the model was reading the exchange.
+            stones = self.tombstones()
+            if self.without_forgotten(exchange, stones) != exchange:
+                return [], []
+            ops = [op for op in ops if self.without_forgotten(op.text, stones) == op.text]
             apply_now, quarantined = self.quarantine.triage(ops)
             if apply_now:
                 new_md = partner.apply_ops(
@@ -621,8 +672,7 @@ class FileMemoryStore:
     # -- forget (§6.7, the covenant) -----------------------------------------------
 
     def tombstones(self) -> list[str]:
-        """Texts in the forget-ledger. Never read into the system prompt; used
-        only to suppress recall (§6.7)."""
+        """Selectors used to suppress recall and stale model writes (§2.1)."""
         if not self.forgotten_path.exists():
             return []
         out = []
@@ -635,13 +685,49 @@ class FileMemoryStore:
                 out.append(text)
         return out
 
+    def without_forgotten(self, text: str, stones: list[str] | None = None) -> str:
+        """Apply recall's literal, case-insensitive selectors to model input/output."""
+        if stones is None:
+            stones = self.tombstones()
+        if not stones:
+            return text
+        selectors = tuple(t.lower() for t in stones)
+        return "".join(line for line in text.splitlines(keepends=True)
+                       if not any(t in line.lower() for t in selectors))
+
+    def prompt_history(self, rows: list[dict]) -> list[dict]:
+        """Filter the prompt's copy of recent speech, leaving scrollback intact.
+
+        A raw reply can carry a multi-line tool call and its result. Omit a
+        matching message whole so we never feed the model a partial call.
+        """
+        stones = self.tombstones()
+        if not stones:
+            return rows
+
+        def allowed(row: dict) -> bool:
+            for key in ("content", "raw", "text"):
+                text = row.get(key) or ""
+                if self.without_forgotten(text, stones) != text:
+                    return False
+            return True
+
+        return [row for row in rows if allowed(row)]
+
     def forget(self, selector: str, why: str = "asked to forget") -> int:
         """Supersede-not-delete (→ ch. 15): remove matching lines from the
         working USER.md / facts.md, append a tombstone to forgotten.md, commit.
         The old value survives in `git log` (auditability) but is gone from
         every future prompt. Returns the count of memories superseded."""
+        with vaultgit.file_lock(self.user_md_path):
+            removed = self._forget_locked(selector, why)
+        vaultgit.commit(self.vault, f"forget: {selector}", now=True)
+        return removed
+
+    def _forget_locked(self, selector: str, why: str) -> int:
         sel = selector.lower().strip()
         removed = 0
+        self.quarantine.forget(sel)
         for path in (self.user_md_path, self.facts_path):
             if not path.exists():
                 continue
@@ -671,9 +757,6 @@ class FileMemoryStore:
         vaultgit.atomic_append(
             self.forgotten_path,
             f"### {today}  forgot: {selector}  — {why}\n")
-        # you asked for this one, by name: it goes into the diary as itself
-        # rather than waiting to be swept under the next tick's message (§2.1)
-        vaultgit.commit(self.vault, f"forget: {selector}", now=True)
         return removed + suppressed
 
     # -- inspect (§6.1 — what she knows, and why) -----------------------------------

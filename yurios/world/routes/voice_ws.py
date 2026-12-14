@@ -76,6 +76,7 @@ from contextlib import nullcontext
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from yurios.app.providers.admission import person_waiting
 from yurios.desktop.voice.latency import TurnTrace
 from yurios.desktop.voice.transcript import is_meaningful_transcript
 from yurios.desktop.voice.ws_limits import (
@@ -423,61 +424,66 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                 continue
 
             if kind == "endpoint" or kind == "text":
-                # a new turn starts: make sure the previous one is torn down
-                # first — a replay reading out loud included, and that one
-                # first, since `run_turn` is about to arm a new cancel token
-                await stop_replay()
-                await stop_turn(controller, turn_task)
-                picture = None
-                if kind == "text":
-                    try:
-                        text = bounded_text(data.get("text"),
-                                            maximum=MAX_TYPED_TEXT_BYTES,
-                                            field="text")
-                    except ValueError as exc:
-                        await guard.reject_limit(str(exc))
-                        return
-                    # A picture typed with the line (SPEC §35). The id, never
-                    # the bytes: the file went up over HTTP before this frame
-                    # was sent, which is what keeps this socket's frames small.
-                    image_id = data.get("image_id")
-                    if isinstance(image_id, str) and image_id:
-                        picture = rt.uploads.get(image_id) if rt.image_input else None
-                        if picture is None:
+                # The last pump may already be persisting. Stand down its
+                # model call before waiting for that pump to finish (§2.6).
+                async with person_waiting() as waiting:
+                    # a new turn starts: make sure the previous one is torn down
+                    # first — a replay reading out loud included, and that one
+                    # first, since `run_turn` is about to arm a new cancel token
+                    await stop_replay()
+                    await stop_turn(controller, turn_task)
+                    picture = None
+                    if kind == "text":
+                        try:
+                            text = bounded_text(data.get("text"),
+                                                maximum=MAX_TYPED_TEXT_BYTES,
+                                                field="text")
+                        except ValueError as exc:
+                            await guard.reject_limit(str(exc))
+                            return
+                        # A picture typed with the line (SPEC §35). The id, never
+                        # the bytes: the file went up over HTTP before this frame
+                        # was sent, which is what keeps this socket's frames small.
+                        image_id = data.get("image_id")
+                        if isinstance(image_id, str) and image_id:
+                            picture = rt.uploads.get(image_id) if rt.image_input else None
+                            if picture is None:
+                                await safe_send({"type": "rejected",
+                                                 "client_id": data.get("client_id"),
+                                                 "message": "that picture is gone"})
+                                continue
+                    else:
+                        text = await heard.transcribe()
+                    heard.reset()
+                    # last net: a punctuation-only hallucination is not a turn (B2 §3.2)
+                    # — unless a picture came with it, which nobody hallucinates.
+                    if picture is None and not is_meaningful_transcript(text):
+                        if kind == "text":
                             await safe_send({"type": "rejected",
                                              "client_id": data.get("client_id"),
-                                             "message": "that picture is gone"})
-                            continue
-                else:
-                    text = await heard.transcribe()
-                heard.reset()
-                # last net: a punctuation-only hallucination is not a turn (B2 §3.2)
-                # — unless a picture came with it, which nobody hallucinates.
-                if picture is None and not is_meaningful_transcript(text):
-                    if kind == "text":
-                        await safe_send({"type": "rejected",
-                                         "client_id": data.get("client_id"),
-                                         "message": "not a meaningful turn"})
-                    continue
-                # the user's turn joins the transcript — this is
-                # what makes a *spoken* turn visible in the chat panel (§2.6)
-                client_id = data.get("client_id")
-                if not isinstance(client_id, str) or len(client_id) > 64:
-                    client_id = None
-                entry = rt.post_message("user", text, channel="voice",
-                                        client_id=client_id,
-                                        session_id=session_id,
-                                        image_url=picture.url if picture else None)
-                await safe_send({"type": "accepted", "message": entry,
-                                 "client_id": client_id})
-                # …and the SignalBus — the ENGAGED preempt rides it
-                rt.signals.post("user_message", {"text": text}, source="voice")
-                trace = TurnTrace()
-                turn_task = rt.start_live_task(
-                    run(controller.run_turn(
-                            session_id, text, trace=trace,
-                            image=rt.uploads.data_url(picture) if picture else None),
-                        user_text=text, client_id=client_id), name="voice-turn")
+                                             "message": "not a meaningful turn"})
+                        continue
+                    # the user's turn joins the transcript — this is
+                    # what makes a *spoken* turn visible in the chat panel (§2.6)
+                    client_id = data.get("client_id")
+                    if not isinstance(client_id, str) or len(client_id) > 64:
+                        client_id = None
+                    entry = rt.post_message("user", text, channel="voice",
+                                            client_id=client_id,
+                                            session_id=session_id,
+                                            image_url=picture.url if picture else None)
+                    await safe_send({"type": "accepted", "message": entry,
+                                     "client_id": client_id})
+                    # …and the SignalBus — the ENGAGED preempt rides it
+                    rt.signals.post("user_message", {"text": text}, source="voice")
+                    trace = TurnTrace()
+                    turn_task = rt.start_live_task(
+                        run(controller.run_turn(
+                                session_id, text, trace=trace,
+                                image=rt.uploads.data_url(picture) if picture else None),
+                            user_text=text, client_id=client_id), name="voice-turn")
+                    assert waiting is not None
+                    waiting.follow(turn_task)
     except (WebSocketDisconnect, VoiceSocketClosed):
         pass
     finally:

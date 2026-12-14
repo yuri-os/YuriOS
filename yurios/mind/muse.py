@@ -141,7 +141,7 @@ def _said(loop, limit: int = 16) -> str:
     if chatlog is None:
         return ""
     try:
-        rows = chatlog.said(limit)
+        rows = loop.store.prompt_history(chatlog.said(limit))
     except Exception:  # noqa: BLE001 — no transcript is not a failed sitting
         log.debug("free time: no transcript", exc_info=True)
         return ""

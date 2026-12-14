@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
+from yurios.app.providers.admission import person_waiting
 from yurios.desktop.voice.latency import TurnTrace
 from yurios.desktop.voice.transcript import is_meaningful_transcript
 from yurios.desktop.voice.ws_limits import (
@@ -247,12 +248,13 @@ class WorldAudioHub:
                 await voice.acquire()
                 held_tts_voices.add(voice)
 
-        async def _run_addressed_turn(cid: str, text: str, client_msg_id: str | None) -> None:
+        async def _run_addressed_turn(cid: str, text: str,
+                                      client_msg_id: str | None) -> asyncio.Task | None:
             nonlocal active_controller, active_task, active_speaker
             rt = self.host.runtime(cid)
             if rt is None:
                 await safe_send({"type": "error", "message": f"resident {cid} is not running"})
-                return
+                return None
             rec = self.host.registry.get(cid)
             speaker_name = rec.display.name if rec is not None else cid
             if active_controller is not None:
@@ -360,6 +362,7 @@ class WorldAudioHub:
                     rt.brain.abandon(session_id)
 
             active_task = rt.start_live_task(_pump(), name=f"world-audio-{cid}")
+            return active_task
 
         await safe_send({
             "type": "ready",
@@ -455,7 +458,11 @@ class WorldAudioHub:
                                 "message": "not a meaningful turn",
                             })
                         continue
-                    await _run_addressed_turn(target_id, text, client_msg_id)
+                    async with person_waiting() as waiting:
+                        pump = await _run_addressed_turn(target_id, text, client_msg_id)
+                        if pump is not None:
+                            assert waiting is not None
+                            waiting.follow(pump)
         except (WebSocketDisconnect, VoiceSocketClosed):
             pass
         finally:

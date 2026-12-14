@@ -35,6 +35,7 @@ import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from yurios.app.providers.admission import person_waiting
 from yurios.kernel import correlate
 
 from ..voice.latency import TurnTrace
@@ -150,26 +151,31 @@ async def _connected(ws: WebSocket, rt) -> None:
                 continue
 
             if kind == "endpoint" or kind == "text":
-                # a new turn starts: make sure the previous one is torn down first
-                await stop_turn(controller, turn_task)
-                if kind == "text":
-                    try:
-                        text = bounded_text(data.get("text"),
-                                            maximum=MAX_TYPED_TEXT_BYTES,
-                                            field="text")
-                    except ValueError as exc:
-                        await guard.reject_limit(str(exc))
-                        return
-                else:
-                    text = await heard.transcribe()
-                heard.reset()
-                # last net: a punctuation-only hallucination (". . . .") is not a
-                # turn — never let it reach the brain or the Vault (§3.2).
-                if not is_meaningful_transcript(text):
-                    continue
-                trace = TurnTrace()
-                turn_task = asyncio.create_task(
-                    run(controller.run_turn(session_id, text, trace=trace)))
+                # The last pump may already be persisting. Stand down its
+                # model call before waiting for that pump to finish (§2.6).
+                async with person_waiting() as waiting:
+                    # a new turn starts: make sure the previous one is torn down first
+                    await stop_turn(controller, turn_task)
+                    if kind == "text":
+                        try:
+                            text = bounded_text(data.get("text"),
+                                                maximum=MAX_TYPED_TEXT_BYTES,
+                                                field="text")
+                        except ValueError as exc:
+                            await guard.reject_limit(str(exc))
+                            return
+                    else:
+                        text = await heard.transcribe()
+                    heard.reset()
+                    # last net: a punctuation-only hallucination (". . . .") is not a
+                    # turn — never let it reach the brain or the Vault (§3.2).
+                    if not is_meaningful_transcript(text):
+                        continue
+                    trace = TurnTrace()
+                    turn_task = asyncio.create_task(
+                        run(controller.run_turn(session_id, text, trace=trace)))
+                    assert waiting is not None
+                    waiting.follow(turn_task)
     except (WebSocketDisconnect, VoiceSocketClosed):
         pass
     finally:

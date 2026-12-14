@@ -506,8 +506,17 @@ def test_multiplexed_world_audio_websocket_handles_mic_target_switch_and_spatial
         yuri_rt = host.runtime("yuri")
         hana_rt = host.runtime("hana")
         assert yuri_rt and hana_rt
-        yuri_rt.brain.state.chat = CannedChat("[happy] Welcome to apartment 20A.")
-        hana_rt.brain.state.chat = CannedChat("[warm] Nice to meet you too!")
+        from yurios.app.providers.admission import inference_admission
+        waiting = []
+
+        class AddressedChat(CannedChat):
+            async def stream(self, messages, **params):
+                waiting.append(inference_admission().persons_waiting)
+                async for token in super().stream(messages, **params):
+                    yield token
+
+        yuri_rt.brain.state.chat = AddressedChat("[happy] Welcome to apartment 20A.")
+        hana_rt.brain.state.chat = AddressedChat("[warm] Nice to meet you too!")
         yuri_rt.voice.tts = FakeTTS()
         yuri_rt.voice.stt = FakeSTT("hello from the microphone")
         yuri_rt.voice.vad = FakeVAD(threshold=0.01)
@@ -565,6 +574,7 @@ def test_multiplexed_world_audio_websocket_handles_mic_target_switch_and_spatial
                 if msg.get("type") == "done" and msg.get("speaker") == "hana":
                     break
             assert any(f.get("type") == "audio" and f.get("speaker") == "hana" for f in hana_frames)
+            assert waiting == [1, 1]
             assert audio_hub.listener_count("ny-audio") == 1
 
             # 3. Unsolicited peer reply from Yuri while user is in earshot fans out spatial TTS!

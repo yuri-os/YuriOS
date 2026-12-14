@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import logging
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 import httpx
@@ -28,6 +29,7 @@ from yurios.app.core.soul import SoulLoader
 from yurios.app.corpus import CorpusLogger, UtilityLogger
 from yurios.app.memory.store import FileMemoryStore
 from yurios.app.routes import chat, greeting, health, rate, session
+from yurios.app.routes.chat import MemoryWrites
 from yurios.app.sessions import SessionStore
 
 WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
@@ -75,6 +77,9 @@ class AppState:
     embedder: object   # Embedder
     vault_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     pending_tasks: set = field(default_factory=set)  # keep post-turn tasks alive
+    # memory work a turn gave way on, waiting for nobody to be waiting (§2.6)
+    writes: MemoryWrites = field(default_factory=MemoryWrites)
+    park_gate: object | None = None
 
 
 def _default_embedder(cfg: Config, *, wait: bool = True):
@@ -313,8 +318,15 @@ def create_app(cfg: Config | None = None, *, chat_model=None, utility_model=None
     # rebuild the recall cache if the embedder changed since it was last built (§4.3)
     _ensure_index_matches_embedder(store, cfg)
 
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            await chat.drop_owed(app.state.mvw)
+
     app = FastAPI(title="minimum-viable-waifu", docs_url=None, redoc_url=None,
-                  openapi_url=None)
+                  openapi_url=None, lifespan=lifespan)
     app.state.mvw = AppState(
         cfg=cfg, soul_loader=loader, soul_name=soul_name, store=store,
         sessions=SessionStore(cfg.vault_dir), corpus=CorpusLogger(cfg.corpus_dir),

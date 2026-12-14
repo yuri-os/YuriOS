@@ -54,6 +54,7 @@ from yurios.app.providers import gguf
 from yurios.app.conversation import (INTERNAL_FIELDS, RECORD_ROLES, ConversationLog, swipeable,
                                     unanswered)
 from yurios.app.corpus import CorpusLogger, UnratableLine
+from yurios.app.routes.chat import drop_owed
 from ..kernel.clock import Clock
 from .config import Config
 from . import gallery, raw_assets, runtime
@@ -339,6 +340,8 @@ class Runtime:
         #: conversational fake a route test injects cannot, and everything the
         #: mind would have wired is skipped rather than half-wired.
         self.autonomous = isinstance(self.brain, AutonomousBrain)
+        if self.autonomous:
+            self.brain.state.park_gate = self.park_gate
         # the meter reads the prompt where every path funnels through: the chat
         # provider itself (reply, greeting, ambient, each tool-loop pass)
         self._wire_context_meter()
@@ -1626,6 +1629,10 @@ class Runtime:
 
     async def stop_async(self) -> None:
         self.stopping.set()                    # open SSE streams end themselves
+        state = getattr(self.brain, "state", None)
+        if writes := getattr(state, "writes", None):
+            # Cancelling live turns below can itself wake the quiet waiter.
+            writes.stopping = True
         # HTTP turns and voice connections are request tasks, not background
         # tasks. They must finish before the memory index and voice are closed:
         # cancelled if they have not posted her reply yet, waited out if they have.
@@ -1645,6 +1652,9 @@ class Runtime:
             t.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        if state is not None:
+            # Active writes finish before we discard queued work (§2.6).
+            await drop_owed(state)
         if self.autonomous:
             # A turn cancelled above may have been committing: its post-turn
             # writes are shielded and hold this lock until the last worker

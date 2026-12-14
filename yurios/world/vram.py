@@ -364,6 +364,11 @@ class ParkGate:
         """Remember the loop the waiters live on (Runtime.start_async)."""
         self._loop = loop
 
+    @property
+    def is_open(self) -> bool:
+        """Recheck the door after waiting for another resource."""
+        return self._open.is_set()
+
     async def wait(self, *, timeout_s: Optional[float] = None) -> bool:
         """Hold this caller until the render gives her brain back. True = the
         way was clear (or cleared in time); False = the cap blew and the caller

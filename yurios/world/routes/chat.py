@@ -187,10 +187,10 @@ async def chat(req: ChatRequest, request: Request):
         raise HTTPException(409, f"this model can't be sent pictures "
                                  f"({rt.image_input_status})")
     try:
-        async with request.app.state.turn_admission:
-            return await _tracked(request, req.client_id, rt.turns.run(
-                req.text, channel=req.channel, session_id=req.session_id,
-                client_id=req.client_id, image_id=req.image_id))
+        return await _tracked(request, req.client_id, rt.turns.run(
+            req.text, channel=req.channel, session_id=req.session_id,
+            client_id=req.client_id, image_id=req.image_id,
+            admission=request.app.state.turn_admission))
     except HTTPException:
         raise
     except InferenceBusy:
@@ -249,10 +249,10 @@ async def resend(req: ResendRequest, request: Request):
     if not image_id and not is_meaningful_transcript(text):
         raise HTTPException(422, "not a meaningful turn")
     try:
-        async with request.app.state.turn_admission:
-            return await _tracked(request, req.client_id, rt.turns.run(
-                text, channel=req.channel, session_id=req.session_id,
-                client_id=req.client_id, image_id=image_id, replaces=req.id))
+        return await _tracked(request, req.client_id, rt.turns.run(
+            text, channel=req.channel, session_id=req.session_id,
+            client_id=req.client_id, image_id=image_id, replaces=req.id,
+            admission=request.app.state.turn_admission))
     except HTTPException:
         raise
     except InferenceBusy:
@@ -314,9 +314,9 @@ async def regenerate(req: AgainRequest, request: Request):
     `swipe` event; this answers with the line as it now stands."""
     rt = request.app.state.rt
     try:
-        async with request.app.state.turn_admission:
-            return await _tracked(request, req.client_id, rt.turns.regenerate(
-                req.id, channel=req.channel, client_id=req.client_id))
+        return await _tracked(request, req.client_id, rt.turns.regenerate(
+            req.id, channel=req.channel, client_id=req.client_id,
+            admission=request.app.state.turn_admission))
     except HTTPException:
         raise
     except InferenceBusy:

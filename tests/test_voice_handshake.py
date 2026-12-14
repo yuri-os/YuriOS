@@ -190,3 +190,43 @@ def test_stopping_her_closes_an_open_voice_socket_with_1012(cfg, controller):
                     break
             assert message == {"type": "websocket.close", "code": 1012,
                                "reason": "character is stopping"}
+
+
+def test_next_line_preempts_persistence_on_the_same_socket(rig):
+    import asyncio
+    import threading
+
+    from yurios.app.providers.admission import GaveWay, inference_admission, reply_given
+
+    client, brain = rig
+    started = threading.Event()
+    preempted = threading.Event()
+    second = threading.Event()
+    counts = []
+
+    async def persist(session_id, user_text, reply):
+        gate = inference_admission()
+        counts.append(gate.persons_waiting)
+        reply_given()
+        if user_text == "first":
+            started.set()
+            try:
+                await asyncio.wait_for(gate.gives_way(asyncio.Event().wait), 2)
+            except GaveWay:
+                preempted.set()
+            except TimeoutError:
+                pass
+        else:
+            second.set()
+        return []
+
+    brain.persist = persist
+    with client.websocket_connect("/ws/voice") as ws:
+        ws.send_json({"type": "hello"})
+        session_frame(ws)
+        ws.send_json({"type": "text", "text": "first"})
+        assert started.wait(3)
+        ws.send_json({"type": "text", "text": "second"})
+        assert preempted.wait(1)
+        assert second.wait(3)
+    assert counts == [1, 1]

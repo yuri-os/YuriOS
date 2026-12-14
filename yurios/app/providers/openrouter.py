@@ -30,6 +30,7 @@ from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
 from yurios.app.providers.reasoning import answer_of
+from yurios.app.providers.sampling import sampling_params, utility_sampling
 from yurios.app.providers.usage import (StreamTally, chunk_prompt_tokens,
                                         chunk_text)
 
@@ -302,6 +303,9 @@ class LiteLLMUtilityModel:
         self.api_key = _route_key(self.model, api_key)
         self.max_tokens = max_tokens
         self.thinking = thinking
+        #: Temperature and the truncation around it, when a call names none:
+        #: YuriCore's card's, or 0.2 and the server's own (SPEC §2.4).
+        self.sampling = utility_sampling(self.model)
         #: Has this model shown a reasoning pass? None until a call says, then
         #: True, or False for a model that never reasons — which is what keeps a
         #: plain local model from paying for `_thought_lost`'s retry every call.
@@ -368,6 +372,14 @@ class LiteLLMUtilityModel:
             # so a caller that passes both — a research job handing every call
             # the same effort — must not have its no-think quietly undone.
             body["reasoning_effort"] = params["reasoning_effort"]
+        sampling = sampling_params(self.sampling, params)
+        if "top_p" in sampling:
+            extra["top_p"] = sampling["top_p"]
+        if "top_k" in sampling and self.model.startswith("lm_studio/"):
+            # Not an OpenAI parameter, so it rides in the body like
+            # `reasoning_effort`; LM Studio lists it among its own. It does not
+            # list min_p, so that one stays the server's.
+            body["top_k"] = sampling["top_k"]
         if body:
             extra["extra_body"] = body
         # LiteLLM's own default is 600 seconds, which is a daytime number: it is
@@ -394,7 +406,7 @@ class LiteLLMUtilityModel:
             messages=messages,
             api_key=self.api_key,
             api_base=self.api_base,
-            temperature=params.get("temperature", 0.2),
+            temperature=sampling["temperature"],
             max_tokens=params.get("max_tokens", self.max_tokens),
             **_headers(self.model),
             **extra,

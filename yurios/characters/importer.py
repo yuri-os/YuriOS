@@ -641,9 +641,9 @@ def _create_vault(vault: Path, fields: Mapping[str, Any], name: str,
         "budget.json",
         "dream_progress.json",
         "engine.json",
-        "quarantine.json",
     ):
         _write(vault / "state" / filename, "{}")
+    _write(vault / "state" / "quarantine.json", "[]")
     _write(vault / "state" / "sessions.json", '{"sessions": {}}')
     if carried_blocks:
         _install_blocks(vault, carried_blocks)

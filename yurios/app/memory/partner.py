@@ -1128,7 +1128,12 @@ class Quarantine:
         self.names = tuple(names)
         self.items: list[dict] = []
         if self.path.exists():
-            self.items = json.loads(self.path.read_text(encoding="utf-8"))
+            try:
+                loaded = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                loaded = []
+            if isinstance(loaded, list):
+                self.items = [item for item in loaded if isinstance(item, dict)]
 
     def _save(self) -> None:
         vaultgit.atomic_write(self.path, json.dumps(self.items, indent=2))

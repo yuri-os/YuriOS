@@ -805,3 +805,22 @@ def test_a_removal_needs_confidence_or_a_second_removal(tmp_path):
     assert not q.items
     sure = Op("Stable", "Likes dogs.", "remove", 0.95)
     assert q.triage([sure]) == ([sure], [])
+
+
+def test_quarantine_recovers_from_dict_seeded_file_and_importer_writes_list(tmp_path):
+    """Legacy imported vaults had `quarantine.json` seeded as `{}` instead of `[]`."""
+    from yurios.characters.importer import _create_vault
+
+    path = tmp_path / "quarantine.json"
+    path.write_text("{}", encoding="utf-8")
+    q = partner.Quarantine(path)
+    assert q.items == []
+    op = Op("Stable", "Likes tea.", "add", 0.3)
+    assert q.triage([op]) == ([], [op])
+    assert json.loads(path.read_text(encoding="utf-8")) == [
+        {"section": "Stable", "text": "Likes tea.", "confidence": 0.3, "op": "add"},
+    ]
+
+    vault = tmp_path / "imported-vault"
+    _create_vault(vault, {"name": "Yuri"}, "Yuri")
+    assert json.loads((vault / "state" / "quarantine.json").read_text(encoding="utf-8")) == []

@@ -68,6 +68,10 @@ class EventHub:
         else:                                     # a worker thread (TTS, a script)
             loop.call_soon_threadsafe(self._fan, event)
 
+    def clear_sticky(self, key: Hashable) -> None:
+        """Remove a sticky replay entry once its state is terminal (HIGH-15)."""
+        self.sticky.pop(key, None)
+
     def _fan(self, event: Dict[str, Any]) -> None:
         for q in list(self._queues):
             try:
@@ -88,9 +92,16 @@ class EventHub:
         — the text room — so it never counts toward `body_viewers` (§2.5).
         """
         self._loop = asyncio.get_running_loop()
-        q: asyncio.Queue = asyncio.Queue(maxsize=self._max_queue)
-        for event in self.sticky.values():
-            q.put_nowait(event)
+        sticky_snapshot = list(self.sticky.values())
+        q: asyncio.Queue = asyncio.Queue(
+            maxsize=max(self._max_queue, len(sticky_snapshot)))
+        for event in sticky_snapshot:
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                log.debug("subscriber queue full during sticky replay; dropping %s",
+                          event.get("type"))
+                break
         self._queues.append(q)
         if viewer:
             self._viewers.append(q)

@@ -39,7 +39,8 @@ from yurios.characters.connections import (MODEL_KEY_ENV_PREFIX, is_model_key_en
                                            key_env_for_profile, valid_saved_key)
 from yurios.app.providers.catalog import SERVER_URL_FIELDS, provider_for_route
 from yurios.envfile import remove_env, update_env
-from yurios.security import is_direct_local
+from yurios.models import same_provider_origin, validate_provider_url
+from yurios.security import is_direct_local, owner_or_loopback, require_json
 
 from .. import rewire
 from ..desktop_windows import WindowUnavailable
@@ -144,6 +145,30 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                 applied[record.id] = (await host.retune(record))["applied"]
         return applied
 
+    def _check_key_origin(key_env: str, endpoint: str, *,
+                          profile_name: str,
+                          existing: ConnectionProfile | None) -> None:
+        """Prevent repointing an existing secret env var at a different origin (HIGH-09)."""
+        if not key_env or not endpoint:
+            return
+        if (existing is not None and existing.api_key_env == key_env
+                and existing.endpoint
+                and not same_provider_origin(existing.endpoint, endpoint)):
+            raise HTTPException(
+                400,
+                f"changing {profile_name}'s endpoint origin requires re-entering "
+                f"api_key rather than reusing {key_env}",
+            )
+        for other in host.connections.list():
+            if other.name == profile_name or other.api_key_env != key_env or not other.endpoint:
+                continue
+            if not same_provider_origin(other.endpoint, endpoint):
+                raise HTTPException(
+                    400,
+                    f"{key_env} is already bound to another endpoint origin — "
+                    "enter api_key for this endpoint instead",
+                )
+
     @app.put("/api/connections/{profile_name}")
     async def save_connection(profile_name: str, request: Request):
         """Save a profile, and with it — when `api_key` is sent — its key (SPEC §31.1).
@@ -153,21 +178,32 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         never returned, and never written to the registry. Without this, a
         server with "Require API key" on could only be reached by hand-editing
         two files the switchboard otherwise owns."""
+        owner_or_loopback(request)
+        require_json(request)
         body = await request.json()
         if not isinstance(body, Mapping):
             raise HTTPException(400, "connection profile must be a JSON object")
         api_key = _typed_key(body)
         key_env = key_env_for_profile(profile_name) if api_key \
             else str(body.get("api_key_env") or "").strip()
+        endpoint = str(body.get("endpoint") or "").strip()
         try:
+            if endpoint:
+                endpoint = validate_provider_url(endpoint, label="endpoint")
             profile = ConnectionProfile(
                 name=profile_name,
                 backend=str(body.get("backend") or "litellm").strip(),
-                endpoint=str(body.get("endpoint") or "").strip(),
+                endpoint=endpoint,
                 api_key_env=key_env,
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        if not api_key and key_env:
+            _check_key_origin(
+                key_env, profile.endpoint,
+                profile_name=profile_name,
+                existing=host.connections.get(profile_name),
+            )
         warning = ""
         if api_key:
             _, warning = await _store_key(profile_name, api_key)
@@ -186,6 +222,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         address is untouched, every character on it is retuned, and with
         `provider` the listing that was refused is asked again, so the picker
         fills in the same step."""
+        owner_or_loopback(request)
+        require_json(request)
         record = require(character_id)
         body = await request.json()
         if not isinstance(body, Mapping):
@@ -200,6 +238,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             raise HTTPException(422, f"{chosen} is not a model key set on this node")
         name = record.connection.profile
         current = host.connections.get(name)
+        if not api_key and chosen and current and current.endpoint:
+            _check_key_origin(chosen, current.endpoint, profile_name=name, existing=current)
         warning = ""
         try:
             profile = ConnectionProfile(

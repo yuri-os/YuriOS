@@ -63,6 +63,8 @@ def desktop_url(cfg: Config) -> str:
 # environment, never argv: a command line is readable by every process on the box,
 # and the shell logs its URL (SPEC §11.7: no log line carries a credential).
 SHELL_TOKEN_ENV = "YURI_OWNER_TOKEN"
+# Single-use sign-in code env var for the WSL Edge/Chrome fallback (HIGH-13).
+SIGN_IN_CODE_ENV = "YURI_SIGN_IN_CODE"
 
 
 def unpaired(url: str) -> tuple[str, str]:
@@ -339,20 +341,54 @@ def _wsl_electron_shell() -> tuple[str, str] | None:
     return str(exe), win_dir
 
 
-def _wsl_token_env(token: str) -> dict[str, str]:
-    """Environment for a Windows process launched from WSL, carrying `token` if set.
+def _wsl_env_with(var: str, value: str) -> dict[str, str]:
+    """Environment for a Windows process launched from WSL, carrying `var` if set.
 
     A Windows binary sees only what `WSLENV` forwards (`/u`: from WSL into
     Windows, and no further). A stale value from the parent environment is
-    always cleared when no token is passed."""
+    always cleared when no value is passed."""
     env = os.environ.copy()
     env.pop(SHELL_TOKEN_ENV, None)
-    if token:
-        env[SHELL_TOKEN_ENV] = token
-        names = [n for n in env.get("WSLENV", "").split(":")
-                 if n and n.split("/", 1)[0] != SHELL_TOKEN_ENV]
-        env["WSLENV"] = ":".join([*names, f"{SHELL_TOKEN_ENV}/u"])
+    env.pop(SIGN_IN_CODE_ENV, None)
+    names = [n for n in env.get("WSLENV", "").split(":")
+             if n and n.split("/", 1)[0] not in (SHELL_TOKEN_ENV, SIGN_IN_CODE_ENV)]
+    if value:
+        env[var] = value
+        names.append(f"{var}/u")
+    if names:
+        env["WSLENV"] = ":".join(names)
+    else:
+        env.pop("WSLENV", None)
     return env
+
+
+def _wsl_token_env(token: str) -> dict[str, str]:
+    """Environment for `desktop-shell/` launched from WSL, carrying `token` if set."""
+    return _wsl_env_with(SHELL_TOKEN_ENV, token)
+
+
+def _exchange_sign_in_code(origin: str, token: str) -> str:
+    """Trade the reusable `OWNER_TOKEN` over loopback for a single-use 60s code (HIGH-13)."""
+    if not token:
+        return ""
+    import httpx
+
+    try:
+        resp = httpx.post(
+            f"{origin.rstrip('/')}/api/auth/sign-in-code",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5.0,
+            follow_redirects=False,
+        )
+        if resp.status_code == 200:
+            code = str((resp.json() or {}).get("code") or "").strip()
+            if code:
+                return code
+    except Exception:  # noqa: BLE001 — degrade to interactive login, never leak token in argv
+        pass
+    print("[window] could not mint a single-use sign-in code — sign in once in the window",
+          flush=True)
+    return ""
 
 
 def _run_electron_shell(exe: str, app_dir: str, url: str, cfg: Config) -> None:
@@ -422,19 +458,22 @@ def _run_wsl_window(url: str, cfg: Config) -> None:
     # `localhost` is exempt; the VM address we fall back to is not, so the origin
     # is named — one origin, one throwaway profile, this run only.
     origin = urlsplit(room)._replace(path="", query="", fragment="").geturl()
-    # Keep any owner token out of PowerShell's argv and error strings (SPEC §11.7):
-    # pass it through the environment/WSLENV and clear it before spawning the browser.
-    env = _wsl_token_env(token)
+    origin_literal = origin.replace("'", "''")
+    # Never place the reusable OWNER_TOKEN into Edge/Chrome's `--app=` argv or
+    # persistent profile history (HIGH-13): exchange it over loopback for a
+    # single-use, 60-second sign-in code (`OwnerBoundary.sign_in_code`).
+    code = _exchange_sign_in_code(origin, token) if token else ""
+    env = _wsl_env_with(SIGN_IN_CODE_ENV, code)
     script = (f"$url = '{url_literal}'\n"
               f"$size = '{cfg.window_width},{cfg.window_height}'\n"
-              f"$origin = '{origin}'\n"
+              f"$origin = '{origin_literal}'\n"
               f"$onTop = {on_top}\n") + r"""
 $ErrorActionPreference = 'Stop'
-if ($env:YURI_OWNER_TOKEN) {
+if ($env:YURI_SIGN_IN_CODE) {
   $next = [Uri]::EscapeDataString(([Uri]$url).PathAndQuery)
-  $tok = [Uri]::EscapeDataString($env:YURI_OWNER_TOKEN)
-  $url = "$origin/auth?token=$tok&next=$next"
-  Remove-Item Env:YURI_OWNER_TOKEN
+  $code = [Uri]::EscapeDataString($env:YURI_SIGN_IN_CODE)
+  $url = "$origin/auth?code=$code&next=$next"
+  Remove-Item Env:YURI_SIGN_IN_CODE
 }
 $browser = @(
   "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",

@@ -249,25 +249,78 @@ def provider_model(provider: str, model: str) -> str:
     return model if model.startswith(prefix) else prefix + model.removeprefix("/")
 
 
+def validate_provider_url(raw: str, *, label: str = "base_url") -> str:
+    """Validate an HTTP(S) provider endpoint URL (no credentials, query, or whitespace)."""
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError(f"{label} is required: the server's address, ending in /v1")
+    if any(ch.isspace() or ord(ch) < 32 for ch in text):
+        raise ValueError(f"{label} must not contain whitespace or control characters")
+    parts = urlsplit(text)
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(f"{label} must use http:// or https://")
+    if not parts.hostname:
+        raise ValueError(f"{label} must include a host name")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError(f"{label} must not embed username or password credentials")
+    if parts.query or parts.fragment:
+        raise ValueError(f"{label} must not contain a query string or fragment")
+    try:
+        _ = parts.port
+    except ValueError as exc:
+        raise ValueError(f"{label} has an invalid port") from exc
+    return text
+
+
+def url_origin_of(raw: str) -> tuple[str, str, int] | None:
+    """Normalized `(scheme, hostname, port)` for an HTTP(S) URL, or None."""
+    parts = urlsplit((raw or "").strip())
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower().rstrip(".")
+    if scheme not in ("http", "https") or not host:
+        return None
+    try:
+        port = parts.port or (443 if scheme == "https" else 80)
+    except ValueError:
+        return None
+    return (scheme, host, port)
+
+
+def same_provider_origin(a: str, b: str) -> bool:
+    """Whether two HTTP(S) provider URLs share the exact same scheme, host, and port."""
+    oa = url_origin_of(a)
+    ob = url_origin_of(b)
+    return oa is not None and oa == ob
+
+
 def provider_connection(cfg, provider: str, *, base_url: str = "",
                         api_key: str | None = None) -> tuple[dict[str, str], Any]:
     """The `.env` lines *provider*'s connection needs, and *cfg* reading them.
 
     A blank *base_url* keeps the address *cfg* already has; `None` for
-    *api_key* keeps its key (an empty string clears it). The returned config is
-    a copy, so a choice can be validated against the connection it will
-    actually use before anything is written. Raises `ValueError` for a
+    *api_key* keeps its key only when the endpoint origin is unchanged (an empty
+    string or a changed origin clears it so a saved key is never sent to a
+    different server — HIGH-09). Raises `ValueError` for an invalid address or a
     provider that needs an address and has none."""
     (url_env, url_attr), (key_env, key_attr) = PROVIDER_SETTINGS[provider]
     connection: dict[str, str] = {}
     update: dict[str, str] = {}
+    origin_changed = False
     if url_env:
-        base = (base_url or "").strip() or str(getattr(cfg, url_attr, "") or "")
-        if not base:
-            raise ValueError(f"{url_env} is required: the server's address, ending in /v1")
+        existing_url = str(getattr(cfg, url_attr, "") or "").strip()
+        supplied = (base_url or "").strip()
+        base = validate_provider_url(supplied or existing_url, label=url_env)
+        if supplied and (not existing_url or not same_provider_origin(base, existing_url)):
+            origin_changed = True
         connection[url_env] = update[url_attr] = base
     if key_env:
-        key = api_key if api_key is not None else str(getattr(cfg, key_attr, "") or "")
+        if api_key is not None:
+            key = api_key
+        elif origin_changed:
+            key = ""
+        else:
+            key = str(getattr(cfg, key_attr, "") or "")
         if key:
             connection[key_env] = key
         update[key_attr] = key

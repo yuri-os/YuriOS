@@ -301,4 +301,71 @@ describe('world server', () => {
       expect(json.error.code).toBe('BODY_TOO_LARGE');
     });
   });
+
+  describe('security boundaries (HIGH-10, MED-09)', () => {
+    it('rejects non-loopback Host headers (DNS rebinding)', async () => {
+      const { request } = await import('node:http');
+      const status = await new Promise<number>((done, fail) => {
+        const req = request({ hostname: '127.0.0.1', port: server.port, path: '/health', headers: { Host: 'evil.example:1234' } }, (res) => {
+          res.resume();
+          done(res.statusCode ?? 0);
+        });
+        req.on('error', fail);
+        req.end();
+      });
+      expect(status).toBe(403);
+    });
+
+    it('rejects symlinks escaping projectDir in /world/* and loadProject', async () => {
+      const { cp, symlink, writeFile } = await import('node:fs/promises');
+      const { join } = await import('node:path');
+      const outside = join(artifacts, 'outside-secret.json');
+      await writeFile(outside, JSON.stringify({ secret: true }), 'utf8');
+      const proj = join(artifacts, 'symlink-proj');
+      await cp(FIXTURE, proj, { recursive: true });
+      await symlink(outside, join(proj, 'leaked.json'));
+
+      const symServer = await startWorldServer({ host, projectDir: proj, viewToken: VIEW, requireHttpAuth: true });
+      try {
+        expect((await fetch(`http://127.0.0.1:${symServer.port}/world/project.json`)).status).toBe(403);
+        expect((await fetch(`http://127.0.0.1:${symServer.port}/world/project.json`, {
+          headers: { 'X-View-Token': VIEW },
+        })).status).toBe(200);
+        expect((await fetch(`http://127.0.0.1:${symServer.port}/world/leaked.json`, {
+          headers: { 'X-View-Token': VIEW },
+        })).status).toBe(404);
+      } finally {
+        await symServer.close();
+      }
+
+      // loadProject refuses both relative traversal and symlinks escaping projectDir.
+      await expect(loadProject(proj, undefined, async (p) => {
+        if (p.endsWith('project.json')) {
+          return JSON.stringify({
+            schemaVersion: 1,
+            id: 'evil',
+            name: 'Evil',
+            entryScene: 'main',
+            scenes: { main: '../outside-secret.json' },
+            assetManifest: 'assets/manifest.json',
+          });
+        }
+        return '{}';
+      })).rejects.toThrow(/escapes/);
+
+      await expect(loadProject(proj, undefined, async (p) => {
+        if (p.endsWith('project.json')) {
+          return JSON.stringify({
+            schemaVersion: 1,
+            id: 'evil',
+            name: 'Evil',
+            entryScene: 'main',
+            scenes: { main: 'leaked.json' },
+            assetManifest: 'assets/manifest.json',
+          });
+        }
+        return '{}';
+      })).rejects.toThrow(/symlink escapes/);
+    });
+  });
 });

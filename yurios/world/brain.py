@@ -37,6 +37,7 @@ from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter, spoken_params
 from yurios.desktop.config import Config
+from yurios.mind.hands import HANDS
 from yurios.mind.workspace import DESK_WRITE_TOOLS
 
 from ..kernel import correlate
@@ -47,7 +48,10 @@ from .tools.client import (
     ToolRunner, ToolSpec, arg_names_from_specs, build_directive)
 from .tools.guard import Guard, Turn, failure
 from .tools.timers import TimerBoard, abandon_timer_goals
-from .tooltags import ToolCall, ToolTagParser, native_to_markers, without_reasoning
+from .tooltags import (
+    EXTERNAL_RESULT_TOOLS, UNTRUSTED_DATA_NOTE, ToolCall, ToolTagParser,
+    frame_untrusted, native_to_markers, without_reasoning,
+)
 
 log = logging.getLogger("world.brain")
 
@@ -538,9 +542,11 @@ class ToolBrain(BrainAdapter):
         return outcomes if pending else []
 
     # -- ambient speech (SPEC §8.3): the greeting pattern, with any cue ---------
-    async def stream_ambient(self, session_id: str, cue: str) -> AsyncIterator[str]:
-        """Self-talk / timer announcements. Self-contained like stream_greeting
-        (B2 §7): window=[], the cue never enters the transcript, never persisted."""
+    async def stream_ambient(self, session_id: str, cue: str, *,
+                             allow_tools: bool = False) -> AsyncIterator[str]:
+        """Self-talk / timer announcements / compose lines. Self-contained like
+        stream_greeting (B2 §7): window=[], the cue never enters the transcript,
+        never persisted, and strictly tool-free by default."""
         _soul, prompt = await self._assemble(session_id, cue, window=[], lore=[])
         # Never persisted anywhere else, by design — which is exactly why the
         # prompt log has to see it, or half of what she says in a day is a line
@@ -551,7 +557,8 @@ class ToolBrain(BrainAdapter):
             else correlate.AMBIENT
         said: list[str] = []
         try:
-            async for token in self._stream_unprompted(prompt.messages):
+            async for token in self._stream_unprompted(
+                    prompt.messages, allow_tools=allow_tools):
                 said.append(token)
                 yield token
         finally:
@@ -561,21 +568,31 @@ class ToolBrain(BrainAdapter):
                     model=self.cfg.chat_model, cue=cue,
                     template_version=prompt.template_version)
 
-    async def _stream_unprompted(self, messages: list[dict]) -> AsyncIterator[str]:
-        """A greeting, a murmur, an announcement or a reach-out, with her hands.
+    async def _stream_unprompted(self, messages: list[dict], *,
+                                 allow_tools: bool = False) -> AsyncIterator[str]:
+        """A greeting, a murmur, an announcement or a reach-out.
 
-        The same loop and the same directive as a reply (§7.4): the one rule
-        (§26.1) decides what she may reach for, not which door she came in by.
-        The directive is added to `messages` in place so the prompt log records
-        the prompt that was actually sent. Nothing here is persisted, so the
-        verbatim record is dropped with the call; the audit and the chat notice
-        are what say a hand was used.
+        Tool-free by default (SPEC §7.4, §18.3): ambient and compose cues may
+        carry untrusted external excerpts (such as `RESEARCH_TELL_CUE`) and run
+        outside Mind `Hands` guardrails, so `## TOOLS` and `_stream_with_tools`
+        are omitted unless a trusted caller explicitly passes `allow_tools=True`.
         """
+        if not allow_tools:
+            async for token in super()._stream_unprompted(messages):
+                yield token
+            return
         directive = self.directive()
         if directive and messages:
             messages[0]["content"] += f"\n\n## TOOLS\n\n{directive}"
         async for token in self._stream_with_tools(messages, []):
             yield token
+
+    def _allow_native_markup(self) -> bool:
+        """DeepSeek DSML parsing is armed only for DeepSeek chat models."""
+        return "deepseek" in str(getattr(self.cfg, "chat_model", "") or "").lower()
+
+    def _is_external_tool(self, tool: str) -> bool:
+        return tool in EXTERNAL_RESULT_TOOLS or tool not in HANDS
 
     # -- the loop of passes (SPEC §7.4) -----------------------------------------
     async def _stream_with_tools(self, messages: list[dict], raw: list[str],
@@ -594,7 +611,10 @@ class ToolBrain(BrainAdapter):
         cap = self.cfg.tool_max_calls_per_turn
         turn = self.guard.turn()      # one dedupe scope for this reply (§7.3)
         while True:
-            parser = ToolTagParser(arg_names=self._arg_names)
+            parser = ToolTagParser(
+                arg_names=self._arg_names,
+                allow_native=self._allow_native_markup(),
+            )
             # Each pass may open with its own reasoning block, and the room's
             # parser only knows the head of the whole reply: a second pass's
             # `<think>` would read to it as words she wrote (§2.4). Taken off
@@ -739,10 +759,16 @@ class ToolBrain(BrainAdapter):
                         )
                 except ValueError:
                     pass
+            payload_for_model = (
+                frame_untrusted(f"tool {call.tool}", result)
+                if self._is_external_tool(call.tool) else result
+            )
+            trust_note = f" {UNTRUSTED_DATA_NOTE}" if self._is_external_tool(call.tool) else ""
             messages = messages + [
                 {"role": "assistant", "content": prev_spoken},
                 {"role": "user", "content":
-                    f"(({call.tool} returned: {result}.{index_warning} "
+                    f"[TOOL RESULT — {call.tool}]\n"
+                    f"(({call.tool} returned: {payload_for_model}.{index_warning}{trust_note} "
                     + CONTINUATION_CUE
                     + (" Your tool budget for this turn is now spent — "
                        "finish in words." if calls_made >= cap else "")

@@ -1521,15 +1521,19 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   the tool to reject with its own better message. A fumbled optional scalar **MUST NOT** cost
   the call the required arguments the model got right.
   A model's own call markup in the stream (DeepSeek's DSML, bars single or doubled) **MUST** be
-  read as the call it names and held back from speech like a marker — including a block the stream
-  cut off, which is salvaged or dropped, never spoken — and the verbatim record a turn keeps
-  **MUST** rewrite it as the `[[…]]` marker, so her own history never teaches her the other format.
-  **Every line she says goes through this loop, not only a reply.** A greeting, a murmur, a timer
-  announcement and a reach-out written for an empty room **MUST** carry the same `## TOOLS` block
-  and the same pass loop as a reply, under the same rule (§26.1): what she may reach for depends on
-  her hands, never on which door she came in by. A line composed with no hands offered but with a
-  cue that points at something she would need a hand to see is how DeepSeek's own call markup
-  became a message on 24 Sep (§18.3).
+  read as the call it names only when the active chat model is a DeepSeek model — so non-DeepSeek
+  models quoting untrusted text cannot be tricked into invoking tools — and held back from speech
+  like a marker (including a block the stream cut off, which is salvaged or dropped, never spoken),
+  while the verbatim record a turn keeps **MUST** rewrite it as the `[[…]]` marker so her own history
+  never teaches her the other format.
+  **Ambient and compose lines (`stream_ambient`, `MindLoop._compose`) MUST be tool-free by default.**
+  Because ambient cues (such as `RESEARCH_TELL_CUE`) may carry untrusted external excerpts and run
+  outside Mind `Hands` guardrails (§26.3), `_stream_unprompted` **MUST NOT** append `## TOOLS` or
+  enter `_stream_with_tools` unless a trusted caller explicitly passes `allow_tools=True`. External
+  tool outputs (`web_search`, `read_page`, `research`, third-party MCP tools) and handed documents
+  **MUST** be wrapped in explicit untrusted-data delimiters, and autonomous `read_page` calls
+  **MUST** be restricted to URLs returned by `web_search` in the same session, named in the task/brief,
+  or already shelved locally.
 - §7.5 **Semantics.** The MCP server is the *contract and audit point* for `set_timer` — it
   validates and records, and a request past `TIMER_MAX_MINUTES` **MUST** be refused with what
   to do instead (a `reach_out` goal, when `create_goal` is offered), since the bound alone sent a
@@ -6024,9 +6028,11 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   find+replace, overlays?)` are advertised where the mind runs and blocks are on (`spawn_env`
   `blocks`, rate `TOOL_RATE_BLOCKS`). The server validates the whole folder with the runner's
   validator and refuses a block somebody else wrote; the host (`SelfEdit.propose_block`) installs
-  a desk-tier block at once as `author: her`, and queues one that writes `overlays`, `phase`,
-  `soul_proposals` or `tell` as a §23.2 entry whose approval installs the whole folder — your
-  rewrite included, checked whole before the queue lets go of it.
+  a plain desk-tier block (`state` / `notes` only, no `inject`, `max_hands: 0`) at once as
+  `author: her`, and **MUST** queue for owner approval (§23.2) any block that writes `overlays`,
+  `phase`, `soul_proposals`, `tell`, `research`, `skills`, or `goals`, declares `inject` (which
+  appends into Block 5a of every future system prompt), or sets `max_hands > 0` — whose approval
+  installs the whole folder, your rewrite included, checked whole before the queue lets go of it.
 - §41.7 **Surfaces.** The runtime's `/api/mind/blocks` (roster with every gate explained, due,
   next and why; `POST …/{name}/run {dry_run}` inline with the exact system, input, completion and
   verdicts; `PUT …/{name}/state`, a person's edit inside the schema, journaled and committed

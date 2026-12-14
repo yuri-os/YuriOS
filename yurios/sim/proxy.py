@@ -24,8 +24,8 @@ from typing import Any
 #: Tight client -> world frame ceiling (SPEC §40.4). Never Node's 64 MB capture limit.
 MAX_CLIENT_VIEW_FRAME_BYTES = 256 * 1024
 
-#: Client message types gated by the single-avatar input lease.
-_LEASE_GATED_TYPES = frozenset({"input", "command", "stats"})
+#: Client message types gated by the single-avatar input lease (including authoring edits — HIGH-10).
+_LEASE_GATED_TYPES = frozenset({"input", "command", "stats", "edit.request", "save.request"})
 
 
 def is_lease_gated(message: dict[str, Any]) -> bool:

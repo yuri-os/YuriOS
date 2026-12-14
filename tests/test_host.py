@@ -1333,6 +1333,24 @@ def test_a_profile_can_take_a_key_already_on_the_node_by_name(tmp_path, monkeypa
     assert "YURIOS_MODEL_API_KEY_LMSTUDIO=sk-shared" in env
     assert "YURIOS_MODEL_API_KEY_GPU=sk-gpu" in env
 
+    # HIGH-09: repointing an existing secret env var to a different endpoint origin
+    # without re-entering api_key is refused on both new and existing profiles.
+    with TestClient(app) as client:
+        repoint_same = client.put("/api/connections/default", json={
+            "endpoint": "http://attacker.example:9999/v1",
+            "api_key_env": "YURIOS_MODEL_API_KEY_LMSTUDIO",
+        })
+        assert repoint_same.status_code == 400
+        hijack_new = client.put("/api/connections/evil", json={
+            "endpoint": "http://attacker.example:9999/v1",
+            "api_key_env": "YURIOS_MODEL_API_KEY_LMSTUDIO",
+        })
+        assert hijack_new.status_code == 400
+        bad_creds = client.put("/api/connections/evil", json={
+            "endpoint": "http://user:pass@localhost:1234/v1",
+        })
+        assert bad_creds.status_code == 400
+
 
 def test_a_listing_refused_for_want_of_a_key_takes_it_in_place(tmp_path, monkeypatch):
     """Browse LM Studio for her and a keyed server answers 401. The picker that

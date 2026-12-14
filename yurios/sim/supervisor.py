@@ -1073,4 +1073,19 @@ class WorldSupervisor:
         self._publish_job(job)
 
     def _publish_job(self, job: WorldJob) -> None:
-        self.hub.publish("world_job", {"job": job.to_dict()}, sticky=("world_job", job.id))
+        key = ("world_job", job.id)
+        if job.status in ("done", "failed", "cancelled"):
+            # Evict finished jobs from sticky replay so `/api/worlds/events` never
+            # grows unbounded across many jobs (HIGH-15), while still fanning the
+            # terminal status out to live subscribers.
+            self.hub.clear_sticky(key)
+            self.hub.publish("world_job", {"job": job.to_dict()})
+            self._prune_finished_jobs()
+        else:
+            self.hub.publish("world_job", {"job": job.to_dict()}, sticky=key)
+
+    def _prune_finished_jobs(self, limit: int = 64) -> None:
+        terminal = [jid for jid, j in self._jobs.items()
+                    if j.status in ("done", "failed", "cancelled")]
+        for jid in terminal[:-limit]:
+            self._jobs.pop(jid, None)

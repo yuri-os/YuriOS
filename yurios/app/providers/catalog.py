@@ -77,7 +77,7 @@ def _key_refused(provider: str, status: int, sent_key: bool,
 
 
 async def _fetch_json(url: str, headers: dict | None = None) -> dict:
-    async with httpx.AsyncClient(timeout=8.0) as client:
+    async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
         response = await client.get(url, headers=headers or {})
         response.raise_for_status()
         return response.json()

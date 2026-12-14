@@ -600,6 +600,24 @@ async def create_owner_session(request: Request):
                                 https=request.url.scheme == "https")
 
 
+@router.post("/api/auth/sign-in-code", include_in_schema=False)
+async def mint_sign_in_code(request: Request):
+    """Mint a single-use 60-second sign-in code for a direct-local launcher (HIGH-13).
+
+    Protected by `OwnerAccessMiddleware` (requires Bearer owner token or session)
+    and additionally restricted to direct loopback callers so remote tokens
+    cannot mint codes."""
+    if not is_direct_local(request):
+        return JSONResponse({"detail": "direct local access required"}, status_code=403)
+    boundary = boundary_for(request.app)
+    if boundary is None or not boundary.token:
+        return JSONResponse({"code": ""}, headers={"Cache-Control": "no-store"})
+    return JSONResponse(
+        {"code": boundary.sign_in_code()},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def install_owner_security(app, cfg) -> OwnerBoundary:
     """Install the boundary and reject an unsafe advertised bind up front."""
     token = str(getattr(cfg, "owner_token", "") or "")

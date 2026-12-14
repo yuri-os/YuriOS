@@ -30,10 +30,14 @@ from typing import Awaitable, Callable
 
 from yurios.kernel import correlate
 from yurios.world.research import shelved_page
+from yurios.world.tooltags import (
+    EXTERNAL_RESULT_TOOLS, UNTRUSTED_DATA_NOTE, autonomous_url_allowed,
+    extract_urls, frame_untrusted, url_origin,
+)
 
 from . import acts, prompts
 from .goals import goal_shape_refused
-from .hands import (FILE_GOAL, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
+from .hands import (FILE_GOAL, HANDS, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
                     parse_intent, repeat_refused, span, stamp_contract)
 
 log = logging.getLogger("mind.handwork")
@@ -383,6 +387,32 @@ def compact_followup(loop, messages: list[dict], *, anchor: str | None = None,
     ]
 
 
+def _is_external(tool: str) -> bool:
+    return tool in EXTERNAL_RESULT_TOOLS or (tool != TELL and tool != FILE_GOAL and tool not in HANDS)
+
+
+def _record_search_urls(result: str, allowed_urls: set[str],
+                        allowed_origins: set[tuple[str, str, int]]) -> None:
+    """Record URLs returned by `web_search` so autonomous `read_page` may open them."""
+    try:
+        payload = json.loads(result)
+    except ValueError:
+        return
+    rows = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        url = str(row.get("url") or "").strip()
+        if not url:
+            continue
+        allowed_urls.add(url)
+        origin = url_origin(url)
+        if origin is not None:
+            allowed_origins.add(origin)
+
+
 def _returned(reach: Reach, *, left: int) -> str:
     """A result, and how many hands the step has left after it.
 
@@ -391,11 +421,15 @@ def _returned(reach: Reach, *, left: int) -> str:
     toward. With the count beside each result she can plan the rest.
     """
     body = bounded(reach.tool, reach.result)
+    external = _is_external(reach.tool) and reach.verdict == "ok"
+    if external:
+        body = frame_untrusted(f"tool {reach.tool}", body)
+    trust_note = f" {UNTRUSTED_DATA_NOTE}" if external else ""
     tail = (" Your hands are spent for this step — answer now, without a "
             "`use` line." if left <= 0 else
             f" You have {left} {'hand' if left == 1 else 'hands'} left for "
             "this step — use another if you need one, or give your answer.")
-    return f"(({reach.tool} returned: {body}.{tail}))"
+    return f"(({reach.tool} returned: {body}.{trust_note}{tail}))"
 
 
 async def work(loop, messages: list[dict], *, offer: Offer,
@@ -424,6 +458,17 @@ async def work(loop, messages: list[dict], *, offer: Offer,
     messages = list(messages)
     done = Worked(Intent("think"))
     rewords = 0     # refused goals she wrote again for free (§22.1d)
+    # Autonomous `read_page` may only open URLs already named in this task or
+    # returned by `web_search` in this step (or already cached on her shelf),
+    # blocking arbitrary exfiltration URLs (HIGH-08).
+    allowed_urls: set[str] = set()
+    allowed_origins: set[tuple[str, str, int]] = set()
+    for seed_text in [*(str(m.get("content") or "") for m in messages), str(anchor or "")]:
+        for u in extract_urls(seed_text):
+            allowed_urls.add(u)
+            origin = url_origin(u)
+            if origin is not None:
+                allowed_origins.add(origin)
     # Later rounds of this same step send the short prompt (§22.4). With the
     # switch off, every round resends the transcript accumulated below.
     compact = bool(getattr(loop.cfg, "mind_compact_followups", True))
@@ -465,9 +510,27 @@ async def work(loop, messages: list[dict], *, offer: Offer,
             loop.hands.deny(intent.tool, intent.args, why)
             reach = Reach(intent.tool, intent.args, "denied", f"denied ({why})",
                           refused=why)
+        elif intent.tool == SHELVED:
+            target_url = str(intent.args.get("url") or "").strip()
+            permitted_url = autonomous_url_allowed(target_url, allowed_urls, allowed_origins)
+            if not permitted_url:
+                shelf_root = loop.vault.vault / "knowledge" / "reference"
+                permitted_url = (await asyncio.to_thread(
+                    shelved_page, shelf_root, target_url)) is not None
+            if not permitted_url:
+                why = ("autonomous read_page may only open URLs returned by "
+                       "web_search or already named in this task")
+                loop.hands.deny(intent.tool, intent.args, why)
+                reach = Reach(intent.tool, intent.args, "denied",
+                              f"denied ({why})", refused=why)
+            else:
+                reach = await dispatch(loop, intent.tool, intent.args,
+                                       goal_id=goal_id, file_goal=file_goal, prompt_id=prompt_id)
         else:
             reach = await dispatch(loop, intent.tool, intent.args,
                                    goal_id=goal_id, file_goal=file_goal, prompt_id=prompt_id)
+            if intent.tool == "web_search" and reach.verdict == "ok":
+                _record_search_urls(reach.result, allowed_urls, allowed_origins)
         reach.why = (intent.text or "").strip()
         done.reaches.append(reach)
         if reach.reword and rewords < GOAL_REWORDS:

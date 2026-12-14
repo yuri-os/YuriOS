@@ -48,8 +48,24 @@ WRITES = ("state", "notes", "goals", "skills", "research", "tell",
 IDENTITY_WRITES = frozenset({"overlays", "phase", "soul_proposals"})
 #: What a block she drafts herself must wait for you on (§41.6). `tell` is
 #: desk-tier for an installed block — it still goes through Gate 2 — but a
-#: block that *starts* reaching out to you is not one she gets to switch on.
-NEEDS_OWNER = IDENTITY_WRITES | {"tell"}
+#: block that *starts* reaching out to you, or schedules autonomous `research`,
+#: `skills`, or `goals` writes, is not one she gets to switch on without you.
+NEEDS_OWNER = IDENTITY_WRITES | {"tell", "research", "skills", "goals"}
+
+
+def owner_approval_reasons(spec: "BlockSpec") -> list[str]:
+    """Capabilities in `spec` that require owner approval when self-proposed (§41.6).
+
+    In addition to `NEEDS_OWNER` writes, declaring `inject` appends directly
+    into Block 5a of every future system prompt, and `max_hands > 0` schedules
+    autonomous tool loops on every trigger — both must wait for the owner.
+    """
+    asks = sorted(spec.writes & NEEDS_OWNER)
+    if spec.inject is not None:
+        asks.append("inject")
+    if spec.max_hands > 0:
+        asks.append("max_hands")
+    return asks
 
 VAR_TYPES = ("stage", "meter", "flags", "choice", "text")
 SOUL_MODES = ("full", "brief", "off")

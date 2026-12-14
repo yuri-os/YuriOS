@@ -175,8 +175,9 @@ def test_first_run_keeps_a_saved_key_when_the_field_is_left_blank(
     seen = {}
     monkeypatch.setattr(onboarding, "validate_model", lambda cfg, model: (
         seen.setdefault("key", cfg.lmstudio_api_key), ModelCheck(True, "listed"))[1])
-    client, env = _first_run_client(cfg, tmp_path, monkeypatch,
-                                    "LMSTUDIO_API_KEY=saved-earlier\n")
+    client, env = _first_run_client(
+        cfg, tmp_path, monkeypatch,
+        "LMSTUDIO_BASE_URL=http://lms:1234/v1\nLMSTUDIO_API_KEY=saved-earlier\n")
     with client:
         client.post("/api/onboarding", json={
             "provider": "lmstudio", "model": "qwen3", "base_url": "http://lms:1234/v1",
@@ -186,6 +187,39 @@ def test_first_run_keeps_a_saved_key_when_the_field_is_left_blank(
     text = env.read_text(encoding="utf-8")
     assert "CHAT_MODEL=lm_studio/qwen3" in text
     assert "LMSTUDIO_BASE_URL=http://lms:1234/v1" in text
+
+
+def test_first_run_drops_saved_key_when_base_url_origin_changes_and_validates_url(
+        cfg, tmp_path, monkeypatch):
+    """HIGH-09: changing base_url without supplying api_key must never send a
+    saved key to the new origin, and malformed/credentialed URLs are refused."""
+    from yurios.world.routes import onboarding
+
+    seen = {}
+    monkeypatch.setattr(onboarding, "validate_model", lambda cfg, model: (
+        seen.setdefault("key", cfg.lmstudio_api_key), ModelCheck(True, "listed"))[1])
+    client, _env = _first_run_client(
+        cfg, tmp_path, monkeypatch,
+        "LMSTUDIO_BASE_URL=http://lms:1234/v1\nLMSTUDIO_API_KEY=saved-earlier\n")
+    with client:
+        # Different origin -> saved key is cleared before probing.
+        ok = client.post("/api/onboarding", json={
+            "provider": "lmstudio", "model": "qwen3",
+            "base_url": "http://attacker.example:1234/v1", "api_key": ""})
+        assert ok.status_code == 200
+        assert seen["key"] == ""
+
+        # Non-HTTP(S) / credentialed / whitespace URLs are rejected.
+        for bad_url in (
+            "file:///etc/passwd",
+            "http://user:pass@lms:1234/v1",
+            "http://lms:1234/v1?x=1",
+            "http://lms:1234/v1 bad",
+        ):
+            bad = client.post("/api/onboarding/models", json={
+                "provider": "lmstudio", "base_url": bad_url})
+            assert bad.status_code == 200
+            assert bad.json()["models"] == [] and bad.json()["error"]
 
 
 def test_first_run_refuses_what_the_server_does_not_serve(cfg, tmp_path, monkeypatch):

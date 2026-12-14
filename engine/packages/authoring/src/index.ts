@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { cutOffFloors, type WorldData } from '@yuri3d/runtime';
 import { loadProject } from '@yuri3d/runtime/node';
@@ -265,9 +265,32 @@ export class ProjectEditor implements EditService {
     }
   }
 
+  /** Verify that a path and its symlink target remain strictly inside `this.projectDir` (HIGH-10). */
+  private async assertProjectPath(file: string, target: string): Promise<string> {
+    if (!file.startsWith(this.projectDir + sep)) {
+      throw new EditError('BAD_TARGET', `${target} is outside the project`);
+    }
+    const realRoot = await realpath(this.projectDir);
+    let probe = file;
+    while (true) {
+      try {
+        const realProbe = await realpath(probe);
+        if (realProbe !== realRoot && !realProbe.startsWith(realRoot + sep)) {
+          throw new EditError('BAD_TARGET', `${target} symlink escapes the project`);
+        }
+        return file;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        const parent = dirname(probe);
+        if (parent === probe) return file;
+        probe = parent;
+      }
+    }
+  }
+
   /** Only project data can be named, never a path, so an edit cannot reach any other file. */
   private async fileFor(target: string): Promise<string> {
-    const projectFile = resolve(this.projectDir, 'project.json');
+    const projectFile = await this.assertProjectPath(resolve(this.projectDir, 'project.json'), 'project');
     if (target === 'project') return projectFile;
     const { value } = await this.readJson(projectFile, 'project.json');
     const project = value as { entryScene?: string; scenes?: Record<string, string>; artProfiles?: Record<string, string> };
@@ -283,8 +306,7 @@ export class ProjectEditor implements EditService {
     }
     if (!path) throw new EditError('BAD_TARGET', `The project has nothing called ${target}`);
     const file = resolve(this.projectDir, path);
-    if (!file.startsWith(this.projectDir + sep)) throw new EditError('BAD_TARGET', `${target} is outside the project`);
-    return file;
+    return this.assertProjectPath(file, target);
   }
 
   private async read(call: EditCall): Promise<unknown> {

@@ -245,7 +245,7 @@ class FakeToolRunner:
             raise RuntimeError(f"no block called {args.get('name')!r}")
         if tool == "propose_block":
             # the real server's contract, against the runner's own validator
-            from yurios.blocks.spec import NEEDS_OWNER, validate_files
+            from yurios.blocks.spec import owner_approval_reasons, validate_files
             name = str(args.get("name") or "")
             files = {"BLOCK.md": str(args.get("content") or "")}
             for value, text in dict(args.get("overlays") or {}).items():
@@ -256,7 +256,7 @@ class FakeToolRunner:
                 raise RuntimeError(str(e)) from None
             if not str(args.get("reason") or "").strip():
                 raise RuntimeError("say why in `reason`")
-            asks = sorted(spec.writes & NEEDS_OWNER)
+            asks = owner_approval_reasons(spec)
             return json.dumps({"status": "proposed", "name": name,
                                "queued": bool(asks), "asks_for": asks,
                                "writes": sorted(spec.writes),

@@ -1,10 +1,55 @@
-import { access, readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { access, readFile, realpath } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
 import { validateWorldData, type RawWorld, type WorldData } from './index.ts';
 
 export interface LoadProjectOptions {
   /** Optional read-only shared library root (e.g. `engine/examples/m0-fixture`) used as fallback for assets, worlds, profiles, and characters. */
   libraryDir?: string;
+}
+
+function assertSafeRelative(rel: string, label: string): string {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0') || rel.includes('\\') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) {
+    throw new Error(`${label} path escapes project root: ${String(rel)}`);
+  }
+  for (const part of rel.split('/')) {
+    if (part === '..') throw new Error(`${label} path escapes project root: ${rel}`);
+  }
+  return rel;
+}
+
+async function assertContained(root: string, candidate: string, label: string): Promise<string> {
+  const base = resolve(root);
+  const full = resolve(candidate);
+  if (full !== base && !full.startsWith(base + sep)) {
+    throw new Error(`${label} path escapes root: ${candidate}`);
+  }
+  let realBase: string;
+  try {
+    realBase = await realpath(base);
+  } catch {
+    return full;
+  }
+  // Check realpath of target if it exists on disk, otherwise its nearest existing ancestor.
+  let probe = full;
+  while (true) {
+    try {
+      const realProbe = await realpath(probe);
+      if (realProbe !== realBase && !realProbe.startsWith(realBase + sep)) {
+        throw new Error(`${label} symlink escapes root: ${candidate}`);
+      }
+      return full;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const parent = dirname(probe);
+      if (parent === probe) return full;
+      probe = parent;
+    }
+  }
+}
+
+async function resolveContained(root: string, rel: string, label: string): Promise<string> {
+  assertSafeRelative(rel, label);
+  return assertContained(root, resolve(root, rel), label);
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -23,24 +68,33 @@ export async function loadWorldFiles(
   readText: (path: string) => Promise<string> = (file) => readFile(file, 'utf8'),
   fallbackRoot?: string,
 ): Promise<RawWorld> {
+  assertSafeRelative(path, 'world');
   let effectiveRoot = root;
-  if (fallbackRoot && !(await exists(resolve(root, path))) && (await exists(resolve(fallbackRoot, path)))) {
-    effectiveRoot = fallbackRoot;
+  const primaryWorld = await resolveContained(root, path, 'world');
+  if (fallbackRoot && !(await exists(primaryWorld))) {
+    const fallbackWorld = await resolveContained(fallbackRoot, path, 'world');
+    if (await exists(fallbackWorld)) effectiveRoot = fallbackRoot;
   }
-  const file = JSON.parse(await readText(resolve(effectiveRoot, path))) as { terrain?: { file?: string }; landcover?: { file?: string }; chunks?: string[] };
-  const folder = dirname(resolve(effectiveRoot, path));
+  const worldFilePath = await resolveContained(effectiveRoot, path, 'world');
+  const file = JSON.parse(await readText(worldFilePath)) as { terrain?: { file?: string }; landcover?: { file?: string }; chunks?: string[] };
+  const folder = dirname(worldFilePath);
   const terrainName = file.terrain?.file ?? 'terrain.bin';
   const landName = file.landcover?.file ?? 'landcover.bin';
-  if (/[\\/]/.test(terrainName) || /[\\/]/.test(landName)) throw new Error(`World ${path} names files outside its folder`);
+  if (/[\\/]/.test(terrainName) || /[\\/]/.test(landName) || terrainName === '..' || landName === '..') {
+    throw new Error(`World ${path} names files outside its folder`);
+  }
+  const terrainPath = await assertContained(effectiveRoot, resolve(folder, terrainName), 'terrain');
+  const landPath = await assertContained(effectiveRoot, resolve(folder, landName), 'landcover');
   const chunks = await Promise.all((file.chunks ?? []).map(async (key) => {
     if (!/^[0-9]+_[0-9]+$/.test(key)) throw new Error(`World ${path} has a bad chunk name ${key}`);
-    return JSON.parse(await readText(resolve(folder, 'chunks', `${key}.json`))) as unknown;
+    const chunkPath = await assertContained(effectiveRoot, resolve(folder, 'chunks', `${key}.json`), 'chunk');
+    return JSON.parse(await readText(chunkPath)) as unknown;
   }));
   const relative = dirname(path).replace(/\\/g, '/');
   return {
     file,
-    terrain: new Uint8Array(await readFile(resolve(folder, terrainName))),
-    landcover: new Uint8Array(await readFile(resolve(folder, landName))),
+    terrain: new Uint8Array(await readFile(terrainPath)),
+    landcover: new Uint8Array(await readFile(landPath)),
     chunks,
     path: relative === '.' ? '' : `${relative}/`,
   };
@@ -55,13 +109,13 @@ export async function loadProject(
 ): Promise<WorldData> {
   const libraryRoot = options?.libraryDir ? resolve(options.libraryDir) : undefined;
   const readJson = async (path: string): Promise<unknown> => JSON.parse(await read(path));
-  const resolveWithFallback = async (root: string, rel: string): Promise<string> => {
-    const primary = resolve(root, rel);
+  const resolveWithFallback = async (root: string, rel: string, label: string): Promise<string> => {
+    const primary = await resolveContained(root, rel, label);
     if (!libraryRoot || (await exists(primary))) return primary;
-    const fallback = resolve(libraryRoot, rel);
+    const fallback = await resolveContained(libraryRoot, rel, label);
     return (await exists(fallback)) ? fallback : primary;
   };
-  const projectPath = resolve(projectDir, 'project.json');
+  const projectPath = await resolveContained(projectDir, 'project.json', 'project');
   const project = (await readJson(projectPath)) as { entryScene: string; scenes: Record<string, string>; assetManifest: string; artProfiles?: Record<string, string>; content?: Record<string, string>; worlds?: Record<string, string> };
   const root = dirname(projectPath);
   const name = sceneName ?? project.entryScene;
@@ -69,16 +123,16 @@ export async function loadProject(
   if (!scenePath) throw new Error(`Project has no scene named ${name}`);
   const artProfiles: Record<string, unknown> = {};
   for (const [id, path] of Object.entries(project.artProfiles ?? {})) {
-    artProfiles[id] = await readJson(await resolveWithFallback(root, path));
+    artProfiles[id] = await readJson(await resolveWithFallback(root, path, `artProfile ${id}`));
   }
-  const scene = await readJson(await resolveWithFallback(root, scenePath));
+  const scene = await readJson(await resolveWithFallback(root, scenePath, `scene ${name}`));
   const contentPath = project.content?.[(scene as { content?: string }).content ?? ''];
   // An actor that names a character takes its definition from characters/<id>/character.json.
   const characters: Record<string, unknown> = {};
   for (const entity of (scene as { entities?: { components?: { avatar?: { character?: unknown } } }[] }).entities ?? []) {
     const id = entity.components?.avatar?.character;
     if (typeof id !== 'string' || id in characters || !/^[a-z0-9][a-z0-9-]*$/.test(id)) continue;
-    const resolvedChar = await resolveWithFallback(root, `characters/${id}/character.json`);
+    const resolvedChar = await resolveWithFallback(root, `characters/${id}/character.json`, `character ${id}`);
     try {
       characters[id] = await readJson(resolvedChar);
     } catch (error) {
@@ -89,8 +143,8 @@ export async function loadProject(
   const worldPath = typeof worldId === 'string' ? project.worlds?.[worldId] : undefined;
 
   // Merge shared library manifest with project manifest (project entries take precedence by ID).
-  const projectManifestPath = resolve(root, project.assetManifest);
-  const libraryManifestPath = libraryRoot ? resolve(libraryRoot, 'assets/manifest.json') : undefined;
+  const projectManifestPath = await resolveContained(root, project.assetManifest, 'assetManifest');
+  const libraryManifestPath = libraryRoot ? await resolveContained(libraryRoot, 'assets/manifest.json', 'library manifest') : undefined;
   let manifest: unknown;
   const hasProjectManifest = await exists(projectManifestPath);
   const hasLibraryManifest = libraryManifestPath ? await exists(libraryManifestPath) : false;
@@ -115,7 +169,7 @@ export async function loadProject(
     project,
     scene,
     characters,
-    ...(contentPath ? { content: await readJson(await resolveWithFallback(root, contentPath)) } : {}),
+    ...(contentPath ? { content: await readJson(await resolveWithFallback(root, contentPath, 'content')) } : {}),
     manifest,
   });
 }

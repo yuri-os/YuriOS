@@ -445,3 +445,54 @@ def test_security_headers_middleware_protects_html_and_svg_responses():
         svg = client.get("/pic.svg")
         assert svg.headers["x-content-type-options"] == "nosniff"
         assert svg.headers["content-security-policy"] == "default-src 'none'; sandbox"
+
+
+def test_sign_in_code_endpoint_is_direct_local_single_use_and_wsl_never_leaks_token(monkeypatch):
+    """HIGH-13: /api/auth/sign-in-code requires direct local auth and mints single-use
+    codes; WSL browser fallback passes YURI_SIGN_IN_CODE, never YURI_OWNER_TOKEN."""
+    from types import SimpleNamespace
+    from yurios.desktop import window as desktop_window
+
+    token = "owner-token-that-is-longer-than-thirty-two-chars"
+    app = secured_app(host="0.0.0.0", token=token)
+    auth = {"Authorization": f"Bearer {token}"}
+
+    with TestClient(app, client=("192.0.2.9", 5000)) as remote:
+        assert remote.post("/api/auth/sign-in-code", headers=auth).status_code == 403
+
+    with TestClient(app, client=("127.0.0.1", 5000)) as local:
+        assert local.post("/api/auth/sign-in-code").status_code == 401
+        minted = local.post("/api/auth/sign-in-code", headers=auth)
+        assert minted.status_code == 200
+        assert minted.headers["cache-control"] == "no-store"
+        code = minted.json()["code"]
+        assert code and code != token
+
+        first = local.get(f"/auth?code={code}&next=/", follow_redirects=False)
+        assert first.status_code == 303 and "yurios_owner" in first.cookies
+        # Single-use: a second redemption with the same code is rejected (no cookie).
+        local.cookies.clear()
+        second = local.get(f"/auth?code={code}&next=/", follow_redirects=False)
+        assert second.status_code == 200 and "yurios_owner" not in second.cookies
+
+    # WSL Edge/Chrome fallback exchanges token for single-use code, never puts token in env/script.
+    captured: dict = {}
+    monkeypatch.setattr(desktop_window, "_wsl_electron_shell", lambda: None)
+    monkeypatch.setattr(desktop_window, "_exchange_sign_in_code",
+                        lambda origin, tok: "single-use-code-xyz")
+
+    def fake_run(cmd, env=None, check=False):
+        captured["cmd"] = cmd
+        captured["env"] = env
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(desktop_window.subprocess, "run", fake_run)
+    cfg = SimpleNamespace(window_on_top=False, window_width=400, window_height=600)
+    desktop_window._run_wsl_window(
+        f"http://127.0.0.1:8768/auth?token={token}&next=/?desktop=1", cfg)
+    assert captured["env"].get("YURI_SIGN_IN_CODE") == "single-use-code-xyz"
+    assert "YURI_OWNER_TOKEN" not in captured["env"]
+    script_arg = captured["cmd"][-1]
+    assert token not in script_arg
+    assert "/auth?code=$code&next=$next" in script_arg
+    assert "/auth?token=" not in script_arg

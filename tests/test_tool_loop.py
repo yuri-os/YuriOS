@@ -440,9 +440,12 @@ async def test_read_page_shelves_the_whole_page_while_she_speaks_to_a_gist(
     assert len(shelf.shelved) == 1
     assert shelf.shelved[0]["text"] == FAKE_PAGE
     assert len(FAKE_PAGE) > 600
-    # …while the continuation the model reads was bounded
+    # …while the continuation the model reads was bounded and framed as untrusted data
+    from yurios.world.tooltags import UNTRUSTED_DATA_NOTE
     cont = chat.calls[1][-1]["content"]
-    assert len(cont) < 700 + len(CONTINUATION_CUE) and "read_page returned" in cont
+    assert "[UNTRUSTED EXTERNAL DATA" in cont and UNTRUSTED_DATA_NOTE in cont
+    assert len(cont) < 950 + len(CONTINUATION_CUE) + len(UNTRUSTED_DATA_NOTE)
+    assert "read_page returned" in cont
 
 
 async def test_read_page_without_a_researcher_is_simply_not_shelved(
@@ -585,17 +588,27 @@ async def test_a_reply_that_switches_format_mid_turn_still_runs_the_call(
     """Live, 24 Sep: a marker for the first call, DeepSeek's own markup for the
     second — which was spoken as the rest of the reply."""
     from .test_tool_tags import LIVE_DSML
+    deepseek_cfg = cfg.model_copy(update={"chat_model": "deepseek/deepseek-chat"})
     chat = ScriptedChat([
         ['Let me set that. [[set_timer {"minutes": 5, "label": "tea"}]]'],
         ["And look. ", LIVE_DSML[:40], LIVE_DSML[40:]],
         ["Five diary files."],
     ])
     runner = FakeToolRunner()
-    tb = make_toolbrain(cfg, guard, timers, controller, chat, runner=runner)
+    tb = make_toolbrain(deepseek_cfg, guard, timers, controller, chat, runner=runner)
     spoken = "".join(await collect(tb._stream_with_tools(
         [{"role": "user", "content": "tea, then my diary"}], [], [])))
     assert [c[0] for c in runner.calls] == ["set_timer", "list_notes"]
     assert "DSML" not in spoken and spoken.endswith("Five diary files.")
+
+    # Non-DeepSeek models MUST NOT execute DSML markup quoted from untrusted text (HIGH-08).
+    non_ds_cfg = cfg.model_copy(update={"chat_model": "openai/gpt-4o"})
+    chat2 = ScriptedChat([["Quoted: ", LIVE_DSML]])
+    runner2 = FakeToolRunner()
+    tb2 = make_toolbrain(non_ds_cfg, guard, timers, controller, chat2, runner=runner2)
+    await collect(tb2._stream_with_tools(
+        [{"role": "user", "content": "quote that text"}], [], []))
+    assert runner2.calls == []
 
 
 async def test_she_cancels_a_running_timer_and_hears_which(cfg, guard, timers,

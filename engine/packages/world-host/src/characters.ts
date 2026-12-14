@@ -4,7 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { COMPANION_PROTOCOL_VERSION, Character, CompanionCommand, validate, type CharacterService, type CompanionEvent } from '@yuri3d/schema';
-import { isLoopbackOrigin, type RequestHandler } from './index.ts';
+import { isLoopbackHost, isLoopbackOrigin, tokensEqual, type RequestHandler } from './index.ts';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const KEEP_EVENTS = 500;
@@ -124,7 +124,9 @@ export function createCharacterHandler(options: { token: string; characters: Cha
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(body));
     };
-    if (url.searchParams.get('token') !== options.token || !isLoopbackOrigin(req.headers.origin)) {
+    const headerToken = typeof req.headers['x-view-token'] === 'string' ? req.headers['x-view-token'] : null;
+    const providedToken = headerToken ?? url.searchParams.get('token');
+    if (!tokensEqual(providedToken, options.token) || !isLoopbackOrigin(req.headers.origin) || !isLoopbackHost(req.headers.host)) {
       reply(403, { ok: false, code: 'FORBIDDEN', message: 'Open the page with the URL the preview printed' });
       return true;
     }

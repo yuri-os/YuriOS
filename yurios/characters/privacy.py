@@ -300,15 +300,96 @@ def _block_quotes(path: Path, text_vars: set[str] | None = None) -> list[str]:
     return out
 
 
-def _credential_canaries() -> list[Canary]:
-    """Every secret this process can see, so none of it can be shipped."""
-    found: list[Canary] = []
-    for key, value in os.environ.items():
-        value = (value or "").strip()
-        if len(value) < _MIN_CREDENTIAL_LEN or not _CREDENTIAL_KEY.search(key):
+#: Pattern-based credential detectors applied in `assay()` regardless of whether
+#: the secret is present in `.env` or `os.environ` (HIGH-12). Non-overridable.
+_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("an OpenRouter API key", re.compile(r"\bsk-or-v1-[A-Za-z0-9_-]{20,}\b")),
+    ("an API key", re.compile(r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}\b")),
+    ("a GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+    ("a Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
+    ("a Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")),
+    ("a Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
+    ("a Telegram bot token", re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{25,}\b")),
+    ("a Bearer token", re.compile(r"\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9._~+/=-]{16,}", re.IGNORECASE)),
+    ("a private key block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+)
+
+
+def _profile_key_names(root: Path | None) -> set[str]:
+    """Every `api_key_env` named in `connections.json` beside this character's data dir."""
+    if root is None:
+        return set()
+    candidates = [root.parent.parent / "connections.json", Path.cwd() / "data" / "connections.json"]
+    names: set[str] = set()
+    for path in candidates:
+        if not path.is_file():
             continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            profiles = data.get("profiles") if isinstance(data.get("profiles"), (dict, list)) else data
+            items = profiles.values() if isinstance(profiles, dict) else profiles
+            if isinstance(items, Iterable):
+                for entry in items:
+                    if isinstance(entry, dict):
+                        key_env = str(entry.get("api_key_env") or "").strip()
+                        if key_env:
+                            names.add(key_env)
+    return names
+
+
+def _env_file_items(root: Path | None) -> list[tuple[str, str]]:
+    """Read `.env` files reachable from `root` or cwd without exporting them to `os.environ`."""
+    from dotenv import dotenv_values
+
+    candidates: list[Path] = []
+    if root is not None:
+        resolved = root.resolve()
+        for parent in (resolved, *resolved.parents[:4]):
+            candidates.append(parent / ".env")
+    candidates.append(Path.cwd() / ".env")
+    seen_paths: set[Path] = set()
+    items: list[tuple[str, str]] = []
+    for path in candidates:
+        try:
+            key_path = path.resolve()
+        except OSError:
+            continue
+        if key_path in seen_paths or not key_path.is_file():
+            continue
+        seen_paths.add(key_path)
+        try:
+            parsed = dotenv_values(key_path)
+        except OSError:
+            continue
+        for k, v in parsed.items():
+            if k and v:
+                items.append((k, str(v)))
+    return items
+
+
+def _credential_canaries(root: Path | None = None) -> list[Canary]:
+    """Every secret this installation can see — `os.environ` AND `.env` (HIGH-12)."""
+    found: list[Canary] = []
+    seen_values: set[str] = set()
+    named_keys = _profile_key_names(root)
+
+    def add_secret(key: str, raw: str | None) -> None:
+        value = (raw or "").strip()
+        if len(value) < _MIN_CREDENTIAL_LEN or value in seen_values:
+            return
+        if not (_CREDENTIAL_KEY.search(key) or key in named_keys):
+            return
+        seen_values.add(value)
         found.append(Canary(text=value, surface=f"the {key} credential",
                             hard=True, exact=True))
+
+    for key, value in os.environ.items():
+        add_secret(key, value)
+    for key, value in _env_file_items(root):
+        add_secret(key, value)
     return found
 
 
@@ -399,7 +480,7 @@ def harvest(root: Path, *, user_name: str = "") -> list[Canary]:
         for path in sorted(traces.glob("*.jsonl")):
             add_log(path, f"traces/{path.name}")
 
-    canaries.extend(_credential_canaries())
+    canaries.extend(_credential_canaries(root))
 
     # The user's own name, when it is distinctive enough to mean anything. This
     # guard is load-bearing: USER_NAME defaults to "you".
@@ -643,6 +724,23 @@ def assay(payload: Any, canaries: Iterable[Canary], *, soul_text: str = "",
                           hard=is_hard, overridable=not canary.exact,
                           where=locate(canary, fields))
         (hard if is_hard else soft).append(overlap)
+
+    # Pattern-based secret detection: non-overridable even when the secret is
+    # not in `os.environ` or `.env` (HIGH-12).
+    scan_raw = raw_text or text
+    for surface, pat in _SECRET_PATTERNS:
+        if not pat.search(scan_raw) and not pat.search(text):
+            continue
+        locs: list[Location] = []
+        for label, field_text in fields:
+            for hit in pat.finditer(field_text):
+                locs.append(_location(label, field_text, hit.start(), hit.end(), secret=True))
+                if len(locs) >= _MAX_LOCATIONS:
+                    break
+            if len(locs) >= _MAX_LOCATIONS:
+                break
+        hard.append(Overlap(surface=surface, excerpt=REDACTED, hard=True,
+                            overridable=False, where=tuple(locs)))
     return hard, soft
 
 

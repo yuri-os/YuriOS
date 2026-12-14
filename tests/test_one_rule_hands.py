@@ -106,22 +106,33 @@ async def test_a_reply_may_chain_calls_up_to_the_cap(cfg, guard, timers,
 
 # ---- a line she says unprompted ------------------------------------------------
 
-async def test_a_line_she_says_unprompted_has_her_hands(cfg, guard, timers,
-                                                        controller):
-    """The 24 Sep message: a reach-out cue pointed at a file, the compose call
-    had no hands, and her model wrote its own call markup as the message."""
-    chat = ScriptedChat([[f"One second. {LOOK}"], ["It came out lovely."]])
+async def test_a_line_she_says_unprompted_is_tool_free_by_default(cfg, guard, timers,
+                                                                  controller):
+    """HIGH-07: ambient/compose calls carry no tools by default so untrusted
+    external excerpts (e.g. RESEARCH_TELL_CUE) cannot invoke conversational or
+    MCP tools outside Mind Hands guardrails. Trusted callers may still opt in
+    explicitly with `allow_tools=True`."""
+    chat = ScriptedChat([[f"One second. {LOOK}"]])
     runner = FakeToolRunner()
     tb = make_toolbrain(cfg, guard, timers, controller, chat, runner=runner)
     messages = [{"role": "system", "content": "you are her"},
                 {"role": "user", "content": "((tell them what came of it))"}]
 
-    said = "".join(await collect(tb._stream_unprompted(messages)))
+    await collect(tb._stream_unprompted(messages))
+    assert runner.calls == []
+    assert "## TOOLS" not in chat.calls[0][0]["content"]
+    assert "## TOOLS" not in messages[0]["content"]
 
-    assert runner.calls == [("list_notes", {"folder": "notes"})]
+    chat_opt = ScriptedChat([[f"One second. {LOOK}"], ["It came out lovely."]])
+    runner_opt = FakeToolRunner()
+    tb_opt = make_toolbrain(cfg, guard, timers, controller, chat_opt, runner=runner_opt)
+    messages_opt = [{"role": "system", "content": "you are her"},
+                    {"role": "user", "content": "((trusted cue))"}]
+    said = "".join(await collect(tb_opt._stream_unprompted(messages_opt, allow_tools=True)))
+    assert runner_opt.calls == [("list_notes", {"folder": "notes"})]
     assert "[[" not in said and said.endswith("It came out lovely.")
-    assert "## TOOLS" in chat.calls[0][0]["content"]
-    assert "## TOOLS" in messages[0]["content"], "the prompt log sees what was sent"
+    assert "## TOOLS" in chat_opt.calls[0][0]["content"]
+    assert "## TOOLS" in messages_opt[0]["content"], "the prompt log sees what was sent"
 
 
 # ---- the chat notice -------------------------------------------------------------

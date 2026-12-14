@@ -25,6 +25,7 @@ from yurios.app.conversation import drawn
 from yurios.app.core.assemble import OWN_VOICE
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
+from yurios.world.tooltags import UNTRUSTED_DATA_NOTE, frame_untrusted
 
 
 from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echoes,
@@ -64,6 +65,7 @@ LATE_ANNOUNCE_CUE = (
 RESEARCH_TELL_CUE = (
     "((Your reading on “{topic}” is done — {user} asked you to look into it, "
     "and the links are already in the chat. What the pages say:\n{found}\n"
+    f"{UNTRUSTED_DATA_NOTE}\n"
     "Tell {user} what you found: the answer first, in your own words, two to "
     "four sentences, and say plainly what the pages don't settle. No links, no "
     f"list. {OWN_VOICE}))")
@@ -150,7 +152,9 @@ def research_tell_cue(item: dict, user: str) -> str:
     found = "\n".join(
         f"- {f.get('title') or f.get('url')}: {f.get('excerpt') or '(no text came back)'}"
         for f in item.get("found") or []) or "- (the pages came back without text)"
-    return RESEARCH_TELL_CUE.format(topic=trim(topic, 160), user=user, found=found)
+    return RESEARCH_TELL_CUE.format(
+        topic=trim(topic, 160), user=user,
+        found=frame_untrusted("web research excerpts", found))
 
 
 #: Under this a timer is simply "finished": the poll runs a minute apart and

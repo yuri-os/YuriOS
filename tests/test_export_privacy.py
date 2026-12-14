@@ -529,3 +529,44 @@ def test_a_good_payload_is_written_verbatim(tmp_path):
     assert "early — " in user_md and "\n- " not in user_md
     # BOOTSTRAP.md was absent from the payload, so she gets a fresh cold open
     assert (soul / "BOOTSTRAP.md").is_file()
+
+
+def test_privacy_harvest_catches_dotenv_secrets_and_pattern_credentials(tmp_path, monkeypatch):
+    """HIGH-12: credentials living only in `.env` (never exported to `os.environ`)
+    and pattern-matched secrets are non-overridable hard hits in `assay()`."""
+    from yurios.characters import privacy
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        "OWNER_TOKEN=house-owner-token-secret-value-1234567890\n"
+        "CUSTOM_PROFILE_SECRET=my-custom-profile-bearer-secret-9999\n",
+        encoding="utf-8",
+    )
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "connections.json").write_text(
+        json.dumps({"profiles": [{"name": "p", "api_key_env": "CUSTOM_PROFILE_SECRET"}]}),
+        encoding="utf-8",
+    )
+    char_root = data_dir / "characters" / "yuri"
+    (char_root / "vault" / "soul").mkdir(parents=True)
+
+    canaries = privacy.harvest(char_root)
+    hard_env, _ = privacy.assay(
+        {"description": "leaked house-owner-token-secret-value-1234567890 and my-custom-profile-bearer-secret-9999"},
+        canaries,
+    )
+    surfaces = {h.surface for h in hard_env}
+    assert "the OWNER_TOKEN credential" in surfaces
+    assert "the CUSTOM_PROFILE_SECRET credential" in surfaces
+    assert all(not h.overridable and h.excerpt == privacy.REDACTED for h in hard_env)
+
+    # Pattern detector catches secrets even when not present in .env or os.environ.
+    hard_pat, _ = privacy.assay(
+        {"description": "key sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789 and bot 123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"},
+        [],
+    )
+    pat_surfaces = {h.surface for h in hard_pat}
+    assert "an OpenRouter API key" in pat_surfaces
+    assert "a Telegram bot token" in pat_surfaces
+    assert all(not h.overridable and h.excerpt == privacy.REDACTED for h in hard_pat)

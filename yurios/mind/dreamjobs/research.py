@@ -15,6 +15,11 @@ import logging
 import re
 from dataclasses import dataclass, field
 
+from yurios.world.tooltags import (
+    UNTRUSTED_DATA_NOTE, autonomous_url_allowed, extract_urls, frame_untrusted,
+    url_origin,
+)
+
 from .context import (PROMPT_OVERHEAD_CHARS, REPORT_REASONING_ALLOWANCE,
                       REPORT_TIMEOUT_S, REPORT_WINDOW_MARGIN,
                       ROUND_MAX_TOKENS, SEARCH_SNIPPET_CHARS, DreamContext,
@@ -36,6 +41,8 @@ RESEARCH_LOOP_SYSTEM = """You are {char}, awake at night with nobody waiting, fi
 {brief}
 
 You are GATHERING, not writing. The writing comes afterwards and you will be asked for it separately — do not write the report now. Right now you are deciding what to look at next.
+
+""" + UNTRUSTED_DATA_NOTE + """
 
 Below is everything you have gathered so far this session."""
 
@@ -63,6 +70,13 @@ RESEARCH_OTHER_HANDS = ("\n\nYour other hands, if a note or a reminder is worth 
 
 #: The web moves this loop runs itself, and the hand it must not recurse into.
 _OWN_MOVES = ("web_search", "read_page", "research")
+
+#: Persistent mutation hands withheld during web gathering (HIGH-08): raw web
+#: text must never be able to propose soul edits, install blocks, or rewrite
+#: skills directly from inside a research gathering loop.
+_BLOCKED_GATHER_HANDS = frozenset({
+    "propose_block", "propose_edit", "write_skill", "delete_skill",
+})
 
 #: Added to the catalog only while she has reached for nothing. Appending it to
 #: every round told her she had nothing on the round after she had just read
@@ -111,6 +125,7 @@ RESEARCH_MIN_PAGES = ("\n\nYou have actually opened and read {done} of the "
 REPORT_CORPUS = (
     "Today is {day}. This is everything you gathered tonight: your searches, "
     "the pages you opened, and your own notes as you went.\n\n{gathered}\n\n"
+    f"{UNTRUSTED_DATA_NOTE}\n\n"
     "Your previous topic page, if any, follows. Revise and reorganize it using "
     "tonight's evidence; retain useful findings with their source URLs, remove "
     "stale or unsupported claims, and state disagreements.\n\n{previous}\n\n"
@@ -350,6 +365,15 @@ class ResearchJob(FileJob):
                          + "; ".join(self.topics))
         seen_queries: dict[str, frozenset[str]] = {}
         seen_urls: set[str] = set()
+        allowed_urls: set[str] = set()
+        allowed_origins: set[tuple[str, str, int]] = set()
+        previous_seed = await ctx.research_note(self.name)
+        for seed in (brief, previous_seed):
+            for u in extract_urls(seed):
+                allowed_urls.add(u)
+                origin = url_origin(u)
+                if origin is not None:
+                    allowed_origins.add(origin)
         quiet = 0
         searched = 0
         opened = 0
@@ -361,7 +385,7 @@ class ResearchJob(FileJob):
         hands = None if ctx.dry_run else ctx.hands
         offer = hands.offer() if hands is not None else None
         others = tuple(t for t in (offer.tools if offer else ())
-                       if t not in _OWN_MOVES)
+                       if t not in _OWN_MOVES and t not in _BLOCKED_GATHER_HANDS)
         extra = (RESEARCH_OTHER_HANDS.format(rows=Hands.rows(others))
                  if others else "")
         try:
@@ -472,6 +496,13 @@ class ResearchJob(FileJob):
                     seen_queries[query] = _query_key(query)
                     searched += 1
                     rows = await ctx.search(query, self.results)
+                    for row in rows:
+                        row_url = str(row.get("url") or "").strip()
+                        if row_url:
+                            allowed_urls.add(row_url)
+                            origin = url_origin(row_url)
+                            if origin is not None:
+                                allowed_origins.add(origin)
                     gathered.add("results", _search_rows(query, rows))
                     continue
                 url = str(intent.args.get("url") or "").strip()
@@ -479,6 +510,11 @@ class ResearchJob(FileJob):
                     gathered.add("note", "(you have already opened that page and "
                                          "it gave nothing — open a DIFFERENT "
                                          "one, or search for another source)")
+                    continue
+                if not autonomous_url_allowed(url, allowed_urls, allowed_origins):
+                    gathered.add("note", "(that URL did not come from your search "
+                                         "results or brief — search first or open "
+                                         "a URL from the results above)")
                     continue
                 if opened >= pages:
                     broke = "out of pages"
@@ -495,8 +531,11 @@ class ResearchJob(FileJob):
                 # successfully read page. `max_steps` still bounds attempts.
                 opened += 1
                 sources.append((str(page.get("title") or url), url))
-                gathered.add("page", f"{page.get('title') or url}\n{url}\n"
-                                     f"{text[:self.step_chars]}")
+                gathered.add(
+                    "page",
+                    f"{page.get('title') or url}\n{url}\n"
+                    + frame_untrusted(f"web page {url}", text[:self.step_chars]),
+                )
             else:
                 broke = "out of rounds"
         except Exception:
@@ -615,13 +654,14 @@ def _search_rows(query: str, rows: list[dict]) -> str:
     """
     if not rows:
         return f'You searched "{query}" and found nothing.'
-    lines = [f'You searched "{query}":']
+    lines = []
     for row in rows:
         snippet = " ".join(str(row.get("snippet") or "").split())
         lines.append(f"  · {row.get('title') or '(untitled)'} — "
                      f"{row.get('url') or ''}\n    "
                      f"{snippet[:SEARCH_SNIPPET_CHARS]}")
-    return "\n".join(lines)
+    return (f'You searched "{query}":\n'
+            + frame_untrusted(f"search results for {query}", "\n".join(lines)))
 
 
 #: A list marker at the head of a line, and nothing else — `*Energy*` keeps

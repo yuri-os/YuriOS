@@ -29,6 +29,12 @@ export const SCHEMA_VERSION = 1;
 export const PROTOCOL_VERSION = 1;
 
 const Id = Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._-]+$' });
+/** Relative project file path: no leading `/`, no backslashes, no NUL, no `..` segments (HIGH-10). */
+const SafeRelPath = Type.String({
+  minLength: 1,
+  maxLength: 512,
+  pattern: '^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*\\u0000)(?!.*(?:^|/)\\.\\.(?:/|$)).+$',
+});
 const Finite = Type.Number({ minimum: -1e6, maximum: 1e6 });
 export const Vec3 = Type.Tuple([Finite, Finite, Finite]);
 export type Vec3 = Static<typeof Vec3>;
@@ -62,18 +68,18 @@ export const ProjectFile = Type.Object({
   id: Id,
   name: Type.String(),
   entryScene: Id,
-  scenes: Type.Record(Id, Type.String()),
-  assetManifest: Type.String(),
+  scenes: Type.Record(Id, SafeRelPath),
+  assetManifest: SafeRelPath,
   seed: Type.Integer({ default: 1 }),
   /** The art profile a view uses unless told otherwise. */
   artProfile: Type.Optional(Id),
-  artProfiles: Type.Optional(Type.Record(Id, Type.String())),
+  artProfiles: Type.Optional(Type.Record(Id, SafeRelPath)),
   /** Game content files by ID. A scene names the one it plays. */
-  content: Type.Optional(Type.Record(Id, Type.String())),
+  content: Type.Optional(Type.Record(Id, SafeRelPath)),
   /** The material library that walls, floors and ceilings are painted from. */
   materials: Type.Optional(Type.Record(Id, SurfaceMaterial)),
   /** Imported worlds by ID, each the path of its `world.json`. */
-  worlds: Type.Optional(Type.Record(Id, Type.String())),
+  worlds: Type.Optional(Type.Record(Id, SafeRelPath)),
 }, { additionalProperties: false });
 export type ProjectFile = Static<typeof ProjectFile>;
 

@@ -601,8 +601,19 @@ class WorldAssetService:
             )
 
     def _publish(self, job: AssetJobRecord) -> None:
-        self.worlds.hub.publish(
-            "world_asset_job",
-            {"job": job.to_dict()},
-            sticky=("world_asset_job", job.id),
-        )
+        key = ("world_asset_job", job.id)
+        if job.state in ("succeeded", "failed", "cancelled"):
+            # Evict finished jobs from sticky replay and cancel registry (HIGH-15).
+            self.worlds.hub.clear_sticky(key)
+            self.worlds.hub.publish("world_asset_job", {"job": job.to_dict()})
+            self._cancels.pop(job.id, None)
+            terminal = [jid for jid, j in self._jobs.items()
+                        if j.state in ("succeeded", "failed", "cancelled")]
+            for jid in terminal[:-64]:
+                self._jobs.pop(jid, None)
+        else:
+            self.worlds.hub.publish(
+                "world_asset_job",
+                {"job": job.to_dict()},
+                sticky=key,
+            )

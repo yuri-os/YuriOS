@@ -1,14 +1,18 @@
 import { RegionServer } from './regions.ts';
+import { timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { YuriOSHostBridge } from '@yuri3d/adapter-host-yurios';
 import type { WorldHost } from '@yuri3d/runtime';
 import type { AssetJobService } from '@yuri3d/schema';
+
+const gzipAsync = promisify(gzip);
 
 const MAX_VIEW_MESSAGE_BYTES = 64 * 1024 * 1024; // a 4K capture as base64 PNG fits well under this
 const MAX_HOST_MESSAGE_BYTES = 1 * 1024 * 1024;
@@ -39,6 +43,8 @@ export interface WorldServerOptions {
   hostToken?: string;
   /** Optional YuriOS `host-v1` bridge attached to `/host` connections. */
   hostBridge?: YuriOSHostBridge;
+  /** Require `X-View-Token` / `X-Host-Token` on `/world/*` and `/health` (defaults to `Boolean(hostToken)`). */
+  requireHttpAuth?: boolean;
   port?: number;
   hostname?: string;
   /** Tried in order for requests the server does not handle itself. */
@@ -51,6 +57,26 @@ export interface WorldServer {
   port: number;
   server: Server;
   close(): Promise<void>;
+}
+
+export function tokensEqual(provided: string | null | undefined, expected: string): boolean {
+  if (typeof provided !== 'string' || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function isLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(`http://${trimmed}`);
+    const host = parsed.hostname;
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]';
+  } catch {
+    return false;
+  }
 }
 
 export function isLoopbackOrigin(origin: string | undefined): boolean {
@@ -71,10 +97,21 @@ export function resolveInside(root: string, requestPath: string): string | null 
   } catch {
     return null;
   }
-  if (decoded.includes('\0')) return null;
+  if (decoded.includes('\0') || decoded.includes('\\')) return null;
   const base = resolve(root);
   const full = resolve(base, `.${decoded.startsWith('/') ? decoded : `/${decoded}`}`);
   return full === base || full.startsWith(base + sep) ? full : null;
+}
+
+async function resolveRealInside(root: string, requestPath: string): Promise<string | null> {
+  const candidate = resolveInside(root, requestPath);
+  if (!candidate) return null;
+  try {
+    const [realRoot, realCandidate] = await Promise.all([realpath(root), realpath(candidate)]);
+    return realCandidate === realRoot || realCandidate.startsWith(realRoot + sep) ? realCandidate : null;
+  } catch {
+    return null;
+  }
 }
 
 interface CachedBundle {
@@ -94,10 +131,12 @@ function acceptsGzip(req: IncomingMessage): boolean {
 async function resolveWorldDir(projectDir: string, libraryDir: string | undefined, rel: string): Promise<string | null> {
   const roots = libraryDir ? [projectDir, libraryDir] : [projectDir];
   for (const root of roots) {
-    const candidate = resolveInside(root, rel);
+    const candidate = await resolveRealInside(root, rel);
     if (!candidate) continue;
     try {
-      const info = await stat(join(candidate, 'world.json'));
+      const worldJson = await resolveRealInside(candidate, 'world.json');
+      if (!worldJson) continue;
+      const info = await stat(worldJson);
       if (info.isFile()) return candidate;
     } catch {
       // try next root
@@ -135,7 +174,9 @@ async function serveChunkBundle(projectDir: string, libraryDir: string | undefin
       const chunksDir = join(worldDir, 'chunks');
       const parts = await Promise.all(world.chunks.map(async (key) => {
         if (typeof key !== 'string' || !/^[0-9]+_[0-9]+$/.test(key)) throw new Error(`Invalid chunk key ${String(key)}`);
-        return readFile(join(chunksDir, `${key}.json`), 'utf8');
+        const chunkFile = await resolveRealInside(chunksDir, `${key}.json`);
+        if (!chunkFile) throw new Error(`Chunk escapes world directory: ${key}`);
+        return readFile(chunkFile, 'utf8');
       }));
       const raw = Buffer.from(`[${parts.join(',')}]`, 'utf8');
       cached = { mtimeMs: info.mtimeMs, raw, gzip: null };
@@ -143,7 +184,7 @@ async function serveChunkBundle(projectDir: string, libraryDir: string | undefin
       chunkBundles.set(worldDir, cached);
     }
     const useGzip = acceptsGzip(req);
-    if (useGzip && !cached.gzip) cached.gzip = gzipSync(cached.raw, { level: 4 });
+    if (useGzip && !cached.gzip) cached.gzip = await gzipAsync(cached.raw, { level: 4 });
     const body = useGzip ? cached.gzip! : cached.raw;
     res.writeHead(200, {
       'content-type': 'application/json',
@@ -165,7 +206,7 @@ const COMPRESSIBLE = new Set(['.bin', '.json', '.svg', '.md']);
 async function resolveProjectFile(projectDir: string, libraryDir: string | undefined, urlPath: string): Promise<{ path: string; size: number } | null> {
   const roots = libraryDir ? [projectDir, libraryDir] : [projectDir];
   for (const root of roots) {
-    const candidate = resolveInside(root, urlPath);
+    const candidate = await resolveRealInside(root, urlPath);
     if (!candidate) continue;
     try {
       const info = await stat(candidate);
@@ -194,7 +235,7 @@ async function serveProjectFile(projectDir: string, libraryDir: string | undefin
   };
   try {
     if (COMPRESSIBLE.has(ext) && size > 16384 && acceptsGzip(req)) {
-      const compressed = gzipSync(await readFile(path), { level: 4 });
+      const compressed = await gzipAsync(await readFile(path), { level: 4 });
       res.writeHead(200, { 'content-type': type, 'content-length': compressed.byteLength, 'content-encoding': 'gzip', 'vary': 'accept-encoding', 'cache-control': 'no-cache', ...securityHeaders });
       if (req.method === 'HEAD') res.end();
       else res.end(compressed);
@@ -245,7 +286,9 @@ export function createAssetImportHandler(options: { token: string; assets: Asset
       reply(405, { ok: false, code: 'METHOD', message: 'Send the file with POST' });
       return true;
     }
-    if (url.searchParams.get('token') !== options.token || !isLoopbackOrigin(req.headers.origin)) {
+    const headerToken = typeof req.headers['x-view-token'] === 'string' ? req.headers['x-view-token'] : null;
+    const providedToken = headerToken ?? url.searchParams.get('token');
+    if (!tokensEqual(providedToken, options.token) || !isLoopbackOrigin(req.headers.origin) || !isLoopbackHost(req.headers.host)) {
       reply(403, { ok: false, code: 'FORBIDDEN', message: 'Open the page with the URL the preview printed' });
       return true;
     }
@@ -279,17 +322,37 @@ export function createAssetImportHandler(options: { token: string; assets: Asset
 
 export async function startWorldServer(options: WorldServerOptions): Promise<WorldServer> {
   const { host, projectDir, libraryDir, viewToken, hostToken, hostBridge, hostname = '127.0.0.1', handlers = [] } = options;
+  const requireHttpAuth = options.requireHttpAuth ?? Boolean(hostToken);
+
+  const authorizedHttp = (req: IncomingMessage): boolean => {
+    if (!requireHttpAuth) return true;
+    const viewHeader = typeof req.headers['x-view-token'] === 'string' ? req.headers['x-view-token'] : null;
+    const hostHeader = typeof req.headers['x-host-token'] === 'string' ? req.headers['x-host-token'] : null;
+    return tokensEqual(viewHeader, viewToken) || (Boolean(hostToken) && tokensEqual(hostHeader, hostToken!));
+  };
 
   const regions = new RegionServer(projectDir);
   const server = createServer((req, res) => {
     void (async () => {
+      if (!isLoopbackHost(req.headers.host)) {
+        res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden host');
+        return;
+      }
       const url = new URL(req.url ?? '/', 'http://local');
       if (req.method === 'GET' && url.pathname === '/health') {
+        if (!authorizedHttp(req) || !isLoopbackOrigin(req.headers.origin)) {
+          res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ ok: false, code: 'FORBIDDEN' }));
+          return;
+        }
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ status: 'ok', session: host.session, tick: host.tick, views: host.viewCount, paused: host.isPaused, personaBound: host.personaBound }));
         return;
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/world/')) {
+        if (!authorizedHttp(req) || !isLoopbackOrigin(req.headers.origin)) {
+          res.writeHead(403, { 'content-type': 'text/plain', 'cache-control': 'no-store' }).end('forbidden');
+          return;
+        }
         if (await regions.serve(url.pathname, host.data, req, res)) return;
         await serveProjectFile(projectDir, libraryDir, url.pathname.slice('/world'.length), req, res);
         return;
@@ -342,11 +405,16 @@ export async function startWorldServer(options: WorldServerOptions): Promise<Wor
   });
 
   server.on('upgrade', (req, socket, head) => {
+    if (!isLoopbackHost(req.headers.host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://local');
     if (url.pathname === '/host' && hostSockets && hostToken) {
       const headerToken = typeof req.headers['x-host-token'] === 'string' ? req.headers['x-host-token'] : null;
       const provided = headerToken ?? url.searchParams.get('token');
-      if (provided !== hostToken || !isLoopbackOrigin(req.headers.origin)) {
+      if (!tokensEqual(provided, hostToken) || !isLoopbackOrigin(req.headers.origin)) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
@@ -361,7 +429,7 @@ export async function startWorldServer(options: WorldServerOptions): Promise<Wor
     }
     const headerViewToken = typeof req.headers['x-view-token'] === 'string' ? req.headers['x-view-token'] : null;
     const providedView = headerViewToken ?? url.searchParams.get('token');
-    if (providedView !== viewToken || !isLoopbackOrigin(req.headers.origin)) {
+    if (!tokensEqual(providedView, viewToken) || !isLoopbackOrigin(req.headers.origin)) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

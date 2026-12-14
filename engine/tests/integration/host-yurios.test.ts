@@ -206,7 +206,12 @@ describe('host-v1 protocol and YuriOS world-host integration (P1)', () => {
 
     // Restart from the same autosave and confirm tick continues from >= saved.tick.
     const second = await runCli();
-    const health = await (await fetch(`http://127.0.0.1:${second.ready.port}/health`)).json() as { tick: number; personaBound: boolean };
+    // MED-09: YuriOS-spawned world-host requires X-View-Token or X-Host-Token on /health and /world/*.
+    expect((await fetch(`http://127.0.0.1:${second.ready.port}/health`)).status).toBe(403);
+    expect((await fetch(`http://127.0.0.1:${second.ready.port}/world/project.json`)).status).toBe(403);
+    const health = await (await fetch(`http://127.0.0.1:${second.ready.port}/health`, {
+      headers: { 'X-Host-Token': 'ht-1' },
+    })).json() as { tick: number; personaBound: boolean };
     expect(health.personaBound).toBe(true);
     expect(health.tick).toBeGreaterThanOrEqual(saved.tick);
 

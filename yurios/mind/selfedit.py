@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from yurios import blocks
 from yurios.app.memory import partner
-from yurios.blocks.spec import NEEDS_OWNER, BlockError
+from yurios.blocks.spec import BlockError, owner_approval_reasons
 from yurios.characters.soulfiles import shape_complaint
 from yurios.kernel.clock import Clock
 
@@ -194,14 +194,15 @@ class SelfEdit:
                 raise BlockError(f"{name} was written by {author}, not her")
         edit_id = new_id("e")
         surface = f"blocks/{name}/BLOCK.md"
-        if not spec.writes & NEEDS_OWNER:
+        asks = owner_approval_reasons(spec)
+        if not asks:
             self._install_block(name, files)
             return EditResult(edit_id, "applied", surface, reason)
         current_files = blocks.read_files(vault, name)
         entry = {"id": edit_id, "surface": surface, "kind": "block", "block": name,
                  "content": files["BLOCK.md"], "files": dict(files),
                  "writes": sorted(spec.writes),
-                 "asks_for": sorted(spec.writes & NEEDS_OWNER),
+                 "asks_for": asks,
                  "reason": reason,
                  "base": _folder_fingerprint(current_files),
                  "base_files": {rel: _fingerprint(text)

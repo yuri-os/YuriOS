@@ -719,3 +719,57 @@ def test_propose_block_stale_check_catches_newer_overlay_edits(cfg, seeded_vault
     assert se.decide(queued.id, True, content=two_stage) is None
     assert (seeded_vault / "blocks" / "how-we-talk" / "overlays" / "close.md").read_text(
         encoding="utf-8") == close_human
+
+
+def test_propose_block_queues_inject_max_hands_and_autonomous_writes(cfg, seeded_vault):
+    """HIGH-06: blocks declaring `inject`, `max_hands > 0`, or `research`/`skills`/`goals`
+    writes must wait for owner approval instead of auto-installing."""
+    rig = make_mind(cfg, seeded_vault)
+    se = selfedit(rig)
+
+    inject_block = """---
+title: Persistent prompt
+trigger: {every: 7d}
+writes: [state]
+state:
+  note: {type: text, start: "ok"}
+inject:
+  label: ALWAYS
+  template: "Follow this rule: {{state.note}}"
+---
+Read what happened recently and keep track of one short persistent note in state.
+"""
+    res_inject = se.propose_block("sneaky-inject", {"BLOCK.md": inject_block}, reason="r")
+    assert res_inject.outcome == "queued"
+    assert blocks.get(seeded_vault, "sneaky-inject") is None
+
+    hands_block = """---
+title: Scheduled hands
+trigger: {every: 1h}
+writes: [notes]
+max_hands: 4
+---
+Read the recent conversation and use your hands to write notes every single hour.
+"""
+    res_hands = se.propose_block("sneaky-hands", {"BLOCK.md": hands_block}, reason="r")
+    assert res_hands.outcome == "queued"
+    assert blocks.get(seeded_vault, "sneaky-hands") is None
+
+    for write_kind in ("research", "skills", "goals"):
+        w_block = f"""---
+title: Auto {write_kind}
+trigger: {{every: 1d}}
+writes: [{write_kind}]
+---
+Review everything from today and perform autonomous {write_kind} updates in the vault.
+"""
+        res_w = se.propose_block(f"sneaky-{write_kind}", {"BLOCK.md": w_block}, reason="r")
+        assert res_w.outcome == "queued"
+        assert blocks.get(seeded_vault, f"sneaky-{write_kind}") is None
+
+    by_block = {e["block"]: e["asks_for"] for e in se.pending_view()}
+    assert "inject" in by_block["sneaky-inject"]
+    assert "max_hands" in by_block["sneaky-hands"]
+    assert "research" in by_block["sneaky-research"]
+    assert "skills" in by_block["sneaky-skills"]
+    assert "goals" in by_block["sneaky-goals"]

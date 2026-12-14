@@ -33,10 +33,16 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from yurios.private_state import write_settings as write_private_file
+
 log = logging.getLogger("yurios.searxng")
 
 CONTAINER = "yurios-searxng"
-IMAGE = "searxng/searxng"
+#: Pinned multi-arch SearXNG OCI index digest (avoid floating mutable `:latest`).
+IMAGE = (
+    "searxng/searxng:2026.12.12-24d2ed53d"
+    "@sha256:2c7656ab9a5f6d50783c9345174d126c070de859ac784045b603b90db7effcd0"
+)
 #: Where the settings file lives, relative to the repo root. Under `data/` so it
 #: sits with the other per-install state rather than in the tree.
 SETTINGS_DIR = Path("data") / "searxng"
@@ -56,8 +62,8 @@ use_default_settings: true
 
 server:
   secret_key: "{secret}"
-  limiter: false          # a single local user is not a rate-limiting problem
-  image_proxy: true
+  limiter: false          # loopback-only single-user instance (127.0.0.1 bind)
+  image_proxy: false      # never run an open HTTP image proxy (HIGH-11)
 
 search:
   formats:
@@ -141,8 +147,7 @@ def write_settings(root: Path) -> tuple[Path, bool]:
     if path.is_file():
         return path, False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(SETTINGS_TEMPLATE.format(secret=secrets.token_hex(32)),
-                    encoding="utf-8")
+    write_private_file(path, SETTINGS_TEMPLATE.format(secret=secrets.token_hex(32)))
     return path, True
 
 
@@ -165,7 +170,7 @@ def create(root: Path, *, url: str, cmd: str | None = None,
         _run(cmd, "rm", "-f", CONTAINER)       # idempotent: replace any old one
         made = _run(cmd, "run", "-d", "--name", CONTAINER,
                     "--restart", "unless-stopped",
-                    "-p", f"{port}:8080",
+                    "-p", f"127.0.0.1:{port}:8080",
                     "-v", f"{path.parent.resolve()}:/etc/searxng:ro",
                     IMAGE, timeout=120)
     except (OSError, subprocess.SubprocessError) as e:

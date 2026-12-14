@@ -12,6 +12,7 @@ import logging
 import secrets
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -40,6 +41,26 @@ log = logging.getLogger("world.host.worlds")
 #: Only lightweight metadata/thumbnails may be read off disk when a World is STOPPED (SPEC §40.4).
 _STOPPED_ALLOWED_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
 _STOPPED_ALLOWED_EXACT = frozenset({"project.json"})
+#: Maximum response body buffered by the HTTP asset proxy (MED-10).
+MAX_WORLD_ASSET_PROXY_BYTES = 128 * 1024 * 1024
+
+
+def _safe_proxy_asset_path(raw: str) -> str | None:
+    """Validate and percent-encode a relative `/world/*` asset path (MED-10).
+
+    Refuses empty paths, leading slashes, NUL/backslash/query/fragment characters,
+    and `.` or `..` traversal segments so upstream URL normalization can never
+    escape `/world/` onto `/health` or inject query parameters.
+    """
+    if not raw or raw.startswith("/") or any(ch in raw for ch in ("\x00", "\\", "?", "#", "\r", "\n")):
+        return None
+    segments = raw.split("/")
+    encoded: list[str] = []
+    for seg in segments:
+        if not seg or seg in (".", ".."):
+            return None
+        encoded.append(quote(seg, safe=""))
+    return "/".join(encoded)
 
 
 def _safe_stopped_file(project_dir: Path, rel_path: str) -> Path | None:
@@ -595,10 +616,13 @@ def register(
                 stopped_headers["Content-Disposition"] = "attachment"
             return FileResponse(safe, headers=stopped_headers)
 
-        upstream_url = f"http://127.0.0.1:{target.port}/world/{asset_path}"
+        safe_encoded = _safe_proxy_asset_path(asset_path)
+        if safe_encoded is None:
+            raise HTTPException(400, "invalid world asset path")
+        upstream_url = f"http://127.0.0.1:{target.port}/world/{safe_encoded}"
         if request.url.query:
             upstream_url += f"?{request.url.query}"
-        headers: dict[str, str] = {}
+        headers: dict[str, str] = {"X-View-Token": target.view_token}
         accept_enc = request.headers.get("accept-encoding")
         if accept_enc:
             headers["accept-encoding"] = accept_enc
@@ -608,9 +632,20 @@ def register(
                 request.method,
                 upstream_url,
                 headers=headers,
+                allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(total=30.0),
             ) as resp:
-                body = b"" if request.method == "HEAD" else await resp.read()
+                if request.method == "HEAD":
+                    body = b""
+                else:
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in resp.content.iter_chunked(65536):
+                        total += len(chunk)
+                        if total > MAX_WORLD_ASSET_PROXY_BYTES:
+                            raise HTTPException(502, "world asset response exceeds size limit")
+                        chunks.append(chunk)
+                    body = b"".join(chunks)
                 media_type = resp.headers.get("Content-Type")
                 out_headers: dict[str, str] = {
                     "Cache-Control": resp.headers.get("Cache-Control", "no-cache"),

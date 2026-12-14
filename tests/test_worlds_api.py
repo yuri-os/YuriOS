@@ -359,3 +359,45 @@ def test_stopped_world_svg_asset_is_sandboxed_with_attachment_headers(tmp_path, 
         assert resp.headers["x-content-type-options"] == "nosniff"
         assert resp.headers["content-security-policy"] == "default-src 'none'; sandbox"
         assert resp.headers["content-disposition"] == "attachment"
+
+
+@pytest.mark.asyncio
+async def test_world_asset_proxy_path_sanitization_edit_lease_and_hub_sticky_eviction(tmp_path, monkeypatch):
+    """HIGH-10, HIGH-15, MED-10: proxy rejects traversal/query/fragment paths,
+    edit.request/save.request are lease-gated, and finished jobs evict sticky keys."""
+    from yurios.kernel.hub import EventHub
+    from yurios.sim.proxy import is_lease_gated
+    from yurios.world.host.worlds import _safe_proxy_asset_path
+
+    # MED-10 path sanitization
+    assert _safe_proxy_asset_path("assets/chair.glb") == "assets/chair.glb"
+    for evil in ("../health", "a/../health", "/etc/passwd", "a\\b", "a?x=1", "a#frag", "a\x00b", ""):
+        assert _safe_proxy_asset_path(evil) is None
+
+    # HIGH-10 edit/save lease gating
+    assert is_lease_gated({"type": "edit.request"})
+    assert is_lease_gated({"type": "save.request"})
+
+    # HIGH-15 EventHub.subscribe survives >256 sticky keys and clear_sticky evicts finished jobs
+    hub = EventHub(max_queue=4)
+    for i in range(300):
+        hub.publish("world_job", {"i": i}, sticky=("world_job", f"j-{i}"))
+    q = hub.subscribe()
+    assert q.qsize() == 300
+    hub.unsubscribe(q)
+    for i in range(300):
+        hub.clear_sticky(("world_job", f"j-{i}"))
+    assert hub.sticky == {}
+
+    # Supervisor evicts finished world jobs from hub.sticky
+    world_reg = WorldRegistry(tmp_path)
+    sup = WorldSupervisor(
+        world_reg,
+        engine_dir=ENGINE_DIR,
+        clock=VirtualClock(),
+        runner_factory=lambda *args, **kwargs: FakeWorld(),
+    )
+    job = sup.submit_create_job(kind="template", name="StickyTest", preset="no-such-preset")
+    await asyncio.gather(*list(sup._job_tasks), return_exceptions=True)
+    assert job.status == "failed"
+    assert ("world_job", job.id) not in sup.hub.sticky

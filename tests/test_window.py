@@ -177,14 +177,17 @@ def test_wsl_browser_fallback_keeps_the_token_out_of_powershell_argv_and_errors(
         monkeypatch, spy_run):
     token = "owner-token-with-at-least-thirty-two-characters"
     monkeypatch.setattr(b2_window, "_wsl_electron_shell", lambda: None)
+    monkeypatch.setattr(b2_window, "_exchange_sign_in_code",
+                        lambda origin, tok: "one-time-sign-in-code")
     monkeypatch.setenv("WSLENV", "PATH/l")
     cfg = Config(_env_file=None, port=8768, owner_token=token)
     b2_window._run_wsl_window(window.desktop_url(cfg), cfg)
 
     assert not any(token in arg for arg in spy_run["command"])
     assert "http://127.0.0.1:8768/?desktop=1&framed=1" in spy_run["command"][-1]
-    assert spy_run["env"][b2_window.SHELL_TOKEN_ENV] == token
-    assert spy_run["env"]["WSLENV"] == f"PATH/l:{b2_window.SHELL_TOKEN_ENV}/u"
+    assert b2_window.SHELL_TOKEN_ENV not in spy_run["env"]
+    assert spy_run["env"][b2_window.SIGN_IN_CODE_ENV] == "one-time-sign-in-code"
+    assert spy_run["env"]["WSLENV"] == f"PATH/l:{b2_window.SIGN_IN_CODE_ENV}/u"
 
     def fail(command, **_kwargs):
         raise subprocess.CalledProcessError(1, command)

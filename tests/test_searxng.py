@@ -213,3 +213,35 @@ def test_a_missing_runtime_is_a_message_not_a_traceback(nodocker, tmp_path):
     assert searxng.state() == "no-docker"
     ok, why = searxng.create(tmp_path, url="http://localhost:8080")
     assert ok is False and "Docker" in why
+
+
+def test_searxng_container_binds_loopback_pins_digest_disables_proxy_and_chmods(
+        monkeypatch, tmp_path):
+    """HIGH-11: loopback-only bind, image_proxy disabled, digest-pinned image, 0o600 settings."""
+    import stat
+    import subprocess
+
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(searxng, "runtime", lambda: "docker")
+    monkeypatch.setattr(searxng, "usable", lambda cmd=None: True)
+    monkeypatch.setattr(
+        searxng, "_run",
+        lambda cmd, *args, timeout=30: (
+            calls.append((cmd, *args)),
+            subprocess.CompletedProcess([cmd, *args], 0, "", ""),
+        )[1],
+    )
+
+    ok, _msg = searxng.create(tmp_path, url="http://localhost:8080", pull=True)
+    assert ok is True
+    assert "@sha256:" in searxng.IMAGE
+    run_cmd = next(c for c in calls if "run" in c)
+    assert "-p" in run_cmd
+    port_arg = run_cmd[run_cmd.index("-p") + 1]
+    assert port_arg == "127.0.0.1:8080:8080"
+
+    settings = searxng.settings_path(tmp_path)
+    content = settings.read_text(encoding="utf-8")
+    assert "image_proxy: false" in content
+    assert "image_proxy: true" not in content
+    assert stat.S_IMODE(settings.stat().st_mode) == 0o600

@@ -31,6 +31,7 @@ import json
 import logging
 
 from yurios.kernel import correlate
+from yurios.world.tooltags import UNTRUSTED_DATA_NOTE, frame_untrusted
 
 from . import acts, handwork
 from .goals import GOAL_TEXT_MAX, trim
@@ -175,6 +176,8 @@ def system(loop, tools: tuple[str, ...], path: str) -> str:
         "its own. Each result comes back to you before you go on — up to "
         f"{MAX_CALLS} in this sitting. Put a `think` line above a hand saying "
         "why, and end on a `think` line.",
+        "",
+        UNTRUSTED_DATA_NOTE,
     ]
     return "\n".join(lines).strip()
 
@@ -184,7 +187,8 @@ def document(path: str, text: str) -> str:
     head = text[:HEAD_CHARS].rstrip()
     rest = len(text) - len(head)
     lines = text.count("\n") + 1
-    out = f"THE DOCUMENT — {path}, {lines} lines\n\n{head}"
+    framed = frame_untrusted(f"handed document {path}", head)
+    out = f"THE DOCUMENT — {path}, {lines} lines\n\n{framed}"
     if rest > 0:
         out += (f"\n\n(…{rest} more characters. `read_note` with "
                 f'{{"path": "{path}", "start_line": …}} reads on, if your '

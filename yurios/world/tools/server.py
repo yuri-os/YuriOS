@@ -992,7 +992,7 @@ def build_server(*, max_minutes: float | None = None,
 
     if blocks and vault_dir is not None:
         from yurios import blocks as blockstore
-        from yurios.blocks.spec import NEEDS_OWNER, BlockError
+        from yurios.blocks.spec import BlockError, owner_approval_reasons
 
         def block_author(name: str) -> str:
             try:
@@ -1090,7 +1090,7 @@ def build_server(*, max_minutes: float | None = None,
                 spec, _ = blockstore.validate_files(name, files)
             except BlockError as e:
                 raise ValueError(str(e)) from None
-            asks = sorted(spec.writes & NEEDS_OWNER)
+            asks = owner_approval_reasons(spec)
             return {"status": "proposed", "name": name, "queued": bool(asks),
                     "asks_for": asks, "writes": sorted(spec.writes),
                     "reason": reason.strip(), "files": files}

@@ -237,7 +237,6 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .save-note { flex: 1; min-width: 0; color: var(--soft); font: 11px/1.5 var(--font-mono); }
 .save-note.restart { color: var(--amber); }
 .save-note.error { color: var(--red); }
-.savebar .settings-save:disabled { opacity: .45; cursor: default; box-shadow: none; }
 
 /* --- rail groups --------------------------------------------------------------- */
 .rail-group {

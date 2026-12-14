@@ -233,7 +233,10 @@ select.set-input{ cursor:pointer; }
   font:700 10px var(--font-mono); letter-spacing:.06em; text-transform:uppercase;
   transition:.18s ease;
 }
-.settings-save:hover{ background:#e1ff7b; box-shadow:0 0 24px rgb(215 255 88 / .13); }
+.settings-save:hover:not(:disabled){ background:#e1ff7b; box-shadow:0 0 24px rgb(215 255 88 / .13); }
+/* off reads as off, wherever the button sits: a bright button that ignores a
+   click is the one thing a control must never look like */
+.settings-save:disabled{ opacity:.45; cursor:default; box-shadow:none; }
 .settings-restart{
   min-height:38px; padding:0 16px; cursor:pointer;
   border:1px solid var(--amber); border-radius:2px; background:transparent; color:var(--amber);

@@ -112,7 +112,11 @@ export async function renderCheckpoints(container, ctx) {
     }
   }
 
-  async function startDownload(view, note) {
+  /** Download stays live with no key: the server is asked (a key saved in
+   *  another tab counts), and its refusal lands on the card, with the key box
+   *  brought into view — a button that swallows the press says nothing. */
+  async function startDownload(view, note, go) {
+    note.say("");
     try {
       const job = await api("/api/house/checkpoints/downloads", { method: "POST",
         body: { version_id: view.version_id, file: view.file } });
@@ -121,7 +125,17 @@ export async function renderCheckpoints(container, ctx) {
       poll();
     } catch (error) {
       note.say(error.message, "error");
+      go.disabled = false;               // a refusal leaves the button to press again
+      if (!data.key_configured) showKeyBox();
     }
+  }
+
+  let keyBox = null;             // the key section's input, as last drawn
+
+  function showKeyBox() {
+    if (!keyBox?.isConnected) return;
+    keyBox.scrollIntoView({ block: "center", behavior: "smooth" });
+    keyBox.focus({ preventScroll: true });
   }
 
   async function cancelDownload(view, note) {
@@ -177,11 +191,8 @@ export async function renderCheckpoints(container, ctx) {
       return [el("p", { className: "ck-unsupported", textContent: "This file won't load. "
         + "Pick another one above." })];
     }
-    const noKey = !data.key_configured;
     const go = button(state === "paused" ? "Resume download" : state === "failed" ? "Try again"
-      : "Download", () => { go.disabled = true; startDownload(view, note); }, "settings-save");
-    go.disabled = noKey;
-    if (noKey) go.title = "Add your Civitai API key above first";
+      : "Download", () => { go.disabled = true; startDownload(view, note, go); }, "settings-save");
     const said = state === "paused" ? `${bytes(data.local.partial[view.file])} already here`
       : state === "failed" ? job.error : bytes(view.size_bytes);
     return [el("div", { className: "ck-row" },
@@ -277,6 +288,7 @@ export async function renderCheckpoints(container, ctx) {
     const box = el("input", { className: "set-input inline-input ck-key", type: "password",
       autocomplete: "off", spellcheck: false,
       placeholder: data.key_configured ? "paste a new key to replace it" : "paste your Civitai API key" });
+    keyBox = box;
     const save = button(data.key_configured ? "Replace key" : "Save key", async () => {
       save.disabled = true;
       try {

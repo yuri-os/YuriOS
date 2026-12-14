@@ -2540,7 +2540,9 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
   GitHub issue asking for support instead of offering a download.
 - §11.5.3 **The key.** `CIVITAI_API_KEY` is written to `.env` from the page (null removes it) and
   read from the file when used, like `SELFIE_CHECKPOINT_DIR`, so neither waits for a restart. It
-  **MUST NOT** be logged or sent anywhere but Civitai.
+  **MUST NOT** be logged or sent anywhere but Civitai. With no key, **Download** stays live: the
+  server's refusal shows on that card and the key box is brought into view. A control the page
+  switches off **MUST** look switched off, and a press **MUST NOT** pass without an answer.
 - §11.5.4 **Downloads run on the server.** A download takes the file, size and address from the
   cached list, never from the request, and lands in `SELFIE_CHECKPOINT_DIR`: blank means the folder
   `SELFIE_LOCAL_MODEL` is in, else `./models/checkpoints`. It streams on a daemon thread, never the

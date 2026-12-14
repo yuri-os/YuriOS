@@ -49,6 +49,11 @@
   // blank column until a hard refresh; opt out the way /api/boot already does.
   const getFresh = (path) => fetch(apiPath(path), { cache: 'no-store' });
   const messages = document.getElementById('messages');
+  // Both pets hide the transcript. Mirror live text here, never the history
+  // loaded on entry. A draft owns only its own text node: cancelling it must
+  // leave a newer caption (including a failure notice) alone.
+  const caption = document.querySelector(':root.desktop #caption');
+  let draftCaption = null;
   let draftEl = null;
   let typingEl = null;
   let charName = '';
@@ -163,6 +168,8 @@
   }
 
   function dropDraft() {
+    draftCaption?.remove();
+    draftCaption = null;
     if (draftFrame !== null) { unraf(draftFrame); draftFrame = null; }
     draftText = '';
     draftShown = 0;
@@ -1573,10 +1580,12 @@
       scroll();
       return;
     }
-    dropDraft();
     const her = m.role !== 'user';
     const optimistic = m.client_id ? (pending.get(m.client_id) ||
       [...messages.children].find((el) => el.dataset.clientId === m.client_id)) : null;
+    // An acknowledgement can ride a slow HTTP response after her next
+    // draft has started. It only confirms our line.
+    if (!optimistic) dropDraft();
     const div = optimistic || document.createElement('div');
     if (optimistic) {
       pending.delete(m.client_id);
@@ -1694,6 +1703,14 @@
 
   function addDraft(text) {
     if (!messages) return;
+    if (caption) {
+      if (!draftCaption?.isConnected) {
+        draftCaption = document.createTextNode('');
+        caption.replaceChildren(draftCaption);
+        caption.scrollTop = 0;
+      }
+      draftCaption.data = text;
+    }
     dropTyping();                       // her first words are here; the dots' job is done
     if (!draftEl) {
       draftEl = document.createElement('div');
@@ -1746,7 +1763,22 @@
     // that arrives twice (SSE and the response body) is deduped there — and a
     // dim copy of her reply staying under the real one is exactly what a
     // left-standing draft looks like.
-    if (message.role === 'assistant') { dropTyping(); dropDraft(); }
+    if (message.role === 'assistant') {
+      // SSE, the HTTP response and voice 'done' all come through here.
+      // Transcript deduplication doesn't apply to the caption: a reconnect
+      // may already have drawn this line in the hidden column.
+      if (caption && message.text) {
+        if (draftCaption?.isConnected) {
+          draftCaption.data = message.text;
+          draftCaption = null; // keep the reader's place in a long draft
+        } else if (caption.textContent !== message.text) {
+          caption.textContent = message.text;
+          caption.scrollTop = 0;
+        }
+      }
+      dropTyping();
+      dropDraft();
+    }
     // A locally submitted line is already visible. Confirm it immediately,
     // even while old history is still loading, instead of hiding its receipt
     // behind the backfill queue for up to five seconds.

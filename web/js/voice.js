@@ -584,11 +584,19 @@ export function initVoice({ viseme, els }) {
   window.addEventListener('world-ev', onWorldEvent);
   window.addEventListener('chat-history-message', onWorldEvent);
   if (document.documentElement.classList.contains('desktop')) {
+    let receiptId;
+    let receipt;
     window.addEventListener('chat-sending', (e) => {
-      els.caption.textContent = `you: ${e.detail.text} · sending…`;
+      receiptId = e.detail.client_id;
+      receipt = document.createTextNode(`you: ${e.detail.text} · sending…`);
+      els.caption.replaceChildren(receipt);
+      els.caption.scrollTop = 0;
     });
     window.addEventListener('chat-received', (e) => {
-      els.caption.textContent = `you: ${e.detail.text} · received`;
+      // A late receipt can update only the caption it started.
+      if (receiptId === e.detail.client_id && receipt?.isConnected) {
+        receipt.data = `you: ${e.detail.text} · received`;
+      }
     });
   }
 
@@ -622,9 +630,11 @@ export function initVoice({ viseme, els }) {
    * message you actually read, because it's the thing you were about to type
    * into. The caption and the status pill carry it for the room at large. */
   function setWarming(on, message) {
-    warming = on;
     const note = message || 'loading her voice…';
-    els.caption.textContent = on ? note : '';
+    // Muted HTTP turns also call disconnectVoice at completion. With no
+    // warm-up to clear, the caption belongs to her reply or the error.
+    if (on || warming) els.caption.textContent = on ? note : '';
+    warming = on;
     setStatus(on ? '' : 'live', on ? 'waking' : 'online');
     if (els.text) {
       if (on && composerPlaceholder === null) composerPlaceholder = els.text.placeholder;
@@ -878,12 +888,10 @@ export function initVoice({ viseme, els }) {
         window.localStorage?.setItem(sessionKey, sessionId);
       }
       if (data.user_message) window.WorldChat?.confirmUser?.(data.user_message);
-      // SSE provides the progressive draft, but the HTTP response is the
-      // authoritative completion. Render it too: addMsg deduplicates by id when
-      // the live event already arrived, and this saves a reply if a suspended
-      // tab's stale EventSource missed the final event.
-      if (data.message) window.WorldChat?.receiveMessage?.(data.message);
-      answered.delete(clientId);
+      // HTTP covers a missed final event. If SSE already released the
+      // composer, replaying that reply would erase the next turn's draft.
+      const delivered = answered.delete(clientId);
+      if (data.message && !delivered) window.WorldChat?.receiveMessage?.(data.message);
       completeLlm(clientId, data.active_selfies || []);
     } catch (e) {
       // Her line already landed: the turn is answered, whatever the tail of

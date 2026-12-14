@@ -44,11 +44,14 @@ it('moves the complete composer onto the desktop hover bar without losing its co
   composer.append(row);
   const bar = document.createElement('footer');
   bar.className = 'controls';
-  document.body.append(composer, bar);
+  const caption = document.createElement('p');
+  caption.id = 'caption';
+  document.body.append(caption, composer, bar);
   document.documentElement.classList.add('desktop');
   initChatOptions();
   await vi.waitFor(() => expect(button().disabled).toBe(false));
-  expect(bar.firstElementChild).toBe(composer);
+  expect(bar.firstElementChild).toBe(caption);
+  expect(caption.nextElementSibling).toBe(composer);
   expect(composer.querySelector('#chat-thinking')).toBe(button());
   expect(composer.querySelector('.attach').parentElement).toBe(row);
   expect(row.querySelector('#text').nextElementSibling.id).toBe('send');

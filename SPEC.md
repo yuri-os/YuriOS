@@ -1210,7 +1210,11 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   `yurios/world/window.py`) pointed at `?desktop=1`, so she floats on the desktop. What the flag
   *means* is the page's decision: the page builds no room in any mode (§6.1), and in desktop mode
   the desktop is the room — the renderer **MUST** clear to alpha 0, a neutral light rig **MUST**
-  light her, the camera frames the full body, and the chrome recedes to a hover bar. The window is frameless, so it
+  light her, the camera frames the full body, and the chrome recedes to a hover bar.
+  With the transcript hidden, both bodies **MUST** show her live draft and completed reply as
+  text above the composer, including when her voice is off (§9.10). The reply **MUST** remain
+  readable when the controls fade, and long replies **MUST** scroll within the window.
+  The window is frameless, so it
   has no title bar to close it from: both bodies **MUST** carry their own close control
   (`web/shared/desktop-close.js`), shown with the rest of the hover chrome. It asks the host —
   `DELETE /api/characters/<id>/desktop`, loopback only — to end a window the host spawned, and

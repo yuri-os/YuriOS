@@ -45,8 +45,24 @@
 
 .options-controls .rain-mute{ display:inline-flex; align-items:center; gap:8px; }
 .controls:empty{ display:none; }
-:root.desktop .controls .composer{ width:100%; background:rgb(7 10 9 / .88); }
-:root.desktop .controls:focus-within{ opacity:1; pointer-events:auto; }
+/* In a pet window only the composer fades. The reply stays readable even
+   after the pointer leaves, with its own scroll area for long answers. */
+:root.desktop .controls{
+  position:fixed; inset:auto 0 0; z-index:10; flex-direction:column;
+  max-height:calc(100% - 44px); padding:8px; border:0; background:none; pointer-events:none;
+}
+:root.desktop .controls .caption{
+  display:block; position:static; width:fit-content; max-width:100%; min-height:0;
+  max-height:32vh; overflow-y:auto; overflow-wrap:anywhere; text-align:left;
+  padding:10px 14px; border:1px solid var(--rule); border-radius:8px;
+  background:rgb(7 10 9 / .92); pointer-events:auto; user-select:text;
+}
+:root.desktop .controls .caption:empty{ display:none; }
+:root.desktop .controls .composer{
+  width:100%; background:rgb(7 10 9 / .88); opacity:0; transition:opacity .2s;
+}
+:root.desktop body:hover .controls .composer,
+:root.desktop .controls .composer:focus-within{ opacity:1; pointer-events:auto; }
 @media (max-width: 560px){
   .chat-options summary{ gap:12px; }
   .options-controls{ gap:16px; }

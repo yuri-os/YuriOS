@@ -12,7 +12,13 @@
     if (document.documentElement.classList.contains('desktop')) {
       const composer = drawer.closest('.composer');
       const bar = document.querySelector('.controls');
-      if (composer && bar) bar.appendChild(composer);
+      if (composer && bar) {
+        // Stack the live caption above the actual height of the composer,
+        // including the expanded options drawer and attached pictures.
+        const caption = document.getElementById('caption');
+        if (caption) bar.appendChild(caption);
+        bar.appendChild(composer);
+      }
     }
     const model = document.getElementById('chat-model');
     // Where her model runs (SPEC §2.4): a word beside the label, the sentence

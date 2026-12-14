@@ -785,16 +785,7 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
                                                         moves #text to the hover bar */
 :root.desktop #scene{ inset:0; cursor:grab; }        /* she gets the whole window */
 :root.desktop #scene:active{ cursor:grabbing; }
-:root.desktop .controls{
-  right:0;
-  background:none;
-  opacity:0; pointer-events:none;
-  transition:opacity .25s;
-}
 :root.desktop .controls #text{ background:rgb(7 10 9 / .82); backdrop-filter:blur(14px); }
-:root.desktop .controls{ bottom:0; padding:8px; }
-:root.desktop body:hover .controls{ opacity:1; pointer-events:auto; }
-:root.desktop .caption{ display:block; bottom:8.5em; }  /* clear the hover composer */
 
 @media (prefers-reduced-motion: reduce){
   *, *::before, *::after{ animation-duration:.01ms !important; animation-iteration-count:1 !important;

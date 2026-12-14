@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, quote, urlsplit
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 
@@ -140,21 +140,98 @@ def external_request_origin(headers: dict[str, str], configured_host: str,
     return f"{scheme}://{host}"
 
 
-def _origin_allowed(origin: str, host_headers: list[str], local_only: bool) -> bool:
+def _origin_matches_host(parsed, host: str) -> bool:
+    try:
+        target = urlsplit(f"//{host}")
+    except ValueError:
+        return False
+    if target.username or target.password or not target.hostname:
+        return False
+    default_port = 443 if parsed.scheme == "https" else 80
+    origin_host = (parsed.hostname or "").lower().rstrip(".")
+    target_host = target.hostname.lower().rstrip(".")
+    return (origin_host == target_host and
+            (parsed.port or default_port) == (target.port or default_port))
+
+
+def _origin_allowed(origin: str, host_headers: list[str], local_only: bool,
+                    peer: str | None = None) -> bool:
     try:
         parsed = urlsplit(origin)
     except ValueError:
         return False
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return False
+    if parsed.username or parsed.password:
+        return False
+    matched = any(_origin_matches_host(parsed, host) for host in host_headers)
     if local_only:
-        # This closes DNS rebinding for every request that carries an Origin: a
-        # page on an attacker hostname is rejected even after that hostname
-        # resolves to 127.0.0.1. Same-origin GETs carry none; `_host_is_local`
-        # is what closes those.
-        return is_loopback(parsed.hostname)
-    authority = parsed.netloc.lower().rstrip(".")
-    return any(authority == host.lower().rstrip(".") for host in host_headers)
+        # Must be a local origin AND match this server's Host (including port):
+        # closes DNS rebinding for requests that carry an Origin AND closes
+        # cross-port localhost CSRF / WebSocket hijacking from other local apps.
+        return _host_is_local(parsed.netloc, peer) and matched
+    return matched
+
+
+_DEFAULT_HTML_CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self' blob: data: ws: wss: https:",
+    "media-src 'self' data: blob:",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+])
+_SANDBOX_CSP = "default-src 'none'; sandbox"
+
+
+class SecurityHeadersMiddleware:
+    """Ensure baseline browser security headers on every HTTP response (SPEC §11.6).
+
+    Pages served through `raw_assets.page()` carry their own inline-bootstrap
+    SHA-256 CSP and framing policy; this middleware closes direct `StaticFiles`
+    bypasses (`/live2d/index.html`, `/dashboard/index.html`, standalone mounts)
+    and guarantees `nosniff` and SVG sandboxing everywhere.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message.get("type") == "http.response.start":
+                raw = list(message.get("headers", []))
+                present = {k.lower() for k, _ in raw}
+                ctype = ""
+                for k, v in raw:
+                    if k.lower() == b"content-type":
+                        ctype = v.decode("latin-1").split(";", 1)[0].strip().lower()
+                        break
+                if b"x-content-type-options" not in present:
+                    raw.append((b"x-content-type-options", b"nosniff"))
+                if ctype in ("text/html", "application/xhtml+xml"):
+                    if b"content-security-policy" not in present:
+                        raw.append((b"content-security-policy",
+                                    _DEFAULT_HTML_CSP.encode("ascii")))
+                    if b"x-frame-options" not in present:
+                        raw.append((b"x-frame-options", b"DENY"))
+                elif ctype == "image/svg+xml":
+                    if b"content-security-policy" not in present:
+                        raw.append((b"content-security-policy",
+                                    _SANDBOX_CSP.encode("ascii")))
+                message = {**message, "headers": raw}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 def _headers(scope) -> dict[str, str]:
@@ -353,7 +430,8 @@ class OwnerAccessMiddleware:
         if forwarded:
             allowed_hosts.append(forwarded)
         if origin and not _origin_allowed(origin, allowed_hosts,
-                                          local_only=local_bind_direct):
+                                          local_only=local_bind_direct,
+                                          peer=peer):
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 4403,
                             "reason": "origin not allowed"})
@@ -370,13 +448,23 @@ class OwnerAccessMiddleware:
                 await response(scope, receive, send)
             return
 
+        path = scope.get("path", "")
+        if (scope["type"] == "http" and path.startswith("/api/")
+                and scope.get("method") in ("POST", "PUT", "PATCH")):
+            ctype = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if ctype == "text/plain":
+                response = JSONResponse(
+                    {"detail": "unsupported Content-Type: text/plain"},
+                    status_code=415)
+                await response(scope, receive, send)
+                return
+
         authenticated = self._authenticated(headers)
         local_access = local_bind_direct and not self.boundary.token
         state = scope.setdefault("state", {})
         state["owner_authenticated"] = authenticated
         state["owner_local_access"] = local_access
         state["owner_direct_local"] = direct_local
-        path = scope.get("path", "")
         public_auth_path = path in ("/auth", "/api/auth/session")
         if local_access or authenticated or public_auth_path:
             await self.app(scope, receive, send)
@@ -534,6 +622,7 @@ def install_http_boundaries(app, *, maximum: int = MAX_HTTP_BODY_BYTES,
     if getattr(app.state, "http_boundaries_installed", False):
         return
     app.state.http_boundaries_installed = True
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(HTTPBodyLimitMiddleware, maximum=maximum, larger=larger)
 
     from yurios.app.providers.admission import InferenceBusy
@@ -571,3 +660,11 @@ def owner_or_loopback(request: Request) -> bool:
     """Whether a sensitive local-management route may serve this request."""
     return bool(getattr(request.state, "owner_local_access", False) or
                 getattr(request.state, "owner_authenticated", False))
+
+
+def require_json(request: Request) -> None:
+    """Reject non-JSON Content-Types on JSON-mutating endpoints (CSRF defense)."""
+    ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if ctype != "application/json":
+        raise HTTPException(status_code=415,
+                            detail="Content-Type must be application/json")

@@ -374,3 +374,74 @@ def test_base64_size_is_rejected_before_decoder_allocation(monkeypatch):
     with pytest.raises(ValueError, match="size limit"):
         decode_bounded_base64("A" * 9, maximum=4, field="image")
     assert called is False
+
+
+def test_loopback_origin_check_requires_matching_port():
+    """Cross-port localhost pages must not bypass Origin checks (CRIT-02)."""
+    with TestClient(secured_app(host="127.0.0.1", token=""),
+                    base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5000)) as local:
+        assert local.get(
+            "/api/private",
+            headers={"Origin": "http://127.0.0.1:8768"},
+        ).status_code == 200
+        assert local.get(
+            "/api/private",
+            headers={"Origin": "http://127.0.0.1:3000"},
+        ).status_code == 403
+        assert local.get(
+            "/api/private",
+            headers={"Origin": "http://localhost:3000"},
+        ).status_code == 403
+        with pytest.raises(WebSocketDisconnect) as denied:
+            with local.websocket_connect(
+                "/ws/private",
+                headers={"Origin": "http://127.0.0.1:3000"},
+            ):
+                pass
+        assert denied.value.code == 4403
+
+
+def test_text_plain_api_mutations_are_rejected_with_415():
+    app = secured_app(host="127.0.0.1", token="")
+
+    @app.post("/api/mutate")
+    async def mutate(request: Request):
+        return await request.json()
+
+    with TestClient(app, base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5000)) as local:
+        rejected = local.post(
+            "/api/mutate",
+            content='{"a":1}',
+            headers={"Content-Type": "text/plain"},
+        )
+        assert rejected.status_code == 415
+        ok = local.post("/api/mutate", json={"a": 1})
+        assert ok.status_code == 200
+
+
+def test_security_headers_middleware_protects_html_and_svg_responses():
+    from fastapi.responses import HTMLResponse, Response
+
+    app = FastAPI()
+    install_http_boundaries(app)
+
+    @app.get("/raw.html")
+    async def raw_html():
+        return HTMLResponse("<p>hi</p>")
+
+    @app.get("/pic.svg")
+    async def pic_svg():
+        return Response("<svg/>", media_type="image/svg+xml")
+
+    with TestClient(app) as client:
+        html = client.get("/raw.html")
+        assert html.headers["x-content-type-options"] == "nosniff"
+        assert html.headers["x-frame-options"] == "DENY"
+        assert "script-src 'self'" in html.headers["content-security-policy"]
+        assert "frame-ancestors 'none'" in html.headers["content-security-policy"]
+
+        svg = client.get("/pic.svg")
+        assert svg.headers["x-content-type-options"] == "nosniff"
+        assert svg.headers["content-security-policy"] == "default-src 'none'; sandbox"

@@ -399,7 +399,15 @@ export function inspectImage(file: string, bytes: Uint8Array): void {
   if (starts(0x89, 0x50, 0x4e, 0x47) || starts(0xff, 0xd8, 0xff) || (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57)) return;
   const text = file.toLowerCase().endsWith('.svg') ? new TextDecoder().decode(bytes) : '';
   if (!text.includes('<svg')) throw new AssetImportError('UNSUPPORTED_IMAGE', `${file} is not a PNG, JPEG, WebP or SVG`);
-  if (/<script|<foreignObject|\son[a-z]+\s*=|javascript:|href\s*=\s*["'](?!#)/i.test(text)) throw new AssetImportError('UNSAFE_IMAGE', `${file} has scripts or outside links`);
+  if (
+    /<(?:[a-z0-9_.-]+:)?(?:script|foreignObject|iframe|object|embed|applet|meta|link|base|set|animate(?:Transform|Motion)?|handler|listener)\b/i.test(text)
+    || /[\s/]on[a-z0-9_-]+\s*=/i.test(text)
+    || /(?:javascript|vbscript|data\s*:\s*text\/html|data\s*:\s*image\/svg)/i.test(text)
+    || /(?:^|[\s:])(?:href|src)\s*=\s*["']?\s*(?!#)/i.test(text)
+    || /<!(?:ENTITY|DOCTYPE)\b/i.test(text)
+  ) {
+    throw new AssetImportError('UNSAFE_IMAGE', `${file} has scripts or outside links`);
+  }
 }
 
 /** The library fields a source gives its manifest entry, left out when unset so older manifests stay as they were. */

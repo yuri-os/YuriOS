@@ -187,15 +187,20 @@ async function serveProjectFile(projectDir: string, libraryDir: string | undefin
     return;
   }
   const { path, size } = resolved;
+  const securityHeaders: Record<string, string> = {
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+    ...(ext === '.svg' ? { 'content-disposition': 'attachment' } : {}),
+  };
   try {
     if (COMPRESSIBLE.has(ext) && size > 16384 && acceptsGzip(req)) {
       const compressed = gzipSync(await readFile(path), { level: 4 });
-      res.writeHead(200, { 'content-type': type, 'content-length': compressed.byteLength, 'content-encoding': 'gzip', 'vary': 'accept-encoding', 'cache-control': 'no-cache' });
+      res.writeHead(200, { 'content-type': type, 'content-length': compressed.byteLength, 'content-encoding': 'gzip', 'vary': 'accept-encoding', 'cache-control': 'no-cache', ...securityHeaders });
       if (req.method === 'HEAD') res.end();
       else res.end(compressed);
       return;
     }
-    res.writeHead(200, { 'content-type': type, 'content-length': size, 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': type, 'content-length': size, 'cache-control': 'no-cache', ...securityHeaders });
     if (req.method === 'HEAD') res.end();
     else createReadStream(path).pipe(res);
   } catch {

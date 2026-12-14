@@ -71,10 +71,12 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     # studio selects its character by query parameter, so this is the whole path
     # and it shadows none of the mount's assets.
     @app.get("/dashboard/")
+    @app.get("/dashboard/index.html")
     async def dashboard_page():
         return _entry("dashboard")
 
     @app.get("/studio/")
+    @app.get("/studio/index.html")
     async def studio_page():
         return _entry("studio")
 
@@ -83,6 +85,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     # board's own /api/settings, which answers with nobody running (§11).
     @app.get("/settings")
     @app.get("/settings/")
+    @app.get("/settings/index.html")
     async def house_settings_page():
         return _entry("settings")
 
@@ -113,6 +116,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     # on a bare page the studio frames, so Pixi's `unsafe-eval` stays on a
     # page under /live2d/ and off the studio's own policy.
     @app.get("/live2d/preview/")
+    @app.get("/live2d/preview.html")
     async def live2d_preview_page():
         return raw_assets.page(WEB_DIR / "live2d" / "preview.html", WEB_DIR, frame_self=True)
 

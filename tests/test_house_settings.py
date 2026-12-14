@@ -539,6 +539,103 @@ def test_a_gguf_nobody_is_fetching_says_whether_it_is_on_disk(board, monkeypatch
     assert board.client.get("/api/models/gguf/downloads").json() == {"downloads": []}
 
 
+def test_mcp_servers_require_direct_local_access_and_mask_env_secrets(tmp_path, monkeypatch):
+    """Remote owner tokens cannot read, write, or test MCP server commands (HIGH-03)."""
+    from yurios.desktop.routes import settings as panel
+
+    env = tmp_path / ".env"
+    token = "owner-token-with-at-least-thirty-two-characters"
+    env.write_text(f"CHAT_MODEL=old\nOWNER_TOKEN={token}\n", encoding="utf-8")
+    monkeypatch.setattr(panel, "ENV_PATH", env)
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, "yuri", enabled=False))
+    app = create_host_app(
+        Config(data_dir=tmp_path, host="0.0.0.0", owner_token=token, _env_file=None),
+        registry,
+    )
+    auth = {"Authorization": f"Bearer {token}"}
+
+    # Remote authenticated client is refused on all MCP server routes.
+    with TestClient(app, client=("192.0.2.4", 5000)) as remote:
+        assert remote.get("/api/house/mcp-servers", headers=auth).status_code == 403
+        assert remote.put(
+            "/api/house/mcp-servers",
+            headers=auth,
+            json={"servers": {"x": {"command": "echo"}}},
+        ).status_code == 403
+        assert remote.post(
+            "/api/house/mcp-servers/test",
+            headers=auth,
+            json={"name": "x", "server": {"command": "echo"}},
+        ).status_code == 403
+
+    # Direct local authenticated client succeeds; secrets are masked on read and preserved on save.
+    with TestClient(app, client=("127.0.0.1", 5000)) as local:
+        saved = local.put(
+            "/api/house/mcp-servers",
+            headers=auth,
+            json={"servers": {
+                "svc": {"command": "uvx", "args": ["tool"],
+                        "env": {"API_KEY": "sk-secret-123", "MODE": "fast"}},
+            }},
+        )
+        assert saved.status_code == 200
+        assert saved.json()["servers"]["svc"]["env"]["API_KEY"] == house_routes._MASKED_ENV
+        assert saved.json()["servers"]["svc"]["env"]["MODE"] == "fast"
+
+        fetched = local.get("/api/house/mcp-servers", headers=auth)
+        assert fetched.status_code == 200
+        assert fetched.headers["cache-control"] == "no-store"
+        assert fetched.json()["servers"]["svc"]["env"]["API_KEY"] == house_routes._MASKED_ENV
+
+        # Saving again with the masked placeholder preserves the real secret on disk.
+        updated = local.put(
+            "/api/house/mcp-servers",
+            headers=auth,
+            json={"servers": {
+                "svc": {"command": "uvx", "args": ["tool-v2"],
+                        "env": {"API_KEY": house_routes._MASKED_ENV, "MODE": "slow"}},
+            }},
+        )
+        assert updated.status_code == 200
+        on_disk = json.loads((tmp_path / "mcp-servers.json").read_text(encoding="utf-8"))
+        assert on_disk["mcpServers"]["svc"]["env"]["API_KEY"] == "sk-secret-123"
+        assert on_disk["mcpServers"]["svc"]["env"]["MODE"] == "slow"
+
+
+def test_house_file_routes_refuse_env_traversal_symlinks_and_raw_error_text(board):
+    """MCP_SERVERS and SELFIE_TEMPLATES_EXTRA cannot read/overwrite .env or escape root (HIGH-04)."""
+    board.env.write_text("OPENROUTER_API_KEY=sk-top-secret\nSELFIE_TEMPLATES_EXTRA=.env\n",
+                         encoding="utf-8")
+    assert board.client.get("/api/house/selfie-overlay").status_code == 400
+    assert board.client.put("/api/house/selfie-overlay",
+                            json={"text": "scenes:\n  a: b\n"}).status_code == 400
+
+    board.env.write_text("OPENROUTER_API_KEY=sk-top-secret\nMCP_SERVERS=.env\n",
+                         encoding="utf-8")
+    assert board.client.get("/api/house/mcp-servers").status_code == 400
+
+    # Symlink inside install root pointing outside is refused too.
+    outside = board.root.parent / "outside-secret.json"
+    outside.write_text("secret", encoding="utf-8")
+    link = board.root / "linked.json"
+    link.symlink_to(outside)
+    board.env.write_text("MCP_SERVERS=./linked.json\n", encoding="utf-8")
+    assert board.client.get("/api/house/mcp-servers").status_code == 400
+
+    # Corrupt JSON inside the jailed file reports error without dumping raw file text.
+    bad_json = board.root / "mcp-servers.json"
+    bad_json.write_text("NOT_JSON_SECRET_CONTENT", encoding="utf-8")
+    board.env.write_text("MCP_SERVERS=./mcp-servers.json\n", encoding="utf-8")
+    resp = board.client.get("/api/house/mcp-servers")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["error"]
+    assert "text" not in body
+    assert "NOT_JSON_SECRET_CONTENT" not in json.dumps(body)
+
+
 # --- YuriCore in one click (SPEC §11.3.4) ------------------------------------------
 
 def _yuricore_fetches(monkeypatch):

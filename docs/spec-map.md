@@ -53,4 +53,4 @@ a section are folded into it.
 | **§40** — Worlds: the simulated place she lives | `yurios/world/host/world_bridge.py`<br>`yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/sim/registry.py`<br>*+47 more* | `tests/test_worlds_p2.py`<br>`tests/test_world_runtime_ops.py`<br>`tests/test_world_bridge_lifecycle.py`<br>*+11 more* |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 
-*1832 citation sites over 186 sections.*
+*1833 citation sites over 186 sections.*

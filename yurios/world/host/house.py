@@ -26,15 +26,18 @@ import asyncio
 import json
 import logging
 import os
+import re
 import uuid
 from pathlib import Path
 
 from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from yurios import daemon, envfile
 from yurios.characters import selfiebook
-from yurios.security import owner_or_loopback
+from yurios.private_state import write_settings
+from yurios.security import is_direct_local, owner_or_loopback, require_json
 
 from .hosting import CharacterHost
 
@@ -48,11 +51,65 @@ RESTART_DELAY_S = 0.4
 MCP_TEST_TIMEOUT_S = 90.0
 DEFAULT_MCP_FILE = "mcp-servers.json"
 DEFAULT_OVERLAY_FILE = "data/selfie-extra.yaml"
+_SECRET_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH)", re.IGNORECASE)
+_MASKED_ENV = "__YURIOS_SECRET_MASKED__"
 
 
 def _require_local(request: Request) -> None:
     if not owner_or_loopback(request):
         raise HTTPException(status_code=403, detail="owner authentication required")
+
+
+def _require_direct_local(request: Request) -> None:
+    _require_local(request)
+    if not is_direct_local(request):
+        raise HTTPException(
+            status_code=403,
+            detail="MCP server configuration and testing require direct local access on this machine",
+        )
+
+
+def _mask_server_env(servers: dict) -> dict:
+    masked: dict = {}
+    for name, entry in servers.items():
+        if not isinstance(entry, dict):
+            masked[name] = entry
+            continue
+        env = entry.get("env")
+        if isinstance(env, dict) and env:
+            clean_env = {
+                k: (_MASKED_ENV if (_SECRET_ENV_RE.search(str(k)) and v) else v)
+                for k, v in env.items()
+            }
+            masked[name] = {**entry, "env": clean_env}
+        else:
+            masked[name] = dict(entry)
+    return masked
+
+
+def _unmask_server_env(servers: dict, existing: dict) -> dict:
+    restored: dict = {}
+    for name, entry in servers.items():
+        env = entry.get("env")
+        if not isinstance(env, dict) or not env:
+            restored[name] = entry
+            continue
+        prev_entry = existing.get(name) if isinstance(existing, dict) else None
+        prev_env = prev_entry.get("env") if isinstance(prev_entry, dict) else None
+        out_env: dict[str, str] = {}
+        for k, v in env.items():
+            if v == _MASKED_ENV:
+                if isinstance(prev_env, dict) and k in prev_env:
+                    out_env[k] = prev_env[k]
+                else:
+                    raise HTTPException(
+                        422,
+                        f"server {name!r}: environment variable {k!r} has no saved secret to keep",
+                    )
+            else:
+                out_env[k] = v
+        restored[name] = {**entry, "env": out_env}
+    return restored
 
 
 def _env_path() -> Path:
@@ -75,6 +132,14 @@ def _configured(key: str, running: str) -> str:
 def _resolve(raw: str) -> Path:
     path = Path(raw).expanduser()
     return path if path.is_absolute() else _env_path().parent / path
+
+
+def _resolve_house_file(raw: str, *, key: str, suffixes: tuple[str, ...]) -> Path:
+    try:
+        return envfile.validate_house_file_path(
+            raw, root=_env_path().parent, key=key, suffixes=suffixes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _point_env_at(key: str, raw: str, base) -> None:
@@ -129,42 +194,56 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
 
     def mcp_paths() -> tuple[str, Path]:
         raw = _configured("MCP_SERVERS", getattr(base, "mcp_servers", ""))
-        return raw, _resolve(raw or DEFAULT_MCP_FILE)
+        return raw, _resolve_house_file(raw or DEFAULT_MCP_FILE,
+                                        key="MCP_SERVERS", suffixes=(".json",))
+
+    def _existing_mcp_servers(path: Path) -> dict:
+        from yurios.world.tools.client import check_servers
+
+        if not path.is_file():
+            return {}
+        try:
+            return check_servers(json.loads(path.read_text(encoding="utf-8")))
+        except (ValueError, OSError):
+            return {}
 
     @app.get("/api/house/mcp-servers")
     async def mcp_servers(request: Request):
         from yurios.world.tools.client import check_servers
 
-        _require_local(request)
+        _require_direct_local(request)
         raw, path = mcp_paths()
         body = {"configured": bool(raw), "path": str(path), "exists": path.is_file(),
                 "servers": {}, "error": ""}
         if path.is_file():
             try:
-                body["servers"] = check_servers(json.loads(path.read_text(encoding="utf-8")))
+                parsed = check_servers(json.loads(path.read_text(encoding="utf-8")))
+                body["servers"] = _mask_server_env(parsed)
             except (ValueError, OSError) as exc:
                 # shown, not swallowed: the loader refuses this file at boot too
                 body["error"] = str(exc)
-                body["text"] = path.read_text(encoding="utf-8", errors="replace")
-        return body
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     @app.put("/api/house/mcp-servers")
     async def save_mcp_servers(request: Request):
         from yurios.world.tools.client import check_servers
 
-        _require_local(request)
+        _require_direct_local(request)
+        require_json(request)
         payload = await request.json()
         try:
             servers = check_servers((payload or {}).get("servers"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         raw, path = mcp_paths()
+        servers = _unmask_server_env(servers, _existing_mcp_servers(path))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"mcpServers": servers}, indent=2) + "\n",
-                        encoding="utf-8")
+        write_settings(path, json.dumps({"mcpServers": servers}, indent=2) + "\n")
         if not raw:
             _point_env_at("MCP_SERVERS", f"./{DEFAULT_MCP_FILE}", base)
-        return {"servers": servers, "path": str(path), "restart_required": True}
+        return JSONResponse(
+            {"servers": _mask_server_env(servers), "path": str(path), "restart_required": True},
+            headers={"Cache-Control": "no-store"})
 
     @app.post("/api/house/mcp-servers/test")
     async def test_mcp_server(request: Request):
@@ -175,13 +254,16 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         before it is saved and a restart spent on it."""
         from yurios.world.tools.client import McpToolRunner, check_servers, start_failure
 
-        _require_local(request)
+        _require_direct_local(request)
+        require_json(request)
         payload = await request.json()
         name = str((payload or {}).get("name") or "test")
         try:
-            entry = check_servers({name: (payload or {}).get("server")})[name]
+            checked = check_servers({name: (payload or {}).get("server")})
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        _, path = mcp_paths()
+        entry = _unmask_server_env(checked, _existing_mcp_servers(path))[name]
         runner = McpToolRunner(command=[entry["command"], *entry["args"]], env=entry["env"])
         try:
             specs = await asyncio.wait_for(runner.start(), MCP_TEST_TIMEOUT_S)
@@ -199,7 +281,9 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     def overlay_paths() -> tuple[str, Path]:
         raw = _configured("SELFIE_TEMPLATES_EXTRA",
                           getattr(base, "selfie_templates_extra", ""))
-        return raw, _resolve(raw or DEFAULT_OVERLAY_FILE)
+        return raw, _resolve_house_file(raw or DEFAULT_OVERLAY_FILE,
+                                        key="SELFIE_TEMPLATES_EXTRA",
+                                        suffixes=(".yaml", ".yml"))
 
     @app.get("/api/house/selfie-overlay")
     async def selfie_overlay(request: Request):
@@ -214,6 +298,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     @app.put("/api/house/selfie-overlay")
     async def save_selfie_overlay(request: Request):
         _require_local(request)
+        require_json(request)
         payload = await request.json()
         text = str((payload or {}).get("text") or "")
         try:
@@ -222,8 +307,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             raise HTTPException(422, str(exc)) from exc
         raw, path = overlay_paths()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text if text.endswith("\n") or not text else text + "\n",
-                        encoding="utf-8")
+        write_settings(path, text if text.endswith("\n") or not text else text + "\n")
         if not raw:
             _point_env_at("SELFIE_TEMPLATES_EXTRA", f"./{DEFAULT_OVERLAY_FILE}", base)
         return {"path": str(path), "restart_required": True}

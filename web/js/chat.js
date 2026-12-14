@@ -63,9 +63,12 @@
   const PENDING_TTL_MS = 300000;
 
   function esc(s) {
-    const d = document.createElement('div');
-    d.textContent = s ?? '';
-    return d.innerHTML;
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   // Every committed entry carries `ts` — local ISO seconds, stamped by the host
@@ -848,7 +851,7 @@
       '(`[^`\\n]+`)' +                        // 1 — `code`, consumed before
       '|(\\*\\*[^*\\n]+\\*\\*)' +             // 2 — **strong**
       '|(\\*[^*\\n]+\\*)' +                   // 3 — *em* (her narration too)
-      '|(\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\))' +   // 4 — [label](url)
+      '|(\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)"\'<>]+)\\))' +   // 4 — [label](url)
       (withDesk ? '|(' + DESK_FILE.source + ')' : ''),        // 5 — a desk path
       'g');
   }
@@ -996,9 +999,14 @@
       // Hers is a selfie (SPEC §7.6); yours is a picture you sent her (§35) —
       // same element, same lane, and only the alt text knows the difference.
       const imageUrl = httpPath(m.image_url);
-      const alt = her ? 'a selfie from her' : 'a picture you sent';
-      html += `<a href="${esc(imageUrl)}" target="_blank" rel="noopener">` +
-              `<img class="msg-img" src="${esc(imageUrl)}" alt="${esc(alt)}"></a>`;
+      const safeImg = typeof imageUrl === 'string' && !/[\s"'<>]/.test(imageUrl)
+        && ((imageUrl.startsWith('/') && !imageUrl.startsWith('//'))
+            || /^https?:\/\//i.test(imageUrl));
+      if (safeImg) {
+        const alt = her ? 'a selfie from her' : 'a picture you sent';
+        html += `<a href="${esc(imageUrl)}" target="_blank" rel="noopener">` +
+                `<img class="msg-img" src="${esc(imageUrl)}" alt="${esc(alt)}"></a>`;
+      }
     }
     // Only hers (SPEC §2.6): the control is for a line that names a file on
     // *her* desk. Your own words are text — a path you typed or pasted is not
@@ -1104,7 +1112,7 @@
    *   - a read_page: her shelf copy of the page, with the way out to it. */
   const NOTE_TOOLS = new Set(['read_note', 'write_note', 'append_note', 'edit_note',
                               'count_note_lines']);
-  const isWeb = (url) => typeof url === 'string' && /^https?:\/\//i.test(url);
+  const isWeb = (url) => typeof url === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(url);
 
   // What a chip opens, or null. The host sends `note`/`lines`, `results`/
   // `query` and `url`; a note or page chip from before it did still names its

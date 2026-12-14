@@ -433,3 +433,53 @@ def test_the_live2d_preview_page_may_be_framed_by_this_house_only(house):
     if studio.status_code == 200:                    # only when the web build exists
         assert "'unsafe-eval'" not in studio.headers["content-security-policy"]
         assert "frame-ancestors 'none'" in studio.headers["content-security-policy"]
+
+
+def test_live2d_rig_refuses_active_web_files_and_sandboxes_served_assets(house, library):
+    for bad_name in ("Mika/runtime/pwn.html", "Mika/runtime/pwn.svg", "Mika/runtime/pwn.js"):
+        with pytest.raises(ValueError, match="unsupported file type"):
+            library.add_live2d(io.BytesIO(rig("Mika", extra={bad_name: b"<script/>"})), "bad.zip")
+    assert library.entries("live2d") == []
+
+    # Even if an .html file was placed directly inside a rig folder, live2d_file refuses it.
+    entry = library.add_live2d(io.BytesIO(rig("Mika")), "mika.zip")
+    rogue = library.root / "live2d" / entry.id / "Mika" / "runtime" / "rogue.html"
+    rogue.write_text("<script>alert(1)</script>", encoding="utf-8")
+    assert library.live2d_file(entry.id, "Mika/runtime/rogue.html") is None
+
+    app, _ = house
+    with TestClient(app) as client:
+        added = add(client, "live2d", rig("Mika"), "mika.zip")
+        assert added.status_code == 200
+        body_id = added.json()["body"]["id"]
+        served = client.get(f"/api/bodies/live2d/{body_id}/files/Mika/runtime/Mika.model3.json")
+        assert served.status_code == 200
+        assert served.headers["x-content-type-options"] == "nosniff"
+        assert served.headers["content-security-policy"] == "default-src 'none'; sandbox"
+
+
+def test_live2d_rig_enforces_streamed_decompression_and_json_limits(library, monkeypatch):
+    # Spoofed small header file_size must not bypass the streamed byte limit (HIGH-14).
+    monkeypatch.setattr(bodylib, "MAX_LIVE2D_UNPACKED_BYTES", 512)
+    archive_bytes = rig("Mika", extra={"Mika/runtime/big.bin": b"A" * 2048})
+    # Patch ZipFile.open to simulate a zip whose header claims tiny size while streaming >512B.
+    real_open = zipfile.ZipFile.open
+    small_zip = rig("Mika", extra={"Mika/runtime/big.bin": b"tiny"})
+
+    def lying_open(self, name, *args, **kwargs):
+        info = name if isinstance(name, zipfile.ZipInfo) else self.getinfo(name)
+        if info.filename.endswith("big.bin"):
+            return io.BytesIO(b"A" * 2048)
+        return real_open(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", lying_open)
+    with pytest.raises(ValueError, match="unpacks to over"):
+        library.add_live2d(io.BytesIO(small_zip), "bomb.zip")
+    assert library.entries("live2d") == []
+    assert not any((library.root / "live2d").iterdir())
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", real_open)
+    monkeypatch.setattr(bodylib, "MAX_LIVE2D_UNPACKED_BYTES", 512 * 1024 * 1024)
+    monkeypatch.setattr(bodylib, "MAX_LIVE2D_MODEL_JSON_BYTES", 16)
+    with pytest.raises(ValueError, match="JSON limit"):
+        library.add_live2d(io.BytesIO(archive_bytes), "huge-json.zip")

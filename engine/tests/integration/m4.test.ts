@@ -527,7 +527,11 @@ describe('story pictures', () => {
     expect(() => inspectImage('a.svg', bytes('<svg xmlns="x"><rect/></svg>'))).not.toThrow();
     expect(() => inspectImage('a.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).not.toThrow();
     expect(() => inspectImage('a.svg', bytes('<svg><script>x</script></svg>'))).toThrow(/scripts/);
+    expect(() => inspectImage('a.svg', bytes('<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"><s:script>x</s:script></svg>'))).toThrow(/scripts/);
+    expect(() => inspectImage('a.svg', bytes('<svg xmlns:s="http://www.w3.org/2000/svg"><s:foreignObject/></svg>'))).toThrow(/scripts/);
     expect(() => inspectImage('a.svg', bytes('<svg onload="x"/>'))).toThrow(/scripts/);
+    expect(() => inspectImage('a.svg', bytes('<svg><a xlink:href="javascript:alert(1)"/></svg>'))).toThrow(/scripts or outside/);
+    expect(() => inspectImage('a.svg', bytes('<!DOCTYPE svg [<!ENTITY x "y">]><svg/>'))).toThrow(/scripts/);
     expect(() => inspectImage('a.svg', bytes('<svg><image href="http://x/y.png"/></svg>'))).toThrow(/scripts or outside/);
     expect(() => inspectImage('a.txt', bytes('hello'))).toThrow(/not a PNG/);
   });

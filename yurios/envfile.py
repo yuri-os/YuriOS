@@ -541,6 +541,62 @@ def display(field: Mapping[str, Any], cfg: Any) -> object:
     return "" if val is None else str(val)
 
 
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HOUSE_FILE_SUFFIXES: dict[str, tuple[str, ...]] = {
+    "MCP_SERVERS": (".json",),
+    "SELFIE_TEMPLATES_EXTRA": (".yaml", ".yml"),
+}
+
+
+def _unquote(value: str) -> str:
+    text = str(value)
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        return text[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    return text
+
+
+def _check_single_line(key: str, text: str) -> None:
+    if not _ENV_KEY_RE.match(key):
+        raise ValueError(f"invalid .env key: {key!r}")
+    if any(ch in text for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"{key} must be a single line without control characters")
+
+
+def validate_house_file_path(raw: str, *, root: Path, key: str,
+                             suffixes: tuple[str, ...]) -> Path:
+    """Resolve a `.env`-named house file inside `root` (no traversal, symlinks, or dotfiles)."""
+    text = str(raw or "").strip()
+    if not text or any(ch in text for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"{key} must name a valid file path")
+    if text.startswith("~"):
+        raise ValueError(f"{key} must stay inside the installation directory")
+    base = root.resolve()
+    candidate = Path(text)
+    if candidate.is_absolute():
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(base) or resolved == base:
+            raise ValueError(f"{key} must stay inside the installation directory")
+        rel = resolved.relative_to(base)
+    else:
+        if ".." in candidate.parts:
+            raise ValueError(f"{key} cannot traverse outside the installation directory")
+        resolved = (base / candidate).resolve()
+        if not resolved.is_relative_to(base) or resolved == base:
+            raise ValueError(f"{key} must stay inside the installation directory")
+        rel = resolved.relative_to(base)
+    if any(part.startswith(".") for part in rel.parts):
+        raise ValueError(f"{key} cannot point at a hidden file or directory")
+    if resolved.suffix.lower() not in suffixes:
+        allowed = ", ".join(suffixes)
+        raise ValueError(f"{key} must end with {allowed}")
+    cursor = base
+    for part in rel.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError(f"{key} cannot follow a symbolic link")
+    return resolved
+
+
 def format_value(field: Mapping[str, Any], raw: object) -> str:
     """A submitted value -> the exact text to write after KEY= in `.env`.
 
@@ -564,13 +620,15 @@ def format_value(field: Mapping[str, Any], raw: object) -> str:
                 f"Choose from: {', '.join(options)}")
         return ",".join(names)
     text = str(raw)
-    # quote if a bare value could be mis-parsed (spaces, inline #, =, quotes)
-    if text and (text != text.strip() or any(c in text for c in ' #="\'')):
-        return '"' + text.replace('"', '\\"') + '"'
+    _check_single_line(str(field["key"]), text)
+    # quote if a bare value could be mis-parsed (spaces, inline #, =, quotes, backslashes)
+    if text and (text != text.strip() or any(c in text for c in ' #="\'\\')):
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
     return text
 
 
-def check(cfg: Any, updates: Mapping[str, str]) -> None:
+def check(cfg: Any, updates: Mapping[str, str], *, root: Path | None = None) -> None:
     """Refuse a save that would leave the installation unable to start.
 
     `install_owner_security` raises on both of these at boot, and the surface
@@ -581,7 +639,7 @@ def check(cfg: Any, updates: Mapping[str, str]) -> None:
     """
     def resulting(key: str, attr: str) -> str:
         if key in updates:
-            return str(updates[key]).strip('"')
+            return _unquote(str(updates[key]))
         return str(getattr(cfg, attr, "") or "")
 
     token = resulting("OWNER_TOKEN", "owner_token")
@@ -594,11 +652,20 @@ def check(cfg: Any, updates: Mapping[str, str]) -> None:
         raise ValueError(
             f"HOST={host or 'unset'} is not loopback, so OWNER_TOKEN must be set "
             "— generate one first, or set HOST back to 127.0.0.1")
+    house_root = root or ENV_PATH.parent
+    for key, suffixes in _HOUSE_FILE_SUFFIXES.items():
+        if key in updates:
+            raw_path = _unquote(str(updates[key])).strip()
+            if raw_path:
+                validate_house_file_path(raw_path, root=house_root, key=key,
+                                         suffixes=suffixes)
 
 
 def update_env(path: Path, updates: Mapping[str, str]) -> list[str]:
     """Upsert KEY=value lines, uncommenting a matching `# KEY=` and preserving the
     rest of the file (comments, order, blank lines). Returns the keys written."""
+    for key, val in updates.items():
+        _check_single_line(str(key), str(val))
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     remaining = dict(updates)
 
@@ -696,8 +763,9 @@ def apply(cfg: Any, payload: Mapping[str, object], *,
             if not raw.strip():                   # blank means preserve
                 continue
         updates[key] = format_value(field, raw)
-    check(cfg, updates)
-    written = update_env(path or ENV_PATH, updates) if updates else []
+    target_path = path or ENV_PATH
+    check(cfg, updates, root=target_path.parent)
+    written = update_env(target_path, updates) if updates else []
     return written, ignored
 
 

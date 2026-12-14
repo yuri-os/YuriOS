@@ -69,9 +69,12 @@
                                     // that gets to paint (fast clicks on next)
 
   function esc(value) {
-    const node = document.createElement('div');
-    node.textContent = value ?? '';
-    return node.innerHTML;
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function bytes(value = 0) {

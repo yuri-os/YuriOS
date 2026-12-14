@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import mimetypes
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
@@ -184,8 +183,24 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         path = library.live2d_file(body_id, relative)
         if path is None:
             raise HTTPException(404, "no such file in that rig")
-        media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        return FileResponse(path, media_type=media, headers={"Cache-Control": "no-cache"})
+        safe_media = {
+            ".json": "application/json",
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+            ".wav": "audio/wav",
+            ".mp3": "audio/mpeg",
+            ".ogg": "audio/ogg",
+            ".txt": "text/plain; charset=utf-8",
+            ".md": "text/plain; charset=utf-8",
+        }
+        media = safe_media.get(path.suffix.lower(), "application/octet-stream")
+        return FileResponse(path, media_type=media, headers={
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        })
 
     # ---- what she wears ----
 

@@ -2485,7 +2485,12 @@ what is saved but waiting for a restart.
   file that won't load says why and offers no download. A cached list of an older shape
   (`CATALOG_SCHEMA`) is stale, so the page fetches a fresh one.
 - Every route here is owner-or-loopback, like the panel beside it (§11): each writes a file the
-  server executes or reads at boot, or ends the server.
+  server executes or reads at boot, or ends the server. Because `MCP_SERVERS` edits and tests spawn
+  arbitrary host commands, `/api/house/mcp-servers` and `/api/house/mcp-servers/test` **MUST**
+  require direct local access (`is_direct_local`), mask secret-shaped environment values on read,
+  and never return raw unparsed file contents on error. Both `MCP_SERVERS` (`.json`) and
+  `SELFIE_TEMPLATES_EXTRA` (`.yaml`/`.yml`) **MUST** resolve inside the installation directory with
+  no hidden-file segments (such as `.env`), traversal, or symbolic links.
 
 ### §11.4 — A character's own page, and the files she carries as modules
 
@@ -2595,7 +2600,12 @@ EXIF orientation, metadata removal and output normalization still apply. These a
 resource limits, not an operating-system security sandbox.
 
 Main HTML pages **MUST** send CSP with same-origin scripts, hashes for their inline
-bootstraps, no object embeds, no framing, and `nosniff`. Live2D **MAY** permit eval for
+bootstraps, no object embeds, no framing, and `nosniff`; direct static HTML paths **MUST NOT**
+bypass those headers, and served user/world assets (uploaded Live2D rig files and `/worlds/*/world/*`)
+**MUST** send `nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` (with
+`Content-Disposition: attachment` for `.svg`). Uploaded Live2D rig archives **MUST** enforce an
+explicit static asset extension allowlist, reject encrypted entries, and bound actual decompressed
+bytes while streaming. Live2D **MAY** permit eval for
 Pixi shader generation. Downloaded Live2D scripts **MUST** match reviewed SHA-256
 hashes before replacement and in browser SRI checks. The default embedder and forge
 companion models **MUST** use immutable Hugging Face revisions; changing a bundled

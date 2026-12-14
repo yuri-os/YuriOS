@@ -586,7 +586,14 @@ def register(
             safe = _safe_stopped_file(worlds.registry.project_dir(wid), asset_path)
             if safe is None:
                 raise HTTPException(404, "world is not running")
-            return FileResponse(safe, headers={"Cache-Control": "no-cache"})
+            stopped_headers = {
+                "Cache-Control": "no-cache",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+            }
+            if safe.suffix.lower() == ".svg":
+                stopped_headers["Content-Disposition"] = "attachment"
+            return FileResponse(safe, headers=stopped_headers)
 
         upstream_url = f"http://127.0.0.1:{target.port}/world/{asset_path}"
         if request.url.query:
@@ -604,7 +611,14 @@ def register(
                 timeout=aiohttp.ClientTimeout(total=30.0),
             ) as resp:
                 body = b"" if request.method == "HEAD" else await resp.read()
-                out_headers: dict[str, str] = {"Cache-Control": resp.headers.get("Cache-Control", "no-cache")}
+                media_type = resp.headers.get("Content-Type")
+                out_headers: dict[str, str] = {
+                    "Cache-Control": resp.headers.get("Cache-Control", "no-cache"),
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; sandbox",
+                }
+                if (media_type or "").split(";", 1)[0].strip().lower() == "image/svg+xml" or asset_path.lower().endswith(".svg"):
+                    out_headers["Content-Disposition"] = "attachment"
                 for key in ("Content-Encoding", "Vary"):
                     val = resp.headers.get(key)
                     if val:
@@ -612,7 +626,7 @@ def register(
                 return Response(
                     content=body,
                     status_code=resp.status,
-                    media_type=resp.headers.get("Content-Type"),
+                    media_type=media_type,
                     headers=out_headers,
                 )
         except aiohttp.ClientError as exc:

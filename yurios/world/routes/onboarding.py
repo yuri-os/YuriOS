@@ -122,7 +122,10 @@ async def onboarding(request: Request):
 async def onboarding_models(request: Request):
     """What a server offers, reached with the address and key typed into the
     panel — before anything is saved, so a wrong address costs nothing."""
+    from yurios.security import require_json
+
     _require_local(request)
+    require_json(request)
     payload = await request.json() or {}
     provider = str(payload.get("provider") or "").strip()
     if provider not in PROVIDER_SETTINGS:
@@ -139,7 +142,10 @@ async def onboarding_models(request: Request):
 
 @router.post("/api/onboarding")
 async def choose_model(request: Request):
+    from yurios.security import require_json
+
     _require_local(request)
+    require_json(request)
     payload = await request.json() or {}
     model, connection, cfg = _connect(request, payload)
     state = _state(request)
@@ -158,7 +164,10 @@ async def choose_model(request: Request):
     # of divergence that surfaces only as "why is she so slow".
     if model.startswith("gguf/"):
         connection.update(gguf_connection_defaults())
-    save_model_choice(ENV_PATH, model, connection=connection)
+    try:
+        save_model_choice(ENV_PATH, model, connection=connection)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if model == NONE:
         state.update(state="idle", detail="No language model selected", model=model)
     elif not model.startswith("gguf/"):

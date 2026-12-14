@@ -332,3 +332,30 @@ def test_worlds_routes_inherit_owner_access_middleware(tmp_path, monkeypatch):
             headers={"Authorization": f"Bearer {cfg.owner_token}"},
         )
         assert ok.status_code == 200
+
+
+def test_stopped_world_svg_asset_is_sandboxed_with_attachment_headers(tmp_path, monkeypatch):
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", _fake_char_app)
+    char_reg = CharacterRegistry(tmp_path)
+    char_reg.add(_character(tmp_path, "yuri"))
+    world_reg = WorldRegistry(tmp_path)
+    sup = WorldSupervisor(
+        world_reg,
+        engine_dir=ENGINE_DIR,
+        runner_factory=lambda *args, **kwargs: FakeWorld(),
+    )
+    app = create_host_app(Config(data_dir=tmp_path, _env_file=None), char_reg, worlds=sup)
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/worlds",
+            json={"name": "SvgTest", "template": "cozy-room", "autostart": False},
+        )
+        assert created.status_code == 201
+        wid = created.json()["world"]["id"]
+        svg_path = world_reg.project_dir(wid) / "icon.svg"
+        svg_path.write_text("<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>", encoding="utf-8")
+        resp = client.get(f"/worlds/{wid}/world/icon.svg")
+        assert resp.status_code == 200
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert resp.headers["content-security-policy"] == "default-src 'none'; sandbox"
+        assert resp.headers["content-disposition"] == "attachment"

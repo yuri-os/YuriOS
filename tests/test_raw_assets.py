@@ -119,3 +119,38 @@ def test_pages_authorize_only_their_inline_bootstraps_and_refuse_framing(tmp_pat
     assert "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["X-Frame-Options"] == "DENY"
+
+
+def test_direct_html_paths_cannot_bypass_csp_and_framing_headers(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    for sub in ("dashboard", "studio", "settings"):
+        (dist / sub).mkdir(parents=True)
+        (dist / sub / "index.html").write_text(
+            f"<!doctype html><title>{sub}</title>", encoding="utf-8")
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    monkeypatch.setattr("yurios.world.host.app.DIST_DIR", dist)
+    monkeypatch.setattr("yurios.world.host.pages.DIST_DIR", dist)
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, enabled=False))
+
+    with TestClient(create_host_app(Config(data_dir=tmp_path), registry)) as client:
+        for path in ("/dashboard/index.html", "/studio/index.html", "/settings/index.html",
+                     "/live2d/preview.html"):
+            resp = client.get(path)
+            assert resp.status_code == 200, path
+            assert "content-security-policy" in resp.headers, path
+            assert resp.headers["x-content-type-options"] == "nosniff", path
+            assert "x-frame-options" in resp.headers, path
+
+    from yurios.desktop.voice.backends.fakes import FakeBrain
+    from yurios.world.main import create_app
+
+    char_app = create_app(Config(data_dir=tmp_path, tools_backend="off", mind_enabled=False),
+                          brain=FakeBrain())
+    with TestClient(char_app, base_url="http://127.0.0.1:8768",
+                    client=("127.0.0.1", 5555)) as client:
+        resp = client.get("/live2d/index.html")
+        assert resp.status_code == 200
+        assert "content-security-policy" in resp.headers
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert resp.headers["x-frame-options"] == "DENY"

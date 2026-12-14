@@ -29,7 +29,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 
@@ -2096,8 +2096,14 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
     # Its entry page, ahead of the mount: served raw, it is the one page Vite
     # never sees, so its /shared/ and /js/ references are stamped here (SPEC §32.1)
     @app.get("/live2d/", include_in_schema=False)
+    @app.get("/live2d/index.html", include_in_schema=False)
     async def live2d_page():
         return raw_assets.page(WEB_DIR / "live2d" / "index.html", WEB_DIR)
+
+    @app.get("/live2d/preview/", include_in_schema=False)
+    @app.get("/live2d/preview.html", include_in_schema=False)
+    async def live2d_preview_page():
+        return raw_assets.page(WEB_DIR / "live2d" / "preview.html", WEB_DIR, frame_self=True)
 
     app.mount("/live2d", StaticFiles(directory=WEB_DIR / "live2d", html=True),
               name="live2d")
@@ -2126,6 +2132,14 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
         log.warning("frontend not built — run `cd web && npm install && npm run build`; "
                     "serving %s (/ will 404 until then)", DIST_DIR)
     if mount_frontend:
+        @app.get("/", include_in_schema=False)
+        @app.get("/index.html", include_in_schema=False)
+        async def standalone_index():
+            entry = DIST_DIR / "index.html"
+            if not entry.is_file():
+                raise HTTPException(404, "frontend not built")
+            return raw_assets.page(entry, WEB_DIR)
+
         app.mount("/", StaticFiles(directory=DIST_DIR, html=True, check_dir=False),
                   name="web")
     return app

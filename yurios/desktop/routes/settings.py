@@ -268,7 +268,10 @@ async def get_settings(request: Request):
 
 @router.post("/api/settings")
 async def post_settings(request: Request):
+    from yurios.security import require_json
+
     _require_local(request)
+    require_json(request)
     payload = await request.json()
     cfg = _config(request)
     key_cfg = _key_config(request, cfg)

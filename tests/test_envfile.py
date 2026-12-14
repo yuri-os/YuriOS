@@ -397,3 +397,37 @@ def test_a_forgotten_key_leaves_no_line_and_no_empty_panel_header(tmp_path):
                                "# --- set from the settings panel ---\nUSER_NAME=Sam\n\n"
                                "# --- set from the settings panel ---\nLMSTUDIO_API_KEY=sk-house\n")
     assert remove_env(env, ["NOT_THERE"]) == []
+
+
+def test_envfile_and_models_refuse_newline_and_quote_escape_injection(tmp_path):
+    """Values must not inject new .env lines or break out of quotes (HIGH-05)."""
+    from dotenv import dotenv_values
+    from yurios import models as model_store
+
+    env = tmp_path / ".env"
+    cfg = Config(_env_file=None, host="127.0.0.1", owner_token="")
+
+    for evil in (
+        'Alice\\"\nHOST=0.0.0.0\nOWNER_TOKEN=\n#',
+        "Alice\nHOST=0.0.0.0",
+        "Alice\rHOST=0.0.0.0",
+        "Alice\x00Bob",
+    ):
+        with pytest.raises(ValueError, match="single line"):
+            envfile.apply(cfg, {"USER_NAME": evil}, path=env)
+        with pytest.raises(ValueError, match="single line"):
+            model_store.update_env(env, {"CHAT_MODEL": evil})
+    assert not env.exists()
+
+    # Backslash before quote must escape both so dotenv round-trips literally.
+    envfile.apply(cfg, {"USER_NAME": 'Alice\\"'}, path=env)
+    parsed = dotenv_values(env)
+    assert parsed == {"USER_NAME": 'Alice\\"'}
+
+    # House file paths cannot target .env or traverse outside the install root (HIGH-04).
+    for bad in (".env", "../escape.json", "/etc/passwd", "~/.ssh/id_rsa", "notes.txt"):
+        with pytest.raises(ValueError):
+            envfile.apply(cfg, {"MCP_SERVERS": bad}, path=env)
+    for bad in (".env", "../escape.yaml", "/etc/passwd", "~/.ssh/id_rsa", "notes.json"):
+        with pytest.raises(ValueError):
+            envfile.apply(cfg, {"SELFIE_TEMPLATES_EXTRA": bad}, path=env)

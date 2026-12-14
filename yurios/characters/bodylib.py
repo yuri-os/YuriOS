@@ -49,7 +49,15 @@ BUNDLED_VRM_URL = "/models/avatar.vrm?v=2"
 #: zip itself, what it says it unpacks to, and how many files that is.
 MAX_LIVE2D_ZIP_BYTES = 256 * 1024 * 1024
 MAX_LIVE2D_UNPACKED_BYTES = 512 * 1024 * 1024
+MAX_LIVE2D_MODEL_JSON_BYTES = 4 * 1024 * 1024
 MAX_LIVE2D_FILES = 4000
+
+#: Static asset extensions permitted inside an uploaded Live2D rig (never active
+#: web content such as .html, .svg, .xml, or .js).
+LIVE2D_ALLOWED_EXTENSIONS = frozenset({
+    ".moc3", ".json", ".png", ".jpg", ".jpeg", ".webp",
+    ".wav", ".mp3", ".ogg", ".bin", ".txt", ".md",
+})
 
 _CHUNK = 1024 * 1024
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -153,7 +161,8 @@ class BodyLibrary:
             return None
         base = (self.root / "live2d" / body_id).resolve()
         path = (base / relative).resolve()
-        if not path.is_relative_to(base) or not path.is_file():
+        if (not path.is_relative_to(base) or not path.is_file()
+                or path.suffix.lower() not in LIVE2D_ALLOWED_EXTENSIONS):
             return None
         return path
 
@@ -213,14 +222,25 @@ class BodyLibrary:
                                  "folder, zipped (the .model3.json, the .moc3 and its "
                                  "textures)") from None
             with archive:
-                entry_path, unpacked = _check_rig(archive)
-                for info in archive.infolist():
-                    if info.is_dir():
-                        continue
-                    target = staging / PurePosixPath(info.filename)
+                entry_path, extract_infos = _check_rig(archive)
+                staging_root = staging.resolve()
+                unpacked = 0
+                for info in extract_infos:
+                    rel = PurePosixPath(info.filename)
+                    target = staging / rel
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    with archive.open(info) as src, target.open("wb") as dst:
-                        shutil.copyfileobj(src, dst, _CHUNK)
+                    resolved = target.resolve()
+                    if not resolved.is_relative_to(staging_root) or resolved == staging_root:
+                        raise ValueError(
+                            f"that zip has an entry that points outside itself: {info.filename}")
+                    with archive.open(info) as src, target.open("xb") as dst:
+                        while chunk := src.read(_CHUNK):
+                            unpacked += len(chunk)
+                            if unpacked > MAX_LIVE2D_UNPACKED_BYTES:
+                                raise ValueError(
+                                    "that zip unpacks to over "
+                                    f"{MAX_LIVE2D_UNPACKED_BYTES // (1024 * 1024)} MB")
+                            dst.write(chunk)
             stem = PurePosixPath(entry_path).name.removesuffix(".model3.json")
             body_id = self._new_id("live2d", stem or Path(filename).stem)
             os.replace(staging, folder / body_id)
@@ -334,30 +354,73 @@ class BodyLibrary:
         return rigs
 
 
-def _check_rig(archive: zipfile.ZipFile) -> tuple[str, int]:
-    """(the rig's model3.json path inside the zip, bytes unpacked) — or ValueError."""
+def _is_macos_junk(posix: PurePosixPath) -> bool:
+    return ("__MACOSX" in posix.parts
+            or posix.name == ".DS_Store"
+            or posix.name.startswith("._"))
+
+
+def _read_bounded(archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
+    out = bytearray()
+    with archive.open(info) as src:
+        while chunk := src.read(min(_CHUNK, limit - len(out) + 1)):
+            out.extend(chunk)
+            if len(out) > limit:
+                raise ValueError(
+                    f"{info.filename} exceeds the {limit // (1024 * 1024)} MB JSON limit")
+    return bytes(out)
+
+
+def _check_rig(archive: zipfile.ZipFile) -> tuple[str, list[zipfile.ZipInfo]]:
+    """(the rig's model3.json path inside the zip, infos to unpack) — or ValueError."""
     infos = archive.infolist()
     if len(infos) > MAX_LIVE2D_FILES:
         raise ValueError(f"that zip holds over {MAX_LIVE2D_FILES} files — is it one rig?")
     unpacked = 0
-    names: set[str] = set()
+    names: dict[str, zipfile.ZipInfo] = {}
+    dirs: set[str] = set()
+    extract_infos: list[zipfile.ZipInfo] = []
     for info in infos:
         name = info.filename
+        if "\x00" in name:
+            raise ValueError(f"that zip has an invalid entry name: {name!r}")
         posix = PurePosixPath(name)
         if name.startswith(("/", "\\")) or ".." in posix.parts or ":" in name or "\\" in name:
             raise ValueError(f"that zip has an entry that points outside itself: {name}")
+        if info.flag_bits & 0x1:
+            raise ValueError("that zip is encrypted — upload an unencrypted Live2D rig zip")
         # A symlink's mode lives in the high half of external_attr on unix zips.
         if (info.external_attr >> 16) & 0o170000 == 0o120000:
             raise ValueError(f"that zip has a link in it ({name}); a rig is plain files")
+        if _is_macos_junk(posix):
+            continue
         unpacked += info.file_size
         if unpacked > MAX_LIVE2D_UNPACKED_BYTES:
             raise ValueError(f"that zip unpacks to over "
                              f"{MAX_LIVE2D_UNPACKED_BYTES // (1024 * 1024)} MB")
-        if not info.is_dir():
-            names.add(str(posix))
+        norm = str(posix)
+        if info.is_dir():
+            if norm in names:
+                raise ValueError(f"that zip has a file/folder collision on {norm}")
+            dirs.add(norm)
+            continue
+        if norm in names or norm in dirs:
+            raise ValueError(f"that zip has a duplicate entry: {norm}")
+        for parent in posix.parents:
+            p = str(parent)
+            if p != "." and p in names:
+                raise ValueError(f"that zip has a file/folder collision on {p}")
+            if p != ".":
+                dirs.add(p)
+        suffix = posix.suffix.lower()
+        if suffix not in LIVE2D_ALLOWED_EXTENSIONS:
+            raise ValueError(
+                f"unsupported file type in Live2D rig ({name}); "
+                "only static Live2D assets (.model3.json, .moc3, textures, audio) are allowed")
+        names[norm] = info
+        extract_infos.append(info)
     entries = sorted((n for n in names if n.lower().endswith(".model3.json")
-                      and not PurePosixPath(n).name.startswith(".")
-                      and "__MACOSX" not in PurePosixPath(n).parts),
+                      and not PurePosixPath(n).name.startswith(".")),
                      key=lambda n: (len(PurePosixPath(n).parts), n))
     if not entries:
         if any(n.lower().endswith(".model.json") for n in names):
@@ -370,15 +433,17 @@ def _check_rig(archive: zipfile.ZipFile) -> tuple[str, int]:
                          "zipped: the .model3.json, the .moc3 and its textures")
     entry = entries[0]
     try:
-        model = json.loads(archive.read(entry))
+        model = json.loads(_read_bounded(archive, names[entry], MAX_LIVE2D_MODEL_JSON_BYTES))
         refs = model["FileReferences"]
         moc = str(refs["Moc"])
         textures = [str(t) for t in refs.get("Textures", [])]
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError) as exc:
+        if "JSON limit" in str(exc):
+            raise
         raise ValueError(f"{entry} is not a readable Live2D model3.json") from None
     folder = PurePosixPath(entry).parent
     for ref in (moc, *textures):
         wanted = str(folder / PurePosixPath(ref))
         if wanted not in names:
             raise ValueError(f"{entry} names {ref}, and it is not in the zip")
-    return entry, unpacked
+    return entry, extract_infos

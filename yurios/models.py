@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -289,10 +290,26 @@ def gguf_connection_defaults() -> dict[str, str]:
     }
 
 
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _format_env_value(key: str, value: object) -> str:
+    if not _ENV_KEY_RE.match(key):
+        raise ValueError(f"invalid .env key: {key!r}")
+    text = str(value)
+    if any(ch in text for ch in ("\r", "\n", "\x00")):
+        raise ValueError(f"{key} must be a single line without control characters")
+    if text and (text != text.strip() or any(c in text for c in ' #="\'\\')):
+        escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return text
+
+
 def update_env(path: Path, updates: dict[str, str], *, section: str = "# --- model selected by YuriOS ---") -> list[str]:
     """Upsert values while leaving comments and unrelated user configuration alone."""
+    formatted = {key: _format_env_value(key, val) for key, val in updates.items()}
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    remaining = dict(updates)
+    remaining = dict(formatted)
 
     def matches(line: str, key: str, *, commented: bool) -> bool:
         stripped = line.lstrip()

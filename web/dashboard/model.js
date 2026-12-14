@@ -29,6 +29,17 @@ export function normalizeUserName(value) {
   return name;
 }
 
+/* What the first-run ask says once your name is saved. The host applies it at
+ * once (SPEC §11), so "restart" is said only when the server answered that it
+ * could not — never assumed. */
+export function userNameSaved(name, response) {
+  return response?.restart_required
+    ? { status: `Saved as ${name}. Restart YuriOS for her to use it.`,
+        toast: `USER_NAME set to ${name}. Restart to apply.` }
+    : { status: `Saved — they'll call you ${name} from their next line.`,
+        toast: `They'll call you ${name} now.` };
+}
+
 export function initials(name) {
   const words = text(name, "?").trim().split(/\s+/).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words.at(-1)[0] : words[0]?.slice(0, 2) || "?").toUpperCase();

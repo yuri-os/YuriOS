@@ -15,6 +15,8 @@ first-use Hugging Face and model downloads.
 
 Config is read once, so a change takes effect on the next restart. The settings panel and
 `yurios settings` both say so out loud after a save rather than pretending to hot-apply.
+`USER_NAME` is the exception: saved from the switchboard or the settings page, every running
+character calls you by it from her next line.
 
 A knob here is the **house default**: every character inherits it unless her own record overrides
 that field. Her brain settings are the exception to the restart rule — see
@@ -164,7 +166,7 @@ Ollama settings.
 | `TOOL_LOG_DIR` | `./tool-logs` | the tool audit |
 | `SELFIE_DIR` | `./selfies` | her photos + the provenance ledger |
 | `UPLOAD_DIR` | `./uploads` | pictures you sent her — a separate shelf, not her gallery |
-| `USER_NAME` | `you` | your name in her prompts. The switchboard asks for this when it is still `you`. A real name (`Alex`) is what the situation block and `{{user}}` call the human; the default collides with `You` meaning her |
+| `USER_NAME` | `you` | your name in her prompts. The switchboard asks for this when it is still `you`, and a save applies at once — no restart. A real name (`Alex`) is what the situation block and `{{user}}` call the human; the default collides with `You` meaning her |
 | `UTILITY_ENABLED` | `true` | the off-hot-path model work |
 | `DREAM_ENABLED` | `true` | nightly consolidation |
 

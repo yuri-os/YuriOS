@@ -114,7 +114,9 @@ def _pending(field: dict, cfg, key_cfg, stored: dict[str, str]) -> bool:
     tell, after a reload, which saves are still waiting. The running value is
     the boot-time `Config` this route already edits against; the file is
     re-read. `OWNER_TOKEN` is the exception that proves it: pairing applies it
-    to the live boundary at once (§11.1), so it is never waiting.
+    to the live boundary at once (§11.1), so it is never waiting. `USER_NAME`
+    needs no exception here: applying it live moves this same `Config`
+    (`_apply_user_name`), so the comparison below already finds nothing waiting.
     """
     key = field["key"]
     if key not in stored or key == "OWNER_TOKEN":
@@ -275,12 +277,41 @@ async def post_settings(request: Request):
             cfg, payload or {}, path=ENV_PATH, key_cfg=key_cfg)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    body = {"ok": True, "written": written, "ignored": ignored,
-            "restart_required": bool(written), "env_path": str(ENV_PATH)}
+    applied = _apply_user_name(request, cfg, written)
+    body = {"ok": True, "written": written, "ignored": ignored, "applied": applied,
+            "restart_required": any(key not in applied for key in written),
+            "env_path": str(ENV_PATH)}
     downloads = _start_gguf_downloads(cfg, payload or {}, written)
     if downloads:
         body["downloads"] = downloads
     return _rotated(request, written, payload, body)
+
+
+def _apply_user_name(request: Request, cfg, written: list[str]) -> list[str]:
+    """Call the person by a saved USER_NAME at once (SPEC §11): `["USER_NAME"]`
+    when it reached the running house, else `[]` and it waits for a restart.
+
+    The switchboard asks for a name on first run, and "restart YuriOS for her
+    to use it" was the answer — for a value every reader takes at call time or
+    can be handed. The value is the file's, read back the way a boot would read
+    it, so what she is called now is what she will be called after a restart.
+    Under the host, the board and every room reach the same `set_user_name`;
+    a standalone runtime moves itself."""
+    if "USER_NAME" not in written:
+        return []
+    stored = _stored_values()
+    name = (stored["USER_NAME"] if "USER_NAME" in stored
+            else type(cfg).model_fields["user_name"].default)
+    state = request.app.state
+    rename = getattr(state, "set_user_name", None)            # a room under the host
+    if rename is None and getattr(state, "host", None) is not None:
+        rename = state.host.set_user_name                     # the switchboard
+    if rename is None:                                        # a standalone runtime;
+        rename = getattr(getattr(state, "rt", None), "set_user_name", None)
+    if rename is None:          # the desktop build's runtime has no way to be told
+        return []
+    rename(name)
+    return ["USER_NAME"]
 
 
 def _start_gguf_downloads(cfg, payload: dict, written: list[str]) -> list[dict]:
@@ -420,7 +451,8 @@ def _rotated(request: Request, written: list[str], payload: dict, body: dict):
     except ValueError as exc:                       # envfile.check catches this first
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     body["owner_token_applied"] = True
-    body["restart_required"] = bool([k for k in written if k != "OWNER_TOKEN"])
+    body["applied"] = sorted({*body.get("applied", ()), "OWNER_TOKEN"})
+    body["restart_required"] = any(k not in body["applied"] for k in written)
     return _keep_caller_signed_in(request, JSONResponse(body), boundary)
 
 

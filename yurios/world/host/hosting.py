@@ -788,6 +788,9 @@ class CharacterHost:
                 app.state.list_models = (
                     lambda provider, house, _id=character_id: self.list_models(
                         self.registry.require(_id), provider, house))
+                # The gear in her room saves the house's USER_NAME, and every
+                # character on the node is called by it, not just her (§11).
+                app.state.set_user_name = self.set_user_name
                 app.state.rt.voice_ws_limiter = self.voice_ws_limiter
                 # The second of the two switches, before the first tick can run
                 # (§26.1). It lives on the runtime rather than in the config so
@@ -795,6 +798,13 @@ class CharacterHost:
                 app.state.rt.set_hands_enabled(record.loops.hands)
                 await app.state.rt.start_async()
                 self.apps[character_id] = app
+                # Built from the house as it stood when the build began. A name
+                # saved during the build (the first-run ask is answered while
+                # she boots) reached every runtime in `apps`, which she was not
+                # yet in — so she takes it now. There is no await between
+                # registering her and this check, so no save can slip between.
+                if app.state.rt.cfg.user_name != self.base.user_name:
+                    app.state.rt.set_user_name(self.base.user_name)
                 self.states[character_id] = "ready"
                 self.errors.pop(character_id, None)
                 if self.primary_id not in self.apps:
@@ -805,6 +815,17 @@ class CharacterHost:
                 self.errors[character_id] = str(exc)
                 log.exception("character %s failed to start", character_id)
                 raise
+
+    def set_user_name(self, name: str) -> None:
+        """Call the person by a new name across the node, live (SPEC §11).
+
+        The house `Config` takes it, because that is what every character is
+        built from and what the settings routes read back (so the page stops
+        saying it waits for a restart). Each running character takes it on her
+        own copy; one still being built takes it as she lands in `start`."""
+        self.base.user_name = name
+        for app in list(self.apps.values()):
+            app.state.rt.set_user_name(name)
 
     async def stop(self, character_id: str) -> None:
         async with self._lock:

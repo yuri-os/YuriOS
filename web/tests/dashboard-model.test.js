@@ -17,6 +17,7 @@ import {
   normalizeDetailItems,
   normalizeTags,
   normalizeUserName,
+  userNameSaved,
 } from '../dashboard/model.js';
 
 /* dashboard/model.js is the switchboard's whole reading of the API: every row the
@@ -309,6 +310,20 @@ describe('normalizeUserName', () => {
     expect(normalizeUserName('you')).toBe('');
     expect(normalizeUserName('the user')).toBe('');
     expect(normalizeUserName('')).toBe('');
+  });
+});
+
+describe('userNameSaved', () => {
+  it('says the name is in use now when the house applied it', () => {
+    const said = userNameSaved('Alex', { applied: ['USER_NAME'], restart_required: false });
+    expect(said.status).toMatch(/call you Alex/);
+    expect(`${said.status} ${said.toast}`).not.toMatch(/restart/i);
+  });
+
+  it('asks for a restart only when the server says one is needed', () => {
+    const said = userNameSaved('Alex', { applied: [], restart_required: true });
+    expect(said.status).toMatch(/Restart YuriOS/);
+    expect(said.toast).toMatch(/Restart to apply/);
   });
 });
 

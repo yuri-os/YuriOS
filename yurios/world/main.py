@@ -1901,6 +1901,30 @@ class Runtime:
         if self._tools_detail and "tools" in self.boot:
             self.boot.done("tools", detail=self._tools_line())
 
+    def set_user_name(self, name: str) -> None:
+        """Call the person by a new name from her next line, live (SPEC §11).
+
+        Synchronous and never restarts her: a name typed into the switchboard's
+        first-run ask is not worth her conversation. Most of her reads
+        `cfg.user_name` at call time — the reply, the greeting, the mind's
+        prompts, the summaries — and `cfg` is one object shared by all of them
+        (`rewire`'s rule), so setting it there reaches them. Four places took a
+        copy when she was built, and each is moved here: the SOUL's `{{user}}`
+        macro, the memory store's labels and names, and the mind's world model.
+        (The tools block is cached under the name, so it needs nothing.) A mind
+        built later reads the new name from `cfg`.
+        """
+        self.cfg.user_name = name
+        state = getattr(self.brain, "state", None)
+        loader = getattr(state, "soul_loader", None)
+        if loader is not None:
+            loader.user_name = name
+        store = getattr(state, "store", None)
+        if store is not None:
+            store.set_user_name(name)
+        if self.mind is not None:
+            self.mind.world.user_name = name
+
     def _tools_line(self) -> str:
         """The tool server's boot line, and whether she may use it. The server
         is spawned whatever her switch says, so that granting hands is instant;

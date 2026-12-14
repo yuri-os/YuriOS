@@ -29,6 +29,7 @@ from yurios.world.config import Config
 from yurios.world.host import create_host_app
 from yurios.world.host import house as house_routes
 from yurios.world.host import modules as module_routes
+from yurios.world.host.hosting import CharacterHost
 
 from tests.test_host import fake_character_app, record
 
@@ -625,3 +626,140 @@ def test_the_settings_form_shows_auto_offload_as_text_not_a_number(board):
               for f in g["fields"]}
     assert fields["GGUF_N_GPU_LAYERS"]["type"] == "text"
     assert "GGUF_N_GPU_LAYERS=auto" in board.env.read_text(encoding="utf-8")
+
+
+# --- your name, live (SPEC §11) ----------------------------------------------------
+
+def test_your_name_reaches_every_running_character_without_a_restart(tmp_path, monkeypatch):
+    """The first-run ask used to end in "restart YuriOS for her to use it". Every
+    reader takes the name at call time or can be handed it, so a save moves the
+    house and each running character at once, and nothing waits for a restart."""
+    from yurios.desktop.routes import settings as panel
+
+    env = tmp_path / ".env"
+    monkeypatch.setattr(panel, "ENV_PATH", env)
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, "yuri"))
+    registry.add(record(tmp_path, "mia"))
+    app = create_host_app(Config(data_dir=tmp_path, _env_file=None), registry)
+    with TestClient(app) as client:
+        for cid in ("yuri", "mia"):
+            assert client.get(f"/api/characters/{cid}/health").status_code == 200
+        host = app.state.host
+        assert {host.runtime(cid).cfg.user_name for cid in ("yuri", "mia")} == {"you"}
+
+        saved = client.post("/api/settings", json={"USER_NAME": "Alex"})
+        assert saved.status_code == 200
+        assert saved.json()["applied"] == ["USER_NAME"]
+        assert saved.json()["restart_required"] is False
+        assert host.base.user_name == "Alex"
+        assert {host.runtime(cid).cfg.user_name for cid in ("yuri", "mia")} == {"Alex"}
+        # …and the page does not mark it as waiting for one either
+        fields = {f["key"]: f for g in client.get("/api/settings").json()["groups"]
+                  for f in g["fields"]}
+        assert fields["USER_NAME"]["value"] == "Alex"
+        assert not fields["USER_NAME"].get("pending")
+
+        # A save that also moves a boot-time knob still asks for the restart —
+        # for that knob — and still renames you now.
+        both = client.post("/api/settings", json={"USER_NAME": "Sam", "TEMPERATURE": 0.7})
+        assert both.json()["applied"] == ["USER_NAME"]
+        assert both.json()["restart_required"] is True
+        assert host.runtime("mia").cfg.user_name == "Sam"
+    assert "USER_NAME=Sam" in env.read_text()
+
+
+async def test_a_character_built_while_you_typed_your_name_takes_it(tmp_path, monkeypatch):
+    """The first-run ask is answered while she boots. A name saved during her
+    build reaches every runtime already in `apps` — which she is not, yet — so
+    she takes it as she lands rather than carrying "you" until a restart."""
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, "yuri", autostart=False))
+    host = CharacterHost(Config(data_dir=tmp_path, _env_file=None), registry)
+    real = host.effective_config
+
+    def built_then_renamed(record_):
+        cfg = real(record_)
+        host.set_user_name("Alex")          # saved mid-build: nobody in `apps` to tell
+        return cfg
+
+    monkeypatch.setattr(host, "effective_config", built_then_renamed)
+    await host.start("yuri")
+    try:
+        assert host.runtime("yuri").cfg.user_name == "Alex"
+    finally:
+        await host.stop("yuri")
+
+
+def test_her_room_renames_you_for_the_whole_house(tmp_path, monkeypatch):
+    """The gear in her room edits the house's USER_NAME, so it goes through the
+    host's hook to every character — not only to the runtime it was saved in."""
+    from fastapi import FastAPI
+
+    from yurios.desktop.routes import settings as panel
+
+    monkeypatch.setattr(panel, "ENV_PATH", tmp_path / ".env")
+    monkeypatch.setattr(panel, "_require_local", lambda request: None)
+    house = Config(data_dir=tmp_path, _env_file=None)
+    told: list[str] = []
+    hers: list[str] = []
+    app = FastAPI()
+    app.include_router(panel.router)
+    app.state.rt = SimpleNamespace(cfg=house.model_copy(), set_user_name=hers.append)
+    app.state.house_config = house
+    app.state.set_user_name = told.append
+    with TestClient(app) as client:
+        saved = client.post("/api/settings", json={"USER_NAME": "Alex"}).json()
+    assert saved["restart_required"] is False
+    assert (told, hers) == (["Alex"], [])
+
+
+def test_a_runtime_that_cannot_be_told_still_asks_for_the_restart(tmp_path, monkeypatch):
+    """The desktop build's runtime has no `set_user_name`: the file is written
+    and the answer says, truthfully, that a restart applies it."""
+    from fastapi import FastAPI
+
+    from yurios.desktop.routes import settings as panel
+
+    monkeypatch.setattr(panel, "ENV_PATH", tmp_path / ".env")
+    monkeypatch.setattr(panel, "_require_local", lambda request: None)
+    app = FastAPI()
+    app.include_router(panel.router)
+    app.state.rt = SimpleNamespace(cfg=Config(data_dir=tmp_path, _env_file=None))
+    with TestClient(app) as client:
+        saved = client.post("/api/settings", json={"USER_NAME": "Alex"}).json()
+    assert (saved["applied"], saved["restart_required"]) == ([], True)
+
+
+async def test_her_next_prompt_and_journal_line_use_your_new_name(cfg, seeded_vault):
+    """A real runtime, renamed live: the four copies taken at build time move —
+    the SOUL's `{{user}}`, the memory store's labels and names, the mind's world
+    model — and the very next turn is prompted and journalled with the name."""
+    from yurios.world.main import create_app
+
+    from tests.conftest import CannedChat, FakeEmbedder, FakeUtility
+
+    chat = CannedChat("[tender] Hi.")
+    app_cfg = cfg.model_copy(update={"tools_backend": "off", "vault_dir": seeded_vault,
+                                     "embed_dim": FakeEmbedder.dim})
+    rt = create_app(app_cfg, chat_model=chat, utility_model=FakeUtility(),
+                    embedder=FakeEmbedder()).state.rt
+    rt.mind = rt._build_mind()
+    assert rt.cfg.user_name == "you"
+
+    rt.set_user_name("Alex")
+    state = rt.brain.state
+    assert state.soul_loader.user_name == "Alex"
+    assert state.store.user_name == "Alex"
+    assert state.store.names == (state.store.char_name, "Alex")
+    assert state.store.quarantine.names == state.store.names
+    assert rt.mind.world.user_name == "Alex"
+
+    await rt.turns.run("Hello there.", channel="web")
+    system = chat.calls[-1][0]["content"]
+    assert "Alex's local time" in system
+    journal = "".join(p.read_text(encoding="utf-8")
+                      for p in (seeded_vault / "memory" / "episodic").glob("*.md"))
+    assert "Alex" in journal

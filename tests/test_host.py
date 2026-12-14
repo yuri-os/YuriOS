@@ -57,6 +57,9 @@ class FakeRuntime:
     def set_hands_enabled(self, enabled: bool):
         self.hands_granted = enabled
 
+    def set_user_name(self, name: str):
+        self.cfg.user_name = name
+
 
 def record(root: Path, character_id: str = "yuri", *, enabled=True, autostart=None):
     paths = CharacterPaths.under(root / "characters" / character_id)

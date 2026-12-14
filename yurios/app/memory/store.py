@@ -147,6 +147,16 @@ class FileMemoryStore:
         self.quarantine = partner.Quarantine(
             self.vault / "state" / "quarantine.json", self.names)
 
+    def set_user_name(self, name: str) -> None:
+        """Call the person by a new name from the next line on (SPEC §11).
+
+        Lines already in the journal keep the label they were written under —
+        that is what they said — and the next one, the partner-model extraction
+        and the slot matcher all use the new name."""
+        self.user_name = name
+        self.names = (self.char_name, name)
+        self.quarantine.names = self.names
+
     def phase_owned(self) -> bool:
         """Whether an enabled block keeps USER.md's phase line (§41.4)."""
         if not self.blocks_enabled:

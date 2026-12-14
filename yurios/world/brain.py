@@ -302,7 +302,9 @@ class ToolBrain(BrainAdapter):
         specs = self.offered()
         if not specs:
             return ""
-        key = tuple(spec.name for spec in specs)
+        # The person's name is part of the key, not a reason to clear the
+        # cache: USER_NAME moves live (SPEC §11), and the block names them.
+        key = (self.cfg.user_name, *(spec.name for spec in specs))
         if key not in self._directives:
             self._directives[key] = build_directive(
                 specs, user_name=self.cfg.user_name,

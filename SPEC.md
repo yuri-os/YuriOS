@@ -2271,8 +2271,14 @@ situation block). Its default is `you` for card macros; that pronoun **MUST NOT*
 stay the running value. The switchboard **MUST** ask for a real name when the
 configured value is `you` or empty, because stuffing it into a system prompt
 where `You` already means her produced `you is here right now` and `Never write
-you's words`. A save writes `.env` and takes effect on restart, like the rest of
-the house file.
+you's words`. A save writes `.env` and, unlike the rest of the house file,
+**MUST** take effect without a restart: a first run that asks your name and then
+asks you to restart for it is a setup step the product invented. Every running
+character calls the person by it from her next line, and one still being built
+takes it as she finishes starting. The value applied is the file's, read back as
+a boot would read it. Lines already written keep the name they were written
+under. `POST /api/settings` names it in `applied` and leaves it out of
+`restart_required`, as it does a hand-typed `OWNER_TOKEN` (§11.1).
 
 The settings surface (`yurios/envfile.py`) is **one table, two front ends**: the panel — the gear in
 every room and **House settings** on the board (a page of its own, §11.2) — and `yurios settings`

@@ -18,6 +18,7 @@ import {
   formatRelativeTime,
   initials,
   needsUserName,
+  userNameSaved,
   normalizeCharacter,
   normalizeCharacters,
   normalizeDetailItems,
@@ -2473,13 +2474,14 @@ async function submitUserName(event) {
   const button = event.target.querySelector("[type=submit]");
   setBusy(button, true, "Saving...");
   try {
-    await request("/api/settings", {
+    const saved = await request("/api/settings", {
       method: "POST",
       body: JSON.stringify({ USER_NAME: name }),
     });
     form.hidden = true;
-    status.textContent = `Saved as ${name}. Restart YuriOS for her to use it.`;
-    toast(`USER_NAME set to ${name}. Restart to apply.`);
+    const said = userNameSaved(name, saved);
+    status.textContent = said.status;
+    toast(said.toast);
   } catch (error) {
     status.textContent = errorMessage(error);
   } finally {

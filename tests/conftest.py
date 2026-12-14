@@ -123,6 +123,24 @@ def no_model_servers(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_desktop_notifications(monkeypatch):
+    """`NOTIFY_ENABLED` is on by default (SPEC §18.4.4), so a host built from a
+    bare `Config` starts a real NotifyChannel, and an `unheard` line in a test
+    would put a real notification on the developer's desktop through
+    `notify-send`. Offline (SPEC §27), this machine has no `notify-send`: the
+    channel takes its "not installed" branch and says so once. Tests about the
+    renderer patch `shutil.which` themselves, which wins over this."""
+    import shutil
+
+    real = shutil.which
+
+    def which(cmd, *args, **kwargs):
+        return None if cmd == "notify-send" else real(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", which)
+
+
+@pytest.fixture(autouse=True)
 def installation_elsewhere(_empty_installation, monkeypatch):
     """Keep the CLI's idea of "the installation" off this machine's real one.
 
@@ -174,8 +192,10 @@ def cfg(tmp_path) -> Config:
         # probe itself is exercised over a MockTransport (test_pictures.py).
         chat_image_input="off",
         # channels stay off no matter what the machine's .env pairs (§10.5) —
-        # the suite must never start a real adapter or touch a real API
-        telegram_bot_token="", telegram_chat_id="")
+        # the suite must never start a real adapter or touch a real API. The
+        # doorbell is on by default (§18.4.4), so it is pinned off here too; a
+        # test about it turns it on or builds its own NotifyChannel.
+        telegram_bot_token="", telegram_chat_id="", notify_enabled=False)
 
 
 @pytest.fixture

@@ -190,8 +190,8 @@ interruptions on an empty room.
 So a line she started, into a room that may have been empty, is also filed in her **inbox** —
 `vault/state/inbox.json`, on disk, per character. It waits there until you have been in her room
 to see it; the switchboard marks her tile meanwhile, and the chat shows the run under a *while you
-were away* rule when you walk in. Turning on `NOTIFY_ENABLED` adds a desktop notification at the
-moment she says it. See [Channels → Desktop notifications](channels.md#desktop-notifications).
+were away* rule when you walk in. `NOTIFY_ENABLED` (on by default) adds a desktop notification at
+the moment she says it. See [Channels → Desktop notifications](channels.md#desktop-notifications).
 
 The rule at the top of this table is unchanged by any of that: the journal, not notifications,
 carries the value. Nothing was added that decides to interrupt you. What was added is that when

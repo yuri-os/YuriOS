@@ -19,6 +19,7 @@ from starlette.testclient import TestClient                  # noqa: E402
 
 from yurios.desktop.voice.backends.fakes import FakeBrain    # noqa: E402
 from yurios.world.channels.notify import NotifyChannel       # noqa: E402
+from yurios.world.config import Config                       # noqa: E402
 from yurios.world.main import create_app                     # noqa: E402
 from tests.conftest import make_mind, run_mind               # noqa: E402
 
@@ -287,13 +288,18 @@ async def test_off_rings_nothing(cfg):
     assert seen.calls == []
 
 
-def test_the_channel_is_off_by_default(cfg):
-    """Nothing should start drawing on your desktop because you installed it."""
+def test_the_channel_is_on_by_default(cfg):
+    """A reach-out that reaches no screen is an interrupt she paid for and you
+    never got, and what rides this channel is already rationed by Gate 2 — so
+    the house rings unless told not to (SPEC §18.4.4). `NOTIFY_ENABLED=false`
+    is the node-wide mute. (The `cfg` fixture pins it off so the suite never
+    rings; the default is read from a bare Config.)"""
     from yurios.world.channels.manager import ChannelManager
-    assert cfg.notify_enabled is False
-    assert [c.name for c in ChannelManager.from_config(cfg).channels] == []
+    assert Config(_env_file=None).notify_enabled is True
     on = cfg.model_copy(update={"notify_enabled": True})
     assert [c.name for c in ChannelManager.from_config(on).channels] == ["notify"]
+    off = cfg.model_copy(update={"notify_enabled": False})
+    assert [c.name for c in ChannelManager.from_config(off).channels] == []
 
 
 def test_the_notification_stream_takes_no_presence_and_no_hub_slot(cfg):

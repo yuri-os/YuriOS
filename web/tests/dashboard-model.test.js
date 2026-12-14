@@ -76,8 +76,8 @@ describe('normalizeCharacter', () => {
     });
 
     it('is unavailable when the house switch says nothing', () => {
-      // NOTIFY_ENABLED off: the per-character toggle is shown but inert, so the
-      // board never offers a switch that quietly does nothing.
+      // NOTIFY_ENABLED off: her toggle stays live (SPEC §18.4.6), but the board
+      // says on it that nothing rings until the house is back on.
       expect(normalizeCharacter(row()).notify.available).toBe(false);
     });
   });

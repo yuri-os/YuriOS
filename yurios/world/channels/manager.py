@@ -35,7 +35,7 @@ class ChannelManager:
         a second, uncontended adapter here."""
         channels: list[Channel] = []
         # The one channel with no credentials to be switched on by, so it carries
-        # an explicit flag instead — and defaults off (SPEC §18.4). It contends
+        # an explicit flag instead — and defaults on (SPEC §18.4). It contends
         # over nothing (no `claim`): every character may raise her own
         # notifications, because the thing being contended for is your attention,
         # and that is already rationed per character by Gate 2.

@@ -13,9 +13,11 @@ missing was transport. A reach-out with no page open and no Telegram credentials
 had precisely zero subscribers and evaporated — she paid for an interrupt that
 was never delivered. This is the delivery, not a new reason to interrupt.
 
-It is **off by default** (`NOTIFY_ENABLED`), because a program that starts
-putting things on your desktop without being asked has earned every bit of the
-suspicion it gets.
+It is **on by default** (`NOTIFY_ENABLED`): what it carries is already rationed
+by Gate 2 to two or three lines a day, and a reach-out that waits silently in an
+inbox until you happen to open her room is the failure this channel exists to
+end. `NOTIFY_ENABLED=false` mutes the whole node; each character's own switch on
+the switchboard mutes just her.
 
 **One effector, two renderers.** The policy — is it on, is this line hers to
 deliver — lives here, once. What varies is only how a notification is drawn:

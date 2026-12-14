@@ -312,13 +312,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             "mind": record.loops.mind, "utility": record.loops.utility,
             "dream": record.loops.dream, "hands": record.loops.hands,
             "notify": record.notify.enabled,
-            # The house switch behind her hands, read-only here for the same
-            # reason `notify_available` is: a toggle that quietly does nothing
-            # is worse than one shown inert with the reason on it.
+            # The house switch behind her hands, read-only here: a toggle that
+            # quietly does nothing is worse than one shown inert with the
+            # reason on it.
             "hands_available": base.mind_tools_enabled,
-            # The house switch, read-only here: the form shows her toggle as
-            # inert rather than pretending a character can turn on a doorbell
-            # this node has not installed.
+            # The house switch behind her doorbell, read-only here. Her toggle
+            # stays live either way (SPEC §18.4.6); this only lets the form say
+            # that nothing rings while the house is muted.
             "notify_available": base.notify_enabled,
             "personality": card.get("personality", ""),
             "scenario": card.get("scenario", ""),
@@ -337,7 +337,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             raise HTTPException(
                 400, f"{field} is host-owned; select a connection_profile instead")
         record = copy.deepcopy(current)
-        built_with = _construction_fingerprint(current)
+        built_with = _construction_fingerprint(current, base.notify_enabled)
         # A blank name is not a rename: the registry has always ignored one, and
         # the card and `soul.yaml` must not take the blank the registry refused.
         name = str(body.get("name") or "").strip()
@@ -441,7 +441,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             # unless this save moved something the runtime was *built* with, she
             # keeps her session, her mind and her voice, and simply answers the
             # next line through the new brain.
-            if _construction_fingerprint(record) != built_with:
+            if _construction_fingerprint(record, base.notify_enabled) != built_with:
                 await host.restart(character_id)
             else:
                 applied = (await host.retune(record))["applied"]
@@ -669,10 +669,12 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         # Her doorbell rides the same endpoint as the loop switches because it is
         # the same kind of thing to the person flipping it. It restarts her for
         # the same reason `utility`/`dream` do: the NotifyChannel is built once,
-        # when the channel manager starts, so nothing else picks this up.
+        # when the channel manager starts, so nothing else picks this up. With
+        # the house switch off no channel is built either way, so the toggle —
+        # live then too (SPEC §18.4.6) — only records her answer.
         if "notify" in body:
             value = bool(body["notify"])
-            restart = restart or value != record.notify.enabled
+            restart = restart or (base.notify_enabled and value != record.notify.enabled)
             record.notify.enabled = value
         registry.upsert(record)
         if restart and host.runtime(character_id):

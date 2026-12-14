@@ -287,6 +287,22 @@ describe('the page', () => {
       { path: '/api/characters/mia/brain', method: 'PATCH', body: { temperature: '0.6' } }));
   });
 
+  it('keeps her doorbell switch live while the house has notifications off', async () => {
+    // SPEC §18.4.6: never locked behind the house switch — her answer is saved
+    // and applies once the house rings again, and the row says so meanwhile.
+    await open('#/character/mia');
+    await vi.waitFor(() => expect(document.querySelector('.char-settings')).toBeTruthy());
+    const row = document.querySelector('.set-row[data-key="notify"]');
+    const box = row.querySelector('input[type="checkbox"]');
+    expect(box.disabled).toBe(false);
+    expect(row.querySelector('.set-pending').textContent).toMatch(/house has notifications off/);
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('save').click();
+    await vi.waitFor(() => expect(posted).toContainEqual(
+      { path: '/api/characters/mia/profile', method: 'PATCH', body: { notify: true } }));
+  });
+
   it('creates, edits and deletes a skill on the selected character', async () => {
     await open('#/character/mia/skills');
     const controls = await vi.waitFor(() => {

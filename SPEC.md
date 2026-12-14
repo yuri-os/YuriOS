@@ -2164,7 +2164,7 @@ down host — `/api/health` and the boot board say which):
 
 - **desktop notifications** — `yurios/world/channels/notify.py`, the outbound seam alone: no
   inbound, no presence, no `claim`. The transport of last resort for a reach-out with nowhere else
-  to go. Off by default and carrying only `unheard` lines; see §18.4 for the whole contract.
+  to go. On by default and carrying only `unheard` lines; see §18.4 for the whole contract.
 
 - **the terminal** — `yurios chat` (equivalent: `python -m yurios.chat`): a remote thin client on
   `POST /api/chat` + `/api/events`. Its SSE attach counts as presence, exactly like an open page.
@@ -3089,13 +3089,15 @@ arrives.
   per-entry dismiss — two contradictory answers to "did you see this?" is worse than one. A line
   arriving *live* on an open page clears the badge but **MUST NOT** wear that rule: captioning the
   last second as time you were away is a lie the transcript should not tell.
-- §18.4.4 **The doorbell is transport, not a new reason to interrupt.** `NOTIFY_ENABLED` (**off by
-  default**) adds `channels/notify.py`, a `Channel` implementing the outbound seam only: no inbound,
-  no presence, no `claim`. It carries `unheard` lines and nothing else — never greetings, drafts or
-  replies. Nothing in it decides to interrupt: Gate 2 did that already, and the journal still
-  carries the value. `NOTIFY_BACKEND` picks the renderer — `shell` (the Electron desktop shell),
-  `libnotify` (`notify-send`, the headless always-on case this exists for), or `auto`, which prefers
-  an attached shell and degrades to `notify-send`.
+- §18.4.4 **The doorbell is transport, not a new reason to interrupt.** `NOTIFY_ENABLED` (**on by
+  default** — what it carries is already rationed by Gate 2, and a reach-out that reaches no screen
+  is an interrupt she paid for and you never got) adds `channels/notify.py`, a `Channel`
+  implementing the outbound seam only: no inbound, no presence, no `claim`. It carries `unheard`
+  lines and nothing else — never greetings, drafts or replies. Nothing in it decides to interrupt:
+  Gate 2 did that already, and the journal still carries the value. `NOTIFY_BACKEND` picks the
+  renderer — `shell` (the Electron desktop shell), `libnotify` (`notify-send`, the headless
+  always-on case this exists for), or `auto`, which prefers an attached shell and degrades to
+  `notify-send`.
 - §18.4.5 **The shell MUST NOT read `/api/events`.** Attaching there posts `user_present`, and a
   shell in the tray is attached for as long as it is running — she would read a tray icon as
   company, Gate 2 would suppress every reach-out as an interruption of a conversation already under
@@ -3109,16 +3111,18 @@ arrives.
   record says whether *she* is one of the ones that may. The two are **in series**: a character
   record MUST NOT be able to override the house switch, or the node-wide promise would be
   conditional on every record in the registry, imported cards included. Hers defaults to **on**,
-  because the house switch is already the opt-in and two stacked opt-ins would leave a new character
-  silent after you turned notifications on, with nothing on screen to say why. Muting her is
+  like the house's, so a new character rings unless you mute her or the node. Muting her is
   *delivery* off, not her: she still reaches out, still spends the Gate 2 interrupt, still fills her
   inbox and still badges her tile (§32.5). It is settable per character from the switchboard, which
-  **MUST** show the toggle as inert-with-a-reason when the house switch is off rather than offering
-  a control that saves and can never ring. It is part of the construction fingerprint (§31.4): the
-  channel is built once at start, so a change rebuilds her.
+  **MUST NOT** lock the toggle when the house switch is off: her answer is hers, it is saved, and it
+  applies the moment the house rings again — a control greyed out by a switch on another page is a
+  mode in a distant toggle. While the house is off the toggle **MUST** say so on itself (that
+  nothing rings, and where the house switch lives) rather than look as if it will ring. It is part
+  of the construction fingerprint (§31.4): the channel is built once at start, so a change rebuilds
+  her.
 
-- §18.4.7 **The tray icon.** `TRAY_ENABLED` (**on** by default, unlike the doorbell — a tray is a
-  thing you look at, not a thing that interrupts you) publishes an
+- §18.4.7 **The tray icon.** `TRAY_ENABLED` (**on** by default — a tray is a thing you look at,
+  not a thing that interrupts you) publishes an
   `org.kde.StatusNotifierItem` plus a `com.canonical.dbusmenu` menu: one icon, a tooltip naming who
   is waiting, then the menu. That menu **MUST** list each character once — her name, her state in
   the switchboard's own word (or who wrote, when someone did) and a dot in that state's colour —
@@ -4877,9 +4881,10 @@ Vaults remain isolated.
   route **MUST** send `Cache-Control: no-cache`: one stable URL whose bytes genuinely change
   (a re-render, a replaced file, a fresh install on the same port) must not show yesterday's face.
 - §32.4a **The tile carries four switches, not three.** Mind, utility, DREAM and **hands** (§26),
-  beside the doorbell. `hands` is rendered from `{enabled, available}` exactly as `notify` is:
-  `available` is the house switch `MIND_TOOLS_ENABLED`, and with it off the per-character toggle is
-  shown **inert with the reason on it** rather than offering a switch that quietly does nothing.
+  beside the doorbell. `hands` is rendered from `{enabled, available}`, the same shape as
+  `notify`: `available` is the house switch `MIND_TOOLS_ENABLED`, and with it off the
+  per-character toggle is shown **inert with the reason on it** rather than offering a switch that
+  quietly does nothing. (The doorbell differs here: its toggle stays live, §18.4.6.)
   Unlike `utility` and `dream`, flipping it **MUST NOT** restart her — it reaches the running mind
   live, because a kill switch that needs a rebuild is a setting wearing a switch's clothes.
 - §32.5 **A tile says when she is waiting on you.** Each character's summary carries `unread`

@@ -326,11 +326,10 @@ function characterCard(character) {
     switchLabel(key, label, character.loops[key]);
   // Off here does not silence her — she still reaches out, it is still filed in
   // her inbox and still badges this tile. It only withholds the desktop push.
+  // Never locked (SPEC §18.4.6): with the house switch off her answer is still
+  // hers to set, so the toggle stays live and says that nothing rings for now.
   const notifyLabel = () => switchLabel("notify", "Notify", character.notify.enabled, {
-    disabled: !character.notify.available,
-    title: character.notify.available
-      ? `Let ${character.name}'s reach-outs raise a desktop notification. Her inbox fills either way.`
-      : "Notifications are off for this node — set NOTIFY_ENABLED=true in .env to use this.",
+    title: notifyTitle(character),
   });
   // Her hands (SPEC §26.1): whether she may use a tool at all — in a reply,
   // and on her own. In series with the house switch, and inert-with-a-reason when the
@@ -545,9 +544,11 @@ async function setLoop(id, key, enabled, input) {
     const updated = normalizeCharacter(payload?.character ?? payload);
     if (updated?.id === id) Object.assign(character, updated);
     toast(key === "notify"
-      ? (enabled
-        ? `${character.name} can raise a desktop notification when she reaches out.`
-        : `${character.name} will reach out to her inbox only — no desktop notification.`)
+      ? (!enabled
+        ? `${character.name} will reach out to her inbox only — no desktop notification.`
+        : character.notify.available
+          ? `${character.name} can raise a desktop notification when she reaches out.`
+          : `Saved. ${character.name} will ring once desktop notifications are on for this node (gear › Channels).`)
       : key === "hands"
         ? (enabled
           ? `${character.name} may reach for a tool while working her own goals.`
@@ -1227,11 +1228,6 @@ function snapshotSettings() {
   profileBaseline = profileValues();
 }
 
-/* The doorbell needs a house switch as well as hers (SPEC §18.4.6), and a
- * checkbox that saves fine but can never ring is the kind of control that
- * teaches people not to trust the panel. When `NOTIFY_ENABLED` is off the field
- * still shows her stored answer — it is real, and it takes effect the moment the
- * node's switch goes on — but it says so instead of looking live. */
 function setHandsAvailability(form, available) {
   const field = form.elements.hands.closest("label");
   form.elements.hands.disabled = !available;
@@ -1242,14 +1238,23 @@ function setHandsAvailability(form, available) {
   }
 }
 
+/* The doorbell needs a house switch as well as hers (SPEC §18.4.6), but hers is
+ * never locked behind it: greying out a control because of a switch on another
+ * page is a mode in a distant toggle. When `NOTIFY_ENABLED` is off the field
+ * stays live — her answer is real and takes effect the moment the house rings
+ * again — and says so, rather than looking as if it will ring now. */
+const HOUSE_NOTIFY_OFF = "Desktop notifications are off for this whole node, so nothing rings yet. "
+  + "Her answer here is kept — open the gear and turn on \"Notify on the desktop\" under Channels.";
+
+function notifyTitle(character) {
+  return character.notify.available
+    ? `Let ${character.name}'s reach-outs raise a desktop notification. Her inbox fills either way.`
+    : HOUSE_NOTIFY_OFF;
+}
+
 function setNotifyAvailability(form, available) {
   const field = form.elements.notify.closest("label");
-  form.elements.notify.disabled = !available;
-  if (field) {
-    field.classList.toggle("is-inert", !available);
-    field.title = available ? ""
-      : "Notifications are off for this node — set NOTIFY_ENABLED=true in .env.";
-  }
+  if (field) field.title = available ? "" : HOUSE_NOTIFY_OFF;
 }
 
 /* Her body (SPEC §6.8), named here and chosen on the studio's Body page — the
@@ -1288,8 +1293,8 @@ async function openProfile() {
   for (const name of ["personality", "scenario", "first_mes"]) form.elements[name].value = "";
   for (const key of ["mind", "utility", "dream", "hands"]) form.elements[key].checked = character.loops[key];
   setHandsAvailability(form, character.hands.available);
-  // `notify` is not one of the loops — see NotifyBinding. The house switch can
-  // leave it inert, so the reason is on the field rather than left to be guessed.
+  // `notify` is not one of the loops — see NotifyBinding. The house switch never
+  // locks it, but when the house is off the field says why nothing will ring.
   form.elements.notify.checked = character.notify.enabled;
   setNotifyAvailability(form, character.notify.available);
   $("#profile-error").textContent = "";

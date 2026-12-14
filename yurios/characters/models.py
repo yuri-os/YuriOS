@@ -135,10 +135,10 @@ class NotifyBinding:
     All this withholds is the push to your desktop — the difference between a
     housemate who knocks and one who leaves a note.
 
-    Defaults to on because the house switch (`NOTIFY_ENABLED`) is off, and two
-    stacked opt-ins would mean a fresh character stays silent after you turned
-    notifications on and never told you why. The house decides *whether*
-    anyone may ring; this decides *who*.
+    Defaults to on, like the house switch (`NOTIFY_ENABLED`): a fresh character
+    rings unless you mute her or the node. The house decides *whether* anyone
+    may ring; this decides *who*. The switchboard never locks this toggle when
+    the house is off — her answer is kept and applies once the house rings again.
     """
     enabled: bool = True
     options: dict[str, Any] = field(default_factory=dict)

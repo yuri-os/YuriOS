@@ -662,7 +662,10 @@ def test_optimizer_rejects_unbounded_instructions_before_building_a_model(tmp_pa
 # ---- one bot, one character (SPEC §10.5) ------------------------------------
 
 def shared_bot(tmp_path, **kw) -> Config:
-    # _env_file=None: the developer's own .env must never decide a test (§13)
+    # _env_file=None: the developer's own .env must never decide a test (§13).
+    # These are Telegram's tests: the doorbell, on by default (§18.4.4), would
+    # be one more channel in every list they count.
+    kw.setdefault("notify_enabled", False)
     return Config(_env_file=None, data_dir=tmp_path, telegram_bot_token="shared",
                   telegram_chat_id="1", **kw)
 
@@ -1595,10 +1598,10 @@ def test_the_primary_answers_the_unprefixed_brain_route(tmp_path, monkeypatch):
 def test_the_house_switch_and_hers_are_in_series(tmp_path):
     """Two switches, both of which must be on.
 
-    The point of the house switch is that nothing on this machine can put a
-    notification on your desktop until you say so once. A per-character toggle
-    that could override it would make that promise conditional on every
-    character record in the registry, including imported ones.
+    The point of the house switch is that one setting mutes every desktop
+    notification on this machine. A per-character toggle that could override it
+    would make that promise conditional on every character record in the
+    registry, including imported ones.
     """
     her = record(tmp_path, "mia")
 
@@ -1613,9 +1616,8 @@ def test_the_house_switch_and_hers_are_in_series(tmp_path):
 
 
 def test_a_character_notifies_unless_told_otherwise(tmp_path):
-    """On by default, because the house switch is the opt-in. Two stacked
-    opt-ins would leave a new character silent after you enabled notifications,
-    with nothing on screen to say why."""
+    """On by default, like the house switch: a new character rings unless you
+    mute her or the node (SPEC §18.4.6)."""
     assert record(tmp_path, "mia").notify.enabled is True
 
 
@@ -1628,6 +1630,18 @@ def test_muting_her_doorbell_rebuilds_her(tmp_path):
     before = _construction_fingerprint(her)
     her.notify.enabled = False
     assert _construction_fingerprint(her) != before
+
+
+def test_her_doorbell_is_not_built_while_the_house_is_muted(tmp_path):
+    """With NOTIFY_ENABLED off no channel is built whatever her switch says, so
+    flipping it changes nothing the runtime was built with — and a rebuild
+    would take her conversation down for a toggle that cannot ring yet."""
+    from yurios.world.host import _construction_fingerprint
+
+    her = record(tmp_path, "mia")
+    before = _construction_fingerprint(her, house_notify=False)
+    her.notify.enabled = False
+    assert _construction_fingerprint(her, house_notify=False) == before
 
 
 def test_muting_her_does_not_stop_her_reaching_out(tmp_path):
@@ -1683,6 +1697,35 @@ def test_the_board_says_when_the_house_switch_is_off(tmp_path, monkeypatch):
         assert row["notify"] == {"enabled": True, "available": False}
         settings = client.get("/api/characters/yuri/profile").json()["settings"]
         assert (settings["notify"], settings["notify_available"]) == (True, False)
+
+
+def test_her_doorbell_stays_settable_with_the_house_muted(tmp_path, monkeypatch):
+    """The switchboard never locks her toggle behind the house switch (SPEC
+    §18.4.6): her answer is saved and applies once the house rings again. No
+    channel is built either way while it is muted, so saving it does not
+    rebuild her — from the tile or from the profile form."""
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, "yuri"))
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    app = create_host_app(
+        Config(data_dir=tmp_path, _env_file=None, notify_enabled=False), registry)
+
+    with TestClient(app) as client:
+        assert client.get("/api/characters/yuri/health").status_code == 200
+        built = app.state.host.runtime("yuri")
+        assert built is not None
+
+        muted = client.patch("/api/characters/yuri/controls", json={"notify": False})
+        assert muted.status_code == 200
+        assert muted.json()["character"]["notify"] == {"enabled": False, "available": False}
+        assert app.state.host.runtime("yuri") is built
+
+        saved = client.patch("/api/characters/yuri/profile", json={"notify": True})
+        assert saved.status_code == 200
+        assert client.get("/api/characters/yuri/profile").json()["settings"]["notify"] is True
+        assert app.state.host.runtime("yuri") is built
+
+    assert CharacterRegistry(tmp_path).require("yuri").notify.enabled is True
 
 
 def test_the_profile_form_saves_her_doorbell(tmp_path, monkeypatch):

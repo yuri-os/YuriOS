@@ -36,19 +36,19 @@ const BRAIN_LABELS = {
 
 /* ---- settings ------------------------------------------------------------------ */
 
-function plainRow({ key, label, help, control, read, inert = "" }, form) {
+// `inert` locks the control and says why; `note` says something about it and
+// leaves it live — the doorbell's case, whose answer is hers even while the
+// house is muted (SPEC §18.4.6).
+function plainRow({ key, label, help, control, read, inert = "", note = "" }, form) {
   const row = el("label", { className: "set-row" },
     el("div", { className: "set-key" }, el("span", { className: "set-label", textContent: label })),
     el("div", { className: "set-ctl" }, control));
   row.dataset.key = key;
   row.dataset.type = control.type === "checkbox" ? "bool" : "text";
   if (help) row.append(el("div", { className: "set-help", textContent: help }));
-  if (inert) {
-    control.disabled = true;
-    row.append(el("div", { className: "set-pending", textContent: inert }));
-  } else if (form) {
-    form.track("profile", key, read);
-  }
+  if (inert || note) row.append(el("div", { className: "set-pending", textContent: inert || note }));
+  if (inert) control.disabled = true;
+  else if (form) form.track("profile", key, read);
   return row;
 }
 
@@ -65,9 +65,9 @@ function selectRow(key, label, value, options, help, form) {
   return plainRow({ key, label, help, control: select, read: () => select.value }, form);
 }
 
-function switchRow(key, label, value, help, form, inert = "") {
+function switchRow(key, label, value, help, form, inert = "", note = "") {
   const box = el("input", { type: "checkbox", className: "set-check", checked: !!value });
-  return plainRow({ key, label, help, control: box, read: () => box.checked, inert }, form);
+  return plainRow({ key, label, help, control: box, read: () => box.checked, inert, note }, form);
 }
 
 /** Her settings tab, built once. `save()` sends whatever moved to the three
@@ -120,8 +120,9 @@ export async function characterSettings(character, { houseKeys }) {
     switchRow("hands", "Her hands", profile.hands, "her tools, in a reply and on her own",
       profileForm, profile.hands_available ? "" : "the house has hands off (Hands › Hands)"),
     switchRow("notify", "Notify me on the desktop", profile.notify,
-      "a desktop notification when she reaches out", profileForm,
-      profile.notify_available ? "" : "the house has notifications off (Channels)"),
+      "a desktop notification when she reaches out", profileForm, "",
+      profile.notify_available ? ""
+        : "the house has notifications off (Channels) — nothing rings until it is on; her answer is kept"),
   ];
 
   // only the keys that are hers by name; the shared ones are the house page's

@@ -126,15 +126,19 @@ filed in her inbox and shown the next time you open her room; this puts it on yo
 time she said it.
 
 ```ini
-NOTIFY_ENABLED=true
+NOTIFY_ENABLED=true      # the default; false mutes every character on this node
 NOTIFY_BACKEND=auto      # auto · shell · libnotify · off
 ```
 
-Off by default. `auto` draws through the Electron desktop shell when one is running — those
-notifications are clickable and open her room — and falls back to `notify-send` otherwise, which
-is the case that matters for a headless always-on install. On Debian/Ubuntu that is the
-`libnotify-bin` package. With neither available she is not silenced, only quieter: everything is
-still in her inbox, and the switchboard marks her tile.
+On by default, and each character can be muted on her own from the **Notify** toggle on her
+switchboard tile. That toggle is never locked: with the house switch off it keeps her answer and
+says that nothing will ring until the house is back on.
+
+`auto` draws through the Electron desktop shell when one is running — those notifications are
+clickable and open her room — and falls back to `notify-send` otherwise, which is the case that
+matters for a headless always-on install. On Debian/Ubuntu that is the `libnotify-bin` package.
+With neither available she is not silenced, only quieter: everything is still in her inbox, and
+the switchboard marks her tile.
 
 Nothing here decides to interrupt you. That decision was made before this channel saw the line,
 against a daily budget, by the same gate that has always made it. This is delivery.

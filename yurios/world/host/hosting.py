@@ -487,13 +487,17 @@ _OPTION_KEYS = frozenset(
     spec["key"] for spec in rewire.OVERRIDE_SCHEMA if spec["store"] == "options")
 
 
-def _construction_fingerprint(record: CharacterRecord) -> tuple:
+def _construction_fingerprint(record: CharacterRecord, house_notify: bool = True) -> tuple:
     """What a runtime bakes in when it is built (SPEC §31.4).
 
     Her name (it is the runtime's `companion_name`), her voice, the two loops
     that are wired rather than switched, and her doorbell — the
     NotifyChannel is built once by the channel manager at start, so a change here
-    is invisible until she is rebuilt. Everything else a profile save
+    is invisible until she is rebuilt. The doorbell counts as built only when the
+    house switch lets it be (`house_notify`, the node's `notify_enabled`): with
+    the house off no channel is built either way, and flipping her toggle — which
+    the switchboard keeps live then (SPEC §18.4.6) — must not take her
+    conversation down for nothing. Everything else a profile save
     can touch reaches her while she runs: her brain settings through `retune`,
     the mind switch through `set_mind_enabled`, and the card fields through the
     SOUL, which the brain re-reads on every turn (§5).
@@ -509,7 +513,8 @@ def _construction_fingerprint(record: CharacterRecord) -> tuple:
     conversation down for a setting she never sees."""
     return (record.display.name, record.voice.tts_backend, record.voice.stt_backend,
             record.voice.voice_id,
-            record.loops.utility, record.loops.dream, record.notify.enabled)
+            record.loops.utility, record.loops.dream,
+            house_notify and record.notify.enabled)
 
 
 def brain_overrides(record: CharacterRecord) -> dict[str, Any]:
@@ -852,9 +857,8 @@ class CharacterHost:
             "loops": {"mind": record.loops.mind, "utility": record.loops.utility,
                       "dream": record.loops.dream, "hands": record.loops.hands},
             # Her doorbell (SPEC §18.4.6). `available` is the house switch, sent
-            # so the board can show the toggle as inert-with-a-reason instead of
-            # letting you flip something that cannot ring: a switch that silently
-            # does nothing is worse than one you can see is not connected.
+            # so the board can say on her toggle when the house is muted — the
+            # toggle itself stays live, and her answer applies once it rings.
             "notify": {"enabled": record.notify.enabled,
                        "available": self.base.notify_enabled},
             # …and the same shape for her hands (SPEC §26, as amended), for the

@@ -367,16 +367,16 @@ against a metered API. Her tile's `hands` toggle is the per-character grant and 
 | `TELEGRAM_BOT_TOKEN_<ID>` / `TELEGRAM_CHAT_ID_<ID>` | — | one companion's own bot, by registry id |
 | `TELEGRAM_CHARACTER` | *(empty)* | who keeps the unsuffixed pair |
 | `TELEGRAM_SEND_NON_TELEGRAM` | `false` | copy web/voice/CLI/API replies to Telegram |
-| `NOTIFY_ENABLED` | `false` | desktop notifications when she reaches out |
+| `NOTIFY_ENABLED` | `true` | desktop notifications when she reaches out |
 | `NOTIFY_BACKEND` | `auto` | `auto` · `shell` · `libnotify` · `off` |
 | `TRAY_ENABLED` | `true` | the daemon's tray icon. Not company: it never counts as you being in the room |
 
 See [Channels](channels.md).
 
 `NOTIFY_ENABLED` is the one channel with no credentials to switch it on, so it gets a flag — and
-the flag is off, because nothing should start drawing on your desktop because you installed it.
-Turned on, it carries only the lines she decided to say into an empty room, never greetings or
-replies. `auto` uses the Electron desktop shell when one is running and `notify-send` otherwise;
+the flag is on. It carries only the lines she decided to say into an empty room, never greetings
+or replies, so it rings two or three times a day at most; `false` mutes the whole node, and the
+**Notify** toggle on her switchboard tile mutes just her. `auto` uses the Electron desktop shell when one is running and `notify-send` otherwise;
 `libnotify` needs `notify-send` on `PATH` (Debian/Ubuntu: `libnotify-bin`). Without either, her
 reach-outs are still filed in her inbox and show the next time you open her room.
 

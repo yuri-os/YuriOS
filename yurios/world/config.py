@@ -421,17 +421,18 @@ class Config(VoiceConfig):
     telegram_chat_id_env: str = "TELEGRAM_CHAT_ID"
     # The desktop notification channel (channels/notify.py) — the transport of
     # last resort for a reach-out. Unlike the others this one has no credentials
-    # to be switched on by, so it needs a flag, and the flag is **off**: nothing
-    # should start drawing on your desktop because you installed it. On, it
-    # carries only `unheard` lines — what Gate 2 already decided to say into an
-    # empty room — never greetings or replies.
-    notify_enabled: bool = False
+    # to be switched on by, so it needs a flag, and the flag is **on**: a
+    # reach-out that reaches no screen is an interrupt she paid for and you
+    # never got. It carries only `unheard` lines — what Gate 2 already decided
+    # to say into an empty room — never greetings or replies, so the default
+    # rings two or three times a day at most. Off here is the node-wide mute.
+    notify_enabled: bool = True
     # auto = the desktop shell when one is attached, else notify-send.
     # shell | libnotify pin one renderer; off is the same as notify_enabled=False
     # and exists so a character can opt out without editing the house default.
     notify_backend: str = "auto"                # auto | shell | libnotify | off
 
-    # Her tray icon (§18.4.7). ON by default, unlike the doorbell: a tray icon
+    # Her tray icon (§18.4.7). ON by default: a tray icon
     # is a thing you can look at, not a thing that interrupts you, and it costs
     # nothing where there is no tray — no session bus, no watcher, or a headless
     # box and it quietly never appears. It reads the host in-process and posts

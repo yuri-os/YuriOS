@@ -31,8 +31,10 @@ Returns either a JSON array or `{ "characters": [...] }`. Each active character 
 `notify` and `hands` are the same shape and are read the same way: `enabled` is this
 character's switch, `available` is the **house** switch behind it (`NOTIFY_ENABLED`,
 `MIND_TOOLS_ENABLED`). The two are in series — a character can never talk her way past the
-house — so when `available` is false the board shows her toggle **inert with the reason on
-it**, rather than offering a switch that quietly does nothing. `hands` is whether she may
+house. When `hands.available` is false the board shows her hands toggle **inert with the reason
+on it**, rather than offering a switch that quietly does nothing. The notify toggle is never
+locked (SPEC §18.4.6): with `notify.available` false it stays live, keeps her answer for when the
+house rings again, and says on itself that nothing rings meanwhile. `hands` is whether she may
 use a tool at all — in a reply and on her own (SPEC §26.1); it is also mirrored in `loops` for
 the four-switch stack on the tile.
 

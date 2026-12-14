@@ -119,7 +119,44 @@ def test_a_machine_that_cannot_open_a_window_says_so_instead_of_spawning():
 def test_pywebview_missing_is_named(monkeypatch):
     monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
-    assert "[desktop]" in desktop_windows.unavailable()
+    reason = desktop_windows.unavailable()
+    assert "[desktop]" in reason
+    # The installer, not a bare pip: the first pip on the PATH is seldom this venv's.
+    assert "./install.sh --desktop" in reason and "pip install" not in reason
+
+
+def test_the_reason_can_be_asked_before_anyone_clicks():
+    """The tray greys her row with it rather than offering a switch that fails."""
+    windows = DesktopWindows("127.0.0.1", 8768, spawn=Spawner(), check=lambda: "no pywebview")
+    assert windows.unavailable() == "no pywebview"
+    assert DesktopWindows("127.0.0.1", 8768, check=lambda: None).unavailable() is None
+
+
+def test_a_window_that_ended_on_its_own_says_how():
+    """What lets the tray notice a window that died as it opened (SPEC §18.4.7)."""
+    spawn = Spawner()
+    windows = DesktopWindows("127.0.0.1", 8768, spawn=spawn, check=lambda: None)
+    assert windows.exit_code("yuri") is None               # never opened
+
+    windows.open("yuri")
+    assert windows.exit_code("yuri") is None               # still open
+    spawn.procs[0].returncode = 1                          # Qt could not start
+    assert windows.exit_code("yuri") == 1
+    assert windows.is_open("yuri") is False
+
+    windows.open("yuri")                                   # a fresh one forgets it
+    assert windows.exit_code("yuri") is None
+    spawn.procs[1].returncode = 0                          # closed by hand
+    assert windows.exit_code("yuri") == 0
+
+
+def test_a_window_the_host_closed_did_not_end_on_its_own():
+    spawn = Spawner()
+    windows = DesktopWindows("127.0.0.1", 8768, spawn=spawn, check=lambda: None)
+    windows.open("yuri")
+    windows.close("yuri")
+    assert spawn.procs[0].terminated
+    assert windows.exit_code("yuri") is None
 
 
 def test_the_default_interpreter_is_the_one_running_the_house():

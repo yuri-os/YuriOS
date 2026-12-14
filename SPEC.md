@@ -1246,6 +1246,15 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   the record when the window opens (`CharacterHost.desktop_body`), so a body changed in the
   switchboard is the one the next window wears without restarting her, and two characters
   out at once may float different bodies. The host passes it as `--attach <id> --body …`.
+  The window's dependencies are the `[desktop]` extra (pywebview and Qt's web engine, ~800 MB),
+  and `install.sh` **MUST** offer it rather than leave it behind a flag nobody knows to pass:
+  asked once, yes by default with the size said first, before the system packages (the answer
+  also decides the libraries Qt draws with), wherever a window could open — Linux with a graphical
+  session, or macOS — and someone is at a terminal. It **MUST NOT** ask in an unattended run, on
+  WSL (whose window is a Windows-side browser that never loads pywebview), on a `--thin` install,
+  or once `--desktop`/`--no-desktop` answered; a rerun over a venv that already has pywebview
+  keeps the extra without asking. The reason the host gives when no window can open names that
+  installer, not a bare `pip`, which is seldom the one in this install's venv.
 - §6.6 **The second body.** A Live2D web client is served at `/live2d/` (`web/live2d/`). Its
   Cubism runtime and default rig are third-party and are never committed — they live in the
   ignored `web/live2d/vendor/` — so a room that opens without them (its config answers
@@ -3135,7 +3144,15 @@ arrives.
   is waiting, then the menu. That menu **MUST** list each character once — her name, her state in
   the switchboard's own word (or who wrote, when someone did) and a dot in that state's colour —
   and her row is the switch for her desktop window (§6.5): ticked while she is out, a click floats
-  her or puts her away, greyed while she is not running unless she is out. It **MUST NOT** list
+  her or puts her away, greyed while she is not running unless she is out. On a machine that
+  cannot open a window at all (§6.5: no pywebview, no graphical session) every row that would float
+  her **MUST** be greyed too, and one inert row beneath them **MUST** say why in the host's own
+  words (`DesktopWindows.unavailable`), read at every refresh so an extra installed while the house
+  runs brings the switch back without a restart. A click **MUST NOT** fail into the daemon's log
+  alone: one that fails anyway, and a window that exits with an error status inside its first
+  seconds (`WINDOW_START_GRACE_S` — the spawn succeeding says nothing about Qt's web engine coming
+  up), **MUST** also be said as a desktop notification, `org.freedesktop.Notifications.Notify` on
+  the tray's own bus. A window closed by hand exits 0 and is not an error. It **MUST NOT** list
   the names a second time for another action: a dbusmenu row is one target — GNOME's host draws a
   tick and an icon but makes neither a separate button — so her room is the switchboard's to
   open, the row beneath. The last row closes the icon for the rest of this run, leaving the house

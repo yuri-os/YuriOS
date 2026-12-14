@@ -8,6 +8,9 @@ PYTHON_VERSION="3.12"
 NVM_VERSION="v0.40.3"
 NODE_VERSION="22"
 INSTALL_DESKTOP=false
+# Her desktop window (SPEC §6.5) is offered rather than assumed: --desktop/
+# --no-desktop answer it up front, otherwise select_desktop asks once.
+DESKTOP_EXPLICIT=false
 SKIP_SYSTEM=false
 # The default install includes the local embeddings, voice stack, and Diffusers camera.
 # A fresh checkout deliberately starts with no LLM or camera selected; the first web
@@ -116,7 +119,11 @@ Options:
                  prompt). Asked when a terminal is attached, yes by default:
                  on Windows, LM Studio is the recommended way to run her model
   --no-lmstudio-bridge  Never offer it
-  --desktop      Also install the native transparent desktop-window dependencies
+  --desktop      The desktop window: her in a frameless, transparent window of
+                 her own, opened from the tray or her switchboard tile
+                 (pywebview + Qt, ~800 MB). Asked when a terminal is attached
+                 on a machine with a screen, yes by default
+  --no-desktop   Never offer it
   --pinned       Install against constraints.txt — the exact versions this project
                  was last known to work with, instead of whatever resolves today.
                  Your torch build stays your choice either way; regenerate the
@@ -148,7 +155,8 @@ fail() {
 
 for arg in "$@"; do
     case "$arg" in
-        --desktop) INSTALL_DESKTOP=true ;;
+        --desktop) INSTALL_DESKTOP=true; DESKTOP_EXPLICIT=true ;;
+        --no-desktop) INSTALL_DESKTOP=false; DESKTOP_EXPLICIT=true ;;
         --voice) INSTALL_VOICE=true; VOICE_EXPLICIT=true ;;
         --thin|--no-voice) INSTALL_THIN=true ;;
         --forge-local) INSTALL_FORGE_LOCAL=true; FORGE_LOCAL_EXPLICIT=true ;;
@@ -854,6 +862,72 @@ install_tray_host() {
     log "Log out and back in to finish enabling the tray host — until then her reach-outs still arrive as notifications and wait in her inbox"
 }
 
+# Her on the desktop (SPEC §6.5): a window of her own, frameless and transparent,
+# that the tray's menu and her switchboard tile open. It is the [desktop] extra
+# — pywebview and Qt's web engine, about 800 MB — so it is offered, not assumed,
+# and only where a window could open at all.
+desktop_window_possible() {
+    case "$PLATFORM" in
+        macos) return 0 ;;
+        # Every expansion is `${VAR-}`: this runs under `set -u`, and an X11
+        # session leaves WAYLAND_DISPLAY unset.
+        linux) [ -n "${DISPLAY-}${WAYLAND_DISPLAY-}" ] ;;
+        # WSL floats her in a browser on the Windows side and never loads
+        # pywebview, so the extra would be 800 MB spent on nothing.
+        *) return 1 ;;
+    esac
+}
+
+venv_has_webview() {
+    [ -x "$VENV_DIR/bin/python" ] || return 1
+    "$VENV_DIR/bin/python" -c \
+        'import importlib.util, sys; sys.exit(importlib.util.find_spec("webview") is None)' \
+        2>/dev/null
+}
+
+select_desktop() {
+    # Asked before the system packages, because the answer decides two things:
+    # the extra, and the libraries Qt draws with (install_system_packages).
+    # Yes by default: on a machine with a screen and someone at it, her on the
+    # desktop is much of the point, and the size is said before the answer.
+    # Never asked where it cannot matter — a flag answered it, a --thin install,
+    # no window possible here — and an unattended run leaves it out.
+    [ "$DESKTOP_EXPLICIT" = false ] || return 0
+    [ "$INSTALL_THIN" = false ] || return 0
+    # A rerun on an install that already floats her keeps it, unasked — and
+    # keeps it current with everything else being installed.
+    if venv_has_webview; then
+        INSTALL_DESKTOP=true
+        EXTRAS="$EXTRAS,desktop"
+        log "desktop window: already installed, kept"
+        return 0
+    fi
+    desktop_window_possible || return 0
+    [ -t 0 ] || return 0
+
+    printf '\n==> Float her on your desktop?\n' >&2
+    printf '    Besides her room in the browser, she can step out into a window of\n' >&2
+    printf '    her own: no frame and no background, just her, over whatever you\n' >&2
+    printf '    are doing. The tray menu and her switchboard tile put her there and\n' >&2
+    printf '    take her back.\n' >&2
+    printf '\n' >&2
+    printf '    What it needs:\n' >&2
+    printf '      · the [desktop] extra: pywebview and the Qt web engine (~800 MB)\n' >&2
+    if [ "$SKIP_SYSTEM" = false ] && [ "$PLATFORM" = "linux" ] \
+        && command -v apt-get >/dev/null 2>&1; then
+        printf '      · the system libraries Qt draws with, installed with the rest\n' >&2
+    fi
+    printf '    Say no and she stays in the browser; rerun with --desktop whenever\n' >&2
+    printf '    you change your mind.\n' >&2
+    local answer=""
+    read -r -p "    Install the desktop window? [Y/n]: " answer || true
+    case "$answer" in
+        n|N|no|NO|No) INSTALL_DESKTOP=false ;;
+        *) INSTALL_DESKTOP=true; EXTRAS="$EXTRAS,desktop" ;;
+    esac
+    log "desktop window: $INSTALL_DESKTOP"
+}
+
 node_is_supported() {
     command -v node >/dev/null 2>&1 || return 1
     # SPEC §40.13: the 3D world engine runs TypeScript directly under Node >=22.18.
@@ -1145,6 +1219,7 @@ meanwhile LM Studio or Ollama can serve her model on the GPU.
 EOF
 }
 
+select_desktop            # …before the system packages: it decides Qt's libraries
 if [ "$SKIP_SYSTEM" = false ]; then
     install_system_packages
     select_tray

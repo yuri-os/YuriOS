@@ -206,8 +206,12 @@ way to tell the two apart.
 ## The desktop window
 
 - `--window` does nothing / import error — `./install.sh --desktop` (or `pip install -e
-  ".[desktop]"`). The doctor reports this as advisory, since it only matters if you pass
-  `--window`.
+  ".[desktop]"` with the venv's own pip). The doctor reports this as advisory, since it only
+  matters if you pass `--window`.
+- Her names are greyed in the tray menu, under a line that says the desktop window needs the
+  `[desktop]` extra — the same fix, `./install.sh --desktop`. The menu notices the install
+  without a restart. A window that opens and closes at once raises a notification; `yurios log`
+  has the reason (usually a system library Qt's web engine could not load).
 - She judders on Linux — `WINDOW_GUI=qt`. WebKitGTK caps `requestAnimationFrame` at ~30 fps.
 - **On WSL** you get an opaque, titled Edge window — install the Electron shell from **Windows**
   (not from WSL): `cd desktop-shell && npm.cmd install`. See [Bodies → WSL](bodies.md#wsl).

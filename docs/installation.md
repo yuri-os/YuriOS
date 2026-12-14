@@ -152,7 +152,8 @@ all other local data. Re-run `./install.sh` later to recreate the virtual enviro
 | `--no-web-search` | Leaves web search off — the default for unattended runs |
 | `--lmstudio-bridge` | WSL only: connects WSL to LM Studio running on Windows (see [WSL](#wsl)). Asked when a terminal is attached, yes by default (LM Studio is the recommended way to run her model on Windows) |
 | `--no-lmstudio-bridge` | Never offers it |
-| `--desktop` | Adds the native transparent desktop-window dependencies (pywebview + Qt) |
+| `--desktop` | The desktop window: her in a frameless, transparent window of her own, opened from the tray or her switchboard tile (pywebview + Qt, ~800 MB). Asked when a terminal is attached on a machine with a screen, yes by default; a rerun keeps it once installed |
+| `--no-desktop` | Never offers it |
 | `--skip-system` | Don't install system packages (including the GNOME tray host) |
 | `--print-extras` | Print the extras the other flags resolve to and exit — a dry run that touches nothing |
 | `-h`, `--help` | The same table, from the script |
@@ -168,6 +169,13 @@ no web hands. Piped or unattended runs leave it off — standing up a service fo
 there to see it is not a reasonable default. If Docker turns out to be unusable, the installer says
 so and continues with web search off rather than failing over an optional capability. See
 [Tools](tools.md#web_search-read_page-and-research).
+
+On a machine with a screen it also **asks whether to install her desktop window** — the frameless,
+transparent window the tray's menu and her switchboard tile float her in. It is the `[desktop]`
+extra (pywebview and Qt's web engine, ~800 MB), and the default is **yes**. It is not asked on WSL,
+where her window is a Windows-side browser and never needs it, nor on a `--thin` install, nor in a
+piped or unattended run, which leaves it out. A rerun over a venv that already has it keeps it
+without asking. Without it, the tray greys her name and says why.
 
 Contradictions are refused rather than resolved by argument order: `--thin` cannot be combined
 with `--voice`, `--gpu-voice`, `--forge-local` or `--forge-krea2`.

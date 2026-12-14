@@ -35,6 +35,7 @@ tray simply never registers, waits, and tries again if one appears.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import math
 import os
@@ -48,6 +49,21 @@ WATCHER = "org.kde.StatusNotifierWatcher"
 WATCHER_PATH = "/StatusNotifierWatcher"
 ITEM_PATH = "/StatusNotifierItem"
 MENU_PATH = "/MenuBar"
+
+# How a click the menu could not foresee is answered: a desktop notification,
+# over the bus the tray already holds (SPEC §18.4.7). The service name is the
+# freedesktop one; it is its own constant so a test can aim it at a stub rather
+# than at the notification daemon of whoever is running the suite.
+NOTIFY_SERVICE = "org.freedesktop.Notifications"
+NOTIFY_INTERFACE = "org.freedesktop.Notifications"
+NOTIFY_PATH = "/org/freedesktop/Notifications"
+NOTIFY_TIMEOUT_MS = 12000
+
+#: How long a window the tray just opened is watched for dying as it starts.
+#: Qt's web engine takes a few seconds to come up, and that is where a missing
+#: library or a GPU it cannot use kills it; a window still up after this is up.
+WINDOW_START_GRACE_S = 15.0
+WINDOW_WATCH_STEP_S = 0.5
 
 #: How often the tray re-reads the house. A tray is a glance, not a feed: this
 #: is a dictionary lookup over a handful of records, but it is also the interval
@@ -230,8 +246,11 @@ class TrayModel:
     def __init__(self, app_name: str = "YuriOS"):
         self.app_name = app_name
         self.characters: list[dict] = []
+        # Why no desktop window can open on this machine (SPEC §6.5), or None.
+        self.window_blocked: str | None = None
 
-    def update(self, characters: list[dict]) -> bool:
+    def update(self, characters: list[dict], *,
+               window_blocked: str | None = None) -> bool:
         """Take a fresh listing. Returns whether anything a viewer would notice
         actually moved, so the tray only signals the host when it must."""
         wanted = [
@@ -246,8 +265,9 @@ class TrayModel:
              "desktop": bool(c.get("desktop"))}
             for c in characters
         ]
-        changed = wanted != self.characters
+        changed = wanted != self.characters or window_blocked != self.window_blocked
         self.characters = wanted
+        self.window_blocked = window_blocked
         return changed
 
     @property
@@ -296,7 +316,14 @@ class TrayModel:
         dbusMenu.js) — so the room is the switchboard's to open, one row down.
         A row for someone not running is greyed rather than hidden: the list is
         the house, and a window over a character who is not up opens on nothing.
+
+        On a machine that cannot open a window at all, every row that would
+        float her is greyed too, and one more row beneath them says why. That
+        sentence goes where the click would have been: the click it replaces
+        used to fail into the daemon's log, and a tray has no other way to talk
+        back (SPEC §18.4.7).
         """
+        blocked = self.window_blocked
         rows: list[dict] = []
         for character in self.characters:
             state = _state_word(character["state"])
@@ -306,8 +333,11 @@ class TrayModel:
                          "name": character["name"],
                          "checked": character["desktop"],
                          # Out but no longer running: still offered, to put her away.
-                         "enabled": character["running"] or character["desktop"],
+                         "enabled": character["desktop"]
+                                    or (character["running"] and not blocked),
                          "dot": ("waiting" if character["unread"] else state)})
+        if rows and blocked:
+            rows.append({"label": _sentence(blocked), "enabled": False})
         if rows:
             rows.append({"separator": True})
         rows.append({"label": "Open the switchboard", "url": "/dashboard/"})
@@ -335,6 +365,13 @@ ROW_ICON_SIZE = 16
 def _state_word(state: str) -> str:
     word = str(state or "offline").strip().lower()
     return _STATE_ALIASES.get(word, word)
+
+
+def _sentence(reason: str) -> str:
+    """A reason written to follow "because" (`desktop_windows.unavailable`),
+    made to stand on a line of its own."""
+    reason = reason.strip()
+    return reason[:1].upper() + reason[1:]
 
 
 def _png(size: int, argb: bytes) -> bytes:
@@ -676,11 +713,16 @@ class Tray:
 
     def __init__(self, host, *, app_name: str = "YuriOS",
                  base_url: str = "http://127.0.0.1:8768",
-                 poll_seconds: float = POLL_SECONDS, opener=None, windows=None):
+                 poll_seconds: float = POLL_SECONDS, opener=None, windows=None,
+                 notifier=None, start_grace: float = WINDOW_START_GRACE_S):
         self.host = host
         # The host's `DesktopWindows` (SPEC §6.5): who is out on the desktop, and
         # the switch each name in the menu is. None leaves the names inert.
         self._windows = windows
+        # `async (summary, body)`: how a failed click is said. A desktop
+        # notification by default; tests record instead of raising real ones.
+        self._notifier = notifier or self._notify_on_bus
+        self.start_grace = start_grace
         self.base_url = base_url.rstrip("/")
         self.poll_seconds = poll_seconds
         self.model = TrayModel(app_name)
@@ -712,9 +754,21 @@ class Tray:
         return [{**character, "desktop": self._windows.is_open(character.get("id", ""))}
                 for character in listing]
 
+    async def _window_blocked(self) -> str | None:
+        """Why no window can open here, read fresh: the extra can be installed
+        while the house runs, and the menu should notice without a restart."""
+        if self._windows is None:
+            return None
+        try:
+            return await asyncio.to_thread(self._windows.unavailable)
+        except Exception:            # noqa: BLE001 — a menu must still open
+            log.warning("tray could not ask whether a window can open", exc_info=True)
+            return None
+
     async def _refresh(self) -> None:
         async with self._refresh_lock:
-            self.model.update(await self._listing())
+            listing = await self._listing()
+            self.model.update(listing, window_blocked=await self._window_blocked())
 
     def _open_path(self, path: str) -> None:
         """Open a page of the house in the desktop's browser, signed in.
@@ -743,15 +797,70 @@ class Tray:
             self._later(self._toggle_now(character_id, name))
 
     async def _toggle_now(self, character_id: str, name: str) -> None:
+        floating = opened = False
         try:
             if self._windows.is_open(character_id):
                 await asyncio.to_thread(self._windows.close, character_id)
             else:
-                self._windows.open(character_id, title=name)
-        except Exception:            # noqa: BLE001 — a menu click must not take the tray down
+                floating = True
+                opened = self._windows.open(character_id, title=name)
+        except Exception as exc:     # noqa: BLE001 — a menu click must not take the tray down
             log.warning("could not float or put away %s", character_id, exc_info=True)
+            # The menu greys her row when it can see this coming; this is the
+            # click it could not see — and its only answer is a notification.
+            await self._say(f"Couldn't float {name}" if floating else f"Couldn't put {name} away",
+                            _sentence(str(exc) or type(exc).__name__))
+        if opened:
+            self._later(self._watch_start(character_id, name))
         await self._refresh()
         self._publish()
+
+    async def _watch_start(self, character_id: str, name: str) -> None:
+        """Say so when a window dies as it opens.
+
+        The spawn succeeding says nothing about the window: Qt's web engine can
+        still fail to load, and the process then exits with its reason in the
+        daemon's log while her row's tick quietly vanishes at the next poll.
+        A window closed by hand exits 0, and one the host closed is not
+        reported at all, so only an error is said.
+        """
+        step = min(WINDOW_WATCH_STEP_S, self.start_grace)
+        for _ in range(max(1, round(self.start_grace / step))):
+            await asyncio.sleep(step)
+            if self._windows.is_open(character_id):
+                continue
+            code = self._windows.exit_code(character_id)
+            if code:
+                log.warning("desktop window for %s exited with status %s as it opened",
+                            character_id, code)
+                await self._say(f"{name}'s window closed as it opened",
+                                f"It exited with status {code}. `yurios log` has the reason.")
+                await self._refresh()
+                self._publish()
+            return
+
+    async def _say(self, summary: str, body: str) -> None:
+        try:
+            await self._notifier(summary, body)
+        except Exception:            # noqa: BLE001 — the log line above still stands
+            log.warning("tray could not raise a notification", exc_info=True)
+
+    async def _notify_on_bus(self, summary: str, body: str) -> None:
+        """`org.freedesktop.Notifications.Notify`, on the session bus the tray
+        already holds — so no `notify-send` binary is needed to say it."""
+        if self.bus is None:
+            return
+        from dbus_fast import Message, MessageType, Variant
+
+        reply = await self.bus.call(Message(
+            destination=NOTIFY_SERVICE, path=NOTIFY_PATH, interface=NOTIFY_INTERFACE,
+            member="Notify", signature="susssasa{sv}i",
+            # The body is markup to most notification daemons, and a reason can
+            # carry an exception's text.
+            body=[self.model.app_name, 0, "", summary, html.escape(body, quote=False),
+                  [], {"urgency": Variant("y", 1)}, NOTIFY_TIMEOUT_MS]))
+        if reply is not None and reply.message_type == MessageType.ERROR:
+            raise RuntimeError(f"{reply.error_name}: {reply.body[0] if reply.body else ''}")
 
     def _close(self) -> None:
         self._later(self._close_now())
@@ -854,6 +963,12 @@ class Tray:
         self.item.NewStatus()
 
     async def stop(self) -> None:
+        # A click's leftover work — a window still being watched as it opens —
+        # goes with the icon. Not this task, though: "Close the tray" is itself
+        # one of those jobs, and it is the one calling.
+        current = asyncio.current_task()
+        for job in [job for job in self._jobs if job is not current]:
+            job.cancel()
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)

@@ -46,8 +46,11 @@ def unavailable() -> str | None:
     if os.environ.get("WSL_DISTRO_NAME"):
         return None
     if importlib.util.find_spec("webview") is None:
-        return ("the desktop window needs pywebview — install the extra: "
-                "pip install -e \".[desktop]\"")
+        # The installer, not a bare `pip`: whichever pip is first on the PATH is
+        # rarely this install's venv, and the installer also brings the system
+        # libraries Qt draws with.
+        return ("the desktop window needs the [desktop] extra (pywebview and Qt) "
+                "— rerun ./install.sh --desktop")
     if sys.platform.startswith("linux") and not (
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return "the house has no graphical session to open a window on"
@@ -72,6 +75,18 @@ class DesktopWindows:
         self._spawn = spawn
         self._python = python
         self._procs: dict[str, subprocess.Popen] = {}
+        # How a window that ended on its own ended, until her next one opens. A
+        # window that dies as it starts says why only in the daemon's log; this
+        # is what lets the click that opened it notice (SPEC §18.4.7).
+        self._ended: dict[str, int] = {}
+
+    def unavailable(self) -> str | None:
+        """Why no window can open on this machine at all, or None.
+
+        Asked by the tray before anyone clicks, so a menu can say it instead of
+        offering a switch that cannot work.
+        """
+        return self._check()
 
     def is_open(self, character_id: str) -> bool:
         proc = self._procs.get(character_id)
@@ -81,7 +96,17 @@ class DesktopWindows:
             return True
         # Closed by hand (or it failed to start): forget it, and reap it.
         del self._procs[character_id]
+        self._ended[character_id] = proc.returncode
         return False
+
+    def exit_code(self, character_id: str) -> int | None:
+        """Her last window's exit status, when it ended on its own.
+
+        None while one is open, after the host closed it, and before there was
+        one. 0 is a window closed by hand; anything else ended in an error.
+        """
+        self.is_open(character_id)          # reap one that has just ended
+        return self._ended.get(character_id)
 
     def open(self, character_id: str, *, title: str | None = None) -> bool:
         """Float her. False when she is already out — nothing new was started.
@@ -99,6 +124,7 @@ class DesktopWindows:
         body = self._body_for(character_id)
         if body:
             argv += ["--body", body]
+        self._ended.pop(character_id, None)
         # The window reads the house `.env` like any other entry point, but it
         # must reach *this* server, which booted from whatever `.env` said then.
         env = {**os.environ, "HOST": self.host, "PORT": str(self.port)}

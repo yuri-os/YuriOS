@@ -127,6 +127,61 @@ def test_someone_not_running_is_greyed_unless_she_is_out():
     assert [r["enabled"] for r in model.menu()[:4]] == [True, False, False, True]
 
 
+def test_a_machine_that_cannot_open_a_window_greys_her_and_says_why_in_the_menu():
+    """The click used to fail into the daemon's log (SPEC §18.4.7). The menu
+    can see it coming, so it greys the switch and says why where the click was
+    — and one already out can still be put away."""
+    model = TrayModel()
+    house = _house({"id": "yuri", "name": "Yuri", "state": "idle"},
+                   {"id": "sora", "name": "Sora", "state": "idle", "desktop": True})
+    reason = "the desktop window needs the [desktop] extra — rerun ./install.sh --desktop"
+    assert model.update(house) is True
+    assert model.update(house, window_blocked=reason) is True     # the menu moved
+    assert model.update(house, window_blocked=reason) is False
+
+    rows = model.menu()
+    assert [r.get("label") for r in rows] == [
+        "Yuri · idle", "Sora · idle",
+        "The desktop window needs the [desktop] extra — rerun ./install.sh --desktop",
+        None, "Open the switchboard", "Close the tray"]
+    assert [r["enabled"] for r in rows[:3]] == [False, True, False]
+    assert not any(key in rows[2] for key in ("toggle", "url", "close"))
+
+    # Installed while the house runs: the next read offers her again.
+    model.update(house)
+    assert [r.get("label") for r in model.menu()][2] is None
+    assert model.menu()[0]["enabled"] is True
+
+
+def test_an_empty_house_does_not_explain_a_window_nobody_can_ask_for():
+    model = TrayModel()
+    model.update([], window_blocked="the house has no graphical session to open a window on")
+    assert [r.get("label") for r in model.menu()] == ["Open the switchboard", "Close the tray"]
+
+
+def test_the_reason_row_is_served_greyed_and_a_click_on_it_does_nothing():
+    from yurios.world.tray import _build_interfaces
+
+    model = TrayModel()
+    model.update(_house({"id": "yuri", "name": "Yuri", "state": "idle"}),
+                 window_blocked="the house has no graphical session to open a window on")
+    opened: list[str] = []
+    toggled: list[tuple[str, str]] = []
+    _, menu = _build_interfaces(model, opened.append,
+                                lambda cid, name: toggled.append((cid, name)))
+    _, (_, _, children) = _as_the_host_calls_it(menu, "GetLayout")(0, -1, [])
+    yuri, why = (child.value for child in children[:2])
+    assert yuri[1]["enabled"].value is False
+    assert why[1]["label"].value == "The house has no graphical session to open a window on"
+    assert why[1]["enabled"].value is False
+    assert "toggle-type" not in why[1] and "icon-data" not in why[1]
+
+    event = _as_the_host_calls_it(menu, "Event")
+    for item in (yuri, why):
+        event(item[0], "clicked", dbus_fast.Variant("s", ""), 0)
+    assert toggled == [] and opened == []
+
+
 def test_the_rows_are_served_as_ticks_with_a_dot_and_a_click_toggles_her():
     from yurios.world.tray import _build_interfaces
 
@@ -636,14 +691,22 @@ def test_removing_the_tray_host_refuses_to_run_unattended(tmp_path, monkeypatch,
 
 
 class FakeWindows:
-    """`DesktopWindows`' three calls the tray makes, and nothing else."""
+    """`DesktopWindows`' calls the tray makes, and nothing else."""
 
-    def __init__(self, *out):
+    def __init__(self, *out, blocked=None):
         self.out = set(out)
+        self.blocked = blocked
+        self.ended: dict[str, int] = {}
         self.calls: list[tuple] = []
+
+    def unavailable(self):
+        return self.blocked
 
     def is_open(self, character_id):
         return character_id in self.out
+
+    def exit_code(self, character_id):
+        return self.ended.get(character_id)
 
     def open(self, character_id, *, title=None):
         self.calls.append(("open", character_id, title))
@@ -653,6 +716,22 @@ class FakeWindows:
     def close(self, character_id):
         self.calls.append(("close", character_id))
         return self.out.discard(character_id) is None
+
+
+class Said:
+    """A notifier that records instead of raising a real notification."""
+
+    def __init__(self):
+        self.lines: list[tuple[str, str]] = []
+
+    async def __call__(self, summary, body):
+        self.lines.append((summary, body))
+
+
+async def _settle(tray):
+    """Let a click's background work — a window being watched — finish."""
+    while tray._jobs:
+        await asyncio.gather(*list(tray._jobs))
 
 
 @pytest.mark.asyncio
@@ -692,27 +771,173 @@ async def test_the_tray_marks_who_is_out_on_the_desktop():
 @pytest.mark.asyncio
 async def test_a_click_floats_her_and_the_next_puts_her_away():
     windows = FakeWindows()
+    said = Said()
     tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
-                opener=lambda _: None, windows=windows)
+                opener=lambda _: None, windows=windows, notifier=said,
+                start_grace=0.01)
     await tray._toggle_now("yuri", "Yuri")
     assert tray.model.menu()[0]["checked"] is True
+    await _settle(tray)                            # watched as it opened: still up
     await tray._toggle_now("yuri", "Yuri")
     assert windows.calls == [("open", "yuri", "Yuri"), ("close", "yuri")]
     assert tray.model.menu()[0]["checked"] is False
+    assert said.lines == []                        # nothing went wrong, nothing said
 
 
 @pytest.mark.asyncio
-async def test_a_window_that_cannot_open_does_not_take_the_tray_down():
+async def test_the_menu_greys_her_before_the_click_when_no_window_can_open():
+    """Read off the host's own `DesktopWindows` at every refresh, so installing
+    the extra while the house runs brings the switch back without a restart."""
+    windows = FakeWindows(blocked="the house has no graphical session to open a window on")
+    tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
+                opener=lambda _: None, windows=windows)
+    await tray._refresh()
+    rows = tray.model.menu()
+    assert rows[0]["enabled"] is False
+    assert rows[1]["label"] == "The house has no graphical session to open a window on"
+
+    windows.blocked = None
+    await tray._refresh()
+    assert tray.model.menu()[0]["enabled"] is True
+    assert tray.model.menu()[1] == {"separator": True}
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_cannot_open_is_said_not_only_logged():
+    """It used to be logged and nothing else: the row ticked, unticked, and the
+    reason sat in `yurios log`. A click the menu could not foresee — the reason
+    arriving between a refresh and the click — is now a notification."""
     from yurios.world.desktop_windows import WindowUnavailable
 
     class NoScreen(FakeWindows):
         def open(self, character_id, *, title=None):
-            raise WindowUnavailable("no graphical session")
+            raise WindowUnavailable("the house has no graphical session to open a window on")
 
+    said = Said()
     tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
-                opener=lambda _: None, windows=NoScreen())
-    await tray._toggle_now("yuri", "Yuri")         # logged, not raised
+                opener=lambda _: None, windows=NoScreen(), notifier=said)
+    await tray._toggle_now("yuri", "Yuri")         # said, not raised
     assert tray.model.menu()[0]["checked"] is False
+    assert said.lines == [("Couldn't float Yuri",
+                           "The house has no graphical session to open a window on")]
+    assert tray._jobs == set()                     # nothing opened, nothing to watch
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_will_not_close_is_said_too():
+    class Stuck(FakeWindows):
+        def close(self, character_id):
+            raise OSError("permission denied")
+
+    said = Said()
+    tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
+                opener=lambda _: None, windows=Stuck("yuri"), notifier=said)
+    await tray._toggle_now("yuri", "Yuri")
+    assert said.lines == [("Couldn't put Yuri away", "Permission denied")]
+
+
+@pytest.mark.asyncio
+async def test_a_window_that_dies_as_it_opens_is_said():
+    """The spawn succeeding says nothing about the window: Qt's web engine can
+    still fail to come up, and the process exits with its reason in the log."""
+    class DiesOnStart(FakeWindows):
+        def open(self, character_id, *, title=None):
+            super().open(character_id, title=title)
+            self.out.discard(character_id)
+            self.ended[character_id] = 1
+            return True
+
+    said = Said()
+    tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
+                opener=lambda _: None, windows=DiesOnStart(), notifier=said,
+                start_grace=0.01)
+    await tray._toggle_now("yuri", "Yuri")
+    await _settle(tray)
+    assert said.lines == [("Yuri's window closed as it opened",
+                           "It exited with status 1. `yurios log` has the reason.")]
+    assert tray.model.menu()[0]["checked"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_window_closed_by_hand_straight_away_is_not_an_error():
+    class ClosedByHand(FakeWindows):
+        def open(self, character_id, *, title=None):
+            super().open(character_id, title=title)
+            self.out.discard(character_id)
+            self.ended[character_id] = 0
+            return True
+
+    said = Said()
+    tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
+                opener=lambda _: None, windows=ClosedByHand(), notifier=said,
+                start_grace=0.01)
+    await tray._toggle_now("yuri", "Yuri")
+    await _settle(tray)
+    assert said.lines == []
+
+
+@pytest.mark.asyncio
+async def test_a_window_still_being_watched_goes_with_the_tray():
+    tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
+                opener=lambda _: None, windows=FakeWindows(), notifier=Said(),
+                start_grace=60)
+    await tray._toggle_now("yuri", "Yuri")
+    (watch,) = tray._jobs
+    await tray.stop()
+    await asyncio.gather(watch, return_exceptions=True)
+    assert watch.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_closing_the_tray_from_its_menu_is_not_cancelled_by_itself():
+    """"Close the tray" is one of the click jobs `stop()` cancels — all but itself."""
+    tray = Tray(FakeHost([]), opener=lambda _: None)
+    tray._close()
+    await _settle(tray)
+    assert tray.status()["state"] == "off"
+
+
+@pytest.mark.asyncio
+async def test_a_notification_goes_out_on_the_trays_own_bus(monkeypatch):
+    """freedesktop `Notify`, over the bus the tray already holds. Aimed at a stub
+    here rather than at the notification daemon of whoever runs the suite."""
+    from dbus_fast import BusType
+    from dbus_fast.aio import MessageBus
+    from dbus_fast.service import ServiceInterface, method
+
+    from yurios.world import tray as tray_module
+
+    heard: list[tuple] = []
+
+    class Notifications(ServiceInterface):
+        def __init__(self):
+            super().__init__(tray_module.NOTIFY_INTERFACE)
+
+        @method()
+        def Notify(self, app_name: "s", replaces_id: "u", app_icon: "s",   # noqa: N802
+                   summary: "s", body: "s", actions: "as", hints: "a{sv}",
+                   expire_timeout: "i") -> "u":
+            heard.append((app_name, summary, body, hints["urgency"].value, expire_timeout))
+            return 7
+
+    stub = await MessageBus(bus_type=BusType.SESSION).connect()
+    stub.export(tray_module.NOTIFY_PATH, Notifications())
+    monkeypatch.setattr(tray_module, "NOTIFY_SERVICE", stub.unique_name)
+    tray = Tray(FakeHost([]), opener=lambda _: None)
+    tray.bus = await MessageBus(bus_type=BusType.SESSION).connect()
+    try:
+        await tray._notify_on_bus("Couldn't float Yuri", "a <reason> & more")
+        assert heard == [("YuriOS", "Couldn't float Yuri", "a &lt;reason&gt; &amp; more",
+                          1, tray_module.NOTIFY_TIMEOUT_MS)]
+
+        # No notification daemon answering is an error the click logs, not a crash.
+        monkeypatch.setattr(tray_module, "NOTIFY_SERVICE", "org.yurios.NobodyHere")
+        with pytest.raises(RuntimeError):
+            await tray._notify_on_bus("Couldn't float Yuri", "why")
+        await tray._say("Couldn't float Yuri", "why")         # swallowed and logged
+    finally:
+        tray.bus.disconnect()
+        stub.disconnect()
 
 
 @pytest.mark.asyncio

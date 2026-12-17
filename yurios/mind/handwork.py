@@ -469,9 +469,8 @@ async def work(loop, messages: list[dict], *, offer: Offer,
             origin = url_origin(u)
             if origin is not None:
                 allowed_origins.add(origin)
-    # Later rounds of this same step send the short prompt (§22.4). With the
-    # switch off, every round resends the transcript accumulated below.
-    compact = bool(getattr(loop.cfg, "mind_compact_followups", True))
+    # Resend the accumulated transcript unless compact rounds are enabled (§22.4).
+    compact = bool(getattr(loop.cfg, "mind_compact_followups", False))
     while True:
         outbound = messages
         followup = compact and any(m.get("role") == "assistant" for m in messages)
@@ -604,9 +603,8 @@ class LoopHands:
         hands block is added to `messages` in place, so the job's transcript
         records the prompt that was actually sent.
 
-        A later round keeps the job's whole input, which is what its answer
-        is written from, and leaves `preamble` — the card the job fused onto
-        its system message — behind (SPEC §22.4).
+        Each round keeps the job's whole input. Only compact follow-ups drop
+        `preamble`, the card the job fused onto its system message (SPEC §22.4).
         """
         offer = self.offer()
         if not offer:

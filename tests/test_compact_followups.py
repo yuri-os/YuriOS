@@ -1,11 +1,12 @@
-"""Later rounds of one step send a short prompt (SPEC §22.4).
+"""Opt-in compact follow-ups (SPEC §22.4).
 
-The first call of a chain carries the card and the whole step. Every call after
-it keeps the step's instructions — what her answer is read against — and drops
+In compact mode the first call carries the card and the whole step. Each later
+call keeps the step's instructions — what her answer is read against — and drops
 only the card and the bulk of the opening message: the situation, the facts, the
 recall. It keeps what the step is about, the desk listing (paths only), every
 earlier hand cut short (except what she read, which goes back whole), her
-previous answer and the newest result. `MIND_COMPACT_FOLLOWUPS=false` resends the transcript, card included.
+previous answer and the newest result. By default every round resends the
+transcript, card included.
 """
 from __future__ import annotations
 
@@ -232,7 +233,7 @@ async def _run(rig, messages, **kw):
 
 async def test_the_second_call_drops_the_card_and_the_situation(tmp_path, cfg):
     vault = _write_card(tmp_path / "yuri", "yuri")
-    rig, utility = _chain(cfg, vault)
+    rig, utility = _chain(cfg, vault, mind_compact_followups=True)
     await _run(rig, _step())
     assert len(utility.calls) == 2
     first, second = utility.calls
@@ -247,12 +248,14 @@ async def test_the_second_call_drops_the_card_and_the_situation(tmp_path, cfg):
     assert "notes/a.md" in body
 
 
-async def test_off_resends_the_whole_step_and_the_card(tmp_path, cfg):
+async def test_default_resends_the_whole_step_and_the_card(tmp_path, cfg):
     vault = _write_card(tmp_path / "yuri", "yuri")
-    rig, utility = _chain(cfg, vault, mind_compact_followups=False)
+    rig, utility = _chain(cfg, vault)
     await _run(rig, _step())
     assert len(utility.calls) == 2
-    second = utility.calls[1]
+    first, second = utility.calls
+    assert second[:2] == first
+    assert "PERSONA BACKBONE" in second[0]["content"]
     assert "VOICE LAW" in second[0]["content"]
     assert "advancing one of your own goals" in second[0]["content"]
     assert "Continue this step" not in second[0]["content"]
@@ -263,7 +266,8 @@ async def test_off_resends_the_whole_step_and_the_card(tmp_path, cfg):
 
 async def test_compact_with_the_card_off_sends_no_name(tmp_path, cfg):
     vault = _write_card(tmp_path / "yuri", "yuri")
-    rig, utility = _chain(cfg, vault, mind_soul_in_prompts="off")
+    rig, utility = _chain(cfg, vault, mind_compact_followups=True,
+                          mind_soul_in_prompts="off")
     await _run(rig, _step())
     assert len(utility.calls) == 2
     first, second = utility.calls
@@ -281,7 +285,7 @@ async def test_a_goal_step_can_still_finish_after_a_hand(tmp_path, cfg):
     rig = rig_with_hands(
         cfg, vault, 'think look first\nuse read_note {"path": "notes/a.md"}',
         f"think it's written — {MindLoop.DONE_MARK}",
-        allow="read_note", companion_name="Yuri")
+        allow="read_note", companion_name="Yuri", mind_compact_followups=True)
     goal = rig.mind.goals.add("tidy the shed notes", kind="task", priority=0.95)
     # the anchor as the step saw it: its desk file is written when it ends
     held = goalwork.anchor(rig.mind, goal)
@@ -302,7 +306,8 @@ async def test_a_first_steps_later_rounds_are_told_its_desk_file_is_not_there(tm
     vault = _write_card(tmp_path / "yuri", "yuri")
     rig = rig_with_hands(
         cfg, vault, 'think look first\nuse list_notes {"folder": "notes"}',
-        "think nothing there yet", allow="list_notes", companion_name="Yuri")
+        "think nothing there yet", allow="list_notes", companion_name="Yuri",
+        mind_compact_followups=True)
     goal = rig.mind.goals.add("sort the shed notes", kind="task", priority=0.95)
     held = goalwork.anchor(rig.mind, goal)
     assert f"{goalwork.desk_path(rig.mind, goal)} — no progress file exists yet; " \
@@ -319,7 +324,7 @@ async def test_a_goal_steps_later_rounds_still_see_her_desk(tmp_path, cfg):
     vault = _write_card(tmp_path / "yuri", "yuri")
     rig = rig_with_hands(
         cfg, vault, 'think the free-time note first\nuse read_note {"path": "free-time/today.md"}',
-        "think enough", allow="read_note", companion_name="Yuri")
+        "think enough", allow="read_note", companion_name="Yuri", mind_compact_followups=True)
     rig.mind.workspace.write("free-time/today.md", "the goal is on my list")
     rig.mind.workspace.write("blocks/slow-burn/notes.md", "## today\n\nhe walked off")
     rig.mind.goals.add("write him a real note", kind="task", priority=0.95)
@@ -339,7 +344,7 @@ async def test_a_night_job_keeps_its_output_format_and_its_input(tmp_path, cfg):
     answer = json.dumps({"reflection": "the shed can wait", "next": None})
     utility = _Script('use read_note {"path": "goals/shed.md"}', answer)
     rig = rig_with_hands(cfg, vault, allow="read_note", utility=utility,
-                         companion_name="Yuri")
+                         companion_name="Yuri", mind_compact_followups=True)
     rig.mind.goals.add("tidy the shed notes", kind="task", priority=0.9)
     ctx = rig.mind.dreams._context(job="strategy", soul="full", max_hands=2)
     report = await StrategyJob().work(ctx, "2026-10-08")
@@ -356,7 +361,7 @@ async def test_a_night_job_keeps_its_output_format_and_its_input(tmp_path, cfg):
 
 async def test_a_handed_document_stays_in_front_of_her(tmp_path, cfg):
     vault = _write_card(tmp_path / "yuri", "yuri")
-    rig, utility = _chain(cfg, vault)
+    rig, utility = _chain(cfg, vault, mind_compact_followups=True)
     text = "Dear Yuri,\n\nthe garden plan is attached. SENTINEL-DOC"
     messages = [
         {"role": "system", "content": "This is you, alone — quietly advancing "
@@ -380,7 +385,7 @@ async def test_another_call_made_during_a_followup_keeps_its_card(tmp_path, cfg)
     """The follow-up leaves the card off its own call only. A loop attribute
     did it for every call made while the model was thinking."""
     vault = _write_card(tmp_path / "yuri", "yuri")
-    rig, utility = _chain(cfg, vault)
+    rig, utility = _chain(cfg, vault, mind_compact_followups=True)
     release, finished = asyncio.Event(), asyncio.Event()
     elsewhere: list[list[dict]] = []
 
@@ -414,7 +419,7 @@ async def test_a_goal_note_quoting_an_old_listing_does_not_replace_the_desk(
     vault = _write_card(tmp_path / "yuri", "yuri")
     rig = rig_with_hands(
         cfg, vault, 'think the other note first\nuse read_note {"path": "notes/other.md"}',
-        "think enough", allow="read_note", companion_name="Yuri")
+        "think enough", allow="read_note", companion_name="Yuri", mind_compact_followups=True)
     rig.mind.workspace.write("notes/new.md", "the current note")
     rig.mind.workspace.write("notes/other.md", "the one she reads")
     goal = rig.mind.goals.add("write him a real note", kind="task", priority=0.95)

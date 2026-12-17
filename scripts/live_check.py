@@ -1285,7 +1285,7 @@ async def scenario_stranded(rig: Rig) -> str:
             f"went out through Gate 2; she sent the stranded {stray_id} when asked")
 
 
-#: What every later round of a chained step opens its instructions with (§22.4).
+#: What a compact follow-up opens its instructions with (§22.4).
 FOLLOWUP = "Continue this step."
 
 
@@ -1326,8 +1326,11 @@ class Wire:
     def __exit__(self, *exc) -> None:
         self.provider.complete = self.original
 
-    def followups(self, since: int = 0) -> list[list[dict]]:
-        return [m for m in self.sent[since:] if FOLLOWUP in m[0].get("content", "")]
+    @staticmethod
+    def is_followup(messages: list[dict]) -> bool:
+        """Compact rounds have a reminder. Full rounds replay the tool request."""
+        return (FOLLOWUP in messages[0].get("content", "")
+                or any(m.get("role") == "assistant" for m in messages))
 
 
 def _card_line(rig: Rig) -> str:
@@ -1344,7 +1347,7 @@ def _card_line(rig: Rig) -> str:
 async def scenario_goal_followup(rig: Rig) -> str:
     """A goal step can finish on a round after a hand (SPEC §22.4).
 
-    Every round after the first sends the short prompt. If that prompt loses
+    Each round needs the goal and the finish mark. If a follow-up loses
     the step's instructions, the round that ends the step is never told how to
     say a goal is finished, and no goal that used a hand closes. The opening
     call is answered with a `read_note`; everything after it is the model.
@@ -1370,20 +1373,22 @@ async def scenario_goal_followup(rig: Rig) -> str:
              if "advancing one of your own goals" in m[0]["content"].lower()]
     want(bool(steps), "no goal-step prompt reached the model")
     want(card in steps[0][0]["content"], "the opening call did not carry her card")
-    later = wire.followups()
+    compact = rig.mind.cfg.mind_compact_followups
+    later = [m for m in steps if wire.is_followup(m)]
     want(bool(later), "no follow-up round — the forced read_note did not chain")
     for m in later:
-        want(card not in m[0]["content"], "a follow-up carried her card again")
+        want((card in m[0]["content"]) == (not compact),
+             f"wrong card presence on goal follow-up ({compact=})")
         want(rig.mind.DONE_MARK in m[0]["content"],
              "a follow-up was not told how to finish the goal")
         want(goal.text[:40] in m[1]["content"], "a follow-up lost the goal")
-        want("THE SITUATION RIGHT NOW" not in m[1]["content"],
-             "a follow-up resent the situation")
+        want(("THE SITUATION RIGHT NOW" in m[1]["content"]) == (not compact),
+             f"wrong situation presence on goal follow-up ({compact=})")
     answer = notes / "kettle-answer.md"
     state = rig.mind.goals.get(goal.id).state
     want(state == "done",
          f"the goal is {state!r} after its steps. Desk: {rig.desk(goal)[-400:]!r}")
-    size = max(len(m[0]["content"]) + len(m[1]["content"]) for m in later)
+    size = max(sum(len(msg["content"]) for msg in m) for m in later)
     return (f"{len(later)} follow-up round(s), largest {size} chars vs "
             f"{len(steps[0][0]['content']) + len(steps[0][1]['content'])} opening; "
             f"goal done; answer file "
@@ -1397,7 +1402,7 @@ async def scenario_night(rig: Rig) -> str:
     The diary and the stock-take each ship four hands, and each is read
     against its prompt: the takeaway line, the JSON object. Each one's opening
     call is answered with a `read_note`, so the answer it files is written on a
-    follow-up, by the model, from the short prompt.
+    follow-up, by the model.
     """
     await rig.conversation_over()          # not mid-conversation (§26.3)
     from yurios.mind.dreamjobs.builtins import DIARY_TAKEAWAY, STRATEGY_OUTPUT
@@ -1435,12 +1440,11 @@ async def scenario_night(rig: Rig) -> str:
                  f"the {name} job's opening call did not carry her card")
             want(len(wire.sent) - since >= 2,
                  f"the {name} job made one call — the forced read_note did not chain")
-            later = wire.followups(since)
-            want(bool(later) == compact,
-                 f"the {name} job's later rounds were "
-                 f"{'not ' if compact else ''}the short prompt")
+            later = [m for m in wire.sent[since:] if wire.is_followup(m)]
+            want(bool(later), f"no {name} follow-up after the forced read_note")
             for m in later:
-                want(card not in m[0]["content"], f"a {name} follow-up carried her card")
+                want((card in m[0]["content"]) == (not compact),
+                     f"wrong card presence on {name} follow-up ({compact=})")
                 want(rule in m[0]["content"],
                      f"a {name} follow-up lost the job's instructions ({rule!r})")
                 want(m[1]["content"].startswith(opening[1]["content"][:200]),

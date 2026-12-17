@@ -12,7 +12,7 @@ def test_defaults():
     assert cfg.tools_backend == "mcp"
     assert cfg.tool_max_calls_per_turn == 16
     assert cfg.mind_goal_max_hands == 8         # a goal step's own, §26.2
-    assert cfg.mind_compact_followups is True   # later rounds send the short prompt, §22.4
+    assert cfg.mind_compact_followups is False  # resend the whole step, §22.4
     assert cfg.timer_max_minutes == 1440
     assert cfg.rain_intensity == 0.0           # the rain is off unless asked for
     # the mind's dials (SPEC §15–§18)
@@ -41,6 +41,7 @@ def test_env_overrides(monkeypatch):
     monkeypatch.setenv("TOOLS_BACKEND", "off")
     monkeypatch.setenv("MIND_INTERRUPT_THRESHOLD", "0.9")
     monkeypatch.setenv("MIND_ENABLED", "false")
+    monkeypatch.setenv("MIND_COMPACT_FOLLOWUPS", "true")
     monkeypatch.setenv("RAIN_INTENSITY", "0.1")
     monkeypatch.setenv("CONTEXT_LENGTH", "32768")
     monkeypatch.setenv("TELEGRAM_SEND_NON_TELEGRAM", "true")
@@ -52,6 +53,7 @@ def test_env_overrides(monkeypatch):
     assert cfg.tools_backend == "off"
     assert cfg.mind_interrupt_threshold == 0.9
     assert not cfg.mind_enabled
+    assert cfg.mind_compact_followups is True
     assert cfg.rain_intensity == 0.1
     assert cfg.telegram_send_non_telegram
     assert cfg.voice_ws_max_connections == 3

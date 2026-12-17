@@ -3388,9 +3388,9 @@ that set and a poor place to stop.
   A job that names none gets the house's `TOOL_MAX_CALLS_PER_TURN`, and a file **MUST NOT** raise
   it past that (§26.1's two-switch rule, one layer down); the clamp is applied where the call is
   made, so an `.env` change reaches a file nobody touched. A mangled value **MUST** leave the
-  job's default. This is the dial for what a night costs. With `MIND_COMPACT_FOLLOWUPS=false` each
-  round resends the whole transcript and a chain's cost grows with the square of its length; the
-  default sends the short follow-up of §22.4 instead, and the cap still bounds how many rounds run.
+  job's default. By default each round resends the whole transcript and a chain's cost grows
+  with the square of its length. `MIND_COMPACT_FOLLOWUPS=true` enables the short follow-up
+  of §22.4. The cap bounds how many rounds run in either mode.
   `diary` and `strategy` ship
   with `4`. Uncapped, on 6 Oct, the stock-take reread her desk fourteen times, took a selfie and
   stepped a goal — 158k tokens of a 200k day for a hundred and fifty words — but it does need a
@@ -3801,9 +3801,11 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   desk by date in the filename, or that no dated diary exists. It **MUST** explain that DREAM
   writes entries for finished days: the current date does not imply a diary for that date exists.
   This is a path and lifecycle hint, not an extra copy of the diary's contents.
-  **A chained step sends that context once.** `MIND_COMPACT_FOLLOWUPS` (**true**) keeps the
-  preamble and the bulk of the step — skills, situation, facts, recall — on the first model
-  call of a chain only. Each later round in that same chain **MUST** still carry the step's own
+  **A chained step keeps its context by default.** With `MIND_COMPACT_FOLLOWUPS` at its
+  default of **false**, each round **MUST** resend the whole step, including the configured
+  persona preamble and the accumulated tool exchanges. With `true`, only the first model call
+  carries the preamble and the bulk of the step — skills, situation, facts, recall.
+  Each compact follow-up **MUST** still carry the step's own
   instructions in full, because they are what her answer is read against (a goal's finished mark,
   a night job's output format): a round without them is a round that cannot finish. In front of
   them goes a one-line reminder of who she is (`You are {name}. Continue as yourself.` when
@@ -3825,8 +3827,7 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   listing carried is the one the caller built and **MUST** be handed over as such
   (`work(desk=…)`), not found again by its heading: a goal note that quoted an older listing sat
   above the real one in the opening message, and the first heading found was the quoted one.
-  `false` resends the whole step and
-  fuses the preamble again on every round. **Including what the goal was about**: a promise is scanned as the predicate
+  **Including what the goal was about**: a promise is scanned as the predicate
   after "I'll", so the subject stays behind in their sentence, and a step handed "find out which one
   is faster" alone invents a subject for it with total confidence. A goal filed from an exchange
   **MUST** carry that exchange (`meta.about`), because the goal outlives the conversation.
@@ -4155,8 +4156,8 @@ of the night through `DreamJob.enabled` regardless of what the file says. The so
 prompts (§22.4): `MIND_SOUL_IN_PROMPTS` (`full` | `brief` | `off`) and `MIND_SOUL_CACHE_S` — the
 one pair here that defaults **on**, because a prompt that was always meant to carry the card is a
 defect and a defect fix shipped switched off ships the defect; `off` exists so the difference stays
-measurable and reversible. `MIND_COMPACT_FOLLOWUPS` (**true**, §22.4) shortens every model call
-after the first in a chained step; `false` resends the whole step. The port is **8768**.
+measurable and reversible. `MIND_COMPACT_FOLLOWUPS` (**false**, §22.4) defaults to resending
+the whole step. Set it to `true` to shorten calls after the first in a chained step. The port is **8768**.
 
 ---
 
@@ -4228,8 +4229,8 @@ needs a sandbox.
   `max_hands` (§21.2), and both **MUST** stay within `TOOL_MAX_CALLS_PER_TURN`, the number a
   reply gets; the clamp is applied where the call is made, and the number her prompt states **MUST** be
   the clamped one. A step has its own number because a chain that resends the whole step grows
-  with the square of its length. `MIND_COMPACT_FOLLOWUPS` (**true**, §22.4) stops that resend after
-  the first call; `false` restores it. On 7 Oct a
+  with the square of its length. `MIND_COMPACT_FOLLOWUPS` (**false**, §22.4) can be set to `true`
+  to shorten calls after the first. On 7 Oct a
   goal the stock-take had filed, under the reply's sixteen, read her desk ten times and listed it
   once before writing a single note — twelve hands, ~113k tokens of a 200k day in one tick. A step is shown each hand as one example line (`HANDS[tool].args`) and
   never the tool's description, so that example **MUST** name every argument she needs to use the

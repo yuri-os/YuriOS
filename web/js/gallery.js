@@ -21,7 +21,7 @@
  *
  * And it says where each picture went (SPEC §18.2a): sent in the chat, seen
  * here, or still on her list of pictures not yet sent — with the days it has
- * left there, and a "They've seen this" button that takes it off.
+ * left there, and a "Mark as seen" button that takes it off.
  *
  * The rating console is folded away by default, and opens for the whole grid
  * from one switch in the head. Ten buttons bolted under every picture is a
@@ -61,7 +61,7 @@
   }
 
   const state = {
-    page: 0, limit: 12, items: [], total: 0, rated: 0,
+    view: 'all', page: 0, limit: 12, items: [], total: 0, rated: 0,
     hasMore: false, loading: false, error: '',
     rating: false,                  // the console is folded until you open it
   };
@@ -129,8 +129,8 @@
       const days = shot.unsent_days_left;
       inner = `<span>not sent yet · ${days} day${days === 1 ? '' : 's'} ` +
         `left on her list</span><button class="gl-seen" data-seen="1"` +
-        ` title="take it off her list of pictures not yet sent">` +
-        `They've seen this</button>`;
+        ` title="Remove from her send list">` +
+        `Mark as seen</button>`;
     } else if (shot.seen_by === 'chat') {
       inner = `<span>sent in chat${shot.seen_at ? ` · ${esc(stamp(shot.seen_at))}` : ''}</span>`;
     } else if (shot.seen_by) {
@@ -144,23 +144,20 @@
   function tile(shot) {
     const url = httpPath(shot.url);
     const caption = shot.caption || 'untitled';
-    const meta = [stamp(shot.created_at), shot.backend,
-                  Number.isInteger(shot.seed) ? `seed ${shot.seed}` : '',
-                  bytes(shot.bytes)].filter(Boolean).join(' · ');
     const none = Number.isInteger(shot.score) ? '' : ' gl-none';
     return `<figure class="gl-shot" data-name="${esc(shot.name)}">` +
-      `<a class="gl-frame" href="${esc(url)}" target="_blank" rel="noopener">` +
+      `<button class="gl-frame" aria-label="View ${esc(caption)}">` +
       `<img loading="lazy" decoding="async" src="${esc(url)}"` +
-      ` alt="${esc(caption)}"></a>` +
+      ` alt="${esc(caption)}"></button>` +
       `<figcaption><p class="gl-caption">${esc(caption)}</p>` +
-      `<p class="gl-meta">${esc(meta)}</p>` + delivery(shot) +
+      `<time class="gl-meta">${esc(stamp(shot.created_at))}</time>` + delivery(shot) +
       `<div class="gl-rate" role="group" aria-label="rate this picture out of ten">` +
       `<span class="gl-verdict${none}">${verdict(shot)}</span>` +
       `<span class="gl-pips">${pips(shot)}</span></div></figcaption></figure>`;
   }
 
   function counted() {
-    return (state.total === 1 ? '1 picture' : `${state.total} pictures`) +
+    return (state.view === 'all' ? '' : 'Gallery · ') + (state.total === 1 ? '1 picture' : `${state.total} pictures`) +
       (state.rated ? ` · ${state.rated} rated` : '');
   }
 
@@ -175,7 +172,10 @@
 
   function head() {
     const page = `page ${state.page + 1}`;
-    return `<header class="gl-head"><span class="gl-count">${esc(counted())}` +
+    const options = Object.entries({all: 'All pictures', waiting: 'Waiting to send',
+      sent: 'Sent in chat', seen: 'Marked seen', unrated: 'Unrated'})
+      .map(([key,label]) => `<option value="${key}"${state.view === key ? ' selected' : ''}>${label}</option>`).join('');
+    return `<header class="gl-head"><select aria-label="Filter pictures">${options}</select><span class="gl-count">${esc(counted())}` +
       `</span>${mode()}<span class="gl-pager">` +
       `<button class="gl-step" data-step="-1"${state.page ? '' : ' disabled'}` +
       ` aria-label="newer">&lt;</button><span class="gl-page">${esc(page)}</span>` +
@@ -192,6 +192,7 @@
       return '<p class="gl-empty">opening the shelf…</p>';
     }
     if (!state.items.length) {
+      if (state.view !== 'all') return '<p class="gl-empty">No matching pictures on this page.</p>';
       return state.page
         ? '<p class="gl-empty">nothing further back than this.</p>'
         : '<p class="gl-empty">no photographs yet. Everything her camera ' +
@@ -207,14 +208,17 @@
   }
 
   // -------------------------------------------------------------------- load
-  async function load(page = state.page) {
+  async function load(page = state.page, step = 0) {
     const token = ++serial;
     state.loading = true;
     state.error = '';
     render();
     try {
       const data = await request(
-        `/api/gallery?page=${page}&limit=${state.limit}`);
+        `/api/gallery?page=${page}&limit=${state.limit}` +
+        (state.view === 'all' ? '' : `&view=${state.view}`) +
+        (step && state.view !== 'all'
+          ? `&anchor=${encodeURIComponent(selected)}&direction=${step < 0 ? 'previous' : 'next'}` : ''));
       if (token !== serial) return;
       state.page = data.page ?? page;
       state.limit = data.limit || state.limit;
@@ -222,6 +226,10 @@
       state.total = data.total || 0;
       state.rated = data.rated || 0;
       state.hasMore = !!data.has_more;
+      if (!state.items.length && state.page && state.view !== 'all' && !step) {
+        return load(state.page - 1);
+      }
+      return data.target;
     } catch (error) {
       if (token !== serial) return;
       state.items = [];
@@ -258,6 +266,7 @@
     figure.querySelector('.gl-error')?.remove();   // the last failure, if any
     const line = panel.querySelector('.gl-count');
     if (line) line.textContent = counted();
+    syncViewer(shot);
   }
 
   async function rate(name, score) {
@@ -274,7 +283,9 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, score: next }),
       });
+      refilter();
     } catch (error) {
+      if (viewer.open && selected === name) viewer.querySelector('[role=status]').textContent = 'Score could not be saved.';
       shot.score = was;
       state.rated -= (next === null ? -1 : 0) + (was === null ? 1 : 0);
       repaint(shot);
@@ -291,6 +302,7 @@
   function repaintDelivery(shot) {
     const line = figureFor(shot.name)?.querySelector('.gl-sent');
     if (line) line.outerHTML = delivery(shot);
+    syncViewer(shot);
   }
 
   function applySeen(shot, seen) {
@@ -309,14 +321,124 @@
         body: JSON.stringify({ name, seen }),
       });
       applySeen(shot, data.seen || {});
+      if (viewer.open && selected === name) {
+        const hint = viewer.querySelector('.gl-hint');
+        if (hint) hint.hidden = seen;
+        viewer.querySelector('.gl-seen')?.focus();
+      }
+      refilter();
     } catch (error) {
+      if (viewer.open && selected === name) viewer.querySelector('[role=status]').textContent = 'Delivery could not be updated.';
       figureFor(name)?.querySelector('.gl-sent')
         ?.insertAdjacentHTML('beforeend',
           `<span class="gl-error">${esc(error.message || 'that didn\'t save')}</span>`);
     }
   }
 
+  // The original stays in the room. Viewing alone never marks a delivery.
+  const viewer = document.createElement('dialog');
+  viewer.className = 'room-dialog gl-viewer';
+  viewer.setAttribute('aria-label', 'Picture viewer');
+  let selected = '';
+  let refreshAfterClose = false;
+  function syncViewer(shot) {
+    if (viewer.open && selected === shot.name) {
+      const focus = viewer.querySelector(':focus')?.dataset.score;
+      viewer.querySelector('.gl-sent').outerHTML = delivery(shot);
+      viewer.querySelector('.gl-pips').innerHTML = pips(shot);
+      viewer.querySelector('.gl-verdict').innerHTML = verdict(shot);
+      if (focus) viewer.querySelector(`[data-score="${focus}"]`)?.focus();
+    }
+  }
+  function showPicture(shot) {
+    if (!shot) return;
+    selected = shot.name;
+    const url = httpPath(shot.url);
+    const meta = [shot.backend, shot.model, Number.isInteger(shot.seed) ? `Seed ${shot.seed}` : '',
+      bytes(shot.bytes)].filter(Boolean).join(' · ');
+    const index = state.items.indexOf(shot);
+    const chat = [...document.querySelectorAll('#messages .her .msg-img')]
+      .find(img => img.getAttribute('src') === url);
+    viewer.innerHTML = `<header>
+      <button data-move="-1"${!index && !state.page ? ' disabled' : ''}>← Previous</button>
+      <button data-move="1"${index === state.items.length-1 && !state.hasMore ? ' disabled' : ''}>Next →</button>
+      <button data-close autofocus>Close</button></header>
+      <img src="${esc(url)}" alt="${esc(shot.caption)}">
+      <div class="gl-info"><h2>${esc(shot.caption || 'Untitled')}</h2>
+      <time>${esc(stamp(shot.created_at))}</time>${delivery(shot)}
+      ${Number.isInteger(shot.unsent_days_left) ? '<p class="gl-hint">Marking it seen takes it off her send list.</p>' : ''}
+      ${chat ? '<button data-chat>Show in chat</button>' : ''}
+      <div class="gl-rate"><span class="gl-verdict">${verdict(shot)}</span>
+      <span class="gl-pips" role="group" aria-label="Rate out of ten">${pips(shot)}</span></div>
+      <p>Choose the same score again to clear it.</p>
+      <details><summary>Picture details</summary><p>${esc(meta)}</p>
+      <a href="${esc(url)}" target="_blank" rel="noopener">Open original</a></details>
+      <p role="status"></p></div>`;
+    if (chat) viewer.querySelector('[data-chat]').onclick = () => {
+      viewer.close();
+      document.getElementById('tab-chat')?.click();
+      requestAnimationFrame(() => chat.scrollIntoView({block: 'center'}));
+    };
+    if (!viewer.open) {
+      document.body.append(viewer);
+      viewer.showModal();
+    }
+  }
+
+  async function move(step) {
+    if (state.loading) return;
+    const index = state.items.findIndex(s => s.name === selected) + step;
+    if (state.items[index]) showPicture(state.items[index]);
+    else if (step < 0 ? state.page : state.hasMore) {
+      const target = await load(state.page + step, step);
+      if (!viewer.open) return;
+      if (!state.items.length) { viewer.close(); return; }
+      showPicture(state.items.find(item => item.name === target) ?? state.items.at(step < 0 ? -1 : 0));
+    }
+    const button = viewer.querySelector(`[data-move="${step}"]`);
+    (button.disabled ? viewer.querySelector('[data-close]') : button).focus();
+  }
+
+  viewer.addEventListener('close', () => {
+    viewer.remove();
+    const frame = figureFor(selected)?.querySelector('.gl-frame');
+    frame?.focus({preventScroll:true});
+    frame?.scrollIntoView?.({block:'nearest'});
+    selected = '';
+    if (refreshAfterClose) load();
+    refreshAfterClose = false;
+  });
+  viewer.addEventListener('keydown', event => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      move(event.key === 'ArrowLeft' ? -1 : 1);
+    }
+  });
+  viewer.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-close')) viewer.close();
+    if (button.dataset.move) move(Number(button.dataset.move));
+    if (button.dataset.score) rate(selected, Number(button.dataset.score));
+    if (button.dataset.seen) markSeen(selected, button.dataset.seen === '1');
+  });
+  panel.addEventListener('change', event => {
+    if (!event.target.matches('.gl-head select')) return;
+    state.view = event.target.value;
+    load(0).then(() => panel.querySelector('.gl-head select')?.focus());
+  });
+  function refilter() {
+    if (state.view === 'all') return;
+    if (viewer.open) refreshAfterClose = true;
+    else load();
+  }
+
   panel.addEventListener('click', (event) => {
+    const frame = event.target.closest('.gl-frame');
+    if (frame) {
+      showPicture(state.items.find(s => s.name === frame.closest('.gl-shot').dataset.name));
+      return;
+    }
     // A class flip, not a re-render: re-painting the grid to open a row would
     // put every <img> in it back through the loader.
     if (event.target.closest('.gl-mode')) {
@@ -362,6 +484,7 @@
   window.addEventListener('world-ev', (event) => {
     if (panel.hidden) return;
     const detail = event.detail || {};
+    if (detail.type === 'gallery') refilter();
     if (detail.type === 'gallery' && detail.image && detail.action === 'seen') {
       // sent in a chat, or marked seen in another room (or this one's echo)
       const shot = state.items.find((item) => item.name === detail.image);
@@ -378,7 +501,8 @@
       }
     } else if (detail.type === 'message' && detail.image_url &&
                detail.role !== 'user' && state.page === 0) {
-      load(0);                      // she took one while the shelf was open
+      if (viewer.open) refreshAfterClose = true;
+      else load(0);                 // she took one while the shelf was open
     }
   });
 })();

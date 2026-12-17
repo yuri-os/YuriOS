@@ -114,9 +114,14 @@ Then try the loop end to end:
   a reasonable hour — or you'll find "thought about it; chose not to interrupt" in the journal.
 - **Leave her alone overnight** — DORMANT ticks every 15 minutes, and in the small hours DREAM
   folds yesterday's journal into `memory/semantic/facts.md`. She wakes changed by yesterday.
-- **Watch her think** — the **inner life** tab in the chat column shows her activity state and
-  heartbeat, today's token budget, the goals on her mind, the shelf, edits waiting on your
-  approval, and the journal of what she did while you were gone.
+- **Check a memory** from a reply or open [Memory](memory.md) in the header. You can check
+  the source, correct a preference, separate fiction and set a temporary request.
+- **Open Inner Life** to review decisions and timers in **Now**, follow work and open results
+  in **Plans**, or look through **History**. Expand **Activity details** for the heartbeat and budget.
+- **Find a file** by name or folder in **Files**. Choose **Add document** to send something to
+  her inbox or index it for later questions. Edit workspace notes directly. Character files are
+  read only, and you can edit a copy of a reference. Save before leaving the room. If another
+  writer changed the same note, copy your draft before reloading it.
 - **Look back through her photographs** — the **gallery** tab is everything her camera has made,
   newest first and paged, each with her own words for the shot and the seed that made it. Score
   one out of ten and it goes on the record ([Selfies → The gallery tab](selfies.md#the-gallery-tab)).

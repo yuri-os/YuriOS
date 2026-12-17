@@ -16,16 +16,16 @@
   // `id` is what appears in fs:// paths, `kind` is
   // the API namespace the volume's files live under.
   const VOLUMES = [
-    { id: 'soul', kind: 'soul', mode: 'ro', desc: 'identity, persona & memory' },
-    { id: 'workspace', kind: 'workspace', mode: 'rw', desc: 'scratch · editable' },
-    { id: 'shelf', kind: 'research', mode: 'ro', desc: 'sources · preserved' },
+    { id: 'soul', kind: 'soul', label: 'Character files', mode: 'Read only', desc: 'Profile and character settings' },
+    { id: 'workspace', kind: 'workspace', label: 'Workspace', mode: 'Editable', desc: 'Notes, reports and her inbox' },
+    { id: 'shelf', kind: 'research', label: 'Reference library', mode: 'Originals', desc: 'Documents for future questions' },
   ];
 
   const state = {
     soul: [], workspace: [], research: [], errors: {},
     active: null, dirty: false, loading: false,
     cwd: [], // fs path segments, e.g. ['workspace', 'research']; [] is the mount table
-    adding: false,
+    adding: false, saving: false, search: '', choosing: false,
     // [{text, error}] per volume — what the last documents you added came to
     addNotes: { research: [], workspace: [] },
   };
@@ -137,10 +137,10 @@
 
   // ------------------------------------------------------------------ render
   function addressBar() {
-    const parts = ['<button class="fs-seg fs-root-seg" data-depth="-1">fs://</button>'];
+    const parts = ['<button class="fs-seg fs-root-seg" data-depth="-1">Files</button>'];
     state.cwd.forEach((seg, i) => {
       parts.push('<span class="fs-slash">/</span>');
-      parts.push(`<button class="fs-seg" data-depth="${i}">${esc(seg)}</button>`);
+      parts.push(`<button class="fs-seg" data-depth="${i}">${esc(i ? seg : volume().label)}</button>`);
     });
     return `<div class="fs-addr"><span class="fs-prompt" aria-hidden="true"></span>${parts.join('')}</div>`;
   }
@@ -151,20 +151,38 @@
       `<span class="fs-name">${esc(name)}</span>${meta}</button>`;
   }
 
+  function recent() {
+    const query = state.search.toLowerCase().trim();
+    const all = VOLUMES.flatMap(v => filesOf(v.kind).filter(f => !f.dir)
+      .map(file => ({ v, file, path: fileName(file, v.kind) })))
+      .filter(r => r.path.toLowerCase().includes(query))
+      .sort((a,b) => (b.file.mtime || 0) - (a.file.mtime || 0));
+    return '<h3>' + (query ? `Found ${all.length} files` : 'Recent files') + '</h3>' +
+      all.slice(0, query ? all.length : 6).map(({v,file,path}) =>
+        row(ICON.file, path, `<small>${v.label}</small><small>${stamp(file.mtime)}</small>`,
+            ` data-kind="${v.kind}" data-path="${esc(path)}"`)).join('') +
+      (!all.length ? '<p class="fs-empty">No matching files.</p>' : '');
+  }
+
   function listing() {
     const vol = volume();
     if (!vol) {
       // Mount table: the root of the virtual file system.
       const mounts = VOLUMES.map(v => {
         const count = filesOf(v.kind).filter(f => !f.dir).length;
-        const status = state.errors[v.kind] ? 'unavailable' : `${count} obj`;
+        const status = state.errors[v.kind] ? 'unavailable' : `${count} ${count === 1 ? 'file' : 'files'}`;
         return `<button class="fs-vol" data-vol="${v.id}">` +
           `<span class="fs-icon">${ICON.drive}</span>` +
-          `<span class="fs-vol-name">${esc(v.id)}<small>${esc(v.desc)}</small></span>` +
+          `<span class="fs-vol-name">${esc(v.label)}<small>${esc(v.desc)}</small></span>` +
           `<span class="fs-vol-meta"><em>${v.mode}</em>${status}</span></button>`;
       }).join('');
-      return `<div class="fs-list">${mounts}</div>` +
-        `<div class="fs-status">${VOLUMES.length} volumes mounted</div>`;
+      return `<label class="fs-search">Find a file<input type="search" placeholder="Search by name or folder" value="${esc(state.search)}"></label>
+        <div class="fs-list"><div class="fs-choices"${state.search ? ' hidden' : ''}>
+        ${state.choosing ? `<h3>Add a document</h3>
+        <p>Markdown, text or PDF. PDFs are converted to text. A matching name may replace an existing document.</p>
+        <button data-dest="workspace">Give her something to read <small>Deliver to her inbox</small></button>
+        <button data-dest="shelf">Save for future questions <small>Index in the reference library</small></button>` : mounts}</div>
+        <div class="fs-recent">${recent()}</div></div>`;
     }
     const { dirs, docs } = children();
     const rows = [];
@@ -214,7 +232,7 @@
   const ADD = {
     research: {
       url: '/api/mind/research',
-      hint: '.md, .txt or .pdf · she reads it on her next tick',
+      hint: '.md, .txt or .pdf · indexed for future questions',
       said: (file, r) => `${r.name === file.name ? file.name : `${file.name} → ${r.name}`} · ${cost(r)}`,
     },
     workspace: {
@@ -231,14 +249,15 @@
     return '<div class="fs-shelf-bar">' +
       `<button class="fs-add"${state.adding ? ' disabled' : ''}>add a document</button>` +
       '<input class="fs-pick" type="file" accept=".md,.txt,.pdf,text/markdown,text/plain,application/pdf" multiple hidden>' +
-      `<div class="fs-shelf-note">${addNote(kind)}</div></div>`;
+      `<div class="fs-shelf-note" role="status">${addNote(kind)}</div></div>`;
   }
 
   function addNote(kind) {
     const notes = state.addNotes[kind] || [];
     if (!notes.length) return `<span>${esc(ADD[kind].hint)}</span>`;
     return notes.map(note =>
-      `<span${note.error ? ' class="fs-error"' : ''}>${esc(note.text)}</span>`).join('');
+      `<span${note.error ? ' class="fs-error"' : ''}>${esc(note.text)}</span>` +
+      (note.path && !state.adding ? `<button data-added="${esc(note.path)}">Open document</button>` : '')).join('');
   }
 
   function handed(r) {
@@ -255,17 +274,17 @@
   }
 
   function browser() {
-    return `<section class="fs-os" aria-label="file system">` +
-      `<header class="fs-titlebar"><span class="fs-dots"><i></i><i></i><i></i></span>` +
-      `<span class="fs-title">yurios/files</span></header>` +
-      `${addressBar()}${listing()}</section>`;
+    return `<section class="fs-os" aria-label="Files">
+      ${volume() ? addressBar() : `<header class="fs-titlebar"><h2>Files</h2>
+      <button class="fs-choose">${state.choosing ? 'Cancel' : 'Add document'}</button></header>`}
+      ${listing()}</section>`;
   }
 
   function detail() {
     const active = state.active;
     if (!active) {
       return `<section class="fs-detail fs-idle"><span class="fs-cursor">_</span>` +
-        '<h2>select a document</h2><p>mount a volume, open a folder, pick a file.</p></section>';
+        '<h2>select a document</h2><p>Choose a recent file or open a folder to get started.</p></section>';
     }
     if (state.loading) {
       return `<section class="fs-detail fs-idle"><span class="fs-cursor">_</span>` +
@@ -280,16 +299,18 @@
       soul: 'soul / read-only' }[active.kind];
     const action = active.kind === 'workspace'
       ? `<button class="fs-save"${state.dirty ? '' : ' disabled'}>save file</button>`
-      : active.kind === 'research' ? '<button class="fs-fork">edit a working copy</button>' : '';
+      : active.kind === 'research' ? '<button class="fs-fork">Edit a copy</button>'
+      : active.path === 'USER.md' ? '<button data-memory>Manage memory</button>' : '';
     const body = active.kind === 'workspace'
-      ? `<textarea class="fs-editor" spellcheck="false" aria-label="${esc(active.path)}">${esc(active.text)}</textarea>`
+      ? `<textarea class="fs-editor" spellcheck="false" aria-label="${esc(active.path)}">${esc(active.draft ?? active.text)}</textarea>`
       : `<pre class="fs-source">${esc(active.text)}</pre>`;
     const foot = active.kind === 'workspace'
-      ? `<span class="fs-write-state">${state.dirty ? 'unsaved changes' : 'saved to local workspace'}</span>`
+      ? `<span class="fs-write-state" role="status">${state.dirty ? 'unsaved changes' : 'saved to local workspace'}</span>`
       : soul
         ? (active.truncated ? '<span>preview truncated</span>' : '')
         : '<span>source files stay original · make a working copy to edit</span>';
-    return `<section class="fs-detail"><header class="fs-file-head">` +
+    return `<section class="fs-detail"><div class="fs-back">
+      <button data-close-file>← Files</button>${active.plan ? '<button data-return-plan>Back to plan</button>' : ''}</div><header class="fs-file-head">` +
       `<div><p class="fs-breadcrumb">${mode} · ${esc(fsPath)}</p><h2>${esc(active.path)}</h2>` +
       (soul ? `<p class="fs-purpose">${esc(active.description)}</p>` : '') +
       `<small>${meta}</small></div>${action}</header>${body}` +
@@ -297,19 +318,32 @@
   }
 
   function render() {
+    const focus = panel.querySelector(':focus');
+    const selection = focus?.matches('.fs-search input, .fs-editor') && {
+      selector:focus.matches('.fs-editor') ? '.fs-editor' : '.fs-search input',
+      start:focus.selectionStart, end:focus.selectionEnd, scroll:focus.scrollTop,
+    };
     const directory = state.cwd.join('/');
     const scroll = directory === renderedDirectory ? panel.querySelector('.fs-list')?.scrollTop : 0;
-    panel.innerHTML = `<div class="fs-shell">${browser()}${detail()}</div>`;
+    panel.classList.toggle('reading-file', !!state.active && !state.loading);
+    panel.innerHTML = `<div class="fs-shell">` + `${browser()}${detail()}</div>`;
+    if (state.saving) panel.querySelector('.fs-save')?.setAttribute('disabled', '');
     if (scroll) panel.querySelector('.fs-list').scrollTop = scroll;
     renderedDirectory = directory;
+    if (selection) {
+      const field = panel.querySelector(selection.selector);
+      field?.focus({preventScroll:true});
+      field?.setSelectionRange(selection.start,selection.end);
+      if (field) field.scrollTop = selection.scroll;
+    }
   }
 
   async function refresh({ reload = false } = {}) {
     // Do not let an SSE refresh erase text the person is still composing.
-    if (state.dirty) return;
+    if (state.dirty || state.saving) return;
     const token = ++refreshSerial;
     const results = await Promise.allSettled(VOLUMES.map(({ kind }) => request(`/api/mind/${kind}`)));
-    if (token !== refreshSerial || state.dirty) return;
+    if (token !== refreshSerial || state.dirty || state.saving) return;
     for (const [i, { kind }] of VOLUMES.entries()) {
       const result = results[i];
       state[kind] = result.status === 'fulfilled' ? result.value.files || [] : [];
@@ -319,7 +353,7 @@
     if (reload && state.active) {
       const { kind, path } = state.active;
       if (filesOf(kind).some(file => fileName(file, kind) === path && !file.dir)) {
-        return openFile(kind, path);
+        return openFile(kind, path, state.active.plan);
       }
       ++serial;
       state.active = null;
@@ -328,11 +362,29 @@
     render();
   }
 
-  async function openFile(kind, path) {
+  function leaveEditor(next) {
+    if (!state.dirty) { next(); return; }
+    const ask = document.createElement('dialog');
+    ask.className = 'room-dialog fs-confirm';
+    ask.innerHTML = '<h2>Unsaved changes</h2><p>Save this file before leaving?</p>' +
+      '<form method="dialog"><button value="stay" autofocus>Stay</button>' +
+      '<button value="discard">Discard</button><button value="save">Save</button></form>';
+    document.body.append(ask);
+    ask.addEventListener('close', async () => {
+      ask.remove();
+      if (ask.returnValue === 'save') await save();
+      if (ask.returnValue === 'discard') state.dirty = false;
+      if (!state.dirty) next();
+    });
+    ask.showModal();
+  }
+
+  async function openFile(kind, path, plan = false) {
+    if (state.dirty) return leaveEditor(() => openFile(kind, path, plan));
     const from = filesOf(kind).find(file => fileName(file, kind) === path);
     if (!from || from.dir) return;
     const token = ++serial;
-    state.active = { ...from, kind, path, text: '' };
+    state.active = { ...from, kind, path, plan, text: '' };
     state.dirty = false;
     state.loading = true;
     render();
@@ -341,6 +393,7 @@
       const data = await request(`/api/mind/${kind}/file?${query}`);
       if (token !== serial) return;
       state.active.text = data.text;
+      state.active.revision = data.revision;
       if (kind === 'soul') {
         state.active.bytes = data.bytes;
         state.active.mtime = data.mtime;
@@ -353,31 +406,42 @@
       state.loading = false;
       state.active = null;
       render();
-      panel.querySelector('.fs-idle')?.insertAdjacentHTML('beforeend',
-        `<p>${esc(error.message || 'could not open that file')}</p>`);
+      panel.querySelector('.fs-os')?.insertAdjacentHTML('afterbegin',
+        `<p class="fs-error" role="alert">${esc(error.message || 'Could not open that file')}</p>`);
     }
   }
 
   async function save() {
-    const editor = panel.querySelector('.fs-editor');
-    if (!state.active || !editor || !state.dirty) return;
+    const current = state.active;
+    if (!current || !state.dirty || state.saving) return;
+    const text = current.draft;
+    state.saving = true;
+    ++refreshSerial;
     const button = panel.querySelector('.fs-save');
     button.disabled = true;
-    button.textContent = 'saving…';
+    button.textContent = 'Saving…';
     try {
       const data = await request('/api/mind/workspace/file', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: state.active.path, text: editor.value }),
+        body: JSON.stringify({ path: current.path, text, revision: current.revision }),
       });
-      state.active.text = editor.value;
-      state.active.bytes = data.file.bytes;
-      state.active.mtime = data.file.mtime;
-      state.dirty = false;
-      render();
-      refresh();
+      if (current !== state.active) return;
+      Object.assign(current, {text, revision: data.revision, bytes: data.file.bytes,
+        mtime: data.file.mtime});
+      state.dirty = current.draft !== text;
+      panel.querySelector('.fs-write-state').textContent = state.dirty
+        ? 'Newer edits still unsaved' : 'Saved to workspace';
     } catch (error) {
-      button.disabled = false;
-      button.textContent = 'save failed';
+      if (current === state.active) panel.querySelector('.fs-write-state').textContent =
+        reason(error) || 'Save failed. Your changes are still here.';
+    } finally {
+      state.saving = false;
+      if (current === state.active && !state.dirty) refresh();
+      const saveButton = panel.querySelector('.fs-save');
+      if (saveButton) {
+        saveButton.disabled = !state.dirty;
+        saveButton.textContent = 'Save file';
+      }
     }
   }
 
@@ -403,7 +467,7 @@
       try {
         // A PDF goes on as the .md of its text, and a name may be tidied.
         const answer = await request(target.url, { method: 'POST', body });
-        state.addNotes[kind].push({ text: target.said(file, answer) });
+        state.addNotes[kind].push({ text: target.said(file, answer), path: answer.path || answer.name });
       } catch (error) {
         state.addNotes[kind].push({ text: `${file.name}: ${reason(error)}`, error: true });
       }
@@ -434,6 +498,32 @@
   }
 
   panel.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close-file], [data-return-plan]')) {
+      const plan = event.target.closest('[data-return-plan]');
+      leaveEditor(() => {
+        ++serial;
+        state.active = null;
+        render();
+        if (plan) document.getElementById('tab-mind')?.click();
+        else panel.querySelector('.fs-search input, .fs-seg')?.focus();
+      });
+      return;
+    }
+    if (event.target.closest('.fs-choose')) {
+      state.choosing = !state.choosing;
+      state.search = '';
+      render();
+      panel.querySelector('[data-dest], .fs-choose')?.focus();
+      return;
+    }
+    const dest = event.target.closest('[data-dest]');
+    if (dest) {
+      state.cwd = [dest.dataset.dest];
+      state.choosing = false;
+      render();
+      panel.querySelector('.fs-pick')?.click();
+      return;
+    }
     const volButton = event.target.closest('.fs-vol');
     if (volButton) {
       state.cwd = [volButton.dataset.vol];
@@ -459,10 +549,12 @@
       render();
       return;
     }
+    const added = event.target.closest('[data-added]');
+    if (added) return openFile(volume().kind, added.dataset.added);
     const file = event.target.closest('.fs-row[data-path]');
     if (file) {
       const vol = volume();
-      if (vol) openFile(vol.kind, file.dataset.path);
+      openFile(file.dataset.kind || vol.kind, file.dataset.path);
       return;
     }
     if (event.target.closest('.fs-save')) save();
@@ -497,18 +589,41 @@
   });
 
   panel.addEventListener('input', (event) => {
+    if (event.target.matches('.fs-search input')) {
+      state.search = event.target.value;
+      panel.querySelector('.fs-choices').hidden = !!state.search;
+      panel.querySelector('.fs-recent').innerHTML = recent();
+      return;
+    }
     if (!event.target.matches('.fs-editor')) return;
-    state.dirty = event.target.value !== state.active?.text;
+    state.active.draft = event.target.value;
+    // The pending PUT may replace the old baseline. Even Undo back to
+    // that baseline is an edit until we know which text the server kept.
+    state.dirty = state.saving || event.target.value !== state.active.text;
     const save = panel.querySelector('.fs-save');
     const note = panel.querySelector('.fs-write-state');
-    if (save) save.disabled = !state.dirty;
+    if (save) save.disabled = state.saving || !state.dirty;
     if (note) note.textContent = state.dirty ? 'unsaved changes' : 'saved to local workspace';
   });
 
+  window.addEventListener('beforeunload', event => {
+    if (state.dirty) { event.preventDefault(); event.returnValue = ''; }
+  });
+  window.addEventListener('open-workspace', event => {
+    leaveEditor(async () => {
+      document.getElementById('tab-files')?.click();
+      await refresh();
+      const path = event.detail;
+      if (state.workspace.some(f => f.path === path)) openFile('workspace', path, true);
+      else panel.querySelector('.fs-os')?.insertAdjacentHTML('afterbegin',
+        '<p role="alert">That file is no longer available.</p>');
+    });
+  });
   window.addEventListener('files-open', () => refresh({ reload: true }));
   window.addEventListener('files-refresh', () => refresh({ reload: true }));
   window.addEventListener('world-ev', (event) => {
     const type = event.detail?.type;
+    if (!panel.hidden && type === 'memory' && state.active?.path === 'USER.md') refresh({reload:true});
     if (!panel.hidden && (type === 'research_status' || type === 'shelf')) refresh();
   });
 })();

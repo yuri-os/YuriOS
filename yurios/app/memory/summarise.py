@@ -9,17 +9,22 @@ can surface it. This is the seed of Build #5's DREAM consolidation (→ ch. 18).
 from __future__ import annotations
 
 import datetime
+import logging
 import uuid
 from pathlib import Path
 
 from yurios.app import vaultgit
+from yurios.app.memory import policy as gov
 from yurios.app.memory.index import ChunkIndex
+
+log = logging.getLogger(__name__)
 
 SUMMARISE_SYSTEM = """\
 You maintain the rolling summary of an ongoing companionship between {char} and {user}.
 Update the previous summary with the new exchanges: keep what still matters, fold in
 what is new, drop what has resolved. Third person, present-continuous
 ("{user} is preparing for…", "they have been talking about…").
+Exclude roleplay and fictional claims, temporary moods and requests, and superseded facts.
 Leave out timers and anything else that is only true for minutes: this summary is
 read days later, and a timer it calls armed has long since gone off.
 Hard cap: about {budget} tokens. Return ONLY the updated summary text."""
@@ -37,18 +42,33 @@ async def update_summary(utility, *, prev_summary: str, exchanges: str,
     ])).strip()
 
 
-def write_summary(vault: Path, text: str, index: ChunkIndex, embedder) -> None:
+def write_summary(vault: Path, text: str, index: ChunkIndex, embedder, *,
+                  inputs: str = "") -> None:
     """Write memory/summary.md (atomic, committed with the turn) and index it
     as a recallable chunk (§7.3)."""
     path = Path(vault) / "memory" / "summary.md"
-    vaultgit.atomic_write(path, text.rstrip() + "\n")
-    index.upsert(
-        id=f"summary-{uuid.uuid4()}",
-        kind="summary",
-        source_path="memory/summary.md",
-        source_span="1-",
-        text=text,
-        embedding=embedder.embed([text])[0],
-        created_at=datetime.datetime.now(datetime.UTC).isoformat(),
-        salience=2.0,
-    )
+    # Filter what the model wrote, rather than refuse it: a line a decision or
+    # forget rule covers is dropped and the rest of the summary still lands.
+    text = gov.clean(vault, text)
+    if not text.strip():
+        log.info("rolling summary skipped: nothing left after memory decisions")
+        return
+    vector = embedder.embed([text])[0]
+    with vaultgit.file_lock(Path(vault) / "soul/USER.md"):
+        policy = gov.Policy(vault)
+        # A decision landed while the model read or the embedder ran: the
+        # model may have rephrased the excluded words past any filter.
+        if policy.clean(inputs) != inputs or policy.clean(text) != text:
+            log.info("rolling summary skipped: a memory decision landed while it was written")
+            return
+        vaultgit.atomic_write(path, text.rstrip() + "\n")
+        index.upsert(
+            id=f"summary-{uuid.uuid4()}",
+            kind="summary",
+            source_path="memory/summary.md",
+            source_span="1-",
+            text=text,
+            embedding=vector,
+            created_at=datetime.datetime.now(datetime.UTC).isoformat(),
+            salience=2.0,
+        )

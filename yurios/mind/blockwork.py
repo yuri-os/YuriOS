@@ -30,9 +30,10 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from yurios.app.memory import policy as gov
 from yurios import blocks
 from yurios.app.core.soul import apply_macros
-from yurios.app.memory import partner
+from yurios.app.memory import governance, partner
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.blocks import Block, BlockSpec
 from yurios.blocks import state as bstate
@@ -520,13 +521,13 @@ class BlockEngine:
                          f"{_char(self.loop)}, THEM is {self.loop.cfg.user_name})\n"
                          + (journal or "(nothing new)"))
         if r.user_md:
-            text = self.loop.vault.read("soul/USER.md")
+            text = governance.clean_profile(gov.Policy(self.vault), self.loop.vault.read("soul/USER.md"))
             from yurios.app.core.assemble import user_md_for_prompt
             shown = user_md_for_prompt(text)
             if shown:
                 parts.append("WHAT YOU KNOW ABOUT THEM\n" + shown[:3000])
         if r.facts:
-            facts = self.loop.vault.read("memory/semantic/facts.md")[-2000:]
+            facts = gov.clean(self.loop.vault.vault, self.loop.vault.read("memory/semantic/facts.md"))[-2000:]
             if facts.strip():
                 parts.append("DURABLE FACTS\n" + facts.strip())
         if r.state and spec.state:
@@ -572,7 +573,7 @@ class BlockEngine:
                 text = path.read_text(encoding="utf-8")
             except OSError:
                 continue
-            for line in text.splitlines():
+            for line in gov.clean(self.vault, text).splitlines():
                 m = re.match(r"^###\s*(\d{1,2}):(\d{2})\s", line)
                 if not m:
                     continue

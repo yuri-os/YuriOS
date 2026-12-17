@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import logging
 
+from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
 from yurios.world.tooltags import UNTRUSTED_DATA_NOTE, frame_untrusted
 
@@ -218,7 +219,7 @@ def context(loop, path: str, text: str, *, listing: str | None = None) -> str:
         listing = desk_of(loop)
     if listing:
         parts.append(listing)
-    facts = loop.vault.read("memory/semantic/facts.md")[-1200:].strip()
+    facts = gov.clean(loop.vault.vault, loop.vault.read("memory/semantic/facts.md"))[-1200:].strip()
     if facts:
         parts.append("WHAT YOU KNOW ABOUT THEM\n\n" + facts)
     return "\n\n".join(parts)

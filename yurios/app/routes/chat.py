@@ -23,7 +23,7 @@ from yurios.app.providers.admission import (
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.core import assemble as asm
 from yurios.app.memory import summarise
-from yurios.app.memory.store import Record
+from yurios.app.memory.store import Record, one_line
 from yurios.app import vaultgit
 from yurios.models import model_is_local
 
@@ -109,10 +109,12 @@ async def _summarise(state, exchanges: str, gives_way) -> None:
     if not exchanges.strip():
         return
 
+    previous = state.store.read_summary()
+
     def call():
         return summarise.update_summary(
             state.utility,
-            prev_summary=state.store.read_summary(),
+            prev_summary=previous,
             exchanges=exchanges,
             char_name=state.soul_name, user_name=state.cfg.user_name,
             budget_tokens=state.cfg.summary_budget_tokens)
@@ -127,7 +129,7 @@ async def _summarise(state, exchanges: str, gives_way) -> None:
     # a worker: indexing the summary embeds it (§2.4)
     await asyncio.to_thread(
         summarise.write_summary, state.cfg.vault_dir, text,
-        state.store.index, state.embedder)
+        state.store.index, state.embedder, inputs=previous + "\n" + exchanges)
 
 
 async def _defer(call):
@@ -158,8 +160,8 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
                 except Exception:
                     log.exception("bootstrap retirement failed (will retry next greeting)")
             if state.utility is not None and turn_count % state.cfg.summary_every_n == 0:
-                window = state.sessions.window(
-                    session_id, state.cfg.summary_every_n * 2)
+                window = state.store.prompt_history(state.sessions.window(
+                    session_id, state.cfg.summary_every_n * 2))
 
                 def _who(m: dict) -> str:
                     if m["role"] != "user":
@@ -170,7 +172,7 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
                     return state.cfg.user_name
 
                 exchanges = "\n".join(
-                    f"{_who(m)}: {m['content']}" for m in window)
+                    f"{_who(m)}: {one_line(m['content'])}" for m in window)
                 try:
                     await _summarise(state, exchanges, _defer if owed_partner else gives_way)
                 except GaveWay:
@@ -351,9 +353,10 @@ async def chat(req: ChatRequest, request: Request):
     try:
         soul = state.soul_loader.load()                       # read every turn (§5)
         memories = await state.store.arecall(req.message, state.cfg.retrieval_k)
+        requests = {r["id"] for r in state.store.directives(req.session_id) if r["scope"] == "reply"}
         prompt = asm.assemble(
             soul,
-            user_md=state.store.read_user_md(),
+            user_md=state.store.prompt_profile(req.session_id),
             summary=state.store.read_summary(),
             memories=memories,
             lore=soul.lorebook_hits(req.message),
@@ -422,6 +425,8 @@ async def chat(req: ChatRequest, request: Request):
         state.sessions.append_message(req.session_id, "assistant", said,
                                       turn_id=turn_id)
         state.sessions.bump_turn(req.session_id)
+        if requests:
+            await asyncio.to_thread(state.store.consume, requests)
 
         # step 9: schedule the post-turn pipeline; never blocks the stream
         record = Record(session_id=req.session_id, turn_index=turn_index,

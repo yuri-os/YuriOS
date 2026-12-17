@@ -86,8 +86,8 @@ class SessionStore:
 
     def append_message(self, session_id: str, role: str, content: str,
                        turn_id: str | None = None,
-                       speaker: dict | None = None) -> None:
-        """Admit one line to the §7.1 window.
+                       speaker: dict | None = None) -> str:
+        """Admit one line to the §7.1 window and return its transcript ID.
 
         Two shapes, because a line reaches the window by two routes. Usually the
         runtime drew it a moment ago (`post_message`) and this is the second
@@ -107,7 +107,8 @@ class SessionStore:
             # `raw` only when it differs from what was drawn — a user line
             # without a picture note says the same thing twice otherwise.
             drawn = row.get("text") or ""
-            self.log.attach_raw(row["id"],
+            message_id = row["id"]
+            self.log.attach_raw(message_id,
                                 content if content != drawn else None,
                                 turn_id)
         else:
@@ -115,7 +116,8 @@ class SessionStore:
             # nothing ever will (Build #1's `/api/chat` has no chat column) or
             # the runtime is about to, and its post finds this row rather than
             # writing the same sentence a second time.
-            self.log.add({"id": uuid.uuid4().hex[:8], "role": role,
+            message_id = uuid.uuid4().hex[:8]
+            self.log.add({"id": message_id, "role": role,
                           "text": content, "ts": _stamp(),
                           "session_id": session_id,
                           **({"turn_id": turn_id} if turn_id else {}),
@@ -123,6 +125,7 @@ class SessionStore:
                          window=True, drawn=False)
         s["last_active"] = _now()
         self._save()
+        return message_id
 
     def revise_last(self, session_id: str, content: str,
                     turn_id: str | None = None) -> bool:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import hashlib
 import os
 import stat
 from pathlib import Path
@@ -19,6 +20,7 @@ import yaml
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field, StrictInt, field_validator
 
+from yurios.app import vaultgit
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.characters.soulfiles import RETIRED_BOOTSTRAP, SoulReader
 from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
@@ -85,7 +87,7 @@ _SOUL_PURPOSES = {
     "WORLD.md": "Lore and background that can be recalled when relevant.",
     "NOTES.md": "Creator notes about the character and how to use the card.",
     "USER.md": "Private notes about you, your preferences, and your relationship.",
-    "MEMORY.md": "Private memory seed and things you asked the character to forget.",
+    "MEMORY.md": "Original memory seed. Open Memory for current facts and past decisions.",
     "BOOTSTRAP.md": "The opening and guidance for the first conversation.",
     RETIRED_BOOTSTRAP.as_posix(): "The archived opening and guidance from the first conversation.",
     "soul.yaml": "The manifest that maps these files to prompts and character card fields.",
@@ -229,7 +231,8 @@ async def workspace_list(request: Request) -> dict:
 async def workspace_file(request: Request, path: str = "") -> dict:
     """Read one editable desk document through its sandbox."""
     try:
-        return {"path": path, "text": _workspace(request).read(path)}
+        text = await asyncio.to_thread(_workspace(request).read, path)
+        return {"path": path, "text": text, "revision": hashlib.sha256(text.encode()).hexdigest()}
     except FileNotFoundError:
         raise HTTPException(404, "that workspace file does not exist") from None
     except OutsideTheDesk as e:
@@ -244,15 +247,26 @@ async def workspace_write(request: Request) -> dict:
     text = body.get("text")
     if not isinstance(text, str):
         raise HTTPException(422, "text must be a string")
+    desk = _workspace(request)
+
+    def replace():
+        with vaultgit.file_lock(desk.resolve(path)):
+            if "revision" in body:
+                current = desk.read(path, default="")
+                if hashlib.sha256(current.encode()).hexdigest() != body["revision"] or not desk.exists(path):
+                    raise HTTPException(409, "This file changed elsewhere. Copy your draft before reloading.")
+            entry = desk.write(path, text)
+            return entry, hashlib.sha256(desk.read(path).encode()).hexdigest()
+
     try:
-        entry = _workspace(request).write(path, text)
+        entry, revision = await asyncio.to_thread(replace)
     except (OutsideTheDesk, DeskFull) as e:
         raise HTTPException(400, str(e)) from None
     rt = request.app.state.rt
     if getattr(rt, "mind", None) is not None:
         rt.mind.workspace_written(entry.path)
     rt.hub.publish("workspace", {"action": "write", **entry.as_dict()})
-    return {"file": entry.as_dict()}
+    return {"file": entry.as_dict(), "revision": revision}
 
 
 @router.post("/api/mind/workspace/inbox")

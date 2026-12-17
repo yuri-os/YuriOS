@@ -145,6 +145,14 @@ class ChunkIndex:
                       np.frombuffer(blob, dtype=np.float32), created, salience)
                 for (cid, kind, spath, span, text, blob, created, salience) in rows]
 
+    def remove_blocked(self, blocked) -> None:
+        """Remove superseded vectors without rebuilding unrelated history."""
+        with self._lock:
+            rows = self._db.execute("SELECT id, text FROM chunk").fetchall()
+            self._db.executemany("DELETE FROM chunk WHERE id=?",
+                                 [(uid,) for uid, text in rows if blocked(text)])
+            self._db.commit()
+
     def count(self) -> int:
         with self._lock:
             return self._db.execute("SELECT COUNT(*) FROM chunk").fetchone()[0]

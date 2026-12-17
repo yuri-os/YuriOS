@@ -225,6 +225,7 @@ claiming a body on a screen.
 | `capabilities` | `{image_input, detail}` — whether her model can be sent a picture; sticky, and re-published when the model is swapped |
 | `message` | a chat entry — including `image_url` selfies, the originating `channel`, and `unheard` on a line she started into a room that may have been empty. Two roles are records rather than lines: `tool` (a hand she used) and `ask` (something waiting on you — a block stage parked for your OK or an edit she queued — carrying `ask: {kind: "block"|"edit", ref, …}`) |
 | `rating` | `{id, thumbs}` — one of her replies was rated (`0`: taken back), or a text reply was just filed and can now be rated |
+| `memory` | reload the character’s current memory or requests. A manual change carries a revision and no private wording |
 | `gallery` | a picture was scored (`{action: "rate", image, score, by, at}`) — so a second open room stops showing the old number |
 | `draft` / `draft_cancel` | streaming sentence drafts |
 | `unanswered` | `{id}` — her turn on a line of yours broke before it committed; the line stays, with resend and delete |
@@ -280,6 +281,24 @@ waits ~20 s for the models rather than being answered by a stand-in.
 Backends degrade rather than fail, so `/api/health` is where "why is she silent / why won't she
 set a timer?" gets answered without reading logs.
 
+### Memory
+
+Use the room’s character prefix and send its session ID in `X-Room-Session` for reply and
+session requests. See [Review a character’s memory](memory.md) for scope and retention.
+
+| Route | Purpose |
+|---|---|
+| `GET /api/memory` | Snapshot with `revision` and `items`. Use `?id=` for evidence or `?message=` for chat context. |
+| `GET /api/memory/requests` | Active requests for the session and timed requests for this character. |
+| `POST /api/memory/preview` | Show the impact of a proposed action. |
+| `POST /api/memory/apply` | Submit the same JSON after review. A stale snapshot returns 409. |
+
+Send `revision`, a unique `retry` string of 12–64 letters, digits or hyphens, and an `action`
+of `correct`, `forget`, `fiction`, `temporary`, `add`, `lasting` or `dismiss`. Supply the selected
+`id` except for a new request or fiction on a chat `message`. Correction and new requests
+take `text`. For temporary use choose `scope` of `reply`, `session`, or `until` with an `expires`
+Unix timestamp in seconds. Reuse the entire body on transport retry.
+
 ### The mind
 
 | Route | |
@@ -295,8 +314,8 @@ set a timer?" gets answered without reading logs.
 | `POST /api/mind/reading/stop` | `{"run": "<id>"}` to stop a research run, `{}` to stop just the read in flight |
 | `POST /api/mind/reading/resume` | `{"doc": "<name>"}` — let a held document be read again, from where it stopped |
 | `GET /api/mind/workspace` | `{files: […]}` — her desk listing |
-| `GET /api/mind/workspace/file?path=` | `{path, text}` — one desk file; the same GET a chat-line control and a report card make |
-| `PUT /api/mind/workspace/file` | `{"path", "text"}` — write a desk file; publishes `workspace` |
+| `GET /api/mind/workspace/file?path=` | `{path, text, revision}` — one desk file; the same GET a chat-line control and a report card make |
+| `PUT /api/mind/workspace/file` | `{path, text, revision?}` — writes a desk file and publishes `workspace`. A stale revision returns 409 |
 | `POST /api/mind/workspace/inbox` | multipart `file` — hand her a `.md`/`.txt`/`.pdf` document: written to `inbox/` on her desk (never indexed), publishes `workspace`, and posts a `handed` signal so she reads it and decides what to do with it. Answers `{path, name, bytes, replaced, noticed, wakes}`; `413` past the desk's per-file limit |
 | `GET /api/mind/research` · `…/research/file?name=` | the research corpus, and one document |
 | `POST /api/mind/research` | multipart `file` — put a `.md`/`.txt`/`.pdf` document on her shelf for SENSE to read (a PDF goes on as the `.md` of its text); answers with its shelf name and the model calls the read will cost, commits, publishes `shelf`. `415` unreadable, `409` a `web-`/`research-` name, `413` too big (5 MB text, 50 MB PDF), `503` no mind |
@@ -402,7 +421,8 @@ dispatches to the child app's `/api/mind` above, and a host route by that name w
 | `GET /selfies/{name}` | one saved photo from the runtime's `SELFIE_DIR` |
 | `POST /api/selfie` | owner-requested selfie: `{look?, scene?, framing?, lighting?, mood?, wardrobe?, avoid?}` → `{id, kind, status: "started"}`. Gallery only; does not post a chat bubble |
 | `POST /api/picture` | owner-requested picture of something else: `{subject, avoid?}` |
-| `GET /api/gallery?page=&limit=` | the shelf as newest-first pages over the render ledger: `{items: [{name, url, caption, created_at, backend, model, seed, prompt, negative, bytes, score, rated_at}], page, limit, has_more, total, rated}`. Limit caps at 60; a shelf with no ledger is an empty page, not a 404 |
+| `GET /api/gallery?page=&limit=&view=` | Apply `all`, `waiting`, `sent`, `seen` or `unrated` before paging. For viewer navigation supply `anchor` (picture name) and `direction` (`next` or `previous`) to request the page containing the adjacent matching picture. Its name is returned in `target`. Counts cover the whole gallery. Returns `{items: [{name, url, caption, created_at, backend, model, seed, prompt, negative, bytes, score, rated_at}], page, limit, has_more, total, rated}`. Limit caps at 60; a shelf with no ledger is an empty page, not a 404 |
+| `POST /api/gallery/seen` | `{name, seen}` marks a picture as seen or undoes an owner mark |
 | `POST /api/gallery/rate` | `{name, score}` — a score of 1–10 for one picture, or `null` to clear it. Appends to `selfies/ratings.jsonl` and publishes a `gallery` event; `404` for a name that is not on the shelf |
 | `POST /api/uploads` | multipart `file=` → `{id, url, media_type, width, height, bytes}`. A picture to send her: decoded, oriented, capped at `CHAT_IMAGE_MAX_PX` and stripped of metadata. `409` when her model can't see, `413` over `UPLOAD_MAX_BYTES`, `415` when it isn't an image |
 | `GET /api/uploads/{name}` | one picture you sent, for the transcript to render |

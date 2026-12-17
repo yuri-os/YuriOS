@@ -123,7 +123,7 @@ async def greeting(session_id: str, request: Request):
         await _retire_bootstrap(state)
 
     # …and open from memory (§9.3): persona + USER.md + summary + a top recall.
-    user_md = state.store.read_user_md()
+    user_md = state.store.prompt_profile(reply=False)
     summary = state.store.read_summary()
     probe = summary or user_md or "what matters lately"
     memories = await state.store.arecall(probe, state.cfg.retrieval_k)

@@ -287,6 +287,19 @@ class ConversationLog:
                     return dict(row)
         return None
 
+    def reply_to(self, message_id: str) -> dict | None:
+        """The admitted answer in the same session, skipping notices and ambient speech."""
+        with self._lock:
+            user = None
+            for row in self._fold():
+                if not row.get("w") or row.get("unwound"):
+                    continue
+                if user is not None and row.get("session_id") == user.get("session_id"):
+                    return dict(row) if row.get("role") == "assistant" else None
+                if row.get("id") == message_id and row.get("role") == "user":
+                    user = row
+        return None
+
     def last_admitted(self, session_id: str, role: str) -> str | None:
         """The newest line of this session's window, if `role` said it — what a
         rollback unwinds (§4.4). Mirrors the old `drop_last`'s guard: it undoes

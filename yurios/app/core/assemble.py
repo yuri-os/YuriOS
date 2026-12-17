@@ -38,7 +38,7 @@ from typing import Protocol, Sequence
 
 from yurios.app.core.soul import LoreEntry, Soul, apply_macros
 from yurios.app.memory.store import Memory
-from yurios.characters.soulfiles import H2_RE, parse_md_text, split_sections
+from yurios.app.memory.partner import user_sections
 
 # bump whenever the assembly layout changes — stamped on every corpus record (§8.2)
 TEMPLATE_VERSION = "b1-assemble-v5"
@@ -260,6 +260,7 @@ class AssembledPrompt:
     dropped_lore: int = 0
     dropped_knowledge: int = 0
     dropped_goals: int = 0
+    directive_ids: set[str] = field(default_factory=set)
     citations: list[str] = field(default_factory=list)   # what block 8 carried
 
 
@@ -267,35 +268,13 @@ def _block(title: str, body: str) -> str:
     return f"## {title}\n\n{body.strip()}"
 
 
-# Seed/author chrome that is on disk for humans and the partner merger, and is
-# not a fact about the user. USER.md is injected every turn (§2.1); YAML,
-# the "User model — seed" heading, and empty `_(…)_` slots are not for her.
-_USER_SEED_H1 = re.compile(r"^#\s+User model[^\n]*\n+", re.IGNORECASE)
-_USER_SEED_NOTE = re.compile(
-    r"^\*[^\n]*(fresh card|runtime fills|evolving model)[^\n]*\*\s*\n*",
-    re.IGNORECASE | re.MULTILINE)
-_USER_PLACEHOLDER = re.compile(r"^_+\(.*\)_+\s*$")
 POST_HISTORY_LIMIT = 400  # chars; a short user line must stay a short user line
 
 
 def user_md_for_prompt(text: str) -> str:
     """Facts from USER.md, without the file's own scaffolding (§2.1)."""
-    _, body = parse_md_text(text or "")
-    body = _USER_SEED_H1.sub("", body, count=1)
-    body = _USER_SEED_NOTE.sub("", body)
-    matches = list(H2_RE.finditer(body))
-    if not matches:
-        return body.strip()
-    kept: list[str] = []
-    preamble = body[:matches[0].start()].strip()
-    if preamble:
-        kept.append(preamble)
-    for heading, content in split_sections(body).items():
-        content = content.strip()
-        if not content or _USER_PLACEHOLDER.match(content):
-            continue
-        kept.append(f"## {heading}\n\n{content}")
-    return "\n\n".join(kept).strip()
+    return "\n\n".join(f"## {heading}\n\n{content}" if heading else content
+                         for heading, content in user_sections(text).items())
 
 
 def post_history_limits(text: str, *, max_chars: int = POST_HISTORY_LIMIT) -> str:

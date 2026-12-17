@@ -302,7 +302,7 @@ file-backed:
   repeat, and against a thin pool six copies of one journal line took all six slots.
   On the event loop the query is embedded on a worker (`arecall`, §2.4); `recall` is the
   same lookup for a caller that is already off it.
-- `forget(selector)` is **supersede-not-delete**: remove the line from the working
+- The legacy `forget(selector)` operation (§42 covers owner review) is **supersede-not-delete**: remove the line from the working
   `USER.md`/`facts.md`, append a tombstone to `memory/semantic/forgotten.md`, and commit.
   Removal **MUST** include matching prose in `USER.md`, including derived copies in
   Who and the relationship phase, while preserving the file's headings and frontmatter.
@@ -1688,7 +1688,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   fourth tab — **gallery** — is everything her camera has made, read newest-first *through the
   forge's own ledger* (`generations.jsonl`) so it can never disagree with the files, and answering
   on a character whose loop is stopped, because a shelf of photographs is history. It **MUST NOT**
-  fetch anything until the tab is opened and **MUST** page (`GET /api/gallery?page=&limit=`): the
+  fetch anything until the tab is opened and **MUST** page (`GET /api/gallery?page=&limit=&view=`): the
   shelf grows forever, thumbnails are the saved PNGs themselves, and a room nobody is looking at
   must not be pulling a hundred of them down a socket. A ledger line whose PNG is gone is dropped
   inside the pager, so a deleted photo costs a page a hole rather than a broken tile.
@@ -1703,7 +1703,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 
   Each picture also says **where it went** (§18.2a): "sent in chat" or "seen", with the date, from
   `seen.jsonl`; or, while it is on her list of pictures not yet sent, the days it has left there
-  and a **They've seen this** button (`POST /api/gallery/seen {name, seen}`) that takes it off.
+  and a **Mark as seen** button (`POST /api/gallery/seen {name, seen}`) that takes it off.
   "Seen" carries an undo (`seen: false`), which puts it back for whatever days it has left. The
   answer — on the list or not, and for how long — is the server's, so the button waits for it
   rather than guessing, and the change is published on the bus for every open room.
@@ -3298,7 +3298,7 @@ turn** — separate files, separate indexes, separate `inspect()`.
   bookkeeping ("folded … into what I keep", "wrote a diary entry", "had a picture
   made") as facts: those are the pipeline talking about itself, and storing them
   is how "kept memory" became a desk folder she then tried to list.
-- After the journal pass, DREAM **MUST** compact `USER.md` (`evolve_partner`): one
+- After applying the exclusions in §42 to its input and output, DREAM **MUST** compact `USER.md` (`evolve_partner`): one
   bullet per topic, empty Who/What-helps slots filled, the phase line
   advanced from evidence, leftover contradictions collapsed. Partner extraction **MUST** ignore
   non-user speakers (such as peer residents in a simulated World, §40.9) so another companion's
@@ -4011,7 +4011,7 @@ reviewably.
   with `read_note("soul/<FILE>")`, read-only, whenever the door is open, including when the workspace
   is disabled; desk paths remain unavailable in that configuration. Nothing takes effect on the
   call.
-- §23.4 **The chat's Files tab can browse the SOUL.** The first volume is `fs://soul`, backed
+- §23.4 **The chat's Files tab can browse the SOUL.** The character files volume is `fs://soul`, backed
   by the current character's `vault/soul/`. It **MUST** list the existing top-level Markdown and
   YAML files and the retired bootstrap, when present. Each entry **MUST** show its purpose and
   filesystem modification time, and open a read-only preview with its size. Custom documents can
@@ -6100,3 +6100,64 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
 - §41.9 **Subjects.** `subject: character` is the only subject on this build. A block naming a
   world, scene or entity subject **MUST** be refused with a sentence pointing at the world engine
   (§40 on that build), which runs world blocks in its own simulation.
+
+## §42 — Owner review of memory and room navigation
+
+- §42.1 **One character at a time.** The room **MUST** offer Memory independently of the
+  autonomous loop. It opens over the current tab. Closing it preserves the chat draft and
+  selected file. The owner routes use the same character routing and access controls as chat.
+  `GET /api/memory` returns a revision and separates active profile statements (including
+  prose before the first heading), semantic facts, temporary requests, fiction and decision history. Quarantined
+  claims **MUST NOT** appear as active. History hides retired wording until requested by ID.
+  Block-owned relationship phases remain subject to §41 visibility and approval.
+- §42.2 **Evidence.** The server resolves an item or message ID within this character.
+  An exact exchange, a source day, owner wording and missing evidence **MUST** be distinguished.
+  Wording found in the saved system prompt is evidence of inclusion only. The UI **MUST NOT**
+  present it as an explanation of why a particular reply was generated. A search term confers
+  no authority to change a record.
+- §42.3 **Decisions.** The room **MUST** preview the affected statements, source exclusions,
+  replacement and duration where applicable before asking for confirmation. `POST /api/memory/preview`
+  and `POST /api/memory/apply` take an action, snapshot revision and retry key. Apply rechecks the
+  revision under the character's profile lock. A stale edit **MUST** fail with 409. Replaying a
+  successful operation **MUST NOT** duplicate it. The versioned decision log lives in the private
+  Vault at `state/memory_decisions.json`. An interrupted working-file replacement **MUST** finish
+  on reopening the store. Owner edits request immediate Vault history with a neutral subject.
+  A `memory` event invalidates open views without broadcasting private text.
+- §42.4 **Future use.** Correct retires the selected wording and records the owner's replacement
+  in the always-supplied profile, including when correcting a fact previously recalled by
+  relevance. Forget and Keep as fiction retire matching working statements without deleting the
+  transcript. A claim exclusion matches the complete normalized statement. It **MUST NOT**
+  suppress a longer fact just because it contains the same words, or match a speaker label.
+  The preview includes normalized copies and derived name statements that will be retired.
+  Fiction can also exclude an owner's chat message before extraction. Matching source
+  messages are excluded as a whole, including any unrelated details in them. A message of fewer
+  than four words does not identify itself — a later "yes" is not the excluded one — so it **MUST**
+  match only beside the other half of its exchange. The preview **MUST** disclose this.
+  A decision made while a reply is pending **MUST** follow that message ID into the completed
+  exchange. Message boundaries survive line breaks in either message and an index rebuild.
+  Exclusions apply to personal recall, inspection, recent prompt history, summary,
+  partner extraction and DREAM, including profile classification and persona proposals.
+  Check model input before sending it and check again before filing
+  results. Rebuilding the derived index **MUST** include eligible semantic facts at salience 2.0.
+  The current input and visible conversation stay intact. The UI **MUST** explain that other
+  wording may need separate review and that chat, journals, decision records, Git history,
+  backups and prior provider requests may still hold the original. No action promises erasure.
+- §42.5 **Duration.** New requests can temporarily override a preference. Make temporary also
+  retires the selected lasting statement. Make lasting requires explicit confirmation and grants
+  no persona approval. `GET /api/memory/requests` lists active requests for the room. Reply and
+  session requests are bound to a valid chat session and end no later than runtime restart.
+  Only a successful owner reply consumes a next-reply request. Timed requests use the runtime
+  clock, survive a restart until expiry and display their end in local time. The owner can end
+  an active request early.
+- §42.6 **Room tabs.** Inner Life **MUST** distinguish pending decisions from live activity,
+  keep timers available independently of the mind snapshot and allow older journal days.
+  Opening a result **MUST NOT** mark it delivered. Files offers recent files, name search and
+  separate inbox and reference destinations. Workspace GET returns a revision. The editor sends
+  it on PUT, which **MUST** reject a stale revision with 409. An unsaved editor offers Save,
+  Discard and Stay before replacement. A failed or late save **MUST NOT** discard newer edits,
+  including an undo to the previous saved version while a write is pending.
+  Gallery applies `all`, `waiting`, `sent`, `seen` or `unrated` before paging. Opening and stepping
+  through pictures in the viewer **MUST NOT** change ratings or delivery state. Crossing a
+  filtered page boundary after rating or marking a picture **MUST** continue from its
+  ledger position even when it no longer matches the filter. Escape closes
+  the viewer. Mark as seen and Undo wait for server confirmation (§7.6).

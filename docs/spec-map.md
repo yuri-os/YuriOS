@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>*+80 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+41 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>*+79 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+41 more* |
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+21 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+11 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+7 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
@@ -52,5 +52,6 @@ a section are folded into it.
 | **§39** — Another reply in her last one's place | `yurios/desktop/brain.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/chat.py`<br>`yurios/world/turns.py`<br>*+13 more* | `tests/test_swipes.py` |
 | **§40** — Worlds: the simulated place she lives | `yurios/world/host/world_bridge.py`<br>`yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/sim/registry.py`<br>*+47 more* | `tests/test_worlds_p2.py`<br>`tests/test_world_runtime_ops.py`<br>`tests/test_world_bridge_lifecycle.py`<br>*+11 more* |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
+| **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 
-*1834 citation sites over 186 sections.*
+*1841 citation sites over 188 sections.*

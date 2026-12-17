@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from yurios.app.memory import policy as gov
 from yurios.mind.journal import is_canonical_day
 
 # one journal line = one embeddable event (§6.2 format)
@@ -41,6 +42,8 @@ def reindex(vault: Path, embedder=None, embed_dim: int | None = None,
                            dim=embed_dim or embedder.dim)
     index.wipe()
     n = 0
+    policy = gov.Policy(vault)
+    latest = '1970-01-01'
 
     for journal in sorted((vault / "memory" / "episodic").glob("*.md")):
         day = journal.stem  # YYYY-MM-DD
@@ -52,6 +55,9 @@ def reindex(vault: Path, embedder=None, embed_dim: int | None = None,
             if not m:
                 continue
             hhmm, text = m.groups()
+            if policy.blocked(line):
+                continue
+            latest = max(latest, day)
             text = text.replace("  ⇄  ", "\n")
             index.upsert(
                 id=f"reindex-{day}-{lineno}",
@@ -64,14 +70,27 @@ def reindex(vault: Path, embedder=None, embed_dim: int | None = None,
                 salience=1.0)
             n += 1
 
+    for line_no, date, text in gov.facts(gov.read(vault / "memory/semantic/facts.md")):
+        if policy.claim_blocked(text):
+            continue
+        latest = max(latest, date)
+        index.upsert(id=gov.key("fact", text), kind="fact",
+                     source_path="memory/semantic/facts.md", source_span=f"{line_no}-{line_no}",
+                     text=text, embedding=embedder.embed([text])[0],
+                     created_at=f"{date or '1970-01-01'}T23:59:00+00:00", salience=2.0)
+        n += 1
+
+    for row in gov.corrected_facts(vault):
+        if not policy.claim_blocked(row["text"]):
+            index.upsert(**row, embedding=embedder.embed([row["text"]])[0])
+            n += 1
+
     summary = vault / "memory" / "summary.md"
-    if summary.exists() and summary.read_text(encoding="utf-8").strip():
-        text = summary.read_text(encoding="utf-8").strip()
+    if text := policy.clean(gov.read(summary)).strip():
         index.upsert(id="reindex-summary", kind="summary",
                      source_path="memory/summary.md", source_span="1-",
                      text=text, embedding=embedder.embed([text])[0],
-                     created_at=f"{day}T23:59:00+00:00" if n else
-                     "1970-01-01T00:00:00+00:00",
+                     created_at=f"{latest}T23:59:00+00:00",
                      salience=2.0)
         n += 1
 

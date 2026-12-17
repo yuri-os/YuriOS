@@ -319,7 +319,7 @@ describe('where each picture went (SPEC §18.2a)', () => {
     ])));
     await open();
     expect(line(panel, 0).textContent).toContain('1 day left on her list');
-    expect(line(panel, 0).querySelector('.gl-seen').textContent).toBe("They've seen this");
+    expect(line(panel, 0).querySelector('.gl-seen').textContent).toBe("Mark as seen");
     expect(line(panel, 1).textContent).toMatch(/^sent in chat · /);
     expect(line(panel, 1).querySelector('button')).toBe(null);
     expect(line(panel, 2).textContent).toMatch(/^seen · .*undo$/);
@@ -374,4 +374,53 @@ describe('where each picture went (SPEC §18.2a)', () => {
     expect(panel.querySelector('.gl-verdict').textContent).toBe('7/10');
     expect(calls).toHaveLength(1);
   });
+});
+
+it('filters on the server and steps between pictures without marking either seen', async () => {
+  const panel = await room(fine(shelf([shot('garden.png'),shot('park.png')])));
+  await open();
+  const filter = panel.querySelector('select');
+  filter.value = 'waiting';
+  filter.dispatchEvent(new Event('change',{bubbles:true}));
+  await vi.waitFor(() => expect(calls.at(-1).url).toContain('view=waiting'));
+  const prototype = HTMLDialogElement.prototype;
+  const show = prototype.showModal;
+  prototype.showModal = function () { this.open = true; };
+  try {
+    panel.querySelector('.gl-frame').click();
+    const viewer = document.querySelector('dialog[open]');
+    expect(viewer.querySelector('img').src).toContain('garden.png');
+    viewer.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+    expect(viewer.querySelector('img').src).toContain('park.png');
+    expect(calls.every(c => c.method === 'GET')).toBe(true);
+  } finally { prototype.showModal = show; }
+});
+
+it('follows the last rated picture to its neighbor when the unrated page shrinks', async () => {
+  const first = Array.from({length:12}, (_,i) => shot((i+1)+'.png'));
+  const panel = await room((url, init) => {
+    if (init?.method === 'POST') return ok({});
+    if (url.includes('anchor=12.png&direction=next')) {
+      return ok(shelf([...first.slice(0,11), shot('13.png')], {target:'13.png'}));
+    }
+    return ok(shelf(first, {has_more:true}));
+  });
+  await open();
+  const filter = panel.querySelector('select');
+  filter.value = 'unrated';
+  filter.dispatchEvent(new Event('change', {bubbles:true}));
+  await vi.waitFor(() => expect(calls.at(-1).url).toContain('view=unrated'));
+  const proto = HTMLDialogElement.prototype;
+  const show = proto.showModal;
+  proto.showModal = function () { this.open = true; };
+  try {
+    tiles(panel)[11].querySelector('.gl-frame').click();
+    const viewer = document.querySelector('dialog[open]');
+    viewer.querySelector('[data-score="8"]').click();
+    await vi.waitFor(() => expect(calls.at(-1).method).toBe('POST'));
+    viewer.querySelector('[data-move="1"]').click();
+    await vi.waitFor(() => expect(viewer.querySelector('img').src).toContain('13.png'));
+    expect(panel.querySelector('.gl-page').textContent).toBe('page 1');
+    expect(viewer.querySelector('[data-move="1"]').disabled).toBe(true);
+  } finally { proto.showModal = show; }
 });

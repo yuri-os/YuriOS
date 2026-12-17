@@ -422,8 +422,14 @@ through `GET /api/gallery`, and it is deliberately lazy — nothing is fetched u
 tab, twelve pictures to a page, `< >` to walk back through them. A shot she takes while the tab is
 open drops in on its own.
 
-Each one takes **a score out of ten**. Click a number to rate it; click the number it already has
-to take the rating back.
+Choose **Waiting to send**, **Sent in chat**, **Marked seen** or **Unrated** to filter the
+whole collection. Open any picture for the full frame and generation details. Use the left
+and right arrows to browse and Escape to return to the grid. Viewing a picture leaves its
+delivery state unchanged. **Mark as seen** takes a waiting picture off her send list.
+**Undo** restores eligibility while the original delivery window remains open.
+
+Each picture takes **a score out of ten**. Click a number to rate it and click the same
+number again to clear the score.
 
 ```
 selfies/ratings.jsonl     {"image": "1763…-a1b2.png", "score": 8, "by": "user", "at": "…"}

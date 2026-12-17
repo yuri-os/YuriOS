@@ -51,6 +51,7 @@
         document.getElementById("scene")?.classList.add("pywebview-drag-region"));
     }
   </script>
+  <link rel="stylesheet" href="room.css">
 </head>
 <body>
   <!-- her body fills the window; everything else floats over it -->
@@ -100,6 +101,7 @@
          /shared/settings.css, not a glyph — U+2699 is tofu wherever the font
          stack lacks it (Chromium/Linux). The mask paints its own box, so the
          button carries the frame and the span carries the icon. -->
+    <button class="open-memory" data-memory aria-haspopup="dialog">Memory</button>
     <button id="settings-open" class="gear" title="settings" aria-label="settings">
       <span class="icon" aria-hidden="true"></span>
     </button>
@@ -240,5 +242,6 @@
   <script src="/shared/connection.js"></script>
   <script src="/shared/chat-options.js"></script>
   <script src="/shared/desktop-close.js"></script>
+  <script type="module" src="js/memory.js"></script>
 </body>
 </html>

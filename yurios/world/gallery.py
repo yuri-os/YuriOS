@@ -35,7 +35,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
 
-from yurios.mind.util import jsonl_append, jsonl_page, jsonl_read
+from yurios.mind.util import jsonl_append, jsonl_page, jsonl_read, jsonl_reverse
 
 #: The forge's own ledger — one line per render, in the shelf directory.
 LEDGER = "generations.jsonl"
@@ -202,7 +202,8 @@ def _shot(base: Path, row: dict, scores: dict[str, dict],
 
 def page(directory: str | Path, *, page: int = 0,
          limit: int = DEFAULT_LIMIT,
-         unsent: dict[str, int] | None = None) -> dict:
+         unsent: dict[str, int] | None = None, view: str = "all",
+         anchor: str = "", direction: str = "next") -> dict:
     """One newest-first page of the shelf.
 
     A ledger line whose PNG has since been deleted is dropped *inside* the
@@ -223,7 +224,31 @@ def page(directory: str | Path, *, page: int = 0,
 
     def kept(row: dict) -> bool:
         name = row.get("image")
-        return isinstance(name, str) and bool(name) and (base / name).is_file()
+        if not isinstance(name, str) or not name or not (base / name).is_file():
+            return False
+        if view == "waiting":
+            return name in unsent
+        if view == "sent":
+            return seen.get(name, {}).get("by") == "chat"
+        if view == "seen":
+            return name in seen and seen[name].get("by") != "chat"
+        if view == "unrated":
+            return name not in scores
+        return True
+
+    # A rating or delivery change can remove the current image from the
+    # filter. Its position in the generation ledger stays fixed. Count the
+    # remaining matches before it to locate the adjacent image's new page.
+    target = None
+    if anchor:
+        before = 0
+        for row in jsonl_reverse(base / LEDGER):
+            if row.get("image") == anchor:
+                position = before - 1 if direction == "previous" else before + int(kept(row))
+                page, target = divmod(max(0, position), limit)
+                break
+            if kept(row):
+                before += 1
 
     items, has_more, _ = jsonl_page(
         base / LEDGER, page=page, limit=limit, match=kept,
@@ -233,7 +258,8 @@ def page(directory: str | Path, *, page: int = 0,
     # that arrived without a provenance line — which the forge never writes.
     total = sum(1 for _ in base.glob("*.png")) if base.is_dir() else 0
     return {"items": items, "page": page, "limit": limit, "has_more": has_more,
-            "total": total, "rated": len(scores)}
+            "total": total, "rated": len(scores),
+            **({"target": items[target]["name"]} if target is not None and target < len(items) else {})}
 
 
 # --------------------------------------------------- what she hasn't sent yet

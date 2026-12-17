@@ -59,7 +59,7 @@ from typing import Mapping
 
 import yaml
 
-from yurios.app.vaultgit import atomic_write
+from yurios.app.vaultgit import atomic_write, file_lock
 
 from .util import closing
 
@@ -354,18 +354,20 @@ class Workspace:
     def write(self, rel: str, text: str) -> Entry:
         path = self.resolve(rel)
         data = text if text.endswith("\n") or not text else text + "\n"
-        self._check_room(path, len(data.encode("utf-8")))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, data)             # the Vault-wide write discipline
-        st = path.stat()
+        with file_lock(path):
+            self._check_room(path, len(data.encode("utf-8")))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(path, data)
+            st = path.stat()
         return Entry(path=self.relative(path), bytes=st.st_size, mtime=st.st_mtime)
 
     def append(self, rel: str, text: str) -> Entry:
         path = self.resolve(rel)
-        prior = path.read_text(encoding="utf-8") if path.is_file() else ""
-        if prior and not prior.endswith("\n"):
-            prior += "\n"
-        return self.write(rel, prior + text)
+        with file_lock(path):
+            prior = path.read_text(encoding="utf-8") if path.is_file() else ""
+            if prior and not prior.endswith("\n"):
+                prior += "\n"
+            return self.write(rel, prior + text)
 
     def edit(self, rel: str, old_text: str, new_text: str) -> Entry:
         """Replace one exact passage in an existing note.
@@ -375,6 +377,10 @@ class Workspace:
         single Markdown heading also matches its title without caring about its
         nesting level or number, so a model can address a section reliably.
         """
+        with file_lock(self.resolve(rel)):
+            return self._edit_locked(rel, old_text, new_text)
+
+    def _edit_locked(self, rel: str, old_text: str, new_text: str) -> Entry:
         if not old_text:
             raise ValueError("old_text must be a non-empty exact passage from the note")
         if old_text == new_text:

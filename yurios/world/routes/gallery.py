@@ -12,6 +12,7 @@ history does not need her running to be looked at.
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, StrictInt, field_validator
@@ -42,18 +43,21 @@ class Seen(BaseModel):
     seen: bool = True
 
 
-def _page(rt, page: int, limit: int) -> dict:
+def _page(rt, page: int, limit: int, view: str, anchor: str, direction: str) -> dict:
     """A page, with each tile told whether it is on her list (§18.2a). Off the
     loop: the list's first read is the whole conversation."""
     return gallery.page(rt.cfg.selfie_dir, page=page, limit=limit,
-                        unsent=rt.unsent.days_left())
+                        unsent=rt.unsent.days_left(), view=view, anchor=anchor, direction=direction)
 
 
 @router.get("/api/gallery")
 async def shelf(request: Request, page: int = 0,
-                limit: int = gallery.DEFAULT_LIMIT) -> dict:
+                limit: int = gallery.DEFAULT_LIMIT,
+                view: Literal["all", "waiting", "sent", "seen", "unrated"] = "all",
+                anchor: str = "", direction: Literal["next", "previous"] = "next") -> dict:
     """One newest-first page of everything her camera has made."""
-    return await asyncio.to_thread(_page, request.app.state.rt, page, limit)
+    return await asyncio.to_thread(_page, request.app.state.rt, page, limit, view,
+                                   anchor, direction)
 
 
 @router.post("/api/gallery/rate")

@@ -514,3 +514,27 @@ def test_they_have_seen_this_over_the_route(client, cfg, monkeypatch):
 
     gone = client.post("/api/gallery/seen", json={"name": "ghost.png"})
     assert gone.status_code == 404
+
+
+def test_filter_precedes_pagination_and_uses_delivery_ledger(tmp_path):
+    for name in ("old.png", "middle.png", "new.png"):
+        shelve(tmp_path, name)
+    gallery.rate(tmp_path, "new.png", 8)
+    gallery.mark_seen(tmp_path, ["middle.png"], seen=True, now=DAY_AFTER)
+    for view, first in [("unrated", "middle.png"), ("seen", "middle.png"), ("waiting", "old.png")]:
+        page = gallery.page(tmp_path, limit=1, view=view, unsent={"old.png": 2})
+        assert [item["name"] for item in page["items"]] == [first]
+    assert gallery.page(tmp_path, view="sent")["items"] == []
+
+
+def test_filtered_viewer_relocates_neighbor_when_anchor_leaves_the_page(tmp_path):
+    for i in range(13, 0, -1):
+        shelve(tmp_path, f"{i}.png")
+    first = gallery.page(tmp_path, view="unrated")
+    assert first["items"][-1]["name"] == "12.png" and first["has_more"]
+    gallery.rate(tmp_path, "12.png", 8)
+    next_page = gallery.page(tmp_path, view="unrated", page=1, anchor="12.png")
+    assert next_page["page"] == 0 and next_page["target"] == "13.png"
+    assert next_page["items"][-1]["name"] == "13.png"
+    previous = gallery.page(tmp_path, view="unrated", anchor="12.png", direction="previous")
+    assert previous["target"] == "11.png"

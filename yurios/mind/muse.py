@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 
+from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
 
 from . import acts, handwork
@@ -201,7 +202,7 @@ def context(loop, now: float, *, listing: str | None = None) -> str:
         shelf = []
     if shelf:
         parts.append("ON YOUR SHELF\n\n" + "\n".join(f"- {d}" for d in shelf[-12:]))
-    facts = loop.vault.read("memory/semantic/facts.md")[-1200:].strip()
+    facts = gov.clean(loop.vault.vault, loop.vault.read("memory/semantic/facts.md"))[-1200:].strip()
     if facts:
         parts.append("WHAT YOU KNOW ABOUT THEM\n\n" + facts)
     earlier = (_desk(loop, day_of(now)) or _desk(loop, day_of(now - 86400)))

@@ -217,3 +217,76 @@ it('hands a document to her desk inbox and says when she will read it', async ()
     "quiet note.md → inbox/quiet_note.md · she'll read it when you're back",
   ]);
 });
+
+it('retains a draft across folder changes and refuses to overwrite a newer file', async () => {
+  document.body.innerHTML = '<div id="files"></div>';
+  window.YuriOSRuntime = { apiPath: p => p };
+  const writes = [];
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+    if (init?.method === 'PUT') {
+      writes.push(JSON.parse(init.body));
+      return { ok: false, status: 409, text: async () => '{"detail":"Changed elsewhere"}' };
+    }
+    const data = url.endsWith('/workspace') ? { files: [{ path: 'note.md' }] }
+      : url.includes('file?') ? { text: 'Old', revision: 'r1' } : { files: [] };
+    return { ok: true, json: async () => data };
+  }));
+  await import('../js/files.js');
+  window.dispatchEvent(new Event('files-open'));
+  await vi.waitFor(() => expect(document.querySelector('.fs-vol')).toBeTruthy());
+  document.querySelector('[data-vol="workspace"]').click();
+  document.querySelector('[data-path="note.md"]').click();
+  await vi.waitFor(() => expect(document.querySelector('.fs-editor')).toBeTruthy());
+  const field = document.querySelector('.fs-editor');
+  field.value = 'My draft';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  document.querySelector('[data-up]').click();
+  expect(document.querySelector('.fs-editor').value).toBe('My draft');
+  document.querySelector('.fs-save').click();
+  await vi.waitFor(() => expect(document.querySelector('.fs-write-state').textContent).toContain('Changed elsewhere'));
+  expect(writes).toEqual([{ path: 'note.md', text: 'My draft', revision: 'r1' }]);
+  expect(document.querySelector('.fs-editor').value).toBe('My draft');
+});
+
+it('keeps an undo back to the original while the save and its workspace echo arrive', async () => {
+  document.body.innerHTML = '<div id="files"></div>';
+  window.YuriOSRuntime = { apiPath: p => p };
+  const writes = [];
+  let finish, disk = 'Original';
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+    if (init?.method === 'PUT') {
+      writes.push(JSON.parse(init.body));
+      return new Promise(resolve => {
+        finish = () => resolve({ok:true, json:async () => ({file:{}, revision:'r2'})});
+      });
+    }
+    const data = url.endsWith('/workspace') ? { files: [{ path:'draft.md' }] }
+      : url.includes('file?') ? { text:disk, revision:'r1' } : { files:[] };
+    return {ok:true, json:async () => data};
+  }));
+  const get = selector => document.querySelector(selector);
+  const edit = text => {
+    get('.fs-editor').value = text;
+    get('.fs-editor').dispatchEvent(new Event('input', {bubbles:true}));
+  };
+  await import('../js/files.js');
+  window.dispatchEvent(new Event('files-open'));
+  await vi.waitFor(() => expect(get('[data-path]')).toBeTruthy());
+  get('[data-path]').click();
+  await vi.waitFor(() => expect(get('.fs-editor')).toBeTruthy());
+  edit('Modified');
+  get('.fs-save').click();
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  edit('Original');
+  disk = 'Modified';
+  window.dispatchEvent(new Event('files-refresh'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  finish();
+  await vi.waitFor(() => expect(get('.fs-save').disabled).toBe(false));
+  expect(get('.fs-editor').value).toBe('Original');
+  expect(get('.fs-write-state').textContent).toContain('unsaved');
+  get('.fs-save').click();
+  await vi.waitFor(() => expect(writes[1]).toEqual({path:'draft.md', text:'Original', revision:'r2'}));
+  finish();
+  await vi.waitFor(() => expect(get('.fs-write-state').textContent).toMatch(/saved to/i));
+});

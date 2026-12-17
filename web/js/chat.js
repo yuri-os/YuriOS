@@ -993,6 +993,9 @@
                (m.origin === 'murmur' ? '<em class="murmur">· murmuring to herself</em>'
                 : m.proactive ? '<em>· she spoke first</em>' : '') +
                (receipt ? `<em class="receipt">${esc(receipt)}</em>` : '') +
+               (m.id && m.text && !failed && peerLabel === 'you' && document.querySelector('.open-memory')
+                 ? `<button class="msg-memory" data-memory="${esc(m.id)}">${her ? 'Check memory' : 'Memory'}</button>`
+                 : '') +
                stamp(m.ts) + speakButton(m, her) + rateButtons(m, her) +
                swipeControl(m, her) + (failed ? retryControl() : '') + '</span>';
     if (m.image_url) {

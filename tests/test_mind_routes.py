@@ -829,3 +829,13 @@ def test_the_snapshot_counts_only_her_goals_against_the_cap(client_with_mind):
     rig.mind.goals.add("something she wanted", provenance="strategy:2026-07-06")
     filing = c.get("/api/mind").json()["goal_filing"]
     assert filing["open"] == 1 and filing["max"] > 0
+
+
+def test_workspace_save_requires_the_version_opened_by_the_editor(client_with_mind):
+    c, rig = client_with_mind
+    url = "/api/mind/workspace/file"
+    rig.mind.workspace.write("draft.md", "original")
+    first = c.get(url, params={"path": "draft.md"}).json()
+    assert c.put(url, json={**first, "text": "new"}).status_code == 200
+    assert c.put(url, json={**first, "text": "stale"}).status_code == 409
+    assert rig.mind.workspace.read("draft.md") == "new\n"

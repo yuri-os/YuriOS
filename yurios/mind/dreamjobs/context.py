@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
 
+from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 
@@ -394,7 +395,7 @@ class DreamContext:
         path = self._journal_path(day)
         if not path.is_file():
             return ""
-        return relabel(path.read_text(encoding="utf-8")[:limit])
+        return relabel(gov.clean(self.vault.vault, path.read_text(encoding="utf-8"))[:limit])
 
     def journal_bytes(self, day: str) -> int:
         try:
@@ -413,7 +414,7 @@ class DreamContext:
                       if is_canonical_day(p.stem) and p.stem < today)
 
     def facts(self, *, limit: int = 2000) -> str:
-        return self.vault.read("memory/semantic/facts.md")[-limit:]
+        return gov.clean(self.vault.vault, self.vault.read("memory/semantic/facts.md"))[-limit:]
 
     def strategy_context(self, day: str, open_goals: list) -> str:
         """Bounded evidence for deciding what deserves to become a new goal."""
@@ -478,7 +479,7 @@ class DreamContext:
         journal = self.journal(day, limit=3500).strip()
         if journal:
             parts.append("WHAT ACTUALLY HAPPENED THAT DAY\n" + journal)
-        summary = self.vault.read("memory/summary.md")[-1600:].strip()
+        summary = gov.clean(self.vault.vault, self.vault.read("memory/summary.md"))[-1600:].strip()
         if summary:
             parts.append("RECENT RELATIONSHIP CONTEXT\n" + summary)
         facts = self.facts(limit=1600).strip()

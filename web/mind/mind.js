@@ -1361,6 +1361,9 @@ async function renderMemory(ctx) {
   ]);
   const wrap = element("div", { className: "stage-body" });
   const index = memory.chunks || {};
+  const character = window.YuriOSRuntime.characterId;
+  const href = character ? `/characters/${encodeURIComponent(character)}/text/#memory` : '/text/#memory';
+  wrap.append(element("a", { text: "Review and correct memory in the room", attrs: {href} }));
 
   wrap.append(element("div", { className: "tiles" },
     tile("Indexed passages", index.available ? number(index.count) : "—",

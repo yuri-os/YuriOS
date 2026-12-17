@@ -40,6 +40,7 @@
   <link rel="stylesheet" href="/shared/note-peek.css">
   <link rel="stylesheet" href="/shared/chat-ask.css">
   <link rel="stylesheet" href="/shared/chat-markdown.css">
+  <link rel="stylesheet" href="../room.css">
 </head>
 <body>
   <header class="masthead">
@@ -64,6 +65,7 @@
     <!-- the span is empty on purpose: the gear is an SVG mask in
          /shared/settings.css, not a glyph — U+2699 is tofu wherever the font
          stack lacks it (Chromium/Linux). -->
+    <button class="open-memory" data-memory aria-haspopup="dialog">Memory</button>
     <button id="settings-open" class="gear" title="settings" aria-label="settings">
       <span class="icon" aria-hidden="true"></span>
     </button>
@@ -213,5 +215,6 @@
   <script src="/shared/reply-length.js"></script>
   <script src="/shared/connection.js"></script>
   <script src="/shared/chat-options.js"></script>
+  <script type="module" src="../js/memory.js"></script>
 </body>
 </html>

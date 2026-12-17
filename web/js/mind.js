@@ -35,6 +35,9 @@ import { detailMessage } from '../shared/http.js';
 
   let open = false;
   let activeView = 'now';
+  let daysShown = 3;
+  let latest = 0;
+  const positions = new Map();
   let refreshTimer = null;
   let busy = false;               // is she reading? decides the refresh cadence
   const droppingGoals = new Set();
@@ -84,7 +87,7 @@ import { detailMessage } from '../shared/http.js';
     const item = (id, label, count) => {
       const on = activeView === id;
       return `<button type="button" role="tab" class="${on ? 'on' : ''}" ` +
-        `data-il-view="${id}" aria-controls="il-page-${id}" ` +
+        `id="il-tab-${id}" tabindex="${on ? 0 : -1}" data-il-view="${id}" aria-controls="il-page-${id}" ` +
         `aria-selected="${on}"><span>${label}</span>` +
         (count ? `<small>${count}</small>` : '') + '</button>';
     };
@@ -96,7 +99,7 @@ import { detailMessage } from '../shared/http.js';
   function page(id, html) {
     const on = activeView === id;
     return `<div id="il-page-${id}" class="il-page" role="tabpanel" ` +
-      `data-il-page="${id}"${on ? '' : ' hidden'}>${html}</div>`;
+      `aria-labelledby="il-tab-${id}" data-il-page="${id}"${on ? '' : ' hidden'}>${html}</div>`;
   }
 
   function remaining(due) {
@@ -320,9 +323,13 @@ import { detailMessage } from '../shared/http.js';
     const dropping = !abandoned && droppingGoals.has(g.id);
     const open = !abandoned && !dropping;
     const looking = openDesks.has(g.id);
+    const status = {active: 'Working', pending: 'Queued', waiting: 'Waiting', abandoned: 'Cancelled'}[g.state];
+    const progress = [status, g.waiting_on ? 'For ' + g.waiting_on : '',
+      g.steps ? plural(g.steps, 'step', 'steps') : '', g.last_step ? when(g.last_step) : '']
+      .filter(Boolean).join(' · ');
     return `<li class="g-${esc(open ? g.state : 'abandoned')}` +
       `${hers ? ' g-hers' : ''}">` +
-      `<span class="il-goal-line">` +
+      `<span class="il-progress">${esc(progress)}</span><span class="il-goal-line">` +
       (hers ? '<span class="il-hers">she filed this</span> ' : '') +
       `${esc(g.text)}` +
       `</span>` +
@@ -368,6 +375,7 @@ import { detailMessage } from '../shared/http.js';
     return `<li><code class="il-path">${esc(path)}</code>` +
       `<button type="button" class="il-look" data-desk="${esc(id)}" ` +
       `data-path="${esc(path)}">${looking ? 'fold it away' : 'open'}</button>` +
+      `<button data-workspace="${esc(path)}">Open in Files</button>` +
       (looking ? `<pre class="il-content il-desk">${esc(body)}</pre>` : '') +
       '</li>';
   }
@@ -429,6 +437,7 @@ import { detailMessage } from '../shared/http.js';
       (gone ? '' : `<span class="il-goal-actions"><button type="button" class="il-look" ` +
         `data-desk="${esc(id)}" data-path="${esc(h.path)}">` +
         `${looking ? 'fold it away' : 'view document'}</button></span>`) +
+      (gone ? '' : `<button data-workspace="${esc(h.path)}">Open in Files</button>`) +
       (looking ? `<pre class="il-content il-desk">${esc(body)}</pre>` : '') +
       '</li>';
   }
@@ -449,7 +458,9 @@ import { detailMessage } from '../shared/http.js';
   }
 
   async function render() {
+    const token = ++latest;
     await runtimeReady;
+    let unavailable = 'Inner Life is unavailable. Try again shortly.';
     let state, journal, timerState, read = null, blockRows = [];
     try {
       // Timers live even when the mind is off and have their own runtime route.
@@ -470,19 +481,24 @@ import { detailMessage } from '../shared/http.js';
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null);
       const [a, b, c, d, , blocks] = await Promise.all([
-        fetch(apiPath('/api/mind')), fetch(apiPath('/api/mind/journal?days=3')),
-        fetch(apiPath('/api/mind/reading')), timerRequest, shelfRequest, blockRequest]);
+        fetch(apiPath('/api/mind')).catch(() => null),
+        fetch(apiPath(`/api/mind/journal?days=${daysShown}`)).catch(() => null),
+        fetch(apiPath('/api/mind/reading')).catch(() => null), timerRequest, shelfRequest, blockRequest]);
+      timerState = d?.ok ? await d.json() : null;
+      if (a?.status === 503) unavailable = 'Autonomous activity is off or still starting. You can still review memory and timers.';
       blockRows = blocks?.rows || [];
-      if (!a.ok) throw new Error(await a.text());
+      if (!a?.ok) throw new Error(unavailable);
       state = await a.json();
-      journal = b.ok ? await b.json() : { days: [] };
-      read = c.ok ? await c.json() : null;
-      timerState = d?.ok ? await d.json() : { timers: [] };
+      journal = b?.ok ? await b.json() : { days: [] };
+      read = c?.ok ? await c.json() : null;
+      if (token !== latest) return;
     } catch {
+      if (token !== latest) return;
       busy = false;              // nothing to watch; back to the slow cadence
       markTab(0);
-      lastHtml = ''; panel.innerHTML = '<p class="il-off">the mind isn’t running — ' +
-        'MIND_ENABLED=false, or she booted without a brain</p>';
+      repaint(section('Inner Life', `<p class="il-off">${unavailable}</p>
+        <button data-memory>Review memory</button> <button data-reload>Retry</button>`) +
+        (timerState ? timerSection(timerState).html : '<p role="status">Timers unavailable</p>'));
       return;
     }
 
@@ -495,8 +511,11 @@ import { detailMessage } from '../shared/http.js';
     // "by": a signal wakes her early, nothing wakes her late. Two different
     // counts on purpose — every line the chat tags "she spoke first" (a
     // greeting among them), and the Gate 2 reach-outs spent against the cap.
-    let nowHtml = section('right now',
-      `<p class="il-state"><b>${esc(stateLabel)}</b> · a heartbeat every ` +
+    const activity = {idle:'Taking a quiet moment', engaged:'Here with you',
+      dormant:'Resting', dream:'Reflecting on earlier days'}[canonicalState(state.state)];
+    const activityHtml = section('right now',
+      `<h4 class="il-activity">${esc(activity || stateLabel)}</h4>${whereHtml}
+       <details class="il-stats"><summary>Activity details</summary><p class="il-state"><b>${esc(stateLabel)}</b> · a heartbeat every ` +
       `${Math.round(state.cadence_s)}s` + nextBeat(state.next_tick_at) +
       (state.spoke_first_today != null
         ? ` · spoke first ${state.spoke_first_today}× today` : '') +
@@ -504,16 +523,16 @@ import { detailMessage } from '../shared/http.js';
       'reach-outs today' +
       (state.dream_backlog.length
         ? ` · ${state.dream_backlog.length} day(s) to dream on` : '') +
-      `</p>${whereHtml}<p class="il-budget">budget: ${state.budget.spent_tokens} / ` +
-      `${state.budget.daily_tokens} tokens today</p>`);
+      `</p><p class="il-budget">budget: ${state.budget.spent_tokens} / ` +
+      `${state.budget.daily_tokens} tokens today</p></details>`);
 
     const timers = timerSection(timerState);
-    nowHtml += timers.html;
+    let nowHtml = '';
 
     // Above decisions and plans on purpose: this is the only block with
     // something spending the machine *while you read it*.
     const reading = readingSections(read);
-    nowHtml += reading.now;
+
 
     const edits = state.pending_edits || [];
     pendingById.clear();
@@ -533,17 +552,31 @@ import { detailMessage } from '../shared/http.js';
 
     const finished = finishedLately(state.goals || []);
     const untold = finished.filter(g => !g.heard).length;
+    const ready = finished.filter(g => !g.heard && g.made?.length);
+    if (ready.length) nowHtml += section('Ready for you', ready.map(g =>
+      `<div class="il-ready"><p>${esc(g.text)}</p>
+       <button data-workspace="${esc(g.made[0])}">Open result</button></div>`).join(''));
+    nowHtml += reading.now + activityHtml + (timerState ? timers.html : '<p>Timers unavailable</p>');
     const goals = (state.goals || []).filter(g => g.state !== 'done');
     const maintenance = goals.filter(g => g.kind === 'maintenance' ||
       String(g.provenance || '').startsWith('maintenance:'));
-    const intentions = visibleIntentions(goals.filter(g => !maintenance.includes(g)));
+    const order = ['waiting', 'active', 'pending', 'abandoned'];
+    const intentions = visibleIntentions(goals.filter(g => !maintenance.includes(g)))
+      .sort((a,b) => order.indexOf(a.state) - order.indexOf(b.state));
     const filing = state.goal_filing;
     let plansHtml = '';
     if (intentions.length || filing) {
+      const labels = {waiting:'Waiting for input', active:'In progress', pending:'Up next', abandoned:'Cancelled'};
+      const groups = new Map();
+      for (const goal of intentions) {
+        const label = labels[goal.state] || 'Open';
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(goal);
+      }
       plansHtml += section('on her mind', filingSwitch(filing) +
-        (intentions.length
-          ? '<ul class="il-goals">' + intentions.map(goalRow).join('') + '</ul>'
-          : '<p class="il-off">nothing she means to do right now</p>'));
+        ([...groups].map(([label, rows]) => `<h4 class="il-activity">${label}</h4>` +
+          '<ul class="il-goals">' + rows.map(goalRow).join('') + '</ul>').join('') ||
+          '<p class="il-off">No current plans.</p>'));
     }
     if (finished.length) {
       plansHtml += section('finished lately',
@@ -552,10 +585,10 @@ import { detailMessage } from '../shared/http.js';
         '<ul class="il-goals il-finished">' + finished.map(finishedRow).join('') + '</ul>');
     }
     if (maintenance.length) {
-      plansHtml += section('system upkeep',
+      plansHtml += '<details class="il-stats"><summary>System upkeep</summary>' + section('system upkeep',
         '<p class="il-off">automatic work kept separate from her own intentions</p>' +
         '<ul class="il-goals il-maintenance">' + maintenance.map(goalRow).join('') +
-        '</ul>');
+        '</ul>') + '</details>';
     }
 
     const handed = [...(state.handed || [])].reverse();
@@ -573,16 +606,20 @@ import { detailMessage } from '../shared/http.js';
     if (!plansHtml) plansHtml = section('plans', '<p class="il-off">nothing queued</p>');
 
     const days = journal.days || [];
-    const historyHtml = reading.history + section('the journal',
-      days.map(d =>
-        `<h4>${esc(d.day)}</h4><ul class="il-journal">` +
-        collapse(d.entries.filter(e => e.hers)).map(journalLine).join('') + '</ul>'
-      ).join('') || '<p class="il-off">nothing yet — she hasn’t been ' +
-        'alone with her thoughts long enough</p>');
+    const historyHtml = section('Recent outcomes', finished.map(g =>
+      `<details class="il-day"><summary>${esc(g.text)}</summary><p>${esc(when(g.closed))}</p>` +
+      (g.made || []).map(path => `<button data-workspace="${esc(path)}">${esc(path)}</button>`).join('') +
+      '</details>').join('') || '<p class="il-off">No recently finished tasks.</p>') +
+      reading.history + section('Journal', days.map((d,i) =>
+        `<details class="il-day" ${i ? '' : 'open'}><summary>${esc(d.day)}</summary><ul class="il-journal">` +
+        collapse(d.entries.filter(e => e.hers)).map(journalLine).join('') + '</ul></details>'
+      ).join('') || '<p class="il-off">No journal entries yet.</p>') +
+      `<button data-days>${daysShown === 3 ? 'Show the last 30 days' : 'Show the last 3 days'}</button>`;
 
     const openGoals = goals.filter(g => g.state !== 'abandoned').length;
-    const needsAttention = timers.count + reading.live + reading.held + edits.length +
-      parked.length;
+    // Pending decisions only (SPEC §42.6): a held read waits on the owner;
+    // timers and live reads are activity, not asks.
+    const needsAttention = reading.held + edits.length + parked.length;
     const html = navigation({
       now: needsAttention,
       plans: openGoals + unread + untold,
@@ -732,7 +769,15 @@ import { detailMessage } from '../shared/http.js';
     const focusKey = active && panel.contains(active) ? active.dataset?.keep : null;
     const caret = focusKey && typeof active.selectionStart === 'number'
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    const expanded = new Map([...panel.querySelectorAll('details')].map(d =>
+      [d.querySelector('summary')?.textContent, d.open]));
+    const focusedTab = active?.dataset?.ilView;
     panel.innerHTML = html;
+    panel.querySelectorAll('details').forEach(d => {
+      const key = d.querySelector('summary')?.textContent;
+      if (expanded.has(key)) d.open = expanded.get(key);
+    });
+    if (focusedTab) panel.querySelector('.il-nav .on')?.focus({ preventScroll:true });
     panel.querySelectorAll('[data-keep]').forEach(el => {
       if (scrolls.has(el.dataset.keep)) el.scrollTop = scrolls.get(el.dataset.keep);
     });
@@ -746,20 +791,41 @@ import { detailMessage } from '../shared/http.js';
   }
 
   panel.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-days]')) {
+      daysShown = daysShown === 3 ? 30 : 3;
+      render().then(() => panel.querySelector('[data-days]')?.focus());
+      return;
+    }
+    if (ev.target.closest('[data-reload]')) { render(); return; }
+    const file = ev.target.closest('[data-workspace]');
+    if (file) window.dispatchEvent(new CustomEvent('open-workspace', { detail:file.dataset.workspace }));
     const next = ev.target.closest?.('[data-il-view]')?.dataset.ilView;
     if (!next || next === activeView) return;
+    positions.set(activeView, panel.scrollTop);
     activeView = next;
     panel.querySelectorAll('[data-il-view]').forEach(button => {
       const on = button.dataset.ilView === activeView;
       button.classList.toggle('on', on);
       button.setAttribute('aria-selected', String(on));
+      button.tabIndex = on ? 0 : -1;
     });
     panel.querySelectorAll('[data-il-page]').forEach(view => {
       view.hidden = view.dataset.ilPage !== activeView;
     });
-    panel.scrollTop = 0;
+    panel.scrollTop = positions.get(next) || 0;
     // the shelf is only listed while it is in view, so arriving at it lists it
     if (activeView === 'plans') render();
+  });
+
+  panel.addEventListener('keydown', event => {
+    if (!event.target.matches('[data-il-view]')) return;
+    const tabs = [...panel.querySelectorAll('[data-il-view]')];
+    const i = tabs.indexOf(event.target);
+    const index = {ArrowRight:(i+1)%3, ArrowLeft:(i+2)%3, Home:0, End:2}[event.key];
+    if (index == null) return;
+    event.preventDefault();
+    tabs[index].focus();
+    tabs[index].click();
   });
 
   // the shelf: a name opens it in the chat's popup reader; the pager turns
@@ -1075,6 +1141,10 @@ import { detailMessage } from '../shared/http.js';
     const files = view === 'files';
     const gallery = view === 'gallery';
     open = mind;
+    document.documentElement.dataset.panel = view;
+    [tabChat, tabMind, tabFiles, tabGallery].forEach(tab =>
+      tab?.setAttribute('aria-pressed', String(tab.id === 'tab-' + view)));
+    window.dispatchEvent(new CustomEvent('room-view', {detail:view}));
     panel.hidden = !mind;
     filesPanel.hidden = !files;
     if (galleryPanel) galleryPanel.hidden = !gallery;

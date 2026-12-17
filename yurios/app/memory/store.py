@@ -23,7 +23,6 @@ import datetime
 import json
 import logging
 import math
-import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
@@ -32,7 +31,8 @@ import numpy as np
 
 from yurios import blocks
 from yurios.app import vaultgit
-from yurios.app.memory import partner
+from yurios.app.memory import governance, partner, policy as gov
+from yurios.kernel.clock import Clock
 from yurios.app.memory.index import Chunk, ChunkIndex
 from yurios.app.providers.admission import GaveWay
 
@@ -55,6 +55,7 @@ class Record:
     #: Optional speaker descriptor `{id, name, is_user}` (SPEC §40.9).
     #: None defaults to the human user (`is_user=True`).
     speaker: dict | None = None
+    message_id: str = ""
 
 
 def is_peer_journal_line(line: str) -> bool:
@@ -77,8 +78,14 @@ class Memory:
         if not self.created_at:
             return 0.0
         now = now or datetime.datetime.now(datetime.UTC)
-        then = datetime.datetime.fromisoformat(self.created_at)
+        then = parse_created(self.created_at)
         return max((now - then).total_seconds() / 86400.0, 0.0)
+
+
+def parse_created(value: str) -> datetime.datetime:
+    """An index timestamp, always aware. Older ledgers wrote local naive times."""
+    then = datetime.datetime.fromisoformat(value)
+    return then if then.tzinfo else then.astimezone()
 
 
 @dataclass
@@ -116,8 +123,8 @@ class MemoryStore(Protocol):
 
 # --- the file backend (§6) ------------------------------------------------------
 
-def _one_line(text: str) -> str:
-    """A message as one journal line: its own line breaks become ` / `."""
+def one_line(text: str) -> str:
+    """One message per line in journals, indexed exchanges and deferred summaries."""
     return " / ".join(text.strip().splitlines())
 
 
@@ -129,6 +136,10 @@ class FileMemoryStore:
                  half_life_days: float = 30.0,
                  utility_log=None):
         self.vault = Path(vault)
+        self.clock = Clock()
+        self.scoped: list[dict] = []
+        self.on_change: Callable[[], None] = lambda: None
+        governance.recover(self.vault)
         self.embedder = embedder
         #: Whether blocks may own a USER.md slot (§41.4, `BLOCKS_ENABLED`).
         self.blocks_enabled = True
@@ -146,6 +157,14 @@ class FileMemoryStore:
                                 dim=embed_dim)
         self.quarantine = partner.Quarantine(
             self.vault / "state" / "quarantine.json", self.names)
+
+        self.filter_quarantine(gov.Policy(self.vault))
+
+    def filter_quarantine(self, policy: gov.Policy) -> None:
+        kept = [q for q in self.quarantine.items if not policy.claim_blocked(q.get("text", ""))]
+        if kept != self.quarantine.items:
+            self.quarantine.items = kept
+            self.quarantine._save()
 
     def set_user_name(self, name: str) -> None:
         """Call the person by a new name from the next line on (SPEC §11).
@@ -185,13 +204,37 @@ class FileMemoryStore:
         return self.user_md_path.read_text(encoding="utf-8") \
             if self.user_md_path.exists() else ""
 
+    def directives(self, session: str = "") -> list[dict]:
+        now = self.clock.now()
+        return [row for row in gov.ledger(self.vault)["timed"] + self.scoped
+                if (not row.get("expires") or row["expires"] > now)
+                and (not row.get("session") or row["session"] == session)]
+
+    def consume(self, ids: set[str]) -> None:
+        if ids:
+            with vaultgit.file_lock(self.user_md_path):
+                self.scoped = [row for row in self.scoped if row["id"] not in ids]
+            self.on_change()
+
+    def _active_profile(self) -> str:
+        return governance.clean_profile(gov.Policy(self.vault), self.read_user_md())
+
+    def prompt_profile(self, session: str = "", *, reply: bool = True) -> str:
+        profile = self._active_profile()
+        active = [r["text"] for r in self.directives(session)
+                  if reply or r["scope"] != "reply"]
+        if active:
+            profile += "\n\n## Temporary requests (only for now)\n" + "\n".join(
+                f"- {line}" for line in active)
+        return profile
+
     def read_summary(self) -> str:
         p = self.vault / "memory" / "summary.md"
         return self.without_forgotten(p.read_text(encoding="utf-8")) if p.exists() else ""
 
     def partner_evolution_pending(self) -> bool:
         """Whether USER.md contains learned state beyond a fresh card's seed."""
-        current = self.read_user_md()
+        current = self._active_profile()
         if not current.strip():
             return False
         _, sections = partner.parse_user_md(current)
@@ -227,6 +270,9 @@ class FileMemoryStore:
         # out of order, and — because the day was picked the same way — 38% of
         # them landed in the previous day's file, which DREAM then consolidated
         # under the wrong date. The file is her diary; it reads in her time.
+        if record.message_id:
+            with vaultgit.file_lock(self.user_md_path):
+                governance.bind_exchange(self.vault, record.message_id, record.user_msg, record.reply)
         when = record.ts.astimezone() if record.ts.tzinfo else record.ts
         day = when.strftime("%Y-%m-%d")
         rel = f"memory/episodic/{day}.md"
@@ -251,19 +297,22 @@ class FileMemoryStore:
         who = speaker_name or self.user_name
         tag = "" if is_user else "[peer] "
         return (f"### {when.strftime('%H:%M')}  "
-                f"{tag}{who}: {_one_line(user_msg)}  ⇄  {self.char_name}: ")
+                f"{tag}{who}: {one_line(user_msg)}  ⇄  {self.char_name}: ")
 
     def _journal_line(self, when: datetime.datetime, user_msg: str,
                       reply: str, *, speaker_name: str | None = None,
                       is_user: bool = True) -> str:
         return self._journal_prefix(
             when, user_msg, speaker_name=speaker_name, is_user=is_user
-        ) + _one_line(reply)
+        ) + one_line(reply)
 
-    def _exchange_text(self, record: Record) -> str:
-        """What the index embeds for one exchange."""
+    def _exchange_text(self, record: Record, *, indexed: bool = False) -> str:
+        """The index follows the journal and rebuild format, with one line per speaker."""
         speaker_name, _is_user = self._speaker_of(record)
-        return f"{speaker_name}: {record.user_msg}\n{self.char_name}: {record.reply}"
+        user, reply = record.user_msg, record.reply
+        if indexed:
+            user, reply = one_line(user), one_line(reply)
+        return f"{speaker_name}: {user}\n{self.char_name}: {reply}"
 
     async def refile(self, record: Record) -> WriteResult:
         """The same exchange, with a different reply of hers (SPEC §39.3).
@@ -291,7 +340,7 @@ class FileMemoryStore:
             rel = old.source_path
             span = await asyncio.to_thread(
                 self._rewrite_journal_line, rel, when, record)
-        text = self._exchange_text(record)
+        text = self._exchange_text(record, indexed=True)
         vec = (await asyncio.to_thread(self.embedder.embed, [text]))[0]
         # A commit to the index syncs the disk several times: a worker (§15.4).
         await asyncio.to_thread(
@@ -345,7 +394,7 @@ class FileMemoryStore:
         _speaker_name, is_user = self._speaker_of(record)
 
         # 2. embed + upsert one chunk row, traceable back to the journal line
-        text = self._exchange_text(record)
+        text = self._exchange_text(record, indexed=True)
         # Off the loop, loaded or not: a cold load is tens of seconds, a server
         # embedder can hold the call for its whole timeout, and this host is
         # holding every other character's room open while it runs (§2.4).
@@ -389,17 +438,27 @@ class FileMemoryStore:
         exchange = self._exchange_text(record)
         speaker, _is_user = self._speaker_of(record)
 
-        if self.without_forgotten(exchange) != exchange:
+        policy = gov.Policy(self.vault)
+        if (not _is_user or policy.blocked(exchange)
+                or policy.exchange_blocked(record.user_msg, record.reply)):
             return 0, 0
 
+        prior = governance.clean_profile(policy, self.read_user_md())
+
         def extract():
-            return partner.extract_ops(self.utility, self.read_user_md(), exchange,
+            return partner.extract_ops(self.utility, prior, exchange,
                                        user=speaker, companion=self.char_name)
 
         try:
             raw, ops = await (gives_way(extract) if gives_way is not None
                               else extract())
-            apply_now, quarantined = await asyncio.to_thread(self._file_ops, ops, exchange)
+            when = record.ts.astimezone()
+            line = self._journal_line(when, record.user_msg, record.reply, speaker_name=speaker)
+            source = {"date": when.date().isoformat(), "journal": gov.digest(line),
+                      "message": record.message_id, "hashes": gov.hashes(record.user_msg, record.reply),
+                      "speaker": speaker}
+            apply_now, quarantined = await asyncio.to_thread(
+                self._file_ops, ops, exchange, source, prior)
             # transparency sidecar: what the model proposed and how triage
             # handled it — makes "why did this fact land?" answerable (§2.1)
             if self.utility_log is not None:
@@ -416,22 +475,35 @@ class FileMemoryStore:
             return 0, 0
 
     def _file_ops(
-        self, ops: list[partner.Op], exchange: str,
+        self, ops: list[partner.Op], exchange: str, source: dict | None = None,
+        prior: str = "",
     ) -> tuple[list[partner.Op], list[partner.Op]]:
         """Triage the extracted ops and write what lands: the quarantine,
         USER.md and the persona delta. Blocking: `remember` runs it on a worker."""
         with vaultgit.file_lock(self.user_md_path):
             # Forget may have run while the model was reading the exchange.
             stones = self.tombstones()
-            if self.without_forgotten(exchange, stones) != exchange:
+            policy = gov.Policy(self.vault, stones)
+            if policy.blocked(exchange) or governance.clean_profile(policy, prior) != prior:
                 return [], []
-            ops = [op for op in ops if self.without_forgotten(op.text, stones) == op.text]
+            # This very exchange excluded meanwhile: both its halves in one decision.
+            if source and tuple(source["hashes"]) in policy.pairs:
+                return [], []
+            ops = [op for op in ops if policy.may_learn(op.text)]
+            before = governance.clean_profile(policy, self.read_user_md())
+            pinned = [t for _, t in governance.profile(before) if gov.normalized(t) in policy.protected]
+            ops = [op for op in ops if not any(
+                partner.same_slot(op.text, t, loose=op.op != "add", names=self.names)
+                for t in pinned)]
             apply_now, quarantined = self.quarantine.triage(ops)
             if apply_now:
                 new_md = partner.apply_ops(
-                    self.read_user_md(), apply_now, self.names,
+                    before, apply_now, self.names,
                     phase_owned=self.phase_owned())
+                new_md = governance.preserve(self.vault, before, new_md)
                 vaultgit.atomic_write(self.user_md_path, new_md)
+                governance.extracted(self.vault, before, new_md, source, apply_now)
+                self.on_change()
                 self._record_persona_delta(new_md, apply_now)
         return apply_now, quarantined
 
@@ -516,7 +588,7 @@ class FileMemoryStore:
         which is what a DREAM is for. With no utility model the bullets stay in
         the sections they are in and the rest of the compact still runs.
         """
-        current = self.read_user_md()
+        current = self._active_profile()
         if not current.strip():
             return False
         if days_together <= 0:
@@ -530,22 +602,44 @@ class FileMemoryStore:
         classified = await self._filing(bullets)
         # The model call yields to edits and forget(). Merge against the file
         # as it stands now, and only reuse labels for unchanged bullets.
-        current = self.read_user_md()
-        if not current.strip():
-            return False
-        _, sections = partner.parse_user_md(current)
-        classified = {b: classified[b] for b in partner.all_bullets(sections)
-                      if b in classified}
-        new_md, delta = partner.compact_user_md(
-            current, days_together=days_together, classified=classified,
-            names=self.names, phase_owned=self.phase_owned())
-        changed = new_md != current
-        if changed:
-            vaultgit.atomic_write(self.user_md_path, new_md)
-        if delta is not None:
+        changed, delta = await asyncio.to_thread(self._compact, days_together, classified)
+        if delta is not None and self._eligible_delta(delta, gov.Policy(self.vault)):
             restated = await self._restated(delta.lines)
-            partner.write_persona_delta(self.vault, delta, restated=restated)
+            # The lock is a thread lock a memory decision holds across a git
+            # commit: never wait for it on the event loop (§2.4).
+            await asyncio.to_thread(self._write_delta, delta, restated)
         return changed
+
+    def _eligible_delta(self, delta: partner.PersonaDelta, policy: gov.Policy) -> bool:
+        active = {text for _, text in governance.profile(self.read_user_md())}
+        return all(line in active and not policy.claim_blocked(line) for line in delta.lines)
+
+    def _write_delta(self, delta: partner.PersonaDelta, restated: dict[str, str]) -> None:
+        with vaultgit.file_lock(self.user_md_path):
+            # An owner edit during the restatement may have retired a line.
+            policy = gov.Policy(self.vault)
+            if self._eligible_delta(delta, policy) and not any(
+                    policy.claim_blocked(t) for t in restated.values()):
+                partner.write_persona_delta(self.vault, delta, restated=restated)
+
+    def _compact(self, days_together: int, classified: dict[str, str]):
+        with vaultgit.file_lock(self.user_md_path):
+            current = self._active_profile()
+            if not current.strip():
+                return False, None
+            _, sections = partner.parse_user_md(current)
+            classified = {b: classified[b] for b in partner.all_bullets(sections)
+                          if b in classified}
+            new_md, delta = partner.compact_user_md(
+                current, days_together=days_together, classified=classified,
+                names=self.names, phase_owned=self.phase_owned())
+            new_md = governance.preserve(self.vault, current, new_md)
+            changed = new_md != current
+            if changed:
+                vaultgit.atomic_write(self.user_md_path, new_md)
+                governance.extracted(self.vault, current, new_md)
+                self.on_change()
+            return changed, delta
 
     async def _restated(self, lines: list[str]) -> dict[str, str]:
         """`restate_learned`, cached on the lines already restated in the
@@ -572,7 +666,7 @@ class FileMemoryStore:
     def _recency(self, created_at: str, now: datetime.datetime) -> float:
         """exp(-age_days / HALF_LIFE_DAYS) — old memories fade, never vanish."""
         try:
-            age = (now - datetime.datetime.fromisoformat(created_at)).total_seconds() / 86400
+            age = (now - parse_created(created_at)).total_seconds() / 86400
         except ValueError:
             return 1.0
         return math.exp(-max(age, 0.0) / self.half_life_days)
@@ -641,9 +735,8 @@ class FileMemoryStore:
         rows = [r for r in rows if r.similarity >= self.retrieval_min_sim
                 and r.id not in leave_out]
         # tombstoned memories are gone from every future prompt (§6.7)
-        stones = [t.lower() for t in self.tombstones()]
-        rows = [r for r in rows
-                if not any(t in r.text.lower() for t in stones)]
+        policy = gov.Policy(self.vault)
+        rows = [r for r in rows if not policy.blocked(r.text)]
         # blended rank, not raw similarity (§6.4) — and the same blend decides
         # the selection below, which is the part that used to be dropped.
         blended = {r.id: r.similarity * r.salience
@@ -683,27 +776,10 @@ class FileMemoryStore:
 
     def tombstones(self) -> list[str]:
         """Selectors used to suppress recall and stale model writes (§2.1)."""
-        if not self.forgotten_path.exists():
-            return []
-        out = []
-        for line in self.forgotten_path.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"###\s+\d{4}-\d{2}-\d{2}\s+forgot:\s*(.+)", line)
-            if m:
-                text = m.group(1)
-                # strip the trailing "— <why/who asked>" if present
-                text = text.rsplit("  —", 1)[0].strip()
-                out.append(text)
-        return out
+        return gov.selectors(self.vault)
 
     def without_forgotten(self, text: str, stones: list[str] | None = None) -> str:
-        """Apply recall's literal, case-insensitive selectors to model input/output."""
-        if stones is None:
-            stones = self.tombstones()
-        if not stones:
-            return text
-        selectors = tuple(t.lower() for t in stones)
-        return "".join(line for line in text.splitlines(keepends=True)
-                       if not any(t in line.lower() for t in selectors))
+        return gov.Policy(self.vault, stones).clean(text)
 
     def prompt_history(self, rows: list[dict]) -> list[dict]:
         """Filter the prompt's copy of recent speech, leaving scrollback intact.
@@ -711,27 +787,40 @@ class FileMemoryStore:
         A raw reply can carry a multi-line tool call and its result. Omit a
         matching message whole so we never feed the model a partial call.
         """
-        stones = self.tombstones()
-        if not stones:
+        policy = gov.Policy(self.vault)
+        if not policy.active:
             return rows
 
         def allowed(row: dict) -> bool:
             for key in ("content", "raw", "text"):
                 text = row.get(key) or ""
-                if self.without_forgotten(text, stones) != text:
+                if policy.blocked(text):
                     return False
             return True
 
-        return [row for row in rows if allowed(row)]
+        keep = [allowed(row) for row in rows]
+        # A short message is excluded only beside the other half of its exchange.
+        said = [row.get("content") or row.get("text") or "" for row in rows]
+        for i in range(len(rows) - 1):
+            if policy.paired(said[i], said[i + 1]):
+                keep[i] = keep[i + 1] = False
+        return [row for row, ok in zip(rows, keep) if ok]
 
     def forget(self, selector: str, why: str = "asked to forget") -> int:
         """Supersede-not-delete (→ ch. 15): remove matching lines from the
         working USER.md / facts.md, append a tombstone to forgotten.md, commit.
         The old value survives in `git log` (auditability) but is gone from
         every future prompt. Returns the count of memories superseded."""
+        if not selector.strip() or len(selector.splitlines()) != 1:
+            raise ValueError("Choose a single non-empty selector")
         with vaultgit.file_lock(self.user_md_path):
+            before = self.read_user_md()
             removed = self._forget_locked(selector, why)
-        vaultgit.commit(self.vault, f"forget: {selector}", now=True)
+            governance.extracted(self.vault, before, self.read_user_md())
+            governance.withdraw(self.vault, [t for _, t in governance.profile(before)
+                                              if selector.lower() in t.lower()])
+        self.on_change()
+        vaultgit.commit(self.vault, "memory: forget at owner request", now=True)
         return removed
 
     def _forget_locked(self, selector: str, why: str) -> int:
@@ -776,18 +865,15 @@ class FileMemoryStore:
         dashboard/debug view reads through this, never around it."""
         sel = selector.lower()
         out: list[Memory] = []
-        if self.user_md_path.exists():
-            for ln in self.user_md_path.read_text(encoding="utf-8").splitlines():
-                if ln.lstrip().startswith("- ") and sel in ln.lower():
-                    out.append(Memory(text=ln.lstrip("- ").strip(),
-                                      source="soul/USER.md", kind="user_md"))
-        if self.facts_path.exists():
-            for ln in self.facts_path.read_text(encoding="utf-8").splitlines():
-                if ln.lstrip().startswith("- ") and sel in ln.lower():
-                    out.append(Memory(text=ln.lstrip("- ").strip(),
-                                      source="memory/semantic/facts.md", kind="fact"))
+        policy = gov.Policy(self.vault)
+        for _, text in governance.profile(self.read_user_md()):
+            if sel in text.lower() and not policy.claim_blocked(text):
+                out.append(Memory(text=text, source="soul/USER.md", kind="user_md"))
+        for _, _, text in gov.facts(gov.read(self.facts_path)):
+            if sel in text.lower() and not policy.claim_blocked(text):
+                out.append(Memory(text=text, source="memory/semantic/facts.md", kind="fact"))
         for c in self.index.all():
-            if sel in c.text.lower():
+            if c.kind != "fact" and sel in c.text.lower() and not policy.blocked(c.text):
                 out.append(Memory(text=c.text,
                                   source=f"{c.source_path}:{c.source_span}",
                                   kind=c.kind, created_at=c.created_at,

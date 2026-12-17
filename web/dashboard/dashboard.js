@@ -707,6 +707,7 @@ function syncDrawer() {
   $("#drawer-live2d").href = where.live2d;
   $("#drawer-text").href = where.text;
   $("#drawer-mind").href = where.mind;
+  $("#drawer-memory").href = where.text + "#memory";
   $("#drawer-studio").href = studio;
   $("#drawer-settings").replaceChildren(...CHARACTER_TABS.map(({ id, title }) =>
     element("a", { text: title, attrs: { href: `/settings/${characterSettingsHash(character.id, id)}` } })));

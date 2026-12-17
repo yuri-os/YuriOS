@@ -1318,6 +1318,8 @@ class MindLoop:
             # to, and whether anybody has been told.
             "goals": [{"id": g.id, "text": g.text, "kind": g.kind,
                        "state": g.state, "due": g.due,
+                       "steps": g.steps, "last_step": g.meta.get("last_step"),
+                       "waiting_on": g.dispatched.get("tool") if g.state == "waiting" else None,
                        "provenance": g.provenance,
                        "desk": self.GOAL_DESK.format(id=g.id),
                        "closed": g.closed or None, "made": g.made,

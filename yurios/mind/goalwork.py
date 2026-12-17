@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 
+from yurios.app.memory import policy as gov
 from yurios.app.core.assemble import age_tag
 from yurios.kernel import correlate
 
@@ -385,7 +386,7 @@ async def context(loop, goal: Goal, *, listing: str | None = None) -> str:
         catalog = loop.skills.catalog(limit=12)
         if catalog:
             parts.append("SKILLS YOU HAVE WRITTEN DOWN\n\n" + catalog)
-    facts = loop.vault.read("memory/semantic/facts.md")[-1200:].strip()
+    facts = gov.clean(loop.vault.vault, loop.vault.read("memory/semantic/facts.md"))[-1200:].strip()
     if facts:
         parts.append("WHAT YOU KNOW ABOUT THEM\n\n" + facts)
     recalled = await memories(loop, goal, facts)

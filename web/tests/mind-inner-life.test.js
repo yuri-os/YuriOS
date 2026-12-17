@@ -213,3 +213,37 @@ it('says when the next heartbeat is due and counts both kinds of speaking first'
   expect(line.textContent).toContain('spoke first 1× today');
   expect(line.textContent).toContain('0 of 3 reach-outs today');
 });
+
+it('keeps independent timers available when autonomous activity is off', async () => {
+  vi.stubGlobal('fetch', vi.fn(async url => url === '/api/timers'
+    ? {ok:true,json:async () => ({timers:[{id:'k',label:'Kettle',due:1000045}]})}
+    : {ok:false,status:503}));
+  await import('../js/mind.js');
+  document.querySelector('#tab-mind').click();
+  await vi.waitFor(() => expect(document.querySelector('.il-timer-label')?.textContent).toBe('Kettle'));
+  expect(document.querySelector('#innerlife [data-memory]')).toBeTruthy();
+  expect(document.querySelector('.il-cancel')).toBeTruthy();
+});
+
+it('counts a held read on the now tab, and timers not at all', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (url === '/api/mind') return { ok: true, json: async () => ({
+      state: 'IDLE', cadence_s: 60, interrupts_today: 0, dream_backlog: [],
+      budget: { spent_tokens: 0, daily_tokens: 1000 }, pending_edits: [], goals: [],
+    }) };
+    if (url.startsWith('/api/mind/journal')) return { ok: true, json: async () => ({ days: [] }) };
+    if (url === '/api/mind/reading') return { ok: true, json: async () => ({
+      reading: null, runs: [], held: [{ doc: 'atlas.md', reason: 'paused', passages: 4, done: 1 }],
+    }) };
+    if (url === '/api/timers') return { ok: true, json: async () => ({ timers: [
+      { id: 'tea', label: 'tea', due: 1_000_000 + 120 },
+    ] }) };
+    throw new Error(`unexpected request: ${url}`);
+  }));
+
+  await import('../js/mind.js');
+  document.getElementById('tab-mind').click();
+  await vi.waitFor(() => expect(document.querySelector('.il-held-doc')?.textContent).toBe('atlas.md'));
+  await vi.waitFor(() => expect(document.querySelectorAll('.il-timers li')).toHaveLength(1));
+  expect(document.querySelector('[data-il-view="now"] small')?.textContent).toBe('1');
+});

@@ -24,6 +24,7 @@ import asyncio
 import logging
 from contextvars import ContextVar
 
+from yurios.app.memory import governance, policy as gov
 from yurios.app.core.assemble import soul_preamble
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
@@ -109,6 +110,8 @@ def soul_text(loop, *, full: bool = True) -> str:
         state_dir = loop.cfg.vault_dir / "state" / "blocks"
         stamp = max((p.stat().st_mtime for p in
                      [*soul_dir.glob("*.md"), soul_dir / "soul.yaml",
+                      loop.cfg.vault_dir / gov.LEDGER,
+                      loop.cfg.vault_dir / "memory/semantic/forgotten.md",
                       *blocks_dir.glob("*/BLOCK.md"),
                       *blocks_dir.glob("*/overlays/*.md"),
                       *state_dir.glob("*.json")]
@@ -127,7 +130,8 @@ def soul_text(loop, *, full: bool = True) -> str:
         if loader is not None:
             text = soul_preamble(
                 loader.load(),
-                user_md=loop.vault.read("soul/USER.md"),
+                user_md=governance.clean_profile(gov.Policy(loop.vault.vault),
+                                                     loop.vault.read("soul/USER.md")),
                 user_name=loop.cfg.user_name, full=full)
     except Exception:  # noqa: BLE001 — an absent self is not a dead tick
         log.warning("soul preamble unavailable", exc_info=True)

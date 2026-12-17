@@ -91,6 +91,7 @@ class _Pending:
     # The tool loop knows the exact pass boundaries while streaming. A
     # marker inside a thought makes reconstructing them from the corpus lossy.
     said: str | None = None
+    message_id: str = ""
     # The tool audit can precede persist, and overlapping sessions need distinct IDs.
     prompt_id: str | None = None
 
@@ -361,7 +362,7 @@ class BrainAdapter:
         goals, goals_complete = self._open_goals()
         prompt = asm.assemble(
             soul,
-            user_md=self.state.store.read_user_md(),
+            user_md=self.state.store.prompt_profile(session_id, reply=False),
             summary=self.state.store.read_summary(),
             memories=memories,
             knowledge=knowledge,
@@ -473,6 +474,13 @@ class BrainAdapter:
             lore=self.state.soul_loader.load().lorebook_hits(text),
             leave_out=leave_out,
             speaker=speaker)
+        if not speaker or speaker.get("is_user", True):
+            pending = [row for row in self.state.store.directives(session_id)
+                       if row["scope"] == "reply"]
+            if pending:
+                prompt.messages[0]["content"] += "\n\n## This reply only\n" + "\n".join(
+                    row["text"] for row in pending)
+                prompt.directive_ids = {row["id"] for row in pending}
         # A reply, not a greeting or a murmur: only a turn that persists can
         # mark what it told as heard, so only a turn carries the block.
         # Non-user peer turns do not report finished goals meant for the human user.
@@ -550,12 +558,13 @@ class BrainAdapter:
         turn marked in flight, so `persist` or `abandon` can close it."""
         if image:
             asm.mark_picture(prompt.messages)
+        message_id = ""
         if not again:
-            self.state.sessions.append_message(
+            message_id = self.state.sessions.append_message(
                 session_id, "user", asm.note_picture(text) if image else text,
                 speaker=speaker)
         self._pending[session_id] = _Pending(
-            prompt, turn_index, soul, again,
+            prompt, turn_index, soul, again, message_id=message_id,
             prompt_id=self.prompt_log.reserve_id() if self.prompt_log is not None else None,
             told=self._away.pop(session_id, ()),
             speaker=dict(speaker) if isinstance(speaker, dict) else None)
@@ -622,7 +631,9 @@ class BrainAdapter:
                 tokens_out=estimate_tokens(reply))
         record = Record(session_id=session_id, turn_index=pend.turn_index,
                         user_msg=user_text, reply=said,
-                        speaker=effective_speaker)
+                        speaker=effective_speaker, message_id=pend.message_id)
+        if used := getattr(pend.prompt, "directive_ids", None):
+            await asyncio.to_thread(self.state.store.consume, used)
         if pend.again:
             # Another reply in the place of her last (SPEC §39.3): the line
             # takes it, and what she remembers saying follows. The turn was

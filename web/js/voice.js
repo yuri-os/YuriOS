@@ -232,6 +232,7 @@ export function initVoice({ viseme, els }) {
       case 'session':
         sessionId = m.session_id;
         window.localStorage?.setItem(sessionKey, sessionId);
+        window.dispatchEvent(new Event("room-session"));
         break;
       // her voice loads when the first client enters the room and is freed when
       // the last one leaves (SPEC §9.9) — so the first socket in can wait ~20 s
@@ -886,6 +887,7 @@ export function initVoice({ viseme, els }) {
       if (data.session_id) {
         sessionId = data.session_id;
         window.localStorage?.setItem(sessionKey, sessionId);
+        window.dispatchEvent(new Event("room-session"));
       }
       if (data.user_message) window.WorldChat?.confirmUser?.(data.user_message);
       // HTTP covers a missed final event. If SSE already released the
@@ -1006,7 +1008,7 @@ export function initVoice({ viseme, els }) {
     // Send is not Stop any more: the one word on it is the one action it has.
     // Cancelling is its own button beside it while she answers, and Escape —
     // both take the queue with it.
-    if (e.key === 'Escape' && processing) { e.preventDefault(); stopProcessing(); }
+    if (e.key === 'Escape' && processing && !document.querySelector('dialog[open]')) { e.preventDefault(); stopProcessing(); }
   });
   els.send?.addEventListener('click', () => sendText());
 

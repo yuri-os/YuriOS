@@ -342,6 +342,8 @@ class Runtime:
         self.autonomous = isinstance(self.brain, AutonomousBrain)
         if self.autonomous:
             self.brain.state.park_gate = self.park_gate
+            self.brain.state.store.clock = self.clock
+            self.brain.state.store.on_change = lambda: self.hub.publish("memory", {})
         # the meter reads the prompt where every path funnels through: the chat
         # provider itself (reply, greeting, ambient, each tool-loop pass)
         self._wire_context_meter()
@@ -2048,7 +2050,7 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
 
     from yurios.desktop.routes import settings as b2_settings
 
-    from .routes import channels, chat, events, health, live2d, mind, voice_ws
+    from .routes import channels, chat, events, health, live2d, memory, mind, voice_ws
     from .routes import blocks as block_routes
     from .routes import camera, connection, gallery, inbox, onboarding, rate, uploads
     app.include_router(health.router)
@@ -2074,6 +2076,7 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
     # the inner-life surface (SPEC §24.3): journal, goals, pending self-edits,
     # the tick trace — what converts autonomy from creepy to an inner life.
     app.include_router(mind.router)
+    app.include_router(memory.router)
     # …and what changes her over time (SPEC §41.7): the block roster, a run
     # you can watch, the state a person may set, and her prompt at any stage.
     app.include_router(block_routes.router)

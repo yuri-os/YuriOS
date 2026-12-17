@@ -30,6 +30,8 @@ import logging
 from typing import Awaitable, Callable
 
 from yurios.kernel.clock import Clock
+from yurios.app import vaultgit
+from yurios.app.memory import policy as gov
 from yurios.app.providers.admission import InferenceBusy
 from yurios.app.providers.gguf import ModelNotReady
 
@@ -47,7 +49,8 @@ SUMMARISE_SYSTEM = (
     "bullets, no preamble. Facts about them, the relationship, or the world "
     "— not that a diary was written, a picture was made, or a night was "
     "folded. Lines marked [peer] are speech from another resident, not the "
-    "human user — always name that resident explicitly and never attribute "
+    "human user. Exclude roleplay, fiction, temporary moods and superseded preferences. "
+    "Always name that resident explicitly and never attribute "
     "their statements to the user. If nothing durable happened output NOTHING "
     "and nothing else.")
 
@@ -159,6 +162,7 @@ class DreamConsolidator:
         spent = 0
         for day in pending:                       # oldest first
             text = (self.episodic / f"{day}.md").read_text(encoding="utf-8")
+            text = gov.clean(self.vault.vault, text)
             cost = max(64, len(text) // 4)
             # `spent` is 0 only on the first day, which always runs however big
             # it is: a single day larger than the whole budget must still make
@@ -170,25 +174,15 @@ class DreamConsolidator:
             if spent and spent + cost > token_budget:
                 report.exhausted_budget = True
                 break
-            facts = await self._summarise_day(day, text)
+            facts = await self._summarise_day(day, text) if text.strip() else []
             if facts:
-                existing = self.vault.read("memory/semantic/facts.md").lower()
-                added = [f for f in facts if f.lower() not in existing]
-                if added:
-                    self.vault.append(
-                        "memory/semantic/facts.md",
-                        "".join(f"- ({day}) {f}\n" for f in added))
-                    # one call for the night's facts, on a worker (SPEC §2.4)
-                    vecs = await asyncio.to_thread(self.store.embedder.embed, added)
-                    for i, (f, vec) in enumerate(zip(added, vecs, strict=True)):
-                        # distilled facts outrank the raw exchange at recall
-                        self.store.index.upsert(
-                            id=f"dream-{day}-{i}", kind="fact", text=f,
-                            source_path="memory/semantic/facts.md",
-                            source_span="", salience=2.0,
-                            created_at=utc_iso_of(self.clock.now()),
-                            embedding=vec)
-                    report.facts_added += len(added)
+                # Model and embedding may yield to a correction. Recheck before
+                # filing, under the same lock as the owner (SPEC §42).
+                vecs = await asyncio.to_thread(self.store.embedder.embed, facts)
+                count = await asyncio.to_thread(self._file, day, text, facts, vecs)
+                if count is None:
+                    break  # revisit this day with fresh evidence on the next pass
+                report.facts_added += count
             done_days.append(day)
             report.days_processed.append(day)
             spent += cost
@@ -199,6 +193,28 @@ class DreamConsolidator:
             self.vault.mark_dirty()
         await self._evolve_partner(report)
         return report
+
+    def _file(self, day, text, facts, vecs) -> int | None:
+        with vaultgit.file_lock(self.vault.vault / "soul/USER.md"):
+            policy = gov.Policy(self.vault.vault)
+            if policy.clean(text) != text:
+                return None
+            path = "memory/semantic/facts.md"
+            existing = self.vault.read(path).lower()
+            added = 0
+            for fact, vec in zip(facts, vecs, strict=True):
+                if not policy.may_learn(fact) or fact.lower() in existing:
+                    continue
+                self.vault.append(path, f"- ({day}) {fact}\n")
+                existing += fact.lower() + "\n"
+                self.store.index.upsert(
+                    id=gov.key("fact", fact), kind="fact", text=fact, source_path=path,
+                    source_span="", salience=2.0, created_at=utc_iso_of(self.clock.now()),
+                    embedding=vec)
+                added += 1
+            if added and (notify := getattr(self.store, "on_change", None)):
+                notify()
+            return added
 
     async def _evolve_partner(self, report: ConsolidationReport) -> None:
         """USER.md is a living model, not a log. Compact it whenever DREAM

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from yurios.app import vaultgit
-from yurios.characters.soulfiles import parse_md_text, split_sections
+from yurios.characters.soulfiles import H2_RE, parse_md_text, split_sections
 
 QUARANTINE_CONFIDENCE = 0.6   # below this, an op waits for corroboration (§2.1)
 UNSCORED_CONFIDENCE = 0.0     # a claim the model returned with NO confidence must
@@ -157,7 +157,10 @@ Rules:
     early, mid, or late.
   - If the user only asked a question or stated nothing durable about themselves,
     return {"ops": []}.
-  - Ignore ephemeral chit-chat and roleplay stage directions.
+  - Ignore ephemeral chit-chat and roleplay stage directions. Never file fictional
+    claims, temporary moods or time-limited requests as personal facts. When a
+    preference changes, keep only the current preference. For fiction or a
+    transient claim set "scope" to "fiction" or "temporary" and do not file it.
   - Decide each claim once. If you cannot tell whether a claim is durable —
     it may be roleplay, a joke, or true — give it a confidence below {hold} and
     move on: such a claim is held until a later turn bears it out, so a wrong
@@ -167,7 +170,7 @@ Rules:
 Return JSON, nothing else:
 { "ops": [ { "section": "Stable"|"Ongoing"|"Don't forget"|"What helps, and what doesn't"|"Current relationship phase"|"Who they seem to be",
             "text": string, "op": "add"|"update"|"remove", "confidence": 0..1,
-            "about_her": true|false } ] }
+            "basis": "stated"|"inferred", "about_her": true|false, "scope": "lasting"|"temporary"|"fiction"|"past" } ] }
 Return {"ops": []} if nothing durable was stated.""".replace(
     "{hold}", f"{QUARANTINE_CONFIDENCE:g}")
 
@@ -181,6 +184,7 @@ class Op:
     about_her: bool = False    # a direction about who *she* should be, not a
                                # fact about them — the model decides, and it is
                                # what opens the gated PERSONA.md door (§23)
+    basis: str = ""
 
 
 @dataclass
@@ -213,6 +217,8 @@ def parse_ops(raw: str) -> list[Op]:
     for o in data.get("ops", []):
         if not isinstance(o, dict):
             continue
+        if str(o.get("scope", "lasting")).lower() != "lasting" or o.get("roleplay"):
+            continue
         section = canon_section(str(o.get("section", "")).strip())
         if section is None:
             continue
@@ -224,6 +230,7 @@ def parse_ops(raw: str) -> list[Op]:
                       # a missing confidence is treated as UNSCORED (fails safe to
                       # the quarantine), never as certainty (§2.1).
                       confidence=float(o.get("confidence", UNSCORED_CONFIDENCE)),
+                      basis=o["basis"] if o.get("basis") in ("stated", "inferred") else "",
                       about_her=bool(o.get("about_her", False))))
     return ops
 
@@ -625,10 +632,37 @@ def _collapse(bullets: list[str], names=()) -> list[str]:
     return kept
 
 
+# Seed/author chrome that is on disk for humans and the partner merger, and is
+# not a fact about the user. USER.md is injected every turn (§2.1); YAML,
+# the "User model — seed" heading, and empty `_(…)_` slots are not for her.
+_USER_SEED_H1 = re.compile(r"^#\s+User model[^\n]*\n+", re.IGNORECASE)
+_USER_SEED_NOTE = re.compile(
+    r"^\*[^\n]*(fresh card|runtime fills|evolving model)[^\n]*\*\s*\n*",
+    re.IGNORECASE | re.MULTILINE)
+_USER_PLACEHOLDER = re.compile(r"^_+\(.*\)_+\s*$")
+
+
+def _sections(body: str) -> dict[str, str]:
+    """The empty heading holds any prose before the first section."""
+    first = H2_RE.search(body)
+    preamble = (body[:first.start()] if first else body).strip()
+    sections = {"": preamble} if preamble else {}
+    sections.update(split_sections(body))
+    return sections
+
+
+def user_sections(user_md: str) -> dict[str, str]:
+    """The same visible profile content for prompt assembly and owner review."""
+    _, body = parse_md_text(user_md or "")
+    body = _USER_SEED_NOTE.sub("", _USER_SEED_H1.sub("", body, count=1))
+    return {h: text for h, text in _sections(body).items()
+            if text and not _USER_PLACEHOLDER.match(text)}
+
+
 def parse_user_md(user_md: str) -> tuple[dict, dict[str, str]]:
     front, body = parse_md_text(user_md or "")
     return front or {}, {canon_section(h) or h: text
-                         for h, text in split_sections(body).items()}
+                         for h, text in _sections(body).items()}
 
 
 _YAML_PLAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_ ./-]*$")
@@ -677,7 +711,9 @@ def render_user_md(front: dict, sections: dict[str, str]) -> str:
         lines.append(f"{key}: {_yaml_scalar(value)}")
     lines.append("---")
     lines.append("")
-    seen = set()
+    if sections.get(""):
+        lines.extend([sections[""], ""])
+    seen = {""}
     ordered = list(CANONICAL_ORDER) + [h for h in sections if h not in CANONICAL_ORDER]
     for heading in ordered:
         if heading in seen:
@@ -709,19 +745,19 @@ def phase_of(text: str) -> str:
     return match.group(1).lower() if match else ""
 
 
-_NAME_RE = re.compile(r"\bname\s*(?:is|:)\s+([A-Z][\w'-]*)", re.I)
+NAME_RE = re.compile(r"\bname\s*(?:is|:)\s+([A-Z][\w'-]*)", re.I)
 
 
 def _name_from(sections: dict[str, str]) -> str:
     for text in _bullets(sections.get("Stable", "")):
-        match = _NAME_RE.search(text)
+        match = NAME_RE.search(text)
         if match:
             return match.group(1)
     return _who_name(sections.get("Who {{user}} seems to be", ""))
 
 
 def _who_name(who: str) -> str:
-    match = _NAME_RE.search(who or "")
+    match = NAME_RE.search(who or "")
     if match:
         return match.group(1)
     # "Grant. Works late" — a filled Who that leads with the name
@@ -744,7 +780,7 @@ def _who_add_is_a_fact(op: "Op", old_who: str, text: str) -> bool:
     or one that states a name, still lands there.
     """
     return (op.op == "add" and bool(scrub(old_who).strip())
-            and not _NAME_RE.search(text))
+            and not NAME_RE.search(text))
 
 
 def _keep_name(old_who: str, new_who: str) -> str:
@@ -758,7 +794,7 @@ def _keep_name(old_who: str, new_who: str) -> str:
     is a correction and stands as written.
     """
     name = _who_name(old_who)
-    if (not name or _NAME_RE.search(new_who)
+    if (not name or NAME_RE.search(new_who)
             or re.search(rf"\b{re.escape(name)}\b", new_who, re.I)):
         return new_who
     return f"{name}. {new_who}"

@@ -51,7 +51,9 @@ plays her badly — it breaks character to decline, which is the one thing a per
 never does.
 
 The current recommendation is the local `gguf/mradermacher/Qwen3-14B-Uncensored-GGUF`; it downloads
-automatically on selection. Ollama, LM Studio, OpenRouter, OpenAI, and Anthropic routes also work.
+automatically on selection. Ollama, LM Studio, OpenRouter and any OpenAI-compatible server also
+work. OpenAI and Anthropic routes exist, but they are untested and not recommended: their safety
+tuning is likely to be too restrictive for a companion.
 Memory uses the bundled local embedder by default and can switch to LM Studio or Ollama; OpenRouter
 embeddings are not supported. See [Models & connections](models.md).
 

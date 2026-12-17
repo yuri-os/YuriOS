@@ -26,7 +26,7 @@ CHAT_MODEL=lm_studio/HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive
 | `ollama/…` | a local Ollama server | `OLLAMA_BASE_URL` (default `http://localhost:11434`) |
 | `openai_compatible/…` | any other OpenAI-compatible server or gateway | `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY` |
 | `openrouter/…` | hosted OpenRouter | `OPENROUTER_API_KEY` |
-| `openai/…`, `anthropic/…` | their LiteLLM routes | that provider's own env vars |
+| `openai/…`, `anthropic/…` | their LiteLLM routes — untested, not recommended ([why](#other-providers-and-servers)) | that provider's own env vars |
 | *(no prefix)* | assumed OpenRouter — the prefix is added for you | `OPENROUTER_API_KEY` |
 | `NONE` | no language-model connection | choose one with `yurios configure` |
 
@@ -257,7 +257,11 @@ Embeddings never go to OpenRouter: YuriOS has no OpenRouter embedding backend. K
 YuriOS passes `openai/…` and `anthropic/…` model ids through to LiteLLM, and has a route of its
 own for every other OpenAI-compatible server:
 
-**Supported named LiteLLM providers.** Use the prefix and set its environment variable:
+**OpenAI and Anthropic (not recommended).** These routes are passed through and connect, but
+they have not been tested with YuriOS. Their safety tuning is likely to be too restrictive for a
+companion: a refusal-trained model breaks character to decline. For a hosted model, use
+OpenRouter or an OpenAI-compatible service with an uncensored or roleplay-tuned model instead.
+If you still want to try one, use the prefix and set its environment variable:
 
 ```ini
 CHAT_MODEL=openai/gpt-4o-mini        # OPENAI_API_KEY in the environment

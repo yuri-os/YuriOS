@@ -123,7 +123,8 @@ where the old importer filled neither.
 
 What it can't do is notice that the `scenario` field is holding two pages of world-building, or
 that `character_version` is holding a URL, or write the one-line personality register the format
-wants. That's [Optimize with AI](#optimize-with-ai), one button away in the studio.
+wants. That's [Optimize with AI](#optimize-with-ai), one button away in the studio. If an import
+looks wrong, run it with a stronger OpenRouter model such as GLM, Kimi or DeepSeek.
 
 ### The review state
 
@@ -272,6 +273,12 @@ Studio, Ollama, OpenRouter, or a raw LiteLLM id — with **browse** listing what
 actually serving. Leave the box empty and she's optimised by her own utility model. The choice is
 remembered in your browser and never reaches her registry record: which model re-files one card
 says nothing about which model she should think with.
+
+**Recommended: a stronger OpenRouter model.** To fix a card that imported badly, pick a large
+OpenRouter model such as GLM, Kimi or DeepSeek rather than a small local one. Re-filing a messy
+card means reading all of it and deciding where every line belongs, and the bigger models do that
+noticeably better. It is a one-off pass that costs a few cents, and it sends the card's text to
+OpenRouter, not your conversations. Her own chat model stays whatever you chose.
 
 ### It runs in three passes
 

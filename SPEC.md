@@ -4100,7 +4100,21 @@ The product half of autonomy: what converts an always-on process from creepy to 
   (`…/debug/prompts/days`, `…/debug/prompts`) **MUST** read both generations as one newest-first
   log: the prompt log rolls whole, and its live file is recreated only by her next model call, so an
   index that read the live file alone would go blank on every quiet day after a roll. Its call-kind
-  filter includes `block`, a block run's model call (§41.3). The Blocks section sits beside Dreams
+  filter includes `block`, a block run's model call (§41.3). Context search (`…/debug/prompts?q=`)
+  **MUST** match literal text without regard to case across retained messages, cues and replies,
+  including chat bodies referenced in the corpus. It also finds windows from a turn or tick whose
+  successful tool call names a matching file path in either audit generation. `scope=related`
+  (also `files_only=true`) restricts a search to those windows. `scope=replies` searches only
+  **What she said back**. `scope=reads` and `scope=writes` **MUST** restrict results to the
+  originating windows of successful `read_note` and `write_note`/`append_note`/`edit_note`
+  calls respectively, with a matching path. The audit **MUST** carry the originating
+  `source_prompt_id` for successful model-requested operations when captured. Only for older
+  records lacking this field may the page infer a source, from a unique retained reply in the
+  same `corr_id` requesting the same tool with identical arguments. Missing or ambiguous sources
+  stay related only. Results **MUST** label inferred attribution, distinguish related operations
+  from direct ones, badge direct operations and open a matching reply at its highlighted text.
+  Each matching window appears once, newest first, applying day and call-kind filters before
+  paging. The Blocks section sits beside Dreams
   and is built the same way (§41.7): each block's state, every gate's parts with what each read,
   due and next, Dry run and Run for real as two buttons, Set state, History, the files, and the
   preview with every passage tagged. Its reads go to the house and work with her stopped; a run, a

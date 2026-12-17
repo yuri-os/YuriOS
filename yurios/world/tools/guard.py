@@ -180,7 +180,7 @@ class Guard:
 
     def audit(self, tool: str, args: dict, verdict: str, duration_ms: float,
               result: str, *, origin: "correlate.Origin | None" = None,
-              full: str | None = None) -> None:
+              full: str | None = None, source_prompt_id: str | None = None) -> None:
         """One line per call, allowed or denied — plus who asked.
 
         The correlation fields come from whatever unit of work is in scope
@@ -194,6 +194,7 @@ class Guard:
         results from it (SPEC §7.3), which the first 200 characters cannot hold."""
         line = {"ts": self.clock.now(), "call_id": new_id("call"),
                 "tool": tool, "args": args,
+                "source_prompt_id": source_prompt_id,
                 "verdict": verdict, "duration_ms": round(duration_ms, 1),
                 "result": result[:200],
                 **(origin.stamp() if origin is not None else correlate.stamp())}

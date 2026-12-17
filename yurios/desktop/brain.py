@@ -91,6 +91,8 @@ class _Pending:
     # The tool loop knows the exact pass boundaries while streaming. A
     # marker inside a thought makes reconstructing them from the corpus lossy.
     said: str | None = None
+    # The tool audit can precede persist, and overlapping sessions need distinct IDs.
+    prompt_id: str | None = None
 
 
 class NothingToRedo(LookupError):
@@ -554,6 +556,7 @@ class BrainAdapter:
                 speaker=speaker)
         self._pending[session_id] = _Pending(
             prompt, turn_index, soul, again,
+            prompt_id=self.prompt_log.reserve_id() if self.prompt_log is not None else None,
             told=self._away.pop(session_id, ()),
             speaker=dict(speaker) if isinstance(speaker, dict) else None)
 
@@ -610,6 +613,7 @@ class BrainAdapter:
             # she asked a model, in the same shape, joinable by the same id.
             self.prompt_log.record(
                 kind=correlate.CHAT_TURN, model=self.cfg.chat_model,
+                prompt_id=pend.prompt_id,
                 template_version=pend.prompt.template_version,
                 messages_ref={"file": "corpus/turns.jsonl", "id": turn_id},
                 n_messages=len(pend.prompt.messages),

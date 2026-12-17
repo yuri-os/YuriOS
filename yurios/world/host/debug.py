@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 
@@ -24,6 +25,8 @@ from ..debug_goals import goal_record
 from .hosting import (JOURNAL_PAGE_SIZE, CharacterHost, _log_sort_key, _tail_jsonl)
 
 log = logging.getLogger("world.host")
+
+SearchScope = Literal["all", "replies", "related", "reads", "writes"]
 
 
 def register(app: FastAPI, host: CharacterHost, require) -> None:
@@ -193,14 +196,18 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.get("/api/characters/{character_id}/debug/prompts")
     async def debug_prompts(character_id: str, day: str | None = None,
-                            kind: str | None = None, page: int = 0,
+                            kind: str | None = None, q: str | None = None,
+                            scope: SearchScope = "all", files_only: bool = False, page: int = 0,
                             limit: int = 25):
         return await asyncio.to_thread(debug.prompts, require(character_id), day=day,
-                                       kind=kind, page=page, limit=limit)
+                                       kind=kind, q=q, scope=scope, files_only=files_only,
+                                       page=page, limit=limit)
 
     @app.get("/api/characters/{character_id}/debug/prompts/{prompt_id}")
-    async def debug_prompt(character_id: str, prompt_id: str):
-        found = debug.prompt_detail(require(character_id), prompt_id)
+    async def debug_prompt(character_id: str, prompt_id: str, q: str | None = None,
+                           scope: SearchScope = "all"):
+        found = await asyncio.to_thread(debug.prompt_detail, require(character_id), prompt_id,
+                                        q=q, scope=scope)
         if found is None:
             raise HTTPException(404, "no such prompt in either generation of the log")
         return found

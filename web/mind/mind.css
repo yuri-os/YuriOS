@@ -135,6 +135,11 @@ svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-widt
   background: var(--panel); color: var(--ink); font-size: 12.5px;
 }
 .filters input { min-width: 190px; }
+.context-search input { flex: 1 1 260px; min-width: 0; }
+.context-operation { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-block: 3px; }
+.context-reply { scroll-margin-top: 85px; }
+.context-reply .msg-body { max-height: min(560px, 54vh); }
+.stage-body mark { background: var(--acid); color: var(--void); border-radius: 2px; }
 
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px; }
 .pager-status { font: 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
@@ -195,6 +200,8 @@ details.fold[open] > summary::before { content: "▾ "; }
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) {
+  .context-reply { scroll-margin-top: 112px; }
+  .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; height: auto; padding-block: 10px; }
   .shell { grid-template-columns: 1fr; }
   .rail { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
   .rail-item span { display: none; }
@@ -215,7 +222,7 @@ details.fold[open] > summary::before { content: "▾ "; }
   cursor: pointer; font: 10px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--soft);
 }
 .msg-head .grow { margin-left: auto; text-transform: none; letter-spacing: 0; color: var(--dim); }
-.msg-body { padding: 12px 14px; font: 12.5px/1.65 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 560px; overflow: auto; }
+.msg-body { position: relative; padding: 12px 14px; font: 12.5px/1.65 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); max-height: 560px; overflow: auto; }
 .msg[data-role="system"] .msg-head { border-left: 2px solid var(--acid); }
 .msg[data-role="user"] .msg-head { border-left: 2px solid var(--mint); }
 .msg[data-role="assistant"] .msg-head { border-left: 2px solid var(--amber); }

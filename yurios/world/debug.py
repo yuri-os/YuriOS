@@ -30,6 +30,8 @@ from yurios.app import vaultgit
 from yurios.mind.journal import canonical_day, is_canonical_day, parse_day_entries
 from yurios.mind.util import jsonl_count, jsonl_page, jsonl_reverse, read_json
 
+from .debug_operations import DIRECT_SCOPES, FileOperations
+
 #: Per-view page ceilings. Generous, but bounded — a debug page asking for
 #: 100000 rows is a bug, and answering it would be a worse one.
 MAX_LIMIT = 200
@@ -350,7 +352,92 @@ def prompt_days(record, *, page: int = 0, limit: int = 20) -> dict:
             "has_more": start + limit < len(ordered), "total": len(ordered)}
 
 
+def _prompt_hit(row: dict, pattern: re.Pattern, *, reply_only: bool) -> dict:
+    """A short passage around the match, even deep in a system message."""
+    def passage(label, text):
+        found = pattern.search(text) if isinstance(text, str) else None
+        if not found:
+            return None
+        start, end = max(0, found.start() - 75), found.end() + 125
+        return {"matched_in": label, "preview": ("…" if start else "") + text[start:end]
+                + ("…" if end < len(text) else "")}
+
+    hit = passage("Reply", row.get("completion"))
+    if hit or reply_only:
+        return hit or {}
+    hit = passage("Cue", row.get("cue"))
+    if hit:
+        return hit
+    for message in reversed(row.get("messages") or []):
+        hit = passage(message.get("role") or "Message", message.get("content"))
+        if hit:
+            return hit
+    return {}
+
+
+def _search_prompts(record, query: str, scope: str, match: Callable[[dict], bool],
+                    page: int, limit: int) -> dict:
+    """Keep only summaries in prompt order. Resolve pending chat references
+    together in one backwards pass, stopping at the oldest needed turn."""
+    pattern = re.compile(re.escape(query), re.IGNORECASE)
+    calls = (call for path in generations(source(record, "calls")) for call in jsonl_reverse(path))
+    operations = FileOperations(calls, pattern)
+    pending: dict[str, list[dict]] = {}
+    candidates = []
+    reply_only = scope == "replies" or scope in DIRECT_SCOPES
+
+    def inspect(item: dict, body: dict) -> None:
+        operations.observe(item, body.get("completion") or "")
+        if match(item):
+            item.update(_prompt_hit(body, pattern, reply_only=reply_only))
+
+    for path in generations(source(record, "prompts")):
+        for row in jsonl_reverse(path):
+            corr = row.get("corr_id") or ""
+            related = corr in operations.by_corr or row.get("id") in operations.by_prompt
+            wanted = match(row) and (related or scope in ("all", "replies"))
+            if not wanted and corr not in operations.legacy:
+                continue
+            item = strip_messages(row)
+            item.pop("completion", None)
+            item.pop("cue", None)
+            ref = row.get("messages_ref")
+            turn_id = ref.get("id") if isinstance(ref, dict) else None
+            if turn_id and row.get("messages") is None and not row.get("completion"):
+                pending.setdefault(turn_id, []).append(item)
+            else:
+                inspect(item, row)
+            if wanted and (related or turn_id or "matched_in" in item):
+                candidates.append(item)
+
+    for path in generations(source(record, "turns")):
+        if not pending:
+            break
+        for turn in jsonl_reverse(path):
+            refs = pending.pop(turn.get("id") or "", None)
+            if refs:
+                for item in refs:
+                    inspect(item, turn)
+                if not pending:
+                    break
+
+    results = []
+    for item in candidates:
+        linked = operations.summaries(item, scope)
+        if linked:
+            item["file_operations"] = linked
+        if scope == "replies" and "matched_in" not in item:
+            continue
+        if linked or (scope in ("all", "replies") and "matched_in" in item):
+            results.append(item)
+    page, limit = clamp(page, limit)
+    start = page * limit
+    return {"items": results[start:start + limit], "page": page, "limit": limit,
+            "has_more": start + limit < len(results), "total": len(results)}
+
+
 def prompts(record, *, day: str | None = None, kind: str | None = None,
+            q: str | None = None, files_only: bool = False, scope: str = "all",
             page: int = 0, limit: int = DEFAULT_LIMIT) -> dict:
     def match(row: dict) -> bool:
         if day and (row.get("ts") or "")[:10] != day:
@@ -359,24 +446,34 @@ def prompts(record, *, day: str | None = None, kind: str | None = None,
             return False
         return True
 
+    if q and q.strip():
+        if files_only and scope == "all":
+            scope = "related"
+        return _search_prompts(record, q.strip(), scope, match, page, limit)
     return paged_generations(source(record, "prompts"), page=page, limit=limit,
                              match=match if (day or kind) else None,
                              shape=strip_messages)
 
 
-def prompt_detail(record, prompt_id: str) -> dict | None:
+def prompt_detail(record, prompt_id: str, *, q: str | None = None,
+                  scope: str = "all") -> dict | None:
     row = find_one(source(record, "prompts"), lambda r: r.get("id") == prompt_id)
     if row is None:
         return None
     ref = row.get("messages_ref")
     if row.get("messages") is None and isinstance(ref, dict) and ref.get("id"):
         # A chat turn keeps its body in the corpus, where ratings.jsonl joins to
-        # it. Resolve on demand: a single-record fetch, never a list operation.
+        # it. A search batches these lookups, a detail needs just one.
         turn = _corpus_turn(record, ref["id"])
         if turn is not None:
             row["messages"] = turn.get("messages")
             row["completion"] = row.get("completion") or turn.get("completion")
             row["resolved_from"] = ref.get("file")
+    if q and q.strip():
+        # The same attribution as the list, including competing legacy replies.
+        hits = _search_prompts(record, q.strip(), scope, lambda r: r.get("id") == prompt_id, 0, 1)
+        if hits["items"]:
+            row["file_operations"] = hits["items"][0].get("file_operations", [])
     return row
 
 

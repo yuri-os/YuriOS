@@ -12,6 +12,7 @@ from __future__ import annotations
 from yurios.mind.promptlog import PromptLog
 from yurios.mind.util import jsonl_tail
 from yurios.kernel import correlate
+from yurios.world.tools.fakes import FakeToolRunner
 
 from .conftest import ScriptedChat, collect, make_mind
 
@@ -155,6 +156,26 @@ async def test_an_interrupted_ambient_line_still_records_what_it_was_asked(
 
 
 # --- chat turns: a pointer, not a copy ----------------------------------------
+
+async def test_chat_and_ambient_tools_name_the_prompt_logged_after_execution(cfg, seeded_vault):
+    marker = '[[read_note {"path": "notes/day.md"}]]'
+    chat = ScriptedChat([[marker], ["read"], [marker], ["read again"]])
+    rig = make_mind(cfg, seeded_vault, chat=chat, tools=FakeToolRunner())
+    brain = rig.mind.brain
+    brain.set_prompt_log(rig.mind.prompt_log)
+    brain.guard.allow("read_note", 10)
+    session = brain.resolve_session(None)
+    with brain.turn_context(channel="text", session_id=session):
+        reply = "".join(await collect(brain.stream_reply(session, "read my note")))
+        assert not rows(brain.prompt_log)
+        await brain.persist(session, "read my note", reply)
+    await collect(brain.stream_ambient(session, "read again", allow_tools=True))
+    audit = jsonl_tail(brain.guard.log_path, 5)
+    assert [call["verdict"] for call in audit] == ["ok", "ok"]
+    ids = [call["source_prompt_id"] for call in audit]
+    assert ids[0] != ids[1]
+    assert ids == [row["id"] for row in rows(brain.prompt_log)]
+
 
 async def test_a_chat_turn_points_at_the_corpus_instead_of_duplicating_it(
         cfg, seeded_vault, clock, tmp_path):

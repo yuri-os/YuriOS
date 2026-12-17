@@ -34,7 +34,7 @@ a section are folded into it.
 | **§21** — DREAM consolidation | `yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
 | **§22** — Goals and intentions | `yurios/mind/goals.py`<br>`yurios/mind/handwork.py`<br>`yurios/mind/goalwork.py`<br>`scripts/live_check.py`<br>*+13 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_hands.py`<br>`tests/test_mind_routes.py`<br>*+7 more* |
 | **§23** — The SOUL split and gated self-edits | `yurios/mind/workspace.py`<br>`scripts/live_check.py`<br>`web/js/files.js`<br>`web/tests/mind-stale-edit.test.js`<br>*+3 more* | `tests/test_selfedit.py`<br>`tests/test_mcp_contract.py`<br>`tests/test_mind_goals.py`<br>*+1 more* |
-| **§24** — The journal, the trace, and the inner-life surface | `web/mind/mind.js`<br>`yurios/world/routes/mind.py`<br>`yurios/mind/goals.py`<br>`yurios/world/debug.py`<br>*+27 more* | `tests/test_host_debug.py`<br>`tests/test_mind_routes.py`<br>`tests/test_correlate.py`<br>*+4 more* |
+| **§24** — The journal, the trace, and the inner-life surface | `web/mind/mind.js`<br>`yurios/world/routes/mind.py`<br>`yurios/mind/goals.py`<br>`yurios/world/debug.py`<br>*+28 more* | `tests/test_host_debug.py`<br>`tests/test_mind_routes.py`<br>`tests/test_correlate.py`<br>*+4 more* |
 | **§25** — Config (the mind's knobs) | — | — |
 | **§26** — Omissions (normative) | `yurios/mind/hands.py`<br>`yurios/mind/loop.py`<br>`yurios/mind/handwork.py`<br>`yurios/world/config.py`<br>*+7 more* | `tests/test_mind_hands.py`<br>`tests/test_boot.py`<br>`tests/test_characters_registry.py`<br>*+2 more* |
 | **§27** — Tests (the hard gate) | `scripts/live_check.py`<br>`yurios/kernel/clock.py`<br>`yurios/world/tools/client.py`<br>`yurios/world/tools/fakes.py`<br>*+3 more* | `tests/conftest.py`<br>`tests/test_forge_diffusers.py`<br>`tests/test_forge_krea2.py`<br>*+2 more* |
@@ -53,4 +53,4 @@ a section are folded into it.
 | **§40** — Worlds: the simulated place she lives | `yurios/world/host/world_bridge.py`<br>`yurios/sim/supervisor.py`<br>`yurios/world/host/worlds.py`<br>`yurios/sim/registry.py`<br>*+47 more* | `tests/test_worlds_p2.py`<br>`tests/test_world_runtime_ops.py`<br>`tests/test_world_bridge_lifecycle.py`<br>*+11 more* |
 | **§41** — Blocks: authored change over time | `yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>`scripts/live_check.py`<br>*+27 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 
-*1833 citation sites over 186 sections.*
+*1834 citation sites over 186 sections.*

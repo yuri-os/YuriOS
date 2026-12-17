@@ -35,9 +35,10 @@ export const debugApi = Object.freeze({
   selfies: (page, opts) => get("/selfies", { page, limit: 24 }, opts),
 
   promptDays: (page, opts) => get("/prompts/days", { page, limit: 20 }, opts),
-  prompts: (page, { day, kind } = {}, opts) =>
-    get("/prompts", { page, limit: 25, day, kind }, opts),
-  prompt: (id, opts) => get(`/prompts/${encodeURIComponent(id)}`, {}, opts),
+  prompts: (page, { day, kind, q, scope } = {}, opts) =>
+    get("/prompts", { page, limit: 25, day, kind, q, scope }, opts),
+  prompt: (id, { q, scope, ...opts } = {}) =>
+    get(`/prompts/${encodeURIComponent(id)}`, { q, scope }, opts),
 
   commits: (page, { path } = {}, opts) => get("/vault/commits", { page, limit: 25, path }, opts),
   commit: (sha, opts) => get(`/vault/commits/${encodeURIComponent(sha)}`, {}, opts),

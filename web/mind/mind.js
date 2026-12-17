@@ -274,7 +274,7 @@ const SECTIONS = {
   ticks: { title: "Tick traces", note: "One record per tick: what she sensed, how she appraised it, what she chose, and what it did.", render: renderTicks },
   dreams: { title: "Dreams", note: "The jobs that run at night, what each still owes, and a way to try one now.", render: renderDreams },
   blocks: { title: "Blocks", note: "What changes her over time: each block's state, why each gate is shut, when it runs next, and a way to try one now.", render: () => renderBlocks(blockKit) },
-  context: { title: "Context windows", note: "Every prompt she was given — conversation, self-talk, goal work, dreams. Pick a day, then a call.", render: renderContext },
+  context: { title: "Context windows", note: "Search messages, replies and file paths across all days, or pick a day to narrow the search.", render: renderContext },
   tools: { title: "Tool calls", note: "Every call her hands made, allowed or denied, with the photo it produced.", render: renderTools },
   vault: { title: "Vault", note: "The files that are her mind, and the commit history of how they changed.", render: renderVault },
   memory: { title: "Memory", note: "What she remembers, what she was told to forget, and what is in the recall index.", render: renderMemory },
@@ -959,26 +959,57 @@ async function renderTickDetail(ctx) {
 
 // --- context windows
 
-async function renderContext(ctx) {
-  if (ctx.id) return renderPromptDetail(ctx);
-  if (!ctx.day) return renderPromptDays(ctx);
+function contextList({ day, kind, q, scope }, page = 0) {
+  const path = day ? `#/context/${day}/${page}` : page ? `#/context/page/${page}` : "#/context";
+  return path + queryTail({ q, scope: q && scope, kind: (day || q) && kind });
+}
 
-  const data = await debugApi.prompts(ctx.page, { day: ctx.day, kind: ctx.kind });
-  const wrap = element("div", { className: "stage-body" });
-  wrap.append(backLink("All days", "#/context"));
+function contextSearch(ctx) {
+  const input = element("input", { attrs: { type: "search", value: ctx.q || "",
+    placeholder: "Search by filename or text", "aria-label": "Search context windows" } });
+  const scope = element("select", { attrs: { "aria-label": "Search scope" } },
+    element("option", { text: "All matches", attrs: { value: "" } }),
+    element("option", { text: "What she said back", attrs: { value: "replies" } }),
+    element("option", { text: "Actual writes and edits", attrs: { value: "writes" } }),
+    element("option", { text: "Actual reads", attrs: { value: "reads" } }),
+    element("option", { text: "Related file operations", attrs: { value: "related" } }));
+  scope.value = ctx.scope || "";
 
   const kinds = element("select", { attrs: { "aria-label": "Filter by call kind" } },
     element("option", { text: "every kind", attrs: { value: "" } }),
     ...["chat_turn", "ambient", "greeting", "compose", "utility", "dream", "block", "goal_work", "muse", "handed", "knowledge"]
       .map((k) => element("option", { text: k, attrs: { value: k } })));
   kinds.value = ctx.kind || "";
-  kinds.addEventListener("change", () =>
-    go(`#/context/${ctx.day}/0${queryTail({ kind: kinds.value })}`));
-  wrap.append(element("div", { className: "filters" }, kinds));
 
-  wrap.append(panel(ctx.day, element("div", {},
-    rows(data.items || [], promptRow),
-    pager(data, (page) => go(`#/context/${ctx.day}/${page}${queryTail({ kind: ctx.kind })}`)))));
+  const search = () => go(contextList({ day: ctx.day, kind: kinds.value,
+    q: input.value.trim(), scope: scope.value }));
+  kinds.addEventListener("change", search);
+  scope.addEventListener("change", () => { if (ctx.q) search(); });
+  const form = element("form", { className: "filters context-search", attrs: { role: "search" } },
+    input, scope, ctx.day || ctx.q ? kinds : null,
+    element("button", { className: "button on", text: "Search", attrs: { type: "submit" } }),
+    ctx.q ? linkButton("Clear", contextList({ day: ctx.day, kind: ctx.kind }), "") : null);
+  form.addEventListener("submit", (event) => { event.preventDefault(); search(); });
+  return form;
+}
+
+async function renderContext(ctx) {
+  if (ctx.id) return renderPromptDetail(ctx);
+  if (!ctx.day && !ctx.q) return renderPromptDays(ctx);
+
+  const data = await debugApi.prompts(ctx.page, ctx, { signal: state.request.signal });
+  const wrap = element("div", { className: "stage-body" });
+  if (ctx.day) wrap.append(backLink("All days", contextList({ ...ctx, day: null })));
+  wrap.append(contextSearch(ctx));
+  const count = data.total === 1 ? "1 match" : `${number(data.total)} matches`;
+  const title = ctx.q ? `${count} · ${ctx.day || "All days"}` : ctx.day;
+  const empty = ["reads", "writes"].includes(ctx.scope)
+    ? "No matching operation could be traced to a single reply. Try Related file operations to see the whole turn or tick."
+    : "No matching context windows. Try another search or clear the filters.";
+  wrap.append(panel(title, element("div", {},
+    ctx.q && !data.items.length ? placeholder(empty)
+      : rows(data.items, (row) => promptRow(row, ctx)),
+    pager(data, (page) => go(contextList(ctx, page))))));
   return wrap;
 }
 
@@ -996,6 +1027,7 @@ async function renderPromptDays(ctx) {
     return node;
   });
   return element("div", { className: "stage-body" },
+    contextSearch(ctx),
     panel("Days", element("div", {}, list, pager(data, (page) => go(`#/context/page/${page}`)))));
 }
 
@@ -1008,27 +1040,68 @@ function signalRow(signal) {
     element("div", { className: "row-body mono", text: JSON.stringify(signal.payload || {}) }));
 }
 
-function promptRow(row) {
-  const node = element("div", { className: "row clickable" },
+function markedText(text, query) {
+  if (!query) return text;
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+  const fragment = document.createDocumentFragment();
+  let offset = 0;
+  for (const match of text.matchAll(pattern)) {
+    fragment.append(text.slice(offset, match.index), element("mark", { text: match[0] }));
+    offset = match.index + match[0].length;
+    // Bound DOM work for a single-letter search in a very large prompt.
+    if (fragment.childElementCount >= 100) break;
+  }
+  fragment.append(text.slice(offset));
+  return fragment;
+}
+
+const operationNames = { read_note: "READ", write_note: "WRITE", edit_note: "EDIT", append_note: "APPEND" };
+
+function fileOperations(row, query) {
+  if (!row.file_operations?.length) return null;
+  return element("div", { className: "row-body" },
+    ...row.file_operations.map(({ tool, path, attribution }) => {
+      const direct = attribution === "recorded" || attribution === "inferred";
+      const label = attribution === "inferred" ? "Inferred from matching tool and arguments" : "Recorded";
+      return element("div", { className: "context-operation" },
+        direct ? chip(operationNames[tool] || tool, tool === "read_note" ? "ok" : "accent")
+          : element("span", { text: "Same turn or tick · " + tool }),
+        element("span", { className: "mono" }, markedText(path, query)),
+        direct ? element("span", { text: label }) : null);
+    }));
+}
+
+function promptRow(row, ctx = {}) {
+  const node = element(row.id ? "a" : "div", { className: "row clickable" },
     element("div", { className: "row-top" },
       element("span", { className: "row-title", text: row.kind || "call" }),
       row.model ? chip(row.model) : null,
       row.goal_id ? chip(`goal ${row.goal_id}`) : null,
       row.truncated ? chip("truncated", "warn") : null,
       element("span", { className: "row-time", text: clock(row.at ?? row.ts) })),
-    element("div", { className: "row-body", text: row.preview || "" }),
+    fileOperations(row, ctx.q),
+    element("div", { className: "row-body" },
+      row.matched_in ? element("span", { className: "mono", text: `${row.matched_in} · ` }) : null,
+      markedText(row.preview || "", ctx.q)),
     element("div", { className: "row-body mono muted", text:
       [`${number(row.n_messages)} messages`,
         row.tokens_in != null ? `~${number(row.tokens_in)} in` : null,
         row.tokens_out != null ? `~${number(row.tokens_out)} out` : null].filter(Boolean).join(" · ") }));
-  if (row.id) node.addEventListener("click", () => go(`#/context/prompt/${encodeURIComponent(row.id)}`));
+  if (row.id) {
+    const tail = ctx.q ? queryTail({ q: ctx.q, scope: ctx.scope,
+      kind: ctx.kind, day: ctx.day, page: ctx.page }) : "";
+    node.href = `#/context/prompt/${encodeURIComponent(row.id)}${tail}`;
+  }
   return node;
 }
 
 async function renderPromptDetail(ctx) {
-  const row = await debugApi.prompt(ctx.id);
+  const row = await debugApi.prompt(ctx.id, { q: ctx.q, scope: ctx.scope, signal: state.request.signal });
   const wrap = element("div", { className: "stage-body" });
-  wrap.append(backLink("Back", row.ts ? `#/context/${String(row.ts).slice(0, 10)}/0` : "#/context"));
+  wrap.append(ctx.q ? backLink("Back to results", contextList(ctx, Number(ctx.page)))
+    : backLink("Back", row.ts ? `#/context/${String(row.ts).slice(0, 10)}/0` : "#/context"));
+  const operations = fileOperations(row, ctx.q);
+  if (operations && !row.completion) wrap.append(operations);
 
   wrap.append(element("div", { className: "tiles" },
     tile("Kind", row.kind || "—"),
@@ -1065,25 +1138,39 @@ async function renderPromptDetail(ctx) {
       // The system block is the bulk of every prompt — the whole persona, USER.md
       // and every recalled memory. Collapsed by default or you never see the
       // conversation underneath it.
-      const open = !(message.role === "system" && index === 0);
+      const body = element("div", { className: "msg-body" }, markedText(content, ctx.q));
+      const open = !(message.role === "system" && index === 0) || body.querySelector("mark");
       const node = element("details", {
         className: "msg", attrs: { "data-role": message.role, ...(open ? { open: "" } : {}) },
       },
         element("summary", { className: "msg-head" },
           element("span", { text: message.role }),
           element("span", { className: "grow", text: `${number(content.length)} chars` })),
-        element("div", { className: "msg-body", text: content }));
+        body);
       stack.append(node);
     });
     wrap.append(panel(row.resolved_from
       ? `Assembled context · resolved from ${row.resolved_from}`
       : "Assembled context", element("div", { className: "panel-body" }, stack)));
   }
+  let reply;
   if (row.completion) {
-    wrap.append(panel("What she said back",
-      element("div", { className: "panel-body" },
-        element("div", { className: "msg-body", text: row.completion }))));
+    reply = panel("What she said back",
+      element("div", { className: "panel-body" }, operations,
+        element("div", { className: "msg-body" }, markedText(row.completion, ctx.q))),
+      ctx.q ? linkButton("Results", contextList(ctx, Number(ctx.page)), "back") : null);
+    if (ctx.q) reply.classList.add("context-reply");
+    wrap.append(reply);
   }
+  if (ctx.q) wrap.attached = () => {
+    for (const body of nodes.body.querySelectorAll(".msg-body")) {
+      const mark = body.querySelector("mark");
+      if (mark) body.scrollTop = mark.offsetTop - body.clientHeight / 3;
+    }
+    if (reply?.querySelector("mark") || ["reads", "writes"].includes(ctx.scope)) {
+      reply?.scrollIntoView?.({ block: "start" });
+    }
+  };
   wrap.append(fold("The whole record", json(row)));
   return wrap;
 }
@@ -1527,6 +1614,7 @@ function parseRoute(hash) {
     if (rest[0] === "detail") ctx.id = rest[1];
     else ctx.page = Number(rest[0]) || 0;
   } else if (section === "context") {
+    if (!ctx.scope && ctx.files_only === "true") ctx.scope = "related";
     if (rest[0] === "prompt") ctx.id = rest[1];
     else if (rest[0] === "page") ctx.page = Number(rest[1]) || 0;
     else if (rest[0]) { ctx.day = rest[0]; ctx.page = Number(rest[1]) || 0; }
@@ -1638,7 +1726,8 @@ function subscribe() {
     // roster, unless you are in the middle of something on it.
     if (payload?.type === "block" && state.route?.section === "blocks" && blocksIdle()) render();
     if (payload?.type === "journal" && state.route?.section === "context"
-        && !state.route?.page && !state.route?.id) render();
+        && !state.route.page && !state.route.id && !state.route.q
+        && !nodes.body.querySelector(".context-search:focus-within, .context-search input:not(:placeholder-shown)")) render();
   });
 }
 

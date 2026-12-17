@@ -419,6 +419,128 @@ def test_a_chat_turn_detail_resolves_its_pointer_into_the_corpus(client):
     assert body["completion"] == "hello there"
 
 
+def test_context_search_spans_messages_replies_and_chat_references(client):
+    rec = client.record
+    name = "on-being-worked-on.md"
+    write_jsonl(rec.paths.corpus / "turns.jsonl.1", [
+        {"id": "turn-1", "messages": [{"role": "user", "content": name}]}])
+    write_jsonl(rec.paths.corpus / "turns.jsonl", [
+        {"id": "turn-2", "completion": "Wrote " + name}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl.1", [
+        {"id": "old", "kind": "chat_turn", "messages_ref": {"id": "turn-1"}},
+        {"id": "missing", "messages_ref": {"id": "gone"}},
+        {"id": "cue", "cue": "Open " + name}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {"id": "chat", "kind": "chat_turn", "messages_ref": {"id": "turn-2"}},
+        {"id": "reply", "completion": name, "ts": "2026-08-01", "kind": "goal_work"},
+        {"id": "other", "completion": name.replace(".", "X")},
+        {"id": "deep", "ts": "2026-08-02", "kind": "goal_work",
+         "messages": [{"role": "system", "content": "x" * 1000 + name.upper() + "y" * 500},
+                      {"role": "user", "content": "what now?"}]}])
+    first = get(client, "/prompts", q=f" {name} ", limit=3)
+    assert first["total"] == 5 and first["has_more"]
+    assert [r["id"] for r in first["items"]] == ["deep", "reply", "chat"]
+    assert all("messages" not in r and "completion" not in r for r in first["items"])
+    deep = first["items"][0]
+    assert deep["matched_in"] == "system" and name.upper() in deep["preview"]
+    assert len(deep["preview"]) < 250
+    second = get(client, "/prompts", q=name, limit=3, page=1)
+    assert [r["id"] for r in second["items"]] == ["cue", "old"]
+    assert not second["has_more"]
+    assert get(client, "/prompts", q=name, day="2026-08-01", kind="goal_work")["total"] == 1
+    assert get(client, "/prompts", q=name, kind="chat_turn")["total"] == 2
+    assert get(client, "/prompts", q="  ")["total"] == 7
+    replies = get(client, "/prompts", q=name, scope="replies")
+    assert [r["id"] for r in replies["items"]] == ["reply", "chat"]
+
+
+def test_context_search_distinguishes_related_file_operations_from_mentions(client):
+    rec = client.record
+    name = "notes/ideas[1].md"
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {"id": "unscoped"}, {"id": "failed", "corr_id": "bad"},
+        {"id": "other", "corr_id": "other"}, {"id": "write", "corr_id": "c1"},
+        {"id": "edit", "corr_id": "c2", "completion": name},
+        {"id": "read", "corr_id": "c2"}, {"id": "mention", "cue": name}])
+    write_jsonl(rec.paths.tool_logs / "calls.jsonl.1", [
+        {"corr_id": "c1", "tool": "write_note", "args": {"path": name}, "verdict": "ok"},
+        {"corr_id": "c2", "tool": "read_note", "args": {"path": name}, "verdict": "ok"}])
+    write_jsonl(rec.paths.tool_logs / "calls.jsonl", [
+        {"tool": "read_note", "args": {"path": name}, "verdict": "ok"},
+        {"corr_id": "other", "tool": "write_note", "args": {"path": "else.md", "text": name},
+         "verdict": "ok"},
+        {"corr_id": "bad", "tool": "read_note", "args": {"path": name}, "verdict": "error"},
+        {"corr_id": "c2", "tool": "edit_note", "args": {"path": name}, "verdict": "ok"}])
+    found = get(client, "/prompts", q="Ideas[1].md")["items"]
+    assert [r["id"] for r in found] == ["mention", "read", "edit", "write"]
+    assert [op["tool"] for op in found[1]["file_operations"]] == ["edit_note", "read_note"]
+    assert get(client, "/prompts", q=name, files_only=True)["items"] == found[1:]
+    assert get(client, "/prompts/read", q=name)["file_operations"] == found[1]["file_operations"]
+    assert get(client, "/prompts", q="unknown.md")["items"] == []
+
+
+def test_context_operations_match_the_reply_that_requested_the_successful_call(client):
+    rec = client.record
+    name = "notes/on-being-worked-on.md"
+    args = {"path": name, "text": "a new note"}
+    prompt = {"corr_id": "c1", "kind": "goal_work", "ts": "2026-12-01"}
+    call = {"corr_id": "c1", "tool": "write_note", "args": args, "verdict": "ok"}
+    write_jsonl(rec.paths.tool_logs / "calls.jsonl.1", [call])
+    write_jsonl(rec.paths.tool_logs / "calls.jsonl", [
+        {**call, "tool": "read_note", "args": {"path": name}},
+        {**call, "tool": "append_note", "source_prompt_id": "append"},
+        {**call, "tool": "edit_note", "source_prompt_id": "edit"},
+        {**call, "source_prompt_id": "denied", "verdict": "denied"},
+        {**call, "source_prompt_id": "failed", "verdict": "error"}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl.1", [
+        {**prompt, "id": "writer", "completion": 'use write_note ' + json.dumps(args)}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {**prompt, "id": "mentions", "completion": "I wrote " + name},
+        {**prompt, "id": "other", "completion": 'use write_note ' + json.dumps(
+            {"path": "another.md", "text": name})},
+        {**prompt, "id": "changed", "completion": 'use write_note ' + json.dumps(
+            {**args, "text": "different"})},
+        {**prompt, "id": "reader", "completion": 'use read_note ' + json.dumps({"path": name})},
+        {**prompt, "id": "append", "completion": "saved"},
+        {**prompt, "id": "edit", "corr_id": None},
+        {**prompt, "id": "failed"}, {**prompt, "id": "denied"}])
+    writes = get(client, "/prompts", q=name.upper(), scope="writes")
+    assert [r["id"] for r in writes["items"]] == ["edit", "append", "writer"]
+    assert [r["file_operations"] for r in writes["items"]] == [
+        [{"tool": "edit_note", "path": name, "attribution": "recorded"}],
+        [{"tool": "append_note", "path": name, "attribution": "recorded"}],
+        [{"tool": "write_note", "path": name, "attribution": "inferred"}]]
+    reads = get(client, "/prompts", q=name, scope="reads")
+    assert [r["id"] for r in reads["items"]] == ["reader"]
+    assert get(client, "/prompts/writer", q=name, scope="writes")["file_operations"] == \
+        writes["items"][-1]["file_operations"]
+
+
+def test_context_legacy_attribution_cannot_be_manufactured_by_filtering(client):
+    rec = client.record
+    args = {"path": "notes/a.md"}
+    call = {"tool": "read_note", "args": args, "verdict": "ok"}
+    prompt = {"kind": "goal_work", "completion": "use read_note " + json.dumps(args)}
+    write_jsonl(rec.paths.tool_logs / "calls.jsonl", [
+        {**call, "corr_id": "ambiguous"},
+        {**call, "corr_id": "disabled", "source_prompt_id": None},
+        {**call, "corr_id": "expired", "source_prompt_id": "gone"},
+        {**call, "corr_id": "chat"}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl.1", [
+        {**prompt, "id": "old", "kind": "dream", "corr_id": "ambiguous"}])
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {**prompt, "id": "new", "corr_id": "ambiguous"},
+        {**prompt, "id": "disabled", "corr_id": "disabled"},
+        {**prompt, "id": "expired", "corr_id": "expired"},
+        {"id": "chat", "kind": "chat_turn", "corr_id": "chat", "messages_ref": {"id": "turn"}}])
+    write_jsonl(rec.paths.corpus / "turns.jsonl", [
+        {"id": "turn", "completion": '[[read_note {"path":"notes/a.md"}]]'}])
+    assert get(client, "/prompts", q="a.md", scope="reads", kind="goal_work")["total"] == 0
+    assert get(client, "/prompts", q="a.md", scope="related")["total"] == 5
+    assert get(client, "/prompts/new", q="a.md")["file_operations"][0]["attribution"] == "related"
+    assert [r["id"] for r in get(client, "/prompts", q="a.md", scope="reads")["items"]] == ["chat"]
+
+
 def test_the_prompt_day_index_counts_by_kind(client):
     write_jsonl(client.record.paths.traces / "prompts.jsonl", [
         {"id": "pr-1", "ts": "2026-08-01T10:00:00", "kind": "ambient"},

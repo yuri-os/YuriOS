@@ -167,7 +167,8 @@ async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
             if callable(hydrate):
                 realiser = hydrate
         verdict, result = await loop.hands.execute(
-            tool, args, timeout_s=loop.cfg.tool_timeout_s, realise=realiser)
+            tool, args, timeout_s=loop.cfg.tool_timeout_s, realise=realiser,
+            prompt_id=prompt_id)
         # Host-side realisation (§7.5) — the timer actually scheduled, the
         # render actually started. The stamp is what makes the product land in
         # the Vault instead of in the chat (§18, principle 8).

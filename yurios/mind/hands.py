@@ -678,6 +678,7 @@ class Hands:
     # ------------------------------------------------------------ the dispatch
 
     async def execute(self, tool: str, args: dict, *, timeout_s: float,
+                      prompt_id: str | None = None,
                       realise: Callable[[str], str] | None = None
                       ) -> tuple[str, str]:
         """Guard → MCP → audit. Never raises: a failed hand is a sentence in the
@@ -725,7 +726,8 @@ class Hands:
             self.guard.audit(tool, args, "error", dt, why)
             return "error", f"error ({why})"
         dt = (self.guard.clock.now() - t0) * 1000
-        self.guard.audit(tool, args, "ok", dt, self.guard.truncate(text), full=text)
+        self.guard.audit(tool, args, "ok", dt, self.guard.truncate(text), full=text,
+                         source_prompt_id=prompt_id)
         return "ok", text
 
     def deny(self, tool: str, args: dict, reason: str) -> None:

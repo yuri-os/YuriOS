@@ -134,6 +134,9 @@ async def test_a_desk_hand_is_a_step_of_a_goal_and_lands_in_the_audit(
     # apart — "what did she reach for on her own" is a filter, not an inference
     assert line["origin"] == "mind_tool"
     assert line["tick_id"] == trace["tick_id"]
+    prompts = [json.loads(text) for text in rig.mind.prompt_log.path.read_text().splitlines()]
+    writer = next(row for row in prompts if row["completion"].startswith("use write_note"))
+    assert line["source_prompt_id"] == writer["id"]
     # …and the goal that wanted it (principle 7) is the one that advanced
     assert rig.mind.goals.get(goal.id).state == "active"
     assert rig.mind.goals.get(goal.id).steps == 1

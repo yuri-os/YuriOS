@@ -62,9 +62,14 @@ class PromptLog:
             out.append({"role": m.get("role", "user"), "content": content})
         return out, truncated
 
+    def reserve_id(self) -> str | None:
+        """A streamed reply can run tools before its prompt is committed."""
+        return new_id("pr") if self.enabled else None
+
     def record(self, *, kind: str, messages: list[dict] | None = None,
                completion: str | None = None, model: str = "",
                template_version: str = "", messages_ref: dict | None = None,
+               prompt_id: str | None = None,
                **extra) -> str | None:
         """Write one row. Best-effort by construction: a debug sink must never
         be the reason the turn it is watching fails."""
@@ -73,7 +78,7 @@ class PromptLog:
         try:
             body, truncated = self._messages(messages)
             row = {
-                "id": new_id("pr"),
+                "id": prompt_id or new_id("pr"),
                 "ts": iso_of(self.clock.now()), "at": self.clock.now(),
                 "kind": kind,
                 **correlate.stamp(),

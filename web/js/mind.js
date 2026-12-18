@@ -13,7 +13,7 @@
  * else that happens to her.
  */
 import { STATE_META, canonicalState } from '../shared/activity-state.js';
-import { detailMessage } from '../shared/http.js';
+import { detailMessage, request } from '../shared/http.js';
 
 (() => {
   const runtimeReady = window.YuriOSRuntime
@@ -550,6 +550,24 @@ import { detailMessage } from '../shared/http.js';
         parked.map(blockAsk).join('') + edits.map(editBlock).join(''));
     }
 
+    const questions = state.questions || [];
+    if (questions.length) nowHtml += section('Waiting for you', questions.map(q =>
+      `<div class="il-ready"><p>${esc(q.task)}</p><strong>${esc(q.text)}</strong>
+       <goal-choice data-key="${esc(q.id)}"></goal-choice></div>`).join(''));
+    if (state.interests?.length) nowHtml += section('Interests', state.interests.map(item =>
+      `<div class="il-ready"><strong>${esc(item.title)}</strong>
+       <p>${esc(item.next)}</p>
+       ${item.since ? '<p>First noticed ' + shelfWhen(item.since) + '</p>' : ''}
+       ${item.explored ? '<p>Last explored ' + shelfWhen(item.explored) + '</p>' : ''}
+       ${item.mentioned ? '<p>Last mentioned ' + shelfWhen(item.mentioned) + '</p>' : ''}
+       <details><summary>View source · ${esc(item.source)}</summary>
+       <p>${esc(item.ref)}</p>
+       ${item.source === 'Research' ? `<button data-shelf="${esc(item.ref)}">Open research</button>` : ''}
+       ${item.source === 'Desk' ? `<button data-workspace="${esc(item.ref)}">Open in Files</button>` : ''}
+       </details>
+       <button data-explore="${esc(item.title)}">Explore together</button>
+       <button data-aside="${esc(item.id)}">Set aside</button></div>`).join(''));
+
     const finished = finishedLately(state.goals || []);
     const untold = finished.filter(g => !g.heard).length;
     const ready = finished.filter(g => !g.heard && g.made?.length);
@@ -619,7 +637,7 @@ import { detailMessage } from '../shared/http.js';
     const openGoals = goals.filter(g => g.state !== 'abandoned').length;
     // Pending decisions only (SPEC §42.6): a held read waits on the owner;
     // timers and live reads are activity, not asks.
-    const needsAttention = reading.held + edits.length + parked.length;
+    const needsAttention = questions.length + reading.held + edits.length + parked.length;
     const html = navigation({
       now: needsAttention,
       plans: openGoals + unread + untold,
@@ -789,6 +807,30 @@ import { detailMessage } from '../shared/http.js';
       }
     }
   }
+
+  panel.addEventListener('click', async (ev) => {
+    const explore = ev.target.closest('[data-explore]');
+    if (explore) {
+      const input = document.querySelector('#text');
+      show('chat');
+      if (input) {
+        input.value += (input.value ? ' ' : '') + 'Let’s explore this together — ' + explore.dataset.explore;
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        input.focus();
+      }
+    }
+    const aside = ev.target.closest('[data-aside]');
+    if (!aside) return;
+    aside.disabled = true;
+    try {
+      await request(apiPath('/api/mind/interests/' + encodeURIComponent(aside.dataset.aside) + '/aside'),
+        {method:'POST',body:'{}'});
+      await render();
+    } catch (err) {
+      aside.disabled = false;
+      aside.textContent = detailMessage(err.message);
+    }
+  });
 
   panel.addEventListener('click', (ev) => {
     if (ev.target.closest('[data-days]')) {
@@ -1191,7 +1233,7 @@ import { detailMessage } from '../shared/http.js';
       deskPending.clear();
       for (const id of openDesks) loadDesk(id, deskPaths.get(id));
     }
-    if (open && (t === 'journal' || t === 'mind' || t === 'research_status' ||
+    if (open && (t === 'goal_question' || t === 'memory' || t === 'journal' || t === 'mind' || t === 'research_status' ||
                  t === 'timers' || t === 'shelf' || t === 'block')) {
       render().then(pace);
     } else if (!open && !filesPanel.hidden && t === 'workspace') {

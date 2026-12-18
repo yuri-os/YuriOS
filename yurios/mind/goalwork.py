@@ -26,11 +26,11 @@ from yurios.app.memory import policy as gov
 from yurios.app.core.assemble import age_tag
 from yurios.kernel import correlate
 
-from . import acts
+from . import acts, questions
 from .goals import OWN_JUDGEMENT, Goal, night_owned, trim
 from . import handwork
 from .handwork import Reach
-from .hands import (FILE_GOAL, NEEDS_CAMERA, READ_ONLY, TELL, Offer, klass,
+from .hands import (ASK, FILE_GOAL, NEEDS_CAMERA, READ_ONLY, TELL, Offer, klass,
                     without_calls)
 from .policy import next_open
 from .prompts import goal_history
@@ -282,6 +282,8 @@ def anchor(loop, goal: Goal) -> str:
     parts: list[str] = [f"THE GOAL\n\n{goal.text}",
                         f"Its desk file: {desk_path(loop, goal)} — "
                         f"{desk_availability(loop, goal)}"]
+    if answer := goal.meta.get("answer"):
+        parts.append(questions.choice_note(answer))
     about = str(goal.meta.get("about") or "").strip()
     if about:
         parts.append(f"WHERE THIS CAME FROM\n\nThey said: “{about}”")
@@ -310,11 +312,13 @@ async def context(loop, goal: Goal, *, listing: str | None = None) -> str:
     why every private step read like a fortune cookie.
     """
     parts: list[str] = [f"THE GOAL\n\n{goal.text}"]
+    if answer := goal.meta.get("answer"):
+        parts.append(questions.choice_note(answer))
     history = goal_history(goal)
     if history:
         parts.append(history)
     meta = [f"kind: {goal.kind}", f"state: {goal.state}",
-            f"step {goal.steps + 1} of {loop.cfg.mind_goal_max_steps}",
+            f"step {goal.steps + 1} of {step_limit(loop, goal)}",
             f"why you have it: {goal.provenance}"]
     if goal.due:
         meta.append(f"due: {goal.due}")
@@ -651,7 +655,17 @@ def takeaway(note: str) -> str:
     return closing(thought or text, 240)
 
 
-def step_offer(offer) -> Offer:
+def step_limit(loop, goal: Goal) -> int:
+    """The step a goal's horizon falls on (§22). A task that stopped on a
+    choice (§43.3) starts a fresh horizon from the step it was answered at."""
+    try:
+        base = int((goal.meta.get("answer") or {}).get("step", 0))
+    except (TypeError, ValueError):
+        base = 0
+    return base + max(1, int(loop.cfg.mind_goal_max_steps))
+
+
+def step_offer(offer, goal: Goal | None = None) -> Offer:
     """What a goal step may reach for: her hands, if any, and always `tell_them`.
 
     Always, because a goal whose point is that the user hears something must
@@ -659,12 +673,13 @@ def step_offer(offer) -> Offer:
     nothing here reached anyone, the step that should have said something wrote
     a scene of saying it on her desk, then believed its own desk.
     """
+    messages = (TELL, ASK) if goal and goal.kind == "task" and not goal.meta.get("answer") else (TELL,)
     if not offer:
-        return Offer(tools=(TELL,),
+        return Offer(tools=messages,
                      reason=getattr(offer, "reason", ""),
                      held=getattr(offer, "held", ()),
                      held_why=getattr(offer, "held_why", ""))
-    return Offer(tools=(*offer.tools, TELL), reason=offer.reason,
+    return Offer(tools=(*offer.tools, *messages), reason=offer.reason,
                  held=offer.held, held_why=offer.held_why)
 
 
@@ -691,7 +706,14 @@ def work_system(loop, goal: Goal, offer, last: bool) -> str:
         "desk that you told them is not telling them — only this is.",
         "",
     ]
-    offer = step_offer(offer)
+    offer = step_offer(offer, goal)
+    if ASK in offer.tools:
+        lines.append(
+            "Check this goal, your desk and what they already said for any required choice. "
+            "Only if you cannot proceed, use ask_user once with a single question and clear "
+            "choices. Never guess or ask through tell_them.")
+    elif goal.meta.get("answer"):
+        lines.append("Use their recorded choice and continue without asking again.")
     lines.append(loop.hands.catalog(tuple(offer.tools),
                                     cap=handwork.goal_cap(loop)))
     if offer.waiting():
@@ -831,7 +853,7 @@ async def prepare(loop, goal: Goal, offer) -> tuple[dict, dict, list[str]]:
         loop.goals.update(goal.id, state="active")
         goal.state = "active"
     step = goal.steps + 1
-    last = step >= max(1, int(loop.cfg.mind_goal_max_steps))
+    last = step >= step_limit(loop, goal)
 
     async def ask(messages: list[dict]) -> str:
         return await loop._utility(messages, soul=True)
@@ -1052,7 +1074,7 @@ async def goal_work(loop, goal: Goal,
         loop.goals.update(goal.id, state="active")
         goal.state = "active"
     step = goal.steps + 1
-    last = step >= max(1, int(loop.cfg.mind_goal_max_steps))
+    last = step >= step_limit(loop, goal)
 
     async def ask(messages: list[dict]) -> str:
         return await loop._utility(messages, soul=True)
@@ -1060,7 +1082,7 @@ async def goal_work(loop, goal: Goal,
     listing = desk_of(loop, goal)
     messages = [{"role": "system", "content": work_system(loop, goal, offer, last)},
                 {"role": "user", "content": await context(loop, goal, listing=listing)}]
-    offered = step_offer(offer)
+    offered = step_offer(offer, goal)
     with correlate.scope(kind=correlate.GOAL_WORK):
         # A step may chain hands now (mind/handwork.py) — read the note,
         # then fix the passage — each one journalled as it lands. With no
@@ -1106,7 +1128,12 @@ async def goal_work(loop, goal: Goal,
     desk_step(loop, goal, note, worked.reaches, step=step)
     started = worked.dispatched
     told = next((r for r in worked.reaches if r.told and r.verdict == "ok"), None)
-    if told is not None:
+    if told is not None and told.tool == ASK:
+        meta["question"] = told.args
+        state = "waiting"
+        loop.wakeups.pop(goal.id, None)
+        loop.considered.pop(goal.id, None)
+    elif told is not None:
         # She said something (§18.2b). The goal waits on it arriving, and a
         # done-mark beside it closes the goal *then* — not now, when all that
         # has happened is that a message was queued behind the quiet hours.
@@ -1153,6 +1180,10 @@ async def goal_work(loop, goal: Goal,
         state = "active"
 
     loop.goals.update(goal.id, state=state, meta=meta)
+    if q := meta.get("question"):
+        if await questions.answered_already(loop, loop.goals.get(goal.id) or goal, q,
+                                            "recent conversation"):
+            state = "active"
     reaches = worked.reaches
     did = (", ".join(f"{r.tool} ({r.verdict})" for r in reaches) if reaches
            else "thought about it")

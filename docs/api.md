@@ -289,6 +289,8 @@ session requests. See [Review a character’s memory](memory.md) for scope and r
 | Route | Purpose |
 |---|---|
 | `GET /api/memory` | Snapshot with `revision` and `items`. Use `?id=` for evidence or `?message=` for chat context. |
+| `GET /api/memory/style` | Owner's effective settings, lasting values, options and active overrides. |
+| `POST /api/memory/style` | Send `scope` and a map of `values`, or `{"dismiss":"<id>"}`. Use `expires` for `until` and `confirm: true` for `always`. Lasting reply length uses `PATCH /api/brain`. Refresh on `style`, `memory` and `reply_length` events. |
 | `GET /api/memory/requests` | Active requests for the session and timed requests for this character. |
 | `POST /api/memory/preview` | Show the impact of a proposed action. |
 | `POST /api/memory/apply` | Submit the same JSON after review. A stale snapshot returns 409. |
@@ -299,11 +301,34 @@ of `correct`, `forget`, `fiction`, `temporary`, `add`, `lasting` or `dismiss`. S
 take `text`. For temporary use choose `scope` of `reply`, `session`, or `until` with an `expires`
 Unix timestamp in seconds. Reuse the entire body on transport retry.
 
+### Together
+
+Owner-only routes under `/api/mind/together` use the character's Vault even with
+the mind off. Send JSON for writes. Supply a unique `request_id` (32 lowercase hex
+digits) per operation and reuse it on retry. A stale revision returns 409.
+The `activity` event carries `id` and `revision` for refresh.
+
+| Method and path | Result or input |
+|---|---|
+| `GET /api/mind/together` | Activity cards, type names, background availability and read-only Files entries. |
+| `POST /api/mind/together` | Send `request_id`, `details` with a title and optional `recent` line count from 0 through 12. |
+| `GET /api/mind/together/{id}` | Full saved record, including contributions and revision. |
+| `POST /api/mind/together/{id}` | Send `request_id`, `revision` and `action`. Use `say` with `text`, `suggest`, `edit` with complete `details`, `pause`, `resume`, `finish`, `abandon` or `archive`. Story actions `append` and `manuscript` append or replace `text`. |
+| `GET /api/mind/together/file?path=…` | Markdown from a listed activity. Add `manuscript=true` for the story alone. |
+| `GET /api/mind/together/return` | Up to three continuation items. No acknowledgement. |
+
+Details include `title`, `kind`, `notes`, `decisions`, `questions`, `next`, `files` (up to four
+workspace paths), `mode` (`together`, `think` or `work`) and `task` (required for `work`).
+Set `X-Room-Session` for session-specific conversation controls.
+
 ### The mind
 
 | Route | |
 |---|---|
-| `GET /api/mind` | activity state, cadence, budget, goals (each with its `desk` path), shelf, pending self-edits, `goal_filing` (the switch, plus how many of her own goals are open against the cap), `handed` (documents handed to her desk: `path`, `name`, `at`, `state` `waiting`/`read`/`gone`, and once read `read_at`, `outcome`, `goal`) and `inbox_wake` |
+| `GET /api/mind/questions` | Pending owner choices and recent resolutions by question ID. Match a message's `question_id` and refresh on `goal_question`. |
+| `POST /api/mind/questions/{id}` | Owner sends `goal`, `value` and optionally `cancel: true`. A stale or mismatched question returns 409. |
+| `POST /api/mind/interests/{id}/aside` | Send `{}` as the owner to set aside a current interest. |
+| `GET /api/mind` | Owner interests and pending questions, activity state, cadence, budget, goals (each with its `desk` path), shelf, pending self-edits, `goal_filing` (the switch, plus how many of her own goals are open against the cap), `handed` (documents handed to her desk: `path`, `name`, `at`, `state` `waiting`/`read`/`gone`, and once read `read_at`, `outcome`, `goal`) and `inbox_wake` |
 | `GET /api/timers` | due-ordered `{timers: [{id, label, due}]}` pending countdowns; runtime state available even when the mind is off |
 | `GET /api/mind/journal?days=` | her `[she]` lines by day (max 30) |
 | `GET /api/mind/trace?n=` | the tick-trace tail (max 200) |

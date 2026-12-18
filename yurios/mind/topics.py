@@ -26,6 +26,7 @@ import json
 import logging
 import math
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,10 @@ from typing import Any
 from yurios.app import vaultgit
 
 log = logging.getLogger("mind.topics")
+
+# The ambient voice task inherits the cue's source. Admission alone is not
+# delivery and must not heat the subject if the voice task is cancelled.
+murmur_subject = ContextVar("murmur_subject", default="")
 
 #: How far back a line counts. Two days: long enough that "last night" is still
 #: warm, short enough that a subject becomes fair game again by tomorrow.
@@ -75,6 +80,7 @@ class Said:
     role: str
     origin: str
     text: str
+    subject: str = ""
     vec: list[float] | None = field(default=None, repr=False)
 
 
@@ -112,38 +118,44 @@ class TopicHeat:
     # ---- recording (cheap, synchronous: called from post_message) ----------
     def note(self, text: str, *, role: str = "assistant", origin: str = "") -> None:
         clean = normalise(text)
-        if len(clean) < 8:
+        if len(clean) < (2 if role == "user" or origin in ("murmur", "reach_out") else 8):
             return
         # The same line lands twice whenever a reply is drawn and then rewritten
         # (a regenerate, or the tagged half and the stripped half of one post).
         # One thought, one record — otherwise merely *storing* a line makes its
         # subject look twice as warm, which is the bug this class exists to fix.
         now = self.clock.now()
-        if any(r.text == clean and now - r.ts < 120 for r in reversed(self.records[-8:])):
+        if any(r.role == role and r.text == clean and now - r.ts < 120 for r in reversed(self.records[-8:])):
             return
-        self.records.append(Said(ts=now, role=role, origin=origin, text=clean))
+        subject = murmur_subject.get() if origin == "murmur" else ""
+        record = Said(ts=now, role=role, origin=origin, text=clean, subject=subject)
+        self.records.append(record)
         self._prune()
-        self._append(clean, role, origin, now)
+        self._append(record)
 
     def _prune(self) -> None:
         cutoff = self.clock.now() - WINDOW_S
         self.records = [r for r in self.records if r.ts >= cutoff][-MAX_RECORDS:]
+
+    @staticmethod
+    def _line(r: Said) -> str:
+        row = {"ts": r.ts, "role": r.role, "origin": r.origin, "text": r.text}
+        if r.subject:
+            row["subject"] = r.subject
+        return json.dumps(row) + "\n"
 
     def _compact(self) -> None:
         if self.path is None:
             return
         self._ensure()
         try:
-            body = "".join(
-                json.dumps({"ts": r.ts, "role": r.role,
-                            "origin": r.origin, "text": r.text}) + "\n"
-                for r in self.records)
+            body = "".join(self._line(r) for r in self.records)
             vaultgit.atomic_write(self.path, body)
             self._disk_lines = len(self.records)
         except OSError:                       # a read-only vault is not fatal
             log.debug("topics: could not compact", exc_info=True)
 
-    def _append(self, text: str, role: str, origin: str, ts: float) -> None:
+    def _append(self, record: Said) -> None:
         if self.path is None:
             return
         self._ensure()
@@ -153,8 +165,7 @@ class TopicHeat:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"ts": ts, "role": role,
-                                     "origin": origin, "text": text}) + "\n")
+                fh.write(self._line(record))
             self._disk_lines += 1
         except OSError:                       # a read-only vault is not fatal
             log.debug("topics: could not append", exc_info=True)
@@ -173,7 +184,7 @@ class TopicHeat:
                 if row.get("ts", 0) >= cutoff:
                     self.records.append(Said(ts=row["ts"], role=row.get("role", ""),
                                              origin=row.get("origin", ""),
-                                             text=row["text"]))
+                                             text=row["text"], subject=row.get("subject", "")))
         except (OSError, ValueError, KeyError):
             log.debug("topics: unreadable history, starting empty", exc_info=True)
         self._prune()

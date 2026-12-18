@@ -74,6 +74,32 @@ async def memory(request: Request, response: Response, id: str = "", message: st
         raise HTTPException(409, "Memory changed. Reopen the item.") from None
 
 
+class StyleEdit(BaseModel):
+    scope: Literal["reply", "session", "until", "always"] = "session"
+    values: dict[str, str] = Field(default_factory=dict, max_length=8)
+    expires: float = Field(default=0, allow_inf_nan=False)
+    confirm: bool = False
+    dismiss: str = Field(default="", max_length=32)
+
+
+@router.get("/style")
+async def style(request: Request, response: Response) -> dict:
+    rt, store, sid = _context(request, response)
+    return store.style.view(rt.clock.now(), sid, rt.cfg.reply_length)
+
+
+@router.post("/style")
+async def edit_style(body: StyleEdit, request: Request, response: Response) -> dict:
+    rt, store, sid = _context(request, response)
+    require_json(request)
+    try:
+        await asyncio.to_thread(store.style.apply, rt.clock.now(), sid, **body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    rt.hub.publish("style", {})
+    return store.style.view(rt.clock.now(), sid, rt.cfg.reply_length)
+
+
 @router.post("/{operation}")
 async def decide(operation: Literal["preview", "apply"], body: Decision,
                  request: Request, response: Response) -> dict:

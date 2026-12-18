@@ -399,7 +399,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
               goals: Sequence[str] = (),
               goals_complete: bool = True,
               goal_creation_available: bool = False,
-             reply_length: str = "natural",
+             reply_length: str = "natural", style: str = "",
              system_budget_tokens: int = 8000,
              lorebook_budget_tokens: int = 400,
              knowledge_budget_tokens: int = 900,
@@ -529,6 +529,8 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
         final_user += "\n\n" + goal_creation_note()
     # how long to answer (§38) — after the history for the same reason as the
     # limits, and before them so the limits stay the very last word
+    if style:
+        final_user += f"\n\n[Conversation preferences — {style}]"
     final_user += "\n\n" + apply_macros(reply_length_note(reply_length),
                                         soul.name, user_name)
     if soul.hard_limits.strip():

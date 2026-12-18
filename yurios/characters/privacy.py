@@ -469,6 +469,18 @@ def harvest(root: Path, *, user_name: str = "") -> list[Canary]:
         for path in sorted(desk_blocks.glob("*/notes.md")):
             add(_text_lines(path), f"vault/workspace/blocks/{path.parent.name}/notes.md")
 
+    # Shared activities (§43.4): threads, notes and manuscripts, and chat
+    # copied in by choice. Under `state/` but a folder of their own, so the
+    # glob above never reached them. Newest first, bounded like the episodes.
+    together = state / "together"
+    if together.is_dir() and not together.is_symlink():
+        newest = sorted((p for p in together.glob("*.json") if not p.is_symlink()),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+        for path in newest[:_MAX_EPISODIC_FILES]:
+            lines = [line for text in _json_file_strings(path)
+                     for line in text.splitlines() if line.strip()]
+            add(lines[-_MAX_LINES_PER_FILE:], f"vault/state/together/{path.name}")
+
     def add_log(path: Path, surface: str) -> None:
         private, prompt = _jsonl_strings(path)
         add(private, surface)

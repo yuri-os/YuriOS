@@ -1,0 +1,42 @@
+.style-strip,.style-actions,.style-chips,goal-choice,.conversation-style header,.conversation-style footer {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.style-strip { width:100%; font:12px var(--font-mono); }
+.style-chips { flex:1; min-width:0; max-height:90px; overflow:auto; }
+.style-strip button,goal-choice button,.conversation-style :is(select,button,input) {
+  font:inherit; color:var(--soft,#ddd); background:#171b20; border:1px solid var(--rule,#454953);
+  border-radius:7px; padding:7px 10px; min-height:34px; cursor:pointer;
+}
+.style-chips button,goal-choice button { white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+.style-strip button:hover,goal-choice button:hover,.conversation-style button:hover { border-color:var(--acid); }
+goal-choice:not(:empty) { margin:10px 0; font-size:13px; }
+goal-choice:empty { display:none; }
+dialog.conversation-style {
+  box-sizing:border-box; width:min(540px,94vw); padding:20px; max-height:88dvh; overflow:auto;
+  background:#101318; color:#eceef2; color-scheme:dark; border:1px solid #414954;
+  border-radius:14px; font:14px/1.45 system-ui,sans-serif; margin:auto;
+}
+.conversation-style::backdrop { background:#030507ac; }
+.conversation-style header,.conversation-style footer { justify-content:space-between; }
+.conversation-style h2 { margin:0; font:600 21px system-ui,sans-serif; }
+.conversation-style p,.conversation-style small { color:#b5c0cc; font-size:13px; }
+.conversation-style .style-summary,.conversation-style [role=status],.style-strip .style-open { color:var(--acid,#c8f980); }
+.conversation-style .style-actions { margin:16px 0; }
+.style-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:12px 18px; }
+.style-grid label { display:grid; gap:4px; }
+.conversation-style :disabled { opacity:.55; cursor:default; }
+.conversation-style footer button:last-child { background:var(--acid,#c8f980); color:#101318; font-weight:bold; }
+
+:root[data-panel]:not([data-panel="chat"]) .style-strip { display:none; }
+.conversation-style .style-review {
+  position:sticky; bottom:-20px; margin:12px -20px -20px; padding:12px 20px 18px;
+  border-top:1px solid #343a41; background:#101318;
+}
+.conversation-style .style-review p:not(:empty) { margin:0 0 10px; }
+.conversation-style .style-grid + p { margin-top:14px; }
+.conversation-style .style-summary { max-height:12vh; overflow:auto; }
+.conversation-style { scroll-padding-bottom:150px; }
+goal-choice input {
+  flex:1 0 100%; min-width:0; padding:8px; font:inherit; border:1px solid var(--rule,#454953);
+  color:inherit; background:#171b20; border-radius:7px;
+}

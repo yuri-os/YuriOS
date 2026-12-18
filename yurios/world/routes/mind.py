@@ -21,6 +21,8 @@ from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFil
 from pydantic import BaseModel, Field, StrictInt, field_validator
 
 from yurios.app import vaultgit
+from yurios.mind import questions
+from yurios.security import owner_or_loopback, require_json
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.characters.soulfiles import RETIRED_BOOTSTRAP, SoulReader
 from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
@@ -184,10 +186,61 @@ def soul_file(request: Request, response: Response, path: str = "") -> dict:
 @router.get("/api/mind")
 async def mind_state(request: Request) -> dict:
     """Activity state, cadence, budget, goals, the shelf, pending self-edits."""
-    snap = _mind(request).snapshot()
+    mind = _mind(request)
+    snap = mind.snapshot()
+    if owner_or_loopback(request):
+        snap["interests"] = await asyncio.to_thread(mind.interests.view)
+        snap["questions"] = await asyncio.to_thread(questions.pending, mind)
     snap["spoke_first_today"] = await asyncio.to_thread(
         request.app.state.rt.spoke_first_today)
     return snap
+
+
+class Choice(BaseModel):
+    goal: str = Field(max_length=64)
+    value: str = Field(min_length=1, max_length=400)
+    cancel: bool = False
+
+
+def _owner_mind(request: Request):
+    if not owner_or_loopback(request):
+        raise HTTPException(403, "Owner authentication required.")
+    return _mind(request)
+
+
+@router.get("/api/mind/questions")
+async def waiting_questions(request: Request, response: Response) -> dict:
+    response.headers["Cache-Control"] = "no-store"
+    mind = _owner_mind(request)
+
+    def read() -> dict:
+        settled = {a["id"]: ("Plan cancelled" if goal.state == "abandoned"
+                             else "Choice saved · " + a["value"])
+                   for goal in mind.goals.all()[-100:] if (a := goal.meta.get("answer"))}
+        return {"items": questions.pending(mind), "settled": settled}
+    return await asyncio.to_thread(read)
+
+
+@router.post("/api/mind/questions/{key}")
+async def answer_question(key: str, body: Choice, request: Request) -> dict:
+    require_json(request)
+    mind = _owner_mind(request)
+    if not await questions.answer(mind, body.goal, key, body.value, cancel=body.cancel):
+        raise HTTPException(409, "This question is no longer waiting. Refresh to see the current plan.")
+    await asyncio.to_thread(mind.vault.commit_if_dirty, "goal choice recorded", now=True)
+    mind.bus.wake.set()
+    return {"settled": True}
+
+
+@router.post("/api/mind/interests/{key}/aside")
+async def set_aside(key: str, request: Request) -> dict:
+    require_json(request)
+    mind = _owner_mind(request)
+    if not await asyncio.to_thread(mind.interests.set_aside, key):
+        raise HTTPException(409, "That interest is no longer active.")
+    await asyncio.to_thread(mind.vault.commit_if_dirty, "interest set aside", now=True)
+    mind.hub.publish("mind", {"intention": "interests"})
+    return {"aside": True}
 
 
 @router.get("/api/timers")

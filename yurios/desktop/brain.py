@@ -28,7 +28,7 @@ from yurios.app.main import AppState, create_app
 from yurios.app.memory.store import Record
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
-from yurios.app import vaultgit
+from yurios.app import conversation_style, vaultgit
 from yurios import blocks
 from yurios.mind.util import dt_of, estimate_tokens, ts_of_iso
 from yurios.kernel import correlate
@@ -173,6 +173,8 @@ class BrainAdapter:
             # thing she has not started and a thing she is blocked on, and only
             # one of those is worth asking them about.
             mark = "" if goal.state == "pending" else f" ({goal.state})"
+            if (q := goal.meta.get("question")) and q.get("sent"):
+                mark += f" (asked once: {q['text']} — accept their choice, never ask again or duplicate this task)"
             lines.append(f"[{goal.id}] {goal.text}{mark}{self._held_mark(goal)}")
         return lines, len(selected) == len(open_goals)
 
@@ -348,7 +350,7 @@ class BrainAdapter:
         return self.state.sessions.create()
 
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
-                        lore, leave_out: tuple[str, ...] = (),
+                        lore, leave_out: tuple[str, ...] = (), owner_reply: bool = False,
                         speaker: dict | None = None) -> object:
         """One assembled prompt (Build #1) + the Build #2 expression block (§6).
 
@@ -360,6 +362,10 @@ class BrainAdapter:
         knowledge = await self._recall_knowledge(text)
         soul = self.state.soul_loader.load()                  # read every turn (§5)
         goals, goals_complete = self._open_goals()
+        store = self.state.store
+        style = store.style.view(store.clock.now(), session_id, self.cfg.reply_length,
+                                 reply=owner_reply)
+        values = style["effective"]
         prompt = asm.assemble(
             soul,
             user_md=self.state.store.prompt_profile(session_id, reply=False),
@@ -373,11 +379,13 @@ class BrainAdapter:
             window=self.state.store.prompt_history(window),
             user_msg=text,
             user_name=self.cfg.user_name,
-            reply_length=self.cfg.reply_length,
+            reply_length=values["reply_length"], style=conversation_style.instructions(values),
             system_budget_tokens=self.cfg.system_budget_tokens,
             lorebook_budget_tokens=self.cfg.lorebook_budget_tokens,
             knowledge_budget_tokens=self.cfg.knowledge_budget_tokens,
             speaker=speaker)
+        if owner_reply:
+            prompt.directive_ids.update(r["id"] for r in style["items"] if r["scope"] == "reply")
         # Build #2's two prompt changes (§9.7): the expression tags on every
         # channel (they are stripped from shown text and drive a body when
         # there is one), and the spoken-style directive ONLY when this turn is
@@ -472,7 +480,7 @@ class BrainAdapter:
         soul, prompt = await self._assemble(
             session_id, text, window=window,
             lore=self.state.soul_loader.load().lorebook_hits(text),
-            leave_out=leave_out,
+            leave_out=leave_out, owner_reply=not speaker or speaker.get("is_user", True),
             speaker=speaker)
         if not speaker or speaker.get("is_user", True):
             pending = [row for row in self.state.store.directives(session_id)
@@ -480,7 +488,7 @@ class BrainAdapter:
             if pending:
                 prompt.messages[0]["content"] += "\n\n## This reply only\n" + "\n".join(
                     row["text"] for row in pending)
-                prompt.directive_ids = {row["id"] for row in pending}
+                prompt.directive_ids.update(row["id"] for row in pending)
         # A reply, not a greeting or a murmur: only a turn that persists can
         # mark what it told as heard, so only a turn carries the block.
         # Non-user peer turns do not report finished goals meant for the human user.
@@ -632,20 +640,20 @@ class BrainAdapter:
         record = Record(session_id=session_id, turn_index=pend.turn_index,
                         user_msg=user_text, reply=said,
                         speaker=effective_speaker, message_id=pend.message_id)
-        if used := getattr(pend.prompt, "directive_ids", None):
-            await asyncio.to_thread(self.state.store.consume, used)
         if pend.again:
             # Another reply in the place of her last (SPEC §39.3): the line
             # takes it, and what she remembers saying follows. The turn was
             # counted the first time; the corpus keeps both replies.
             self.state.sessions.revise_last(session_id, said, turn_id=turn_id)
             await refile_turn(self.state, record)
+            await asyncio.to_thread(self.state.store.consume, pend.prompt.directive_ids)
             self._told(pend)
             return []
         self.state.sessions.append_message(session_id, "assistant", said,
                                            turn_id=turn_id)
         self.state.sessions.bump_turn(session_id)
         await post_turn(self.state, record, session_id, pend.turn_index + 1)
+        await asyncio.to_thread(self.state.store.consume, pend.prompt.directive_ids)
         self._told(pend)
         return []
 

@@ -2730,8 +2730,8 @@ surface between turns.
   through the `TimerBoard` (whose landed timers arrive as `timer` signals; an announcement is a
   promise and **MUST** queue until deliverable). The **self-talk murmur** survives as a decided
   impulse: only in IDLE, only with the user present, only after the configured quiet window —
-  and dropped, never queued, when nobody can hear. Its cue **MUST NOT** name a place: where she
-  is comes from the situation block (§2.5) the ambient prompt already carries, so a cue that names
+  and dropped, never queued, when nobody can hear. Its cue **MUST NOT** prescribe her location.
+  Where she is comes from the situation block (§2.5) the ambient prompt already carries. A cue that names
   the shipped companion's lamp and window seat tells every other character to murmur about
   furniture she does not have. The interval **MUST** back off as the quiet goes on, doubling to a
   ceiling and starting over at a real turn, so an idle hour holds a few lines and a long absence
@@ -2744,8 +2744,8 @@ surface between turns.
   to compare would trade a barge-in for a filter. What she is about to murmur **SHOULD** be checked against what she
   has already been over lately: the lines of the last two days, a similarity test, and a heat that decays
   with a day's half-life — not a ban, and not a topic model, so a subject said twice tonight is warm
-  and the same subject tomorrow is cold again. A warm subject means she says nothing, which is what
-  someone who notices they are repeating themselves does. The heat **MUST** be fed by what was actually
+  and the same subject tomorrow is cold again. When a subject is warm she MAY switch to a fresh
+  interest (§43.1) or stay quiet. The heat **MUST** be fed by what was actually
   said (text and time; embedding only when something asks), and one line posted twice — a regenerate, the
   tagged and stripped halves of one post — **MUST** count once, or merely storing a line would make its
   subject look twice as warm. The **body reflexes** (gaze drift, expression
@@ -3735,12 +3735,15 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   not asked again forever.
 - §22.2 **Commitment governs staleness:** `blind` is defended past due (a birthday is a birthday),
   `single-minded` drops only when moot, `open-minded` is abandoned the moment it stops being timely.
+  An outstanding question (§43.3) suspends this expiry until the owner decides.
   The suspend-gap catch-up (§15.4) applies these in one pass, and so **MUST** the local-day
   rollover — a strategy that only runs after the machine has slept is a strategy that never runs on
   a machine left on.
 - §22.3 **The lifecycle is used, not decorative.** A goal becomes `active` on its first working
   step and stays there across ticks; it becomes `waiting` when it is blocked on the user or on work
-  it dispatched and will not await (§7.6), or on a message it decided to send (§18.2b); it becomes
+  it dispatched and will not await (§7.6), or on a message it decided to send (§18.2b).
+  A task blocked on a choice (§43.3) resumes on the answer, even if the question came at
+  its step horizon, with a fresh horizon counted from the step it was answered at. It becomes
   `done` only when a step says so in as many words — and a step that said so beside `tell_them` is
   done when that message is delivered, not when it is queued. A done-mark on an answer that also
   writes out a call which did not run — a hand she was not offered, or one dropped past the step's
@@ -3892,7 +3895,8 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   with no turn in flight, `UTILITY_ENABLED` is on, budget pressure is under 0.75, and `MIND_MUSE_COOLDOWN_S`
   (**7200**; 0 = never) has passed since the last sitting, APPRAISE **MUST** offer the `muse`
   impulse, scored exactly at `MIND_ACT_THRESHOLD` so it can never outrank anything that crossed it.
-  The act (`mind/muse.py`, correlate kind `muse`) is one soul-carrying call (§22.4) handed her
+  A permitted shared activity (§43.4) MAY take that sitting while the owner is away.
+  Otherwise the act (`mind/muse.py`, correlate kind `muse`) is one soul-carrying call (§22.4) handed her
   recent days — the situation, the last lines said, her journal for yesterday and today (without
   a goal step's per-call `reached for` lines or their `wrote up where I got to` echo, and with a
   line written more than once kept only at its last time: live, those were most of the lines she
@@ -6161,3 +6165,73 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   filtered page boundary after rating or marking a picture **MUST** continue from its
   ledger position even when it no longer matches the filter. Escape closes
   the viewer. Mark as seen and Undo wait for server confirmation (§7.6).
+
+## §43 — Conversation and continuity
+
+- §43.1 **Choosing a subject.** A character MAY surface up to three current interests
+  grounded in her live drives, setting, journal, research, plans or desk artifacts. Inner Life
+  MUST identify the source, offer to explore it in chat without sending a message, and let
+  the owner set it aside. A set-aside subject is never offered again; a plan of hers set
+  aside ranks last among her optional plans and is not dropped. Revalidate evidence and §42 exclusions before rendering or using
+  it. Keep bounded, character-local marks for private exploration and delivered speech.
+  In §15.5 a familiar subject MAY give way to a fresh alternative. Prefer a different
+  subject for free time, discretionary new work and spontaneous remarks after repetition.
+  A user reopening the subject resets its penalty. APPRAISE and DECIDE MUST remain model-free.
+  No cooldown may delay direct replies, requested work, timers or promises. An unavailable
+  embedder MUST leave a working deterministic selection path.
+- §43.2 **Conversation controls.** The owner MAY change questions, initiative, reassurance,
+  playfulness and listening separately from identity and personal facts. Lasting length
+  remains the §38 override. Other lasting changes require explicit confirmation. Apply
+  field overrides in order of creation, with next-reply changes last. Follow §42.5 for
+  session, next-reply and timed lifetimes. The room MUST show effective and usual values,
+  offer early dismissal and label the end time locally. Place the resolved guidance beside
+  the length note before hard limits. Ratings MUST NOT affect it. Owner routes under
+  `/api/memory/style` operate even with the mind disabled. Changes invalidate other views
+  through the event hub. Timed or lasting controls for starting new background work and for
+  discretionary interruptions are independent and character-wide. They cannot grant
+  permissions. Quiet holds greetings, murmurs, goal questions and unsolicited reach-outs;
+  a reach-out the owner asked for (their goal, or her promise to them) is not held. A held
+  reach-out keeps its consideration cooldown, so it MUST NOT crowd out other work.
+  Requested timers and standing report deliveries keep their existing contracts.
+- §43.3 **One missing detail.** A task step MAY end with `ask_user` for a required choice.
+  Keep the question ID, wording, missing detail, options and delivery state on the same
+  waiting goal. Check eligible recent owner answers before speaking. Apply §18's hard
+  gates and deliver one chat message with a stable ID through §2.6 and the inbox. A delivered
+  question MUST NOT be repeated on silence, wakeup, reconnect or restart. The original goal
+  MUST remain waiting until answered, redirected or cancelled. Offer the same choices,
+  delegation, redirection and cancellation in chat and Inner Life. An unambiguous committed
+  owner answer may settle exactly one matching question. Ambiguous replies, peer speech
+  and unrelated turns MUST NOT settle it. Before the question is delivered, only an
+  explicitly stated decision ("let's go with …") qualifies, never a bare choice. Work
+  that lands while the goal waits is kept on it, and the goal keeps waiting. An explicit decision must match both the goal
+  and the pending question. Store its answer and evidence once and supply them to the
+  resumed task, including tool continuations. No new task is filed for that answer.
+- §43.4 **Together.** An owner MAY keep multiple shared activities per character, including
+  open-ended conversations with no goal, deadline or completion condition. The room MUST
+  offer creation, copying eligible recent chat by choice, switching, pausing, resuming,
+  finishing, abandoning, archiving and Markdown export. Archived and abandoned activities
+  are read-only; a finished one MAY be resumed. Typed invitations MAY suggest an
+  activity. A suggestion MUST NOT save a thread or authorize work without a user action.
+  Keep the history, topic, notes, decisions, unresolved questions, optional next step,
+  suggested directions, linked workspace paths and any story manuscript together under
+  `state/together/` in one atomic record per activity. Validate the revision on write,
+  including after generation. Retries MUST NOT duplicate a contribution. Files MUST render
+  a read-only view of the same revision. Keep fiction and activity text out of the room
+  transcript, personal memory, goal extraction, journal and DREAM. Limit model context
+  to the character, relevant controls, current thread, explicitly linked excerpts and
+  eligible §20.2 reference results for research or agreed work. A failed call leaves
+  the previous revision intact; a failed background draft is not retried until the
+  activity changes. Foreground collaboration MUST work with autonomy off.
+  The default is **Together only**. **Think about it** MAY leave one idea per invitation
+  or exchange. **Work on it** requires an explicit task and MAY leave one draft per task
+  authorization. Use only an eligible §22.7 sitting and respect §43.2. A background
+  contribution MUST NOT run tools, advance the manuscript, make a decision for the owner,
+  send reminders or change a paused or closed activity. Emit an `activity` invalidation
+  with ID and revision, without private text.
+- §43.5 **Returning.** On arrival after a meaningful gap (at least five minutes since
+  the last known departure or owner chat, subject to §9.8 reconnect suppression), the
+  room MAY show up to three continuations. Use active threads, pending §43.3 questions,
+  §22.8 work with an available file and the §18.4 inbox. Deduplicate by stable ID and
+  artifact path. Offer the original action and omit an empty view. A preview MUST NOT
+  generate speech, settle a choice, mark finished work heard, or deliver a held picture.
+  The committed reply rule in §22.8 and inbox visibility rule in §32.5 still apply.

@@ -939,13 +939,19 @@ export function initVoice({ viseme, els }) {
     finishProcessing();
   }
 
-  function sendText() {
+  function sendText(ordinary = false) {
     endReplay();                        // answering her outranks re-reading her
     const text = els.text.value.trim();
     // A picture is a turn on its own — words are optional once one is armed.
     // A picture still going up is not: sending would name an id that does not
     // exist yet, so the line waits for the chip to settle.
     if ((!text && !picture) || warming || pictureBusy) return;
+    if (!ordinary && !picture) {
+      const clear = () => { if (els.text.value.trim() === text) els.text.value = ''; };
+      const send = () => { if (els.text.value.trim() === text) sendText(true); };
+      if (!window.dispatchEvent(new CustomEvent('activity-invitation',
+        {cancelable:true,detail:{text,clear,send}}))) return;
+    }
     const sent = picture;
     if (processing) { queueLine(text, sent); return; }
     const clientId = newRequestId();

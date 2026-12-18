@@ -34,7 +34,10 @@ from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echo
                     PromiseReviewError, parse_promise_review,
                     promise_decision_grounded, promise_kind,
                     promise_review_messages, settled_by_her_hands,
-                    timer_for_promise)
+                    solicited, timer_for_promise)
+from . import questions
+from .interests import suggestion
+from .topics import murmur_subject
 from .hands import FILE_GOAL, strip_native_calls, telling_text
 from .policy import DREAM, next_open, quiet_hour, score_interrupt
 from .prompts import YieldedToChat, goal_history
@@ -562,7 +565,12 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
         _line, hot = await loop.topics.hottest(window_s=6 * 3600, origin="murmur")
     except Exception:                        # noqa: BLE001 — heat is optional
         hot = 0.0
-    if hot >= 1.5:
+    subjects = await asyncio.to_thread(loop.interests.refresh)
+    focus = next((row for row in subjects if row["penalty"] <= .75), None)
+    # Preserve the fallback for repeated small talk unrelated to any
+    # interest. A known subject can be rotated or reopened by the owner.
+    if hot >= 1.5 and (not focus or (focus["source"] == "Character"
+                                    and not any(r.get("mentioned") for r in subjects))):
         _schedule_next_self_talk(loop)
         return ({"what": "speak",
                  "result": "let the murmur go — she has been over this already"},
@@ -576,12 +584,25 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
         kind = (kind + 1) % len(SELF_TALK_CUES)
     loop._last_murmur_kind = kind
     cue = SELF_TALK_CUES[kind].format(user=loop.cfg.user_name)
-    with correlate.scope(kind=correlate.AMBIENT):
-        delivered = await loop.speak(cue, origin="murmur")
+    if focus:
+        cue = "((" + suggestion(focus) + " One quiet thought to yourself." + _MURMUR_VOICE + "))"
+    elif subjects:
+        _schedule_next_self_talk(loop)
+        return ({"what": "speak", "result": "no fresh subject"}, {"topics": {"cooling": True}}, [])
+    token = murmur_subject.set(focus["id"] if focus else "")
+    try:
+        with correlate.scope(kind=correlate.AMBIENT):
+            delivered = await loop.speak(cue, origin="murmur")
+    finally:
+        murmur_subject.reset(token)
     _schedule_next_self_talk(loop)
+    # speak() admits the voice turn. Only the actual words recorded by
+    # Runtime.post_message count toward subsequent topic selection.
     return ({"what": "speak",
              "result": "murmured to herself" if delivered else
-                       "let the murmur go (busy or alone)"}, {}, [])
+                       "let the murmur go (busy or alone)",
+             "subject": focus and focus["id"], "source": focus and focus["ref"],
+             "selection": "freshest available interest" if focus else "no current interest"}, {}, [])
 
 
 async def ingest(loop) -> tuple[dict, dict, list[str]]:
@@ -955,6 +976,14 @@ def _file_decided(loop, args: dict, *, provenance: str, own: bool,
 
 
 async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
+    q = goal.meta.get("question")
+    if ((q or not solicited(goal))
+            and loop.store.style.policy(loop.clock.now())["interruptions"] == "quiet"):
+        # Held, not refused (§43.2): the consider cooldown the loop just set
+        # stands, so a held reach-out cannot win every tick of the quiet
+        # window. A goal question or her own initiative waits; a message the
+        # owner asked for does not.
+        return ({"what": None, "result": "quiet requested"}, {}, [])
     today = day_of(loop.clock.now())       # her day rolls at local midnight
     if loop.interrupts.get("date") != today:
         loop.interrupts = {"date": today, "count": 0}
@@ -964,6 +993,12 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     # A message she wrote herself on a goal step (§18.2b): her words, already
     # chosen, and the score no longer asked.
     say = str(goal.meta.get("say") or "").strip() if goal.meta.get("decided") else ""
+    if q:
+        if q.get("sent") or goal.state != "waiting":
+            return ({"what": None, "result": "already asked"}, {}, [])
+        if await questions.answered_already(loop, goal, q, "recent conversation"):
+            return ({"what": None, "result": "already answered"}, {}, [])
+        say = q["text"]
     # Dated goals keep their real timing; waiting must not bring an appointment
     # forward. A shelf life is not an appointment, so a goal she filed scores
     # as undated. Missing legacy timestamps earn no invented age (SPEC §18.2).
@@ -1005,6 +1040,18 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     history = goal_history(goal)
     if history:
         cue = cue[:-2] + "\n\n" + history + "))"
+
+    if q:
+        if decision.outcome == "SILENT":
+            loop.goals.update(goal.id, meta={"question": dict(q, retry_at=next_open(loop.clock.now()))})
+            return ({"what": None, "result": "choice held"}, interrupt, [])
+        entry = loop.post_message("assistant", say, proactive=True, unheard=True, question_id=q["id"])
+        loop.goals.update(goal.id, meta={"question": dict(q, sent=iso_of(loop.clock.now()),
+                                                       message=entry.get("id") or q["id"])})
+        loop.world.note_contact_out()
+        loop.interrupts["count"] += 1
+        loop.hub.publish("goal_question", {"id": q["id"]})
+        return ({"what": "chat", "result": "asked once"}, interrupt, ["asked for " + q["detail"]])
 
     if decision.outcome == "SILENT":
         # THE DEFAULT: do it silently and journal it — once per reason a day
@@ -1073,7 +1120,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # photo: the photo IS the delivery, and sending it wordlessly beats
         # spending one of two or three interrupts a day on nothing (§18.4).
         loop.post_message("assistant", text or "", proactive=True, unheard=True,
-                          **shot)
+                          origin="reach_out", **shot)
         loop.world.note_contact_out()
         loop.interrupts["count"] += 1
         loop.goals.set_state(goal.id, "done")
@@ -1101,7 +1148,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # entry, which this function never gets to touch.
         loop.post_message("assistant", "", proactive=True, unheard=True, **shot)
     with correlate.scope(kind=correlate.COMPOSE):
-        spoken = await loop.speak(cue)
+        spoken = await loop.speak(cue, origin="reach_out")
     text = ""
     if not spoken:
         # `speak` said no: there is no page to say it through, so this is the
@@ -1109,7 +1156,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # The photo, if there was one, is already posted above.
         text = await loop._compose(cue)
         if text:
-            loop.post_message("assistant", text, proactive=True, unheard=True)
+            loop.post_message("assistant", text, proactive=True, unheard=True, origin="reach_out")
         elif not shot:
             return ({"what": None, "result": "no words came"}, interrupt,
                     [f"went to reach {user} about {goal.text} and the words "
@@ -1144,7 +1191,7 @@ def wake_goal(loop, goal_id: str) -> str:
     if goal is None or goal.state not in ("pending", "active", "waiting"):
         return ""
     loop.considered.pop(goal.id, None)
-    if goal.state != "waiting":
+    if goal.state != "waiting" or goal.meta.get("question"):
         return ""
     told = str((goal.meta.get("telling") or {}).get("goal") or "")
     if told and is_open(loop.goals.get(told)):
@@ -1179,6 +1226,7 @@ def land_dispatched(loop, sig: Signal) -> str:
     if goal is None or goal.state not in ("pending", "active", "waiting"):
         return adopt_stray_picture(loop, sig)
     product = _product_of(sig)
+    question = goal.meta.get("question")
     if sig.payload.get("complete_goal") and not failure_of(sig):
         completion_meta: dict = {
             "completed_by": str(sig.payload.get("kind") or "work"),
@@ -1188,6 +1236,9 @@ def land_dispatched(loop, sig: Signal) -> str:
         loop.goals.update(goal.id, state="done", meta=completion_meta)
         loop.considered.pop(goal.id, None)
         loop.wakeups.pop(goal.id, None)
+        if question:
+            # The work finished the goal; the choice it was waiting on is moot.
+            loop.hub.publish("goal_question", {"id": question["id"], "settled": True})
         return (f"completed “{goal.text}” when its "
                 f"{completion_meta['completed_by']} landed")
     if goal.state != "waiting":
@@ -1201,7 +1252,9 @@ def land_dispatched(loop, sig: Signal) -> str:
         meta["product"] = product
     earlier = str(goal.product.get("image_url") or "")
     replaced = bool(product and earlier and earlier != product["image_url"])
-    loop.goals.update(goal.id, state="active", meta=meta)
+    # A goal waiting on the owner's choice (§43.3) keeps what came back and
+    # keeps waiting: the answer, not the late result, is what resumes it.
+    loop.goals.update(goal.id, state="waiting" if question else "active", meta=meta)
     loop.considered.pop(goal.id, None)     # workable again on this very tick
     loop.wakeups.pop(goal.id, None)        # the safety net is not needed now
     what = sig.payload.get("kind") or "work"

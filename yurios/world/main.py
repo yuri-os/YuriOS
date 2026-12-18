@@ -37,6 +37,7 @@ from yurios.desktop.voice.emotion import speakable
 from yurios.desktop.voice.fillers import FillerBank
 from yurios.desktop.voice.ws_limits import VoiceConnectionLimiter, uvicorn_ws_options
 
+from yurios.mind.together import Activities
 from yurios.mind.hands import permits
 from yurios.mind.loop import MindLoop
 from yurios.mind.promptlog import PromptLog
@@ -243,6 +244,7 @@ class Runtime:
         # what the page drew and what the model produced — because they are one
         # line, and keeping two files in step was a bug waiting to happen.
         self.chatlog = ConversationLog(cfg.vault_dir)
+        self.activities = Activities(cfg.vault_dir, self.clock)
         self._transcript_lock = threading.RLock()
         self.transcript: list[dict] = self.chatlog.tail(RING_SIZE)
         # Her list of pictures not yet sent, as the gallery's tiles show it
@@ -657,6 +659,7 @@ class Runtime:
                      unheard: bool = False,
                      session_id: str | None = None,
                      speaker: dict | None = None,
+                     question_id: str = "",
                      origin: str | None = None) -> dict:
         """Commit one chat entry: append the ring, publish the `message` event.
         `proactive` marks lines she spoke unprompted (greeting, ambient, a
@@ -697,6 +700,11 @@ class Runtime:
                        "role": role, "text": text,
                        "ts": datetime.datetime.fromtimestamp(
                            self.clock.now()).isoformat(timespec="seconds")}
+        if question_id:
+            if previous := self.chatlog.line(question_id):
+                self.inbox.add(previous)  # idempotent if the inbox write also reached disk
+                return previous
+            entry.update(id=question_id, question_id=question_id)
         if image_url:
             entry["image_url"] = image_url
         if proactive:
@@ -741,11 +749,6 @@ class Runtime:
             # socket posts it — so it can be rated from the moment it lands
             # (SPEC §37.1). A text reply is the other order: `turn_filed`.
             entry["rateable"] = True
-        if self.mind is not None and role in ("user", "assistant"):
-            # What she has been over lately (SPEC §15.5). Text and timestamp
-            # only — embedding happens when something asks, so a turn pays
-            # nothing for it.
-            self.mind.topics.note(text, role=role, origin=origin or "")
         with self._transcript_lock:
             self.transcript.append(entry)
             del self.transcript[:-RING_SIZE]
@@ -774,6 +777,12 @@ class Runtime:
                 self.hub.publish("gallery", {"action": "seen", "seen": True,
                                              "days_left": None, **sent})
         self.hub.publish("message", entry)
+        if (self.mind is not None and role in ("user", "assistant")
+                and (speaker or {}).get("is_user") is not False):
+            # What she has been over lately (SPEC §15.5). Text and timestamp
+            # only — embedding happens when something asks, so a turn pays
+            # nothing for it.
+            self.mind.topics.note(text, role=role, origin=origin or "")
         # SPEC §40.9: notify the WorldBridge when a resident speaks (reply/murmur)
         # or when the human user speaks to her so earshot neighbours hear/overhear.
         if role in ("assistant", "user") and text:
@@ -2050,7 +2059,7 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
 
     from yurios.desktop.routes import settings as b2_settings
 
-    from .routes import channels, chat, events, health, live2d, memory, mind, voice_ws
+    from .routes import channels, chat, events, health, live2d, memory, mind, together, voice_ws
     from .routes import blocks as block_routes
     from .routes import camera, connection, gallery, inbox, onboarding, rate, uploads
     app.include_router(health.router)
@@ -2076,6 +2085,7 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
     # the inner-life surface (SPEC §24.3): journal, goals, pending self-edits,
     # the tick trace — what converts autonomy from creepy to an inner life.
     app.include_router(mind.router)
+    app.include_router(together.router)
     app.include_router(memory.router)
     # …and what changes her over time (SPEC §41.7): the block roster, a run
     # you can watch, the state a person may set, and her prompt at any stage.

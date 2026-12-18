@@ -31,6 +31,7 @@ import numpy as np
 
 from yurios import blocks
 from yurios.app import vaultgit
+from yurios.app.conversation_style import Style
 from yurios.app.memory import governance, partner, policy as gov
 from yurios.kernel.clock import Clock
 from yurios.app.memory.index import Chunk, ChunkIndex
@@ -137,6 +138,7 @@ class FileMemoryStore:
                  utility_log=None):
         self.vault = Path(vault)
         self.clock = Clock()
+        self.style = Style(self.vault)
         self.scoped: list[dict] = []
         self.on_change: Callable[[], None] = lambda: None
         governance.recover(self.vault)
@@ -214,6 +216,7 @@ class FileMemoryStore:
         if ids:
             with vaultgit.file_lock(self.user_md_path):
                 self.scoped = [row for row in self.scoped if row["id"] not in ids]
+            self.style.consume(ids)
             self.on_change()
 
     def _active_profile(self) -> str:

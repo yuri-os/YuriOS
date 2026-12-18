@@ -37,7 +37,8 @@ from yurios.world.tooltags import (
 
 from . import acts, prompts
 from .goals import goal_shape_refused
-from .hands import (FILE_GOAL, HANDS, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
+from . import questions
+from .hands import (ASK, FILE_GOAL, HANDS, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
                     parse_intent, repeat_refused, span, stamp_contract)
 
 log = logging.getLogger("mind.handwork")
@@ -116,6 +117,12 @@ async def dispatch(loop, tool: str, args: dict, *, goal_id: str = "",
     she can read; it is never an exception, and it never ends the step.
     """
     args = dict(args)
+    if tool == ASK:
+        try:
+            question = questions.prepare(loop, goal_id, args)
+        except ValueError as exc:
+            return Reach(tool, args, "denied", str(exc), refused=str(exc))
+        return Reach(tool, question, "ok", "Waiting for a choice", told=question["id"])
     if tool == TELL:
         # Not a hand: no tool server, no switch, no call cap. What it files is
         # Gate 2's to deliver, under Gate 2's hard limits (§18.2b).

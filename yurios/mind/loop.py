@@ -51,7 +51,7 @@ from .budget import BudgetGovernor
 from .dream import DreamConsolidator
 from .dreamjobs import DreamRunner
 from .goals import (OWN_JUDGEMENT, Goal, GoalStore, discover_promise_candidates,
-                    settled_by_her_hands,
+                    settled_by_her_hands, solicited,
                     fallback_promises, timer_for_promise, told_of, trim)
 from .hands import (Hands, build_guard, stands_down_while_talking,
                     strip_native_calls)
@@ -59,15 +59,17 @@ from .journal import Journal
 from .knowledge import KnowledgeStore
 from .promptlog import PromptLog
 from . import (acts, blockwork, goalwork, handed, handwork, housekeeping,
-               muse, prompts)
+               muse, prompts, questions)
 from .policy import (DORMANT, DREAM, ENGAGED, IDLE, ActivityController, Appraisal,
                      appraise_goal, appraise_signal)
 from .selfedit import SelfEdit
 from .signals import Signal, SignalBus, failure_of
 from .topics import TopicHeat
+from .interests import Interests
 from .trace import TickTrace
 from .util import StateFile, day_of, new_id, ts_of_iso
 from .vaultio import MindVault
+from .together import Activities
 from .workspace import SkillStore, Workspace
 from .world import UpdateResult, WorldModelStore
 
@@ -135,6 +137,10 @@ class MindLoop:
 
         # the mind's home: the same Vault the brain already keeps (SPEC §15.2)
         self.vault = MindVault(cfg.vault_dir)
+        self.activities = Activities(cfg.vault_dir, clock)
+        # Together drafts that failed, by (activity, revision): passed over
+        # until the owner changes the activity (§43.4, mind/together.py).
+        self.together_failed: set[tuple[str, int]] = set()
         state = brain.state                    # the Build #1 AppState
         self.world = WorldModelStore(self.vault, clock, controller=controller,
                                      timers=timers, user_name=cfg.user_name,
@@ -186,6 +192,7 @@ class MindLoop:
         # before saying the same thing again.
         self.topics = TopicHeat(clock, getattr(state.store, "embedder", None),
                                 self.vault.vault / "state" / "topics.jsonl")
+        self.interests = Interests(self)
         self.dream = DreamConsolidator(self.vault, state.store, clock,
                                        utility=self._utility
                                        if state.utility else None)
@@ -299,6 +306,7 @@ class MindLoop:
         ] if isinstance(delivered_timers, list) else []
         self.hands.load(st)
 
+        self._recover_questions = True
         self._session: str | None = None       # lazy brain session for her own words
         self._pending_announce: list = []      # timer promises awaiting delivery
         self._turns_in_flight = 0
@@ -587,6 +595,10 @@ class MindLoop:
                 tool_outcomes = [dict(item) for item in
                                  sig.payload.get("tool_outcomes", [])
                                  if isinstance(item, dict)]
+                if ((sig.payload.get("speaker") or {}).get("is_user") is not False
+                        and await questions.hear(self, user_text, sig.id, sig.ts)):
+                    reflect_notes.append("resumed a goal after their choice")
+                    continue
                 candidates = discover_promise_candidates(reply, user_text)
                 explicit = [candidate for candidate in candidates
                             if candidate.confidence == "explicit"]
@@ -657,6 +669,8 @@ class MindLoop:
                     # made. The follow-up remains subject to Gate 2 (§18.2a).
                     reflect_notes += goalwork.offer_the_picture(self, goal)
                     self.goals.set_state(goal.id, "abandoned")
+                    if question := goal.meta.get("question"):
+                        self.hub.publish("goal_question", {"id": question["id"], "settled": True})
                     self.wakeups.pop(goal.id, None)
                     reflect_notes.append(
                         f"you let go of: {goal.text}")
@@ -707,6 +721,10 @@ class MindLoop:
             else:
                 actionable.append(sig)
 
+        if self._recover_questions:
+            await questions.recover(self)
+            self._recover_questions = False
+
         # REGULATE's daily duties, performed here rather than after ACT because
         # both of their outputs belong to *this* tick: the goals a rollover
         # retires or files are goals APPRAISE has to see now, and the lines it
@@ -741,8 +759,15 @@ class MindLoop:
             state=self.activity.state,
             pressure=self.budget.pressure(),
             user_present=bool(self.world.snapshot().get("user_present")))
+        policy = self.store.style.policy(now)
+        quiet = policy["interruptions"] == "quiet"
+        paused = policy["background"] == "pause"
         for g in self.goals.open_goals():
             if g.state == "waiting":
+                q = g.meta.get("question")
+                if (q and not q.get("sent") and not quiet and not self._engaged_now()
+                        and now >= q.get("retry_at", 0)):
+                    appraisals.append(Appraisal(g, "question", 1.0, "ask one missing detail"))
                 continue
             if g.meta.get("timer_id"):
                 # The TimerBoard owns this future delivery (§7.5). Appraising
@@ -752,7 +777,24 @@ class MindLoop:
             last = self.considered.get(g.id)
             if last and (now - last) < self.cfg.mind_consider_cooldown_s:
                 continue                       # don't re-chew one goal every tick
+            if (g.kind == "reach_out" and quiet and not solicited(g)
+                    and not (goalwork.needs_preparing(self, g) and (bool(offer) or g.dated))):
+                # Quiet holds her own initiative (§43.2). Getting a message
+                # ready is still permitted work; sending it waits.
+                continue
             a = appraise_goal(g, self.clock)
+            # Only break ties between optional, unstarted subjects. A required
+            # step or a promise never pays for talking about the same thing.
+            if (g.provenance.startswith(OWN_JUDGEMENT) and not g.steps
+                    and not g.dated and not g.product and not g.meta.get("answer")
+                    and a.score >= self.cfg.mind_act_threshold):
+                # Set aside by the owner (§43.1): never offered as a subject,
+                # and the last of her optional plans to be picked — not dropped.
+                aside = self.interests.is_aside(g.text)
+                heat = 1.0 if aside else self.interests.penalty(g.text)
+                if heat:
+                    a.score = max(self.cfg.mind_act_threshold, a.score - .15 * heat)
+                    a.why += "; set aside" if aside else f"; recent subject ({heat:.2f})"
             if offer and (g.kind != "reach_out"
                           or goalwork.needs_preparing(self, g)):
                 # Same goal, same score — the difference is only whether the
@@ -780,7 +822,7 @@ class MindLoop:
         if (self.cfg.dream_enabled and self.cfg.utility_enabled
                 and self.activity.state == DREAM and self.dreams.due()):
             appraisals.append(Appraisal("dream", "dream", 0.6, "DREAM backlog"))
-        if (self.activity.state == IDLE and not self._engaged_now()
+        if (not quiet and self.activity.state == IDLE and not self._engaged_now()
                 and self.world.snapshot().get("user_present")
                 and now >= self._next_self_talk):
             appraisals.append(Appraisal(
@@ -797,6 +839,10 @@ class MindLoop:
         if free is not None:
             appraisals.append(free)
 
+        if paused:
+            appraisals = [a for a in appraisals if not self._thinks(a) or
+                          (isinstance(a.subject, Goal) and a.subject.kind == "reach_out"
+                           and not goalwork.needs_preparing(self, a.subject))]
         if stands_down_while_talking(self.cfg) and self.chat_has_model():
             # Her own thinking waits for the conversation to end (§17.4). It
             # stays in the trace with the reason it waits, the way a held
@@ -932,6 +978,8 @@ class MindLoop:
             return "REST"
         if a.kind == "signal":
             return f"signal:{a.subject.type}"
+        if a.kind == "question":
+            return f"question:{a.subject.id}"
         if a.kind == "goal":
             return f"goal:{a.subject.text[:50]}"
         if a.kind == "tool_step":
@@ -942,6 +990,8 @@ class MindLoop:
 
     async def _act(self, chosen: Appraisal,
                    offer=None) -> tuple[dict, dict, list[str]]:
+        if chosen.kind == "question":
+            return await acts.reach_out(self, chosen.subject)
         if chosen.subject == "announce":
             return await acts.announce(self)
         if chosen.subject == "self_talk":

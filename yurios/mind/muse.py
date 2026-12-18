@@ -23,16 +23,18 @@ means importing `MindLoop`, and `tests/test_layering.py` reads a
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
 from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
 
-from . import acts, handwork
+from . import acts, handwork, together
 from .goals import GOAL_TEXT_MAX, MUSE_GOAL, trim
 from .goalwork import takeaway
 from .hands import FILE_GOAL, Hands, Offer
+from .interests import suggestion
 from .journal import parse_day_entries
 from .policy import DORMANT, IDLE, Appraisal, appraise_goal
 from .util import day_of, iso_of
@@ -270,6 +272,9 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     # retried on the very next tick — the cooldown is the rate, either way.
     loop.last_mused = now
     loop._muse_filed = ""
+    with correlate.scope(kind=correlate.MUSE):
+        if activity := await together.free_time(loop):
+            return activity, {}, []
     tools = tuple(t for t in (offer.tools if offer else ()) if t in REVIEW)
     if getattr(loop.cfg, "mind_goal_filing_enabled", True):
         tools += (FILE_GOAL,)
@@ -281,6 +286,9 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     desk = desk_of(loop)
     messages = [{"role": "system", "content": system(loop, tools)},
                 {"role": "user", "content": context(loop, now, listing=desk)}]
+    focus = await asyncio.to_thread(loop.interests.choose, private=True)
+    if focus:
+        messages[-1]["content"] += "\n\n" + suggestion(focus)
     with correlate.scope(kind=correlate.MUSE):
         worked = await handwork.work(
             loop, messages, offer=Offer(tools=tools), ask=ask, cap=MAX_CALLS,
@@ -331,6 +339,11 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     if looked:
         result += f" (looked at {len(looked)} thing{'s' if len(looked) != 1 else ''})"
     acted: dict = {"what": "muse", "result": result}
+    if focus and trail:
+        acted["subject"] = focus["id"]
+        acted["source"] = focus["ref"]
+        acted["selection"] = "highest ranked private subject"
+        await asyncio.to_thread(loop.interests.explored, focus)
     if worked.reaches:
         acted["tools"] = [{"tool": r.tool, "verdict": r.verdict}
                           for r in worked.reaches]

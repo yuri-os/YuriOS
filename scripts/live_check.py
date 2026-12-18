@@ -617,6 +617,59 @@ async def scenario_told(rig: Rig) -> str:
         rig.mind.cfg.mind_interrupt_threshold = old_threshold
 
 
+async def scenario_together(rig: Rig) -> str:
+    """A private story contribution survives a retry without entering chat (SPEC §43.4)."""
+    from uuid import uuid4
+    from yurios.world.routes.together import Details
+
+    rt = rig.rt
+    assert rt is not None
+    details = Details(title="The last train", kind="story",
+                      notes="Every clock in this fictional station has stopped at 11:42.")
+    key, retry = uuid4().hex, uuid4().hex
+    before = rig.chat()
+    item = await asyncio.to_thread(rt.activities.start, key, details.model_dump(), [])
+    line = "Write two sentences about the conductor finding a watch that still ticks."
+    saved = await rt.turns.contribute(key, item["revision"], retry, line)
+    replay = await rt.turns.contribute(key, item["revision"], retry, line)
+    want(len(saved["history"]) == 2 and saved == replay, "duplicate or missing contribution")
+    want(bool(saved["history"][-1]["text"].strip()), "empty contribution")
+    want(rig.chat() == before, "story appeared in ordinary chat")
+    return f"one shared scene, {len(saved['choices'])} suggested directions, no chat copy"
+
+
+async def scenario_choice(rig: Rig) -> str:
+    """Ask once in the durable chat and resume on a real room turn (SPEC §43.3)."""
+    from yurios.mind.util import day_of
+
+    rig.clear_field()
+    rig.later(rig.mind.cfg.idle_settle_s + 1)
+    rig.mind.interrupts = {"date": day_of(rig.clock.now()), "count": 0}
+    goal = rig.goal("choose the location for a fictional portrait")
+    original = rig.scripted_utility(
+        'use ask_user {"question":"Café or rooftop?", "choices":["café","rooftop"],'
+        '"missing_detail":"location"}')
+    try:
+        await rig.tick_until(lambda _: rig.mind.goals.get(goal.id).state == "waiting")
+        q = rig.mind.goals.get(goal.id).meta.get("question")
+        want(bool(q), "the original goal did not retain its question")
+        await rig.tick_until(lambda _: rig.mind.goals.get(goal.id).meta["question"].get("sent"))
+        want(rig.mind.goals.get(goal.id).meta["question"].get("sent"),
+             "the question did not clear the interruption gate")
+        rig.later(5)
+        await rig.rt.turns.run("Let's go with the cafe.", channel="live-check")
+        await rig.tick()
+        resumed = rig.mind.goals.get(goal.id)
+        want((resumed.meta.get("answer") or {}).get("value") == "café",
+             "the committed turn did not answer the original goal")
+        lines = [row for row in rig.chat() if row.get("question_id") == q["id"]]
+        want(len(lines) == 1 and lines[0]["text"] == q["text"],
+             "expected exactly one durable question")
+        return "one question delivered and answered on the same goal"
+    finally:
+        rig.mind._utility = original
+
+
 async def scenario_filed(rig: Rig) -> str:
     """A goal step's `create_goal` files a goal, through the real tool server (SPEC §22.1c).
 
@@ -2569,6 +2622,8 @@ async def scenario_research(rig: Rig) -> str:
 SCENARIOS = {
     "waiting": scenario_waiting,
     "told": scenario_told,
+    "choice": scenario_choice,
+    "together": scenario_together,
     "filed": scenario_filed,
     "muse": scenario_muse,
     "picture": scenario_picture,

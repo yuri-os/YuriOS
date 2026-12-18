@@ -18,11 +18,12 @@
   const VOLUMES = [
     { id: 'soul', kind: 'soul', label: 'Character files', mode: 'Read only', desc: 'Profile and character settings' },
     { id: 'workspace', kind: 'workspace', label: 'Workspace', mode: 'Editable', desc: 'Notes, reports and her inbox' },
+    { id: 'together', kind: 'together', label: 'Together', mode: 'Read only', desc: 'Shared activities and manuscripts' },
     { id: 'shelf', kind: 'research', label: 'Reference library', mode: 'Originals', desc: 'Documents for future questions' },
   ];
 
   const state = {
-    soul: [], workspace: [], research: [], errors: {},
+    soul: [], together: [], workspace: [], research: [], errors: {},
     active: null, dirty: false, loading: false,
     cwd: [], // fs path segments, e.g. ['workspace', 'research']; [] is the mount table
     adding: false, saving: false, search: '', choosing: false,
@@ -296,16 +297,18 @@
     const vol = VOLUMES.find(v => v.kind === active.kind);
     const fsPath = `fs://${vol ? vol.id : active.kind}/${active.path}`;
     const mode = { workspace: 'workspace / editable', research: 'research / source file',
-      soul: 'soul / read-only' }[active.kind];
+      together: 'together / read-only', soul: 'soul / read-only' }[active.kind];
     const action = active.kind === 'workspace'
       ? `<button class="fs-save"${state.dirty ? '' : ' disabled'}>save file</button>`
       : active.kind === 'research' ? '<button class="fs-fork">Edit a copy</button>'
+      : active.kind === 'together' ? '<button data-activity>Open in Together</button>'
       : active.path === 'USER.md' ? '<button data-memory>Manage memory</button>' : '';
     const body = active.kind === 'workspace'
       ? `<textarea class="fs-editor" spellcheck="false" aria-label="${esc(active.path)}">${esc(active.draft ?? active.text)}</textarea>`
       : `<pre class="fs-source">${esc(active.text)}</pre>`;
     const foot = active.kind === 'workspace'
       ? `<span class="fs-write-state" role="status">${state.dirty ? 'unsaved changes' : 'saved to local workspace'}</span>`
+      : active.kind === 'together' ? '<span>Saved with the activity</span>'
       : soul
         ? (active.truncated ? '<span>preview truncated</span>' : '')
         : '<span>source files stay original · make a working copy to edit</span>';
@@ -557,6 +560,8 @@
       openFile(file.dataset.kind || vol.kind, file.dataset.path);
       return;
     }
+    if (event.target.closest('[data-activity]'))
+      window.dispatchEvent(new CustomEvent('activity-open', {detail:state.active.id}));
     if (event.target.closest('.fs-save')) save();
     if (event.target.closest('.fs-fork')) forkResearch();
     if (event.target.closest('.fs-add')) panel.querySelector('.fs-pick')?.click();
@@ -609,6 +614,14 @@
   window.addEventListener('beforeunload', event => {
     if (state.dirty) { event.preventDefault(); event.returnValue = ''; }
   });
+  window.addEventListener('open-together', event => {
+    leaveEditor(async () => {
+      document.getElementById('tab-files')?.click();
+      await refresh();
+      const file = state.together.find(f=>f.id===event.detail);
+      if (file) openFile('together',file.path);
+    });
+  });
   window.addEventListener('open-workspace', event => {
     leaveEditor(async () => {
       document.getElementById('tab-files')?.click();
@@ -623,6 +636,7 @@
   window.addEventListener('files-refresh', () => refresh({ reload: true }));
   window.addEventListener('world-ev', (event) => {
     const type = event.detail?.type;
+    if (!panel.hidden && type === 'activity') refresh({reload:state.active?.kind === 'together'});
     if (!panel.hidden && type === 'memory' && state.active?.path === 'USER.md') refresh({reload:true});
     if (!panel.hidden && (type === 'research_status' || type === 'shelf')) refresh();
   });

@@ -37,6 +37,7 @@ from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter, spoken_params
 from yurios.desktop.config import Config
+from yurios.mind import questions
 from yurios.mind.hands import HANDS
 from yurios.mind.workspace import DESK_WRITE_TOOLS
 
@@ -428,7 +429,7 @@ class ToolBrain(BrainAdapter):
 
     # -- prompt assembly: the blocks + the situation (SPEC §19.2) ------
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
-                        lore, leave_out: tuple[str, ...] = (),
+                        lore, leave_out: tuple[str, ...] = (), owner_reply: bool = False,
                         speaker: dict | None = None) -> object:
         """B2's assembly, then the present tense appended — so every prompt
         (reply, greeting, ambient self-talk) knows when and where she is. With
@@ -438,7 +439,7 @@ class ToolBrain(BrainAdapter):
         the wall clock."""
         soul, prompt = await super()._assemble(
             session_id, text, window=window,
-            lore=lore, leave_out=leave_out, speaker=speaker)
+            lore=lore, leave_out=leave_out, speaker=speaker, owner_reply=owner_reply)
         if self.world is not None:
             situation = self.world.situation()
         else:
@@ -480,7 +481,18 @@ class ToolBrain(BrainAdapter):
             session_id, text, again=again, speaker=speaker)
         goal_status = asm.is_goal_status_request(text)
         goal_mutation = asm.is_goal_mutation_request(text)
-        directive = self.directive()
+        # Reads goals.md: a worker, like every other goal-file read on a turn.
+        choices = (await asyncio.to_thread(questions.matching, self.goals, text)
+                   if self.goals is not None and (speaker or {}).get("is_user", True)
+                   else [])
+        if choices:
+            prompt.messages[0]["content"] += (
+                "\n\nThis answers a pending choice. Acknowledge it. The existing goal "
+                "will handle the work. Do not create a task or run any tools."
+                if len(choices) == 1 else
+                "\n\nThis could answer several pending questions. Leave them open. "
+                "Point to the choice buttons instead of guessing.")
+        directive = "" if choices else self.directive()
         if directive and (not goal_status or goal_mutation):
                                                    # the tools directive (§7.4); the
                                                    # situation block rides _assemble (§2.5)
@@ -504,6 +516,7 @@ class ToolBrain(BrainAdapter):
                 if goal_status else set()
             async for token in self._stream_with_tools(
                     messages, raw, outcomes, said=said, blocked_tools=blocked,
+                    pending_choice=bool(choices),
                     goal_about=text, prompt_id=self._pending[session_id].prompt_id):
                 yield token
         finally:
@@ -602,6 +615,7 @@ class ToolBrain(BrainAdapter):
                                   prompt_id: str | None = None,
                                   said: list[str] | None = None,
                                   blocked_tools: set[str] | None = None,
+                                  pending_choice: bool = False,
                                   goal_about: str = ""
                                   ) -> AsyncIterator[str]:
         messages = list(messages)
@@ -718,10 +732,13 @@ class ToolBrain(BrainAdapter):
 
             calls_made += 1
             prev_spoken = "".join(spoken_this_pass)
-            blocked = call.tool in blocked_tools
+            blocked = pending_choice or call.tool in blocked_tools
             refused = not blocked and not self._permitted(call.tool)
             if blocked or refused:
-                if blocked:
+                if pending_choice:
+                    verdict = "denied: pending goal choice"
+                    result = "denied (the existing goal owns this choice and will perform the work)"
+                elif blocked:
                     verdict = "denied: goal status uses the standing list"
                     result = ("denied (the authoritative open-goal list is already "
                               "in this prompt; workspace/goals contains historical notes)")

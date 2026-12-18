@@ -1023,6 +1023,9 @@
     // above is what she said about it; this is the thing itself, folded away
     // until asked for — a page of research pasted into the transcript would
     // bury the conversation it arrived in.
+    if (her && m.question_id) {
+      html += `<goal-choice data-key="${esc(m.question_id)}"></goal-choice>`;
+    }
     if (m.report_path) {
       html += `<span class="msg-report" data-path="${esc(m.report_path)}">` +
               `<span class="report-title">${esc(m.report_title || m.report_path)}</span>` +
@@ -2005,6 +2008,7 @@
     // and cannot walk back from.
     oldestId = anchorId;
     showEarlier(hasMore);
+    window.dispatchEvent(new Event('room-history'));
     if (unheard.size) markInboxRead();
   }
 

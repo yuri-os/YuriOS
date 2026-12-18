@@ -248,6 +248,7 @@ START_DONT_AWAIT = ("research", "take_selfie", "show_picture")
 #: decided message for Gate 2, whose quiet hours and daily cap still hold. It
 #: is offered on every goal step, hands or none, because a step told it could
 #: not speak was a step that acted the conversation out on her desk instead.
+ASK = "ask_user"
 TELL = "tell_them"
 TELL_ARGS = '{"text": "exactly what you want them to hear"}'
 
@@ -778,13 +779,15 @@ class Hands:
             "step. End the step with a `think` line. Never reach for something "
             "you already did. Whatever a hand produces is kept for you, not "
             "sent to anyone"
-            + (f" — `{TELL}` is the one line here that reaches them."
+            + (f" — use `{TELL}` for a message or `{ASK}` for a blocking choice."
                if TELL in tools else "."))
 
     @staticmethod
     def rows(tools: tuple[str, ...]) -> str:
         """One `use` example per hand, with the argument shape it takes."""
         def args(t: str) -> str:
+            if t == ASK:
+                return '{"question": "One missing choice?", "missing_detail": "detail needed", "choices": ["first option", "second option"]}'
             if t == TELL:
                 return TELL_ARGS
             return HANDS[t].args if t in HANDS else '{...}'
@@ -869,7 +872,7 @@ def parse_intent(reply: str, *, allowed: tuple[str, ...]) -> Intent:
         line = raw.strip().lstrip("-• ").strip()
         for at, tool in _calls(line):
             if tool not in allowed:
-                if tool in HANDS or tool == TELL:
+                if tool in HANDS or tool in (TELL, ASK):
                     named.append(tool)
                 continue
             head = line[at:].strip()

@@ -42,6 +42,9 @@ import sys
 from contextlib import nullcontext
 from typing import NoReturn
 
+from yurios.app.conversation_style import instructions
+from yurios.app.core.assemble import reply_length_note, soul_preamble
+from yurios.mind import together
 from yurios.app.providers.admission import InferenceAdmission, person_waiting
 from yurios.app.providers.usage import ACTED, LAST_STREAM, unanswered
 from yurios.desktop.voice.emotion import EmotionParser
@@ -265,6 +268,9 @@ class TextTurns:
         The flap case marks her greeted here, as the same branch does under the
         lock: knowing there is nothing to say is all that branch needs, and the
         gate is not what makes it true."""
+        if (self.rt.autonomous and self.rt.brain.state.store.style.policy(
+                self.rt.clock.now())["interruptions"] == "quiet"):
+            return True
         if session_id in self.rt.greeted:
             return True
         if self.rt.still_in_the_room():
@@ -406,6 +412,50 @@ class TextTurns:
                 rt.turn_ended()
 
             return {"session_id": session_id, "message": entry}
+
+    async def contribute(self, key: str, revision: int, retry: str, text: str, *,
+                         desk=None, session: str = "", admission: InferenceAdmission | None = None) -> dict:
+        """A Together turn (SPEC §43.4) shares model admission and the park gate.
+        Its only write is the shared thread, never a session, tool call or signal.
+        """
+        rt = self.rt
+        async with person_waiting(), admission or nullcontext(), self._lock:
+            if rt.stopping.is_set():
+                raise RuntimeStopping("character is stopping")
+            item = await asyncio.to_thread(rt.activities.read, key)
+            if retry in item["requests"]:
+                return item
+            if item["revision"] != revision or item["status"] != "active":
+                raise together.Conflict("This thread changed. Reload before sending.")
+            await rt.model_ready()
+            await rt.park_gate.wait()
+            rt.turn_started()
+            try:
+                state = rt.brain.state
+                cue = text or "Take the next turn yourself. Add something new to our activity."
+                messages, sources = await together.prompt(
+                    item, cue, vault=rt.cfg.vault_dir, desk=desk,
+                    knowledge=rt.mind.knowledge if rt.mind else None)
+                soul = await asyncio.to_thread(state.soul_loader.load)
+                preamble = soul_preamble(soul, user_name=rt.cfg.user_name, full=False)
+                messages[0]["content"] = preamble + "\n\n" + messages[0]["content"]
+                if session and not state.sessions.get(session):
+                    session = ""
+                style = state.store.style.view(rt.clock.now(), session, rt.cfg.reply_length)
+                values = style["effective"]
+                messages[-1]["content"] += ("\n" + instructions(values) + "\n"
+                                             + reply_length_note(values["reply_length"]))
+                raw = "".join([token async for token in state.chat.stream(
+                    messages, temperature=rt.cfg.temperature, max_tokens=rt.cfg.max_reply_tokens)])
+                draft = together.contribute(item, text, raw, rt.cfg.companion_name, sources)
+                saved = await asyncio.to_thread(rt.activities.save, draft, retry)
+                ids = {r["id"] for r in style["items"] if r["scope"] == "reply"}
+                if ids:
+                    state.store.style.consume(ids)
+                    rt.hub.publish("style", {})
+                return saved
+            finally:
+                rt.turn_ended()
 
     async def run(self, text: str, *, channel: str,
                   admission: InferenceAdmission | None = None,

@@ -372,6 +372,13 @@ def _locked(method: Callable[Concatenate["GoalStore", _P], _R]
     return run
 
 
+def solicited(goal: "Goal") -> bool:
+    """Whether the owner asked for this goal — filed from their words (`user…`)
+    or promised to them in conversation (`promise:…`). A quiet request holds her
+    own initiative, never these (SPEC §43.2)."""
+    return goal.provenance.split(":", 1)[0] in ("user", "promise")
+
+
 class GoalStore:
     def __init__(self, vault: MindVault, clock: Clock):
         self.vault = vault
@@ -432,7 +439,7 @@ class GoalStore:
             parts += [f"commit: {g.commitment}", f"from: {g.provenance}",
                       f"state: {g.state}", f"created: {g.created}"]
             if g.meta:
-                parts.append(f"meta: {json.dumps(g.meta, ensure_ascii=False)}")
+                parts.append("meta: " + json.dumps(g.meta, ensure_ascii=False).replace("|", "\\u007c"))
             lines.append(" | ".join(parts))
         return "\n".join(lines) + "\n"
 
@@ -459,6 +466,22 @@ class GoalStore:
         goals.append(g)
         self._save(goals)
         return g
+
+    @_locked
+    def resolve_question(self, goal_id: str, key: str, value: str, evidence: str, cancel: bool) -> bool:
+        goal = self.get(goal_id)
+        if not goal or goal.state != "waiting":
+            return False
+        q = goal.meta.get("question") or {}
+        if not key or q.get("id") != key or (evidence == "owner" and not q.get("sent")):
+            return False
+        # The step it was answered at restarts the task's horizon (§22.3): a
+        # choice asked on the last step must not buy only one more.
+        result = dict(q, value=value, evidence=evidence, answered=iso_of(self.clock.now()),
+                      step=goal.steps)
+        self.update(goal.id, state="abandoned" if cancel else "active",
+                    meta={"question": {}, "answer": result})
+        return True
 
     def set_state(self, goal_id: str, state: str) -> None:
         self.update(goal_id, state=state)
@@ -610,7 +633,7 @@ class GoalStore:
         for g in goals:
             if g.state not in ("pending", "waiting"):
                 continue
-            if g.is_stale(self.clock) and g.commitment == "open-minded":
+            if not g.meta.get("question") and g.is_stale(self.clock) and g.commitment == "open-minded":
                 self._move(g, "abandoned")
                 dropped.append(g)
         if dropped:

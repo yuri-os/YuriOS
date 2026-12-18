@@ -237,3 +237,29 @@ async def test_a_line_posted_before_a_restart_is_still_waiting_after_it(
     assert rt3.inbox.unread()["count"] == 0, "the acknowledgement did not survive a restart"
     assert any(e.get("id") == mid for e in rt3.transcript), \
         "reading the line must not take it out of the column"
+
+
+async def test_goal_question_has_one_delivery_even_after_an_interrupted_save(cfg, seeded_vault):
+    from yurios.mind import questions
+
+    clock = VirtualClock(start=SIM_START.timestamp())
+    _, rt = _house(cfg, seeded_vault, clock)
+    queue = rt.hub.subscribe()
+    goal = rt.mind.goals.add("Make us a picture", priority=.9)
+    q = questions.prepare(rt.mind, goal.id, {"question":"Where?", "choices":["café","roof"],
+                                              "missing_detail":"location"})
+    rt.mind.goals.update(goal.id, state="waiting", meta={"question":q})
+    clock.advance(60)
+    await rt.mind.tick()
+    seen = []
+    _drain(queue, seen)
+    entry, = seen
+    assert entry["question_id"] == q["id"]
+    _assert_reached_every_link(rt, seeded_vault, seen, entry)
+    # A crash after transcript append, before the parent could be stamped.
+    rt.mind.goals.update(goal.id, meta={"question":q})
+    _, restarted = _house(cfg, seeded_vault, clock)
+    clock.advance(60)
+    await restarted.mind.tick()
+    assert len([r for r in _conversation_rows(seeded_vault) if r.get("id") == q["id"]]) == 1
+    assert questions.pending(restarted.mind)[0]["message"] == entry["id"]

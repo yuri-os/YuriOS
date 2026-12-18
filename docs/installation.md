@@ -154,6 +154,10 @@ all other local data. Re-run `./install.sh` later to recreate the virtual enviro
 | `--no-lmstudio-bridge` | Never offers it |
 | `--desktop` | The desktop window: her in a frameless, transparent window of her own, opened from the tray or her switchboard tile (pywebview + Qt, ~800 MB). Asked when a terminal is attached on a machine with a screen, yes by default; a rerun keeps it once installed |
 | `--no-desktop` | Never offers it |
+| `--tray` | Install the GNOME tray host (a shell extension; needs sudo and a logout). Never offered on a desktop that already hosts a tray |
+| `--no-tray` | Never offer it, and turn her tray icon off in `.env` |
+| `--pinned` | Install against `constraints.txt`, the versions the project was last known to work with — already the default; your torch build stays your choice either way |
+| `--latest` | Resolve the latest upstream versions instead of `constraints.txt` |
 | `--skip-system` | Don't install system packages (including the GNOME tray host) |
 | `--print-extras` | Print the extras the other flags resolve to and exit — a dry run that touches nothing |
 | `-h`, `--help` | The same table, from the script |

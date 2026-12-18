@@ -18,62 +18,10 @@ the mind and select a model if they must be spoken or filed as `unheard`.
 
 Normative detail: [`SPEC.md` §15–§26](../SPEC.md).
 
-## Steering a conversation
-
-Open **Conversation** above the message box to adjust reply length, questions, initiative,
-reassurance, playfulness or listening. Choose a preset to preview its changes. **Just listen**
-asks her to hold advice until you request it. **Use defaults** resets the fields for the
-selected duration. Review lasting edits before saving. You can undo the last lasting edit
-while the room stays open.
-
-**Next reply** lasts through one successful reply to you. **This session** ends with the
-session or a restart. **Until** survives a restart and shows your local end time. **Always**
-sets what returns when temporary changes end. Use the × above the message box to end a
-temporary change early. These controls also work with the mind switched off.
-
-Background work and interruptions affect every room for this character. Choose **Until**
-or **Always** to change them. **Work quietly** lets permitted work continue while holding
-unsolicited messages. Timers, requested reports and anything she promised you still arrive.
-
-In **Inner Life → Now**, **Interests** shows up to three subjects and their sources.
-**Explore together** adds a suggestion to your draft. Edit it before sending.
-**Set aside** removes a subject from spontaneous suggestions. You can still bring it up.
-If it is one of her own plans, she keeps it but works on it last.
-
-When a task needs a decision, her question appears once in chat. You can answer there or
-under **Waiting for you**. Pick a choice, delegate with **You choose**, give your own
-answer with **Other…**, or cancel the plan. A clear reply such as “Let's go with the café”
-also works, even before she has asked. If several questions could fit, use the buttons to identify the right one.
-She keeps the task open across restarts until you decide.
-
-## Together
-
-Open **Together** above the message box. A conversation can stay open indefinitely.
-Try typing “Let's plan a trip to Japan together” or “Let's get back to our Japan trip”
-in chat. Review the suggestion or choose **Send as written** to keep talking in chat.
-**Save recent chat** copies up to 12 eligible lines. The original chat stays in place.
-
-Each activity has a separate thread. **Notes & settings** holds shared context,
-established decisions, open questions, an optional next step and up to four workspace
-files. The model sees short excerpts from the linked files. For research it can also
-use the reference library while the mind is on. Use **Your turn** to invite a contribution.
-A suggested direction fills the input so you can change it before sending.
-
-In a story, **Save scene** adds your words to the manuscript. **Add to manuscript** keeps
-a contribution from the thread. Review or edit the whole text under **Manuscript**.
-**More** opens the activity in Files or exports the thread as Markdown. Activity records
-stay in the character's Vault and its history. Archiving or abandoning stops work and
-keeps the record readable. A finished activity can be resumed. Fiction in Together stays separate from personal memory.
-
-**Together only** is the default. **Think about it** invites one idea for the next
-session. **Work on it** asks for a draft of the task you specify. These use free time
-while you're away, subject to the mind, its budget and background settings. They can
-draw on local material. They cannot browse, contact anyone or carry out external actions.
-A pause protects the activity even if a draft is already being written.
-
-After a break the chat can show **Pick up where you left off** with up to three shortcuts.
-Resume a thread, open finished work, answer an existing question or find an inbox message.
-Opening a file leaves the news available for your next conversation.
+Talking with her — reply length, another reply, the conversation controls, questions she is
+waiting on you for, and Together — is on its own page: [In the room](conversation.md). Most of
+those controls work with the mind switched off; what follows is the part that runs when nobody
+is talking.
 
 ## The tick loop
 
@@ -127,10 +75,10 @@ An always-on mind is affordable only because it's almost always nearly asleep.
 
 | State | When | Cadence |
 |---|---|---|
-| **ENGAGED** | talking | `MIND_ENGAGED_CADENCE_S` (10 s) |
+| **ENGAGED** | talking | `MIND_ENGAGED_CADENCE_S` (10 s as installed; 2 s if unset) |
 | **IDLE** | you were recently around — goal work happens here | `MIND_IDLE_CADENCE_S` (60 s) |
 | **DORMANT** | long quiet | `MIND_DORMANT_CADENCE_S` (900 s) |
-| **DREAM** | consolidation, entered from DORMANT inside a local-time window | `MIND_DREAM_CADENCE_S` (120 s, chunked) |
+| **DREAM** | consolidation, entered from DORMANT inside a local-time window | `MIND_DREAM_CADENCE_S` (120 s as installed, 5 s if unset; chunked) |
 
 Everything except the preempt is a slow drift *down* the cost ladder on configured timeouts
 (`MIND_ENGAGED_TIMEOUT_S`, `MIND_IDLE_TIMEOUT_S`). A user turn is the only thing that moves up it,
@@ -823,7 +771,11 @@ MIND_SELF_GOALS_MAX=3             # how many of hers may be open at once
 MIND_GOAL_MAX_STEPS=3             # working ticks one goal gets before it waits
 MIND_GOAL_MAX_HANDS=8             # hands one of those steps may chain (≤ TOOL_MAX_CALLS_PER_TURN)
 MIND_DISPATCH_TIMEOUT_S=3600      # how long a goal waits on work it dispatched
+MIND_MUSE_COOLDOWN_S=7200         # free time: with nothing ready, how often she decides what to do next (0 = never)
+MIND_INBOX_WAKE=true              # a document handed to her desk wakes her to read it
+MIND_BLOCK_RUNS_PER_DAY=8         # house ceiling on block runs a day
 MIND_SOUL_IN_PROMPTS=full         # full | brief | off — her card in private prompts
+MIND_SOUL_CACHE_S=300             # reuse her rendered card this long (a self-edit applies at once)
 MIND_COMPACT_FOLLOWUPS=false      # resend the whole step each round. true drops her card and the situation after the first call
 MIND_DAILY_TOKENS=300000
 MIND_DREAM_TICK_TOKENS=40000
@@ -832,10 +784,11 @@ MIND_DREAM_RESEARCH_SEARCHES=8
 MIND_DREAM_RESEARCH_PAGES=6
 MIND_DREAM_RESEARCH_STEPS=16
 MIND_TRACE_MAX_BYTES=2000000      # rotate traces/ticks.jsonl to ticks.jsonl.1 at this size
-MIND_ENGAGED_CADENCE_S=10
+                                  #   (the other records' caps: Configuration → Her records)
+MIND_ENGAGED_CADENCE_S=10         # as .env.example ships it; 2 if unset
 MIND_IDLE_CADENCE_S=60
 MIND_DORMANT_CADENCE_S=900
-MIND_DREAM_CADENCE_S=120
+MIND_DREAM_CADENCE_S=120          # as .env.example ships it; 5 if unset
 MIND_ENGAGED_TIMEOUT_S=180        # quiet this long → IDLE
 MIND_IDLE_TIMEOUT_S=3600          # away this long → DORMANT
 MIND_DREAM_START_HOUR=2
@@ -849,6 +802,7 @@ MIND_TOOL_CALLS_PER_DAY=64        # a cap, checked before the call
 MIND_TOOL_PRESSURE_CEILING=0.5    # over it, the expensive hands are not offered
 MIND_TOOL_COOLDOWN_CHEAP_S=21600  # desk / set_timer fingerprint (six hours)
 MIND_TOOL_COOLDOWN_EXPENSIVE_S=172800  # web / camera (two days)
+MIND_TOOL_COOLDOWN_S=             # per-tool overrides: web_search=3600,research=604800
 TOOL_RATE_MIND_DESK=20            # the mind's own buckets, not conversation's
 TOOL_RATE_MIND_WEB=4
 TOOL_RATE_MIND_CAMERA=1

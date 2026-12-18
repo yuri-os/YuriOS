@@ -39,6 +39,9 @@ consolidation.
 | `yurios/mind` | the autonomy engine — the tick loop and everything it drives |
 | `yurios/kernel` | below everything: injected clock, `corr_id`, `EventHub` — stdlib only, enforced by a test |
 | `yurios/characters` | registry, card parse/import/export, connection profiles, privacy |
+| `yurios/blocks` | blocks: authored arcs and overlays, their rules, state and shipped library (`SPEC §41`) |
+| `yurios/sim` | the worlds service — registry, the Node `world-host` supervisor, proxy, speech arbiter (`SPEC §40`) |
+| `yurios/chat`, `yurios/ctl` | the terminal client and the HTTP client behind the `yurios` subcommands |
 | `yurios/forge` | image backends behind her camera |
 | `yurios/desktop` | STT/TTS/VAD and the native window |
 | `web/` | the frontends (VRM stage, Live2D client, switchboard, shared chrome) — separate Vite build |

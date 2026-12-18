@@ -43,10 +43,13 @@ Python; the browser is a render-and-control client.
 | `yurios/mind` | the autonomy engine |
 | `yurios/kernel` | below all of them: the injected clock, the `corr_id`, the one event bus — stdlib only |
 | `yurios/characters` | the registry, the card parser/importer, connection profiles |
+| `yurios/blocks` | [blocks](blocks.md): the spec, rules, overlay, state and the shipped library |
+| `yurios/sim` | the worlds service: registry, the Node `world-host` supervisor, the connector and proxy, the speech arbiter (`SPEC §40`) |
 | `yurios/chat` | the terminal client (`yurios chat` / `python -m yurios.chat`) |
-| `yurios/ctl` | the HTTP client behind `yurios character`, `selfie`, `gallery`, `dream` |
+| `yurios/ctl` | the HTTP client behind `yurios character`, `chat`, `selfie`, `picture`, `gallery`, `dream`, `shelf`, `desk` |
 | `soul-src/` | the SOUL she's seeded from |
-| `web/` | the frontends: the VRM stage, the Live2D client, the switchboard, the shared chrome |
+| `web/` | the frontends: the World page, the VRM body page, the Live2D client, the text room, the switchboard, the shared chrome |
+| `engine/` | the 3D world engine, a TypeScript monorepo (`@yuri3d/*`): the headless Node `WorldHost`, Three.js + VRM + Rapier ([World engine](world-engine.md)) |
 
 The console entry point is `yurios/cli.py`; the supervisor is `yurios/daemon.py`. Pairing, the
 doctor, and 0.1 → 0.2 migration live next to them (`pairing.py`, `doctor.py`, `migrate.py`).
@@ -105,12 +108,12 @@ The 👍/👎 on her replies in every room writes that sidecar (SPEC §37), and
 |---|---|
 | **The tick loop** | `mind/loop.py` — `MindLoop.tick()` |
 | **What a tick can do** | `mind/acts.py` · `mind/goalwork.py` · `mind/prompts.py` · `mind/housekeeping.py` |
-| **The inbound signal bus** | `mind/signals.py` + the `FORK` tee in `world/routes/voice_ws.py` |
+| **The inbound signal bus** | `mind/signals.py` + the `rt.signals.post("user_message", …)` tee in `world/routes/voice_ws.py` |
 | **The voice wire, both bodies** | `desktop/voice/ws_session.py` (+ `ws_limits.py` for the numbers) |
 | **What a connection is given** | `world/main.py` — `Runtime`; the heavy parts are built in `world/runtime.py` |
 | **Activity states + budget** | `mind/policy.py` — `ActivityController` · `mind/budget.py` |
 | **The two salience gates** | `mind/policy.py` — `appraise_*`, `score_interrupt` |
-| **Gate 2 in action** | `mind/loop.py` — `_act_reach_out` |
+| **Gate 2 in action** | `mind/acts.py` — `reach_out` (dispatched from `_act` in `mind/loop.py`) |
 | **Where a reach-out waits** | `world/inbox.py` + `world/routes/inbox.py` |
 | **…and how it reaches you** | `world/channels/notify.py` → `desktop-shell/main.js` · `notify-send` |
 | **The world model** | `mind/world.py` + `world/situation.py` |
@@ -131,7 +134,19 @@ The 👍/👎 on her replies in every room writes that sidecar (SPEC §37), and
 | **The MCP server / client / guard** | `world/tools/server.py`, `client.py`, `guard.py` |
 | **The selfie lab** | `world/selfies.py` + `forge/` |
 | **The channels seam** | `world/channels/base.py`, `manager.py`, `telegram.py` |
+| **Worlds** | `sim/registry.py`, `sim/supervisor.py` + `world/host/worlds.py` (routes) + `web/world/` |
+| **Blocks** | `blocks/` + `mind/blockwork.py` + `world/host/blocks.py` |
 | **Injected time everywhere** | `kernel/clock.py` — `Clock` / `VirtualClock` |
+
+## Worlds
+
+Her home is a World (`SPEC §40`): a supervised headless Node simulation from `engine/`, one
+process per running World, managed by `yurios/sim/`. It replaced the static sanctuary room with
+places several companions can share — spatial presence, world hands over MCP, character-to-character
+speech through a turn arbiter, and live authoring in the world page. The browser never talks to the
+Node process directly: FastAPI proxies its view and audio sockets (`/ws/worlds/{wid}/view`,
+`/ws/worlds/{wid}/audio`) and its static files, so the one-origin rule holds. See
+[World engine](world-engine.md) for the design and the phase plan.
 
 ## Seams and fakes
 
@@ -146,7 +161,7 @@ machine with no model loaded or CUDA, which is also why a thin install is a *tes
 
 ```bash
 pip install -e ".[test]"           # nothing else
-pytest
+pytest -q -n 8                     # eight workers; serial takes minutes
 ```
 
 The suite runs offline, on fake models, on a `VirtualClock` — so **days of an always-on mind run
@@ -166,7 +181,7 @@ cd web && npm install && npm test
 
 ```bash
 pip install -e ".[dev]"            # ruff, mypy, and the build backend
-./scripts/check.sh                 # lint, typecheck, both suites (~60s across 8 workers)
+./scripts/check.sh                 # lint, typecheck, the Python, web, desktop-shell and engine suites
 ./scripts/check.sh --fast          # …without pytest
 ./scripts/check.sh --release       # …plus the install smoke test, on Python 3.11
 ```
@@ -177,9 +192,9 @@ what a hosted runner would have to fake hardest. So the gate runs where the venv
 runs even when an earlier one failed, and the summary names what broke.
 
 **The lint** is `ruff check`, and deliberately not `ruff format` — the formatting here is hand-set
-and a formatter would rewrite 36k lines to say nothing new. **The typecheck** is `mypy`, set where
-the codebase is rather than where a greenfield project would start: the 30 modules written before
-it existed are listed in `[tool.mypy]`'s overrides and skipped, the other 164 are checked, and
+and a formatter would rewrite most of the tree to say nothing new. **The typecheck** is `mypy`, set where
+the codebase is rather than where a greenfield project would start: the modules written before
+it existed are listed in `[tool.mypy]`'s overrides and skipped, everything else is checked, and
 that list may only shrink. Both are configured in `pyproject.toml`, next to a note on why each
 rule is where it is.
 
@@ -198,9 +213,9 @@ failures have lived (litellm's Python ceiling; `mcp` 2.0 renaming the module her
 built on, while `import mcp` kept working), and all of them were silent.
 
 `constraints.txt` records the versions the project was last known to work with — a pip
-*constraints* file, so it fixes what gets installed and asks for nothing on its own. Install
-against it with `./install.sh --pinned`, and regenerate it with `./scripts/pin_deps.sh` after
-changing a dependency. torch is deliberately not pinned there: which build belongs on a machine
+*constraints* file, so it fixes what gets installed and asks for nothing on its own. `./install.sh`
+installs against it by default (`--pinned` says so explicitly; `--latest` resolves unconstrained
+upstream versions instead), and `./scripts/pin_deps.sh` regenerates it after changing a dependency. torch is deliberately not pinned there: which build belongs on a machine
 (CPU, 747 MB, vs CUDA, 4.5 GB) is that machine's call, and the installer asks it.
 
 ## Contracts worth knowing before you change things
@@ -229,11 +244,6 @@ The seams past this build are already shaped:
   needs `SEARCH_BACKEND`, which defaults off. This seam is where a shell would run, and it lives outside the Vault for
   exactly that reason.
 - **The temporal knowledge graph** behind `WorldModelStore`'s unchanged contract.
-- **The 3D world engine (`SPEC §40`)** — a supervised headless Node simulation (`engine/`,
-  managed by `yurios/sim/`) that replaced the static sanctuary room with shared multi-unit
-  worlds, spatial presence, embodied MCP intents, arbitrated character-to-character speech, and
-  live world authoring. See [`docs/world-engine.md`](world-engine.md) for the design and P0–P5
-  phase plan.
 
 New provider? Write one `ImageBackend` and register it (`forge/backends/__init__.py`). New medium?
 Write one `Channel` (`world/channels/base.py`). New model route? It's a LiteLLM prefix.

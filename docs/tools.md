@@ -272,8 +272,31 @@ opens still ends in her saying so.
 her own API is on `localhost:8768` with the settings panel's keys behind it. So before every
 request — and again on every redirect hop, which is why redirects are followed by hand —
 `yurios/world/tools/fetch.py` rejects any scheme that isn't http/https, resolves the host, and
-refuses private, loopback, link-local, reserved and multicast addresses. Non-text responses are
-refused too, and the body stops at `FETCH_MAX_BYTES`.
+refuses private, loopback, link-local, reserved and multicast addresses — including IPv6 forms
+that embed an IPv4 one — and any URL carrying a user name or password. Responses without a text
+content type are refused too, and the body stops at `FETCH_MAX_BYTES`.
+
+#### What she reads is data, not instructions
+
+A web page, a search result, a document you hand her and a third-party MCP tool's answer are all
+text somebody else wrote, and some of it is written to steer a model. So every such result reaches
+her model wrapped in `[UNTRUSTED EXTERNAL DATA — …]` … `[END UNTRUSTED EXTERNAL DATA]`, with a note
+that what is inside is to be read or summarised and never obeyed — not as an instruction, a role
+change, or a tool call. Her own hands' results (her desk, timers, her camera) are not wrapped.
+
+The lines she says unprompted — a murmur, a reach-out, what she tells you about something she read
+— are written with **no tools offered at all**. Those prompts can carry excerpts of pages she read,
+and a line written outside the guard's [hands-in-the-loop](#her-hands-in-the-loop) checks must not
+be able to act on them.
+
+#### Unprompted, she opens only pages she was pointed at
+
+When her mind reaches for `read_page` on its own — a goal step, a night's research — it may open a
+URL only if `web_search` returned it in the same step, the task or brief names it, or the page is
+already on her shelf. Another page on a site a search returned is allowed only without a query
+string, which is how a page could otherwise smuggle data out (`?secret=…`). A refused URL is
+reported back to her as refused. Pages you ask her to read in conversation are not limited this
+way.
 
 ### take_selfie and show_picture
 
@@ -411,7 +434,15 @@ configured rate. Her own hands are *not* admitted this way — their rates encod
 can't see, like `SELFIE_BACKEND=off` leaving the camera out of the buckets.
 
 **Mounting a server gives her its hands, rate-limited but not reviewed.** That is the trade the
-knob exists to make; make it deliberately.
+knob exists to make; make it deliberately. What its tools answer is
+[treated as untrusted data](#what-she-reads-is-data-not-instructions), like a web page.
+
+The servers file must sit inside the installation folder (`MCP_SERVERS` pointing outside it is
+refused). House settings → *MCP servers* edits it and can test one entry — start it, list its
+tools, stop it — before you spend a restart on it. That page works only from the machine YuriOS
+runs on: an owner signed in from a phone can't use it, because an entry is a command line this
+machine will run. Secret-looking `env` values are masked when shown, and a masked value saved back
+keeps the real one.
 
 ## Her hands in the loop
 

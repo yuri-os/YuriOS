@@ -42,6 +42,42 @@ Custom models and checkpoints remain an explicit trust decision by the owner.
 Main HTML pages send CSP, disallow framing and MIME sniffing; Live2D permits eval
 for Pixi 6. Keep script policy changes covered by a real browser check.
 
+## December 2026 hardening
+
+Three passes on 2026-12-15 tightened the boundaries the November work left. What changes for you:
+
+- **Signing in.** A failed owner-token attempt is rate-limited and the sign-in body is capped. A
+  `next=` redirect after sign-in can only go to a page on this site. Behind a reverse proxy that
+  sets a validated `X-Forwarded-Proto: https`, the session cookie is marked `Secure`. The pywebview
+  window and the WSL browser fallback exchange the token for a single-use code, as the tray does.
+- **Browsers.** A cross-site request cannot change anything: mutations under `/api/` need a JSON
+  body (a `text/plain` form post is refused), a loopback `Origin` must match host *and* port
+  exactly, and a cross-site `GET` cannot change state either. Every page is served with security
+  headers, and anything a model or a file wrote is escaped before the page draws it.
+- **Her hands.** Web pages, search results, handed documents and third-party MCP output reach her
+  model marked as untrusted data, her unprompted lines are written with no tools offered, and her
+  mind's own `read_page` opens only pages it was pointed at
+  ([Tools](tools.md#what-she-reads-is-data-not-instructions)). A block she proposes that would put
+  a line in every prompt, take hands, or write research, skills or goals waits for your yes
+  ([Blocks](blocks.md)).
+- **House settings.** The MCP servers page works only from the machine YuriOS runs on, masks
+  secret `env` values, and both it and `SELFIE_TEMPLATES_EXTRA` must point inside the installation
+  folder. `.env` writes refuse control characters and newlines in a value. Changing a connection
+  profile's address clears a key saved for the old one, and a key variable can't be re-pointed at
+  a different server.
+- **Her Vault.** Her mind and her self-edits cannot write into `.git/`, into `soul/soul.yaml`, or
+  into `soul/` outside the gated edit path, and her Vault's git runs with hooks disabled.
+- **Files and models.** A local checkpoint must be `.safetensors` and is loaded only as such.
+  Civitai downloads follow only HTTPS redirects and are size-capped. Uploaded Live2D rigs are
+  checked against an extension allowlist and served sandboxed; Live2D sample downloads are pinned
+  by digest. SVGs carrying scripts or handlers are refused by the world asset pipeline.
+- **Worlds.** The Node process each World runs in answers only loopback callers carrying its own
+  token, and world projects cannot read outside their own folders. The SearXNG container
+  `install.sh --web-search` sets up listens on `127.0.0.1` only, with its image proxy off and its
+  image pinned by digest.
+- **The installer.** `yurios configure --api-key-stdin` reads a key without putting it in your
+  shell history; installer downloads and Docker base images are pinned and verified.
+
 ## Unpatched optional dependency
 
 `llama-cpp-python` still requires `diskcache`, currently pinned to `5.6.3`. Its pickle deserialization
@@ -103,6 +139,9 @@ file on an older build, restore again from the original backup using the updated
 before opening or editing that Vault.
 
 ## Verified results — 2026-11-10
+
+These results were recorded before the December hardening above. Re-run the release gate
+(`./scripts/check.sh --release`) and the advisory scan at the top of this page to refresh them.
 
 The full release gate passed: lint, typechecking (228 source files), 2,632 Python
 tests (4 skipped), 284 frontend tests, desktop permission tests, the Python 3.11

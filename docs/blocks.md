@@ -96,9 +96,12 @@ Who added a block is stamped on it — `house` (the library), `card` (it came on
 and *show where she is in it in the chat's panel*. No block file and no card can set either, and
 her hands cannot reach them.
 
-She can propose blocks of her own (`propose_block`). One that only keeps notes is hers at once;
-one that would change who she is waits in the inner-life panel like any other edit to her soul,
-and your yes installs it. She cannot rewrite a block somebody else wrote.
+She can propose blocks of her own (`propose_block`). One that only keeps notes — `state` and
+`notes`, nothing in her prompt, no hands — is hers at once. Everything else waits in the inner-life
+panel like any other edit to her soul, and your yes installs it: a block that adds a line to every
+prompt (`inject`), gets hands (`max_hands` above 0), or writes overlays, a phase, soul proposals,
+a tell, research, skills or goals. What you approve is the whole folder, checked whole. She cannot
+rewrite a block somebody else wrote.
 
 ## Where to find them
 

@@ -91,15 +91,18 @@ cold load off disk.
 
 ### Direct GGUF, no LM Studio
 
-The first-run picker and `yurios configure` currently recommend this GGUF repository:
+The first-run picker and `yurios configure` offer YuriCore first (`yurios/models.py`), with the
+quant that fits your GPU marked as recommended. Choosing it writes:
 
 ```ini
-CHAT_MODEL=gguf/mradermacher/Qwen3-14B-Uncensored-GGUF
-UTILITY_MODEL=gguf/mradermacher/Qwen3-14B-Uncensored-GGUF
-GGUF_QUANT=Q4_K_M
+CHAT_MODEL=gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0      # or :Q4_K_M
+UTILITY_MODEL=gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0
 ```
 
-YuriOS resolves the matching `*.Q4_K_M.gguf` file in that Hugging Face repository, downloads it
+Any other Hugging Face GGUF repository works the same way, as `gguf/<owner>/<repo>`; with no
+`:quant` on the id, `GGUF_QUANT` (default `Q4_K_M`) picks the file.
+
+YuriOS resolves the matching `*.<quant>.gguf` file in that Hugging Face repository, downloads it
 once to the ignored `./models` Hugging Face cache, and runs it directly with llama.cpp. Chat and
 utility work share one loaded context. Before the daemon loads the file, YuriOS checks the GGUF
 header and creates a llama context in a sacrificial child process. A native llama.cpp failure —
@@ -284,8 +287,9 @@ is sent a fixed placeholder, never some other key from your environment. Setting
 lists what the server's `/models` serves. Two things it cannot learn from a plain OpenAI server:
 whether the model sees pictures (set `CHAT_IMAGE_INPUT=on` if it does), and the exact prompt
 size, so the context gauge estimates. Thinking-off sends `reasoning_effort: "none"` and puts
-nothing in her prompt. `yurios configure --provider openai_compatible --base-url … --api-key …`
-saves all of it.
+nothing in her prompt. `yurios configure --provider openai_compatible --base-url … --api-key-stdin`
+saves all of it, reading the key from standard input so it never sits in your shell history or the
+process list (`--api-key …` also works).
 Additional LiteLLM provider prefixes are not currently passed through unchanged.
 
 ## Embeddings

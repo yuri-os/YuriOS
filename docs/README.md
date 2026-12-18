@@ -74,8 +74,11 @@ as well. For the first few days, watch the numbers on the inner-life tab.
 
 | Page | What's in it |
 |---|---|
+| [In the room](conversation.md) | Reply length, another reply, the conversation controls, questions she is waiting on you for, Together |
+| [Memory](memory.md) | Check what she remembers about you, correct it, keep fiction apart, make a request temporary, forget |
 | [Characters](characters.md) | The switchboard, importing and writing cards in the studio, per-character storage, connection profiles, migration |
 | [Bodies](bodies.md) | The VRM body, her home World, Live2D, the transparent desktop window |
+| [World engine](world-engine.md) | The 3D Worlds she lives in: the engine, the Node process, residents, world hands, authoring |
 | [Voice](voice.md) | Ears, voice and turn-taking: faster-whisper, kokoro, Qwen3-TTS, GPT-SoVITS, silero |
 | [Selfies](selfies.md) | Her camera: OpenRouter, local SDXL, Krea 2, Anima, choosing and downloading a checkpoint from Civitai, the template library, provenance |
 | [Tools](tools.md) | Every built-in and third-party MCP call, the guard, the audit log |
@@ -90,7 +93,14 @@ as well. For the first few days, watch the numbers on the inner-life tab.
 | [HTTP & event API](api.md) | Every route, the SSE event bus, the voice websocket |
 | [The card format](card-format.md) | The V3 card YuriOS writes, the `yurios` block, and what is never on it |
 | [Architecture](architecture.md) | The packages, the seams, the file layout, running the tests |
+| [Security](security.md) | Local and remote access, the owner token, uploaded backups, advisory scans |
 | [Troubleshooting](troubleshooting.md) | She's silent / she won't start / the room is black / turns fail |
+
+For contributors, two generated indexes (regenerate, never hand-edit):
+[SPEC → code](spec-map.md) (`scripts/spec_map.py`) and [module → tests](test-map.md)
+(`scripts/test_map.py`). `tests/test_docs_reference.py` checks these pages against the build:
+every config key, route and event type is listed, every stated default is the shipped one, every
+`§n` resolves, and this index links every page.
 
 ## Background
 

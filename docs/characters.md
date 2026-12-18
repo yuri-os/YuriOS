@@ -9,8 +9,9 @@ Normative detail: [`SPEC.md` §29–§33](../SPEC.md).
 ## The switchboard
 
 `http://localhost:8768/` is the character board. One tile per companion, showing her portrait,
-name, state, model and voice. Select a card to enter her sanctuary at
-`/characters/<id>/sanctuary/`; **leaving the room returns to the board without stopping her** —
+name, state, model and voice. Select a card to enter her World — `/characters/<id>/sanctuary/`
+opens the one she lives in ([Bodies → Her home](bodies.md#her-home)); **leaving the room returns to
+the board without stopping her** —
 her background life doesn't depend on being looked at.
 
 ![The switchboard: two companions, their states and their mind / utility / dream switches.](img/switchboard.png)
@@ -31,7 +32,7 @@ reaches the ladder at all and keeps the host's process words instead — those a
 (is she up), not another name for a rung.
 
 The tile also carries her four [loop switches](#loop-switches), live, and the four ways in beside
-them: **Enter** for the 3D sanctuary, then her Live2D body, the text-only room, and her
+them: **Enter** for her 3D World, then her Live2D body, the text-only room, and her
 [mind debug page](mind.md#the-mind-debug-page). That last one is not a room — it reads her files,
 so it stays open on a character who is down, which is the one you want to look inside before
 deciding what to do about her. The last control opens her profile drawer without entering

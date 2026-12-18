@@ -88,12 +88,16 @@ name of the variable holding it. The same fields are on the switchboard's profil
 | `LMSTUDIO_API_KEY` | *(empty)* | only for an LM Studio server with *Require API key* on; sent to `LMSTUDIO_BASE_URL` alone |
 | `LMSTUDIO_PRELOAD` | `true` | load + pin her models at boot; stops LM Studio's JIT eviction thrash |
 | `LMSTUDIO_LOAD_TIMEOUT_S` | `600` | only has to cover a cold load off disk |
+| `MODEL_SERVER_AUTOSTART` | `true` | start a local LM Studio (through `lms`) or Ollama (`ollama serve`) that isn't running — at boot, and from the room's banner when it says the server is down. `false` = only report it |
 | `CONTEXT_LENGTH` | `32768` in `.env.example`, `0` in code | her context window in tokens; `0` = the provider's default |
 | `CHAT_THINKING` | `true` | the reply's `<think>` pass. Skipped anyway while a room's voice is unmuted, so speech stays real-time |
+| `SAVE_CHAT_REASONING` | `true` | keep each reply's expandable reasoning with the conversation. `false` keeps only the latest 100 in memory, hides earlier saves, and leaves the training corpus unchanged |
 | `CHAT_REASONING_EFFORT` | blank | `low`, `medium`, or `high` when reply thinking is enabled; blank uses the provider default |
 | `UTILITY_THINKING` | `true` | on: it runs off the hot path, where quality beats latency |
-| `UTILITY_MAX_TOKENS` | `10048` | room for the `<think>` block *and* the JSON answer |
+| `UTILITY_MAX_TOKENS` | `10048` in `.env.example`, `2048` in code | room for the `<think>` block *and* the JSON answer |
 | `MAX_REPLY_TOKENS` | `8192` | a ceiling, not a target — a reasoning model's thinking is spent inside it |
+| `REPLY_LENGTH` | `natural` | `terse` · `brief` · `natural` · `full` · `expansive` — how long she aims to answer (SPEC §38). The house default; each character keeps her own, which the room's shorter/longer buttons move live |
+| `GOALS_IN_PROMPT` | `12` | newest N of her open goals in every reply's prompt; `0` turns the block off |
 | `TEMPERATURE` | `0.9` | |
 
 ### Pictures you send her
@@ -167,12 +171,29 @@ Ollama settings.
 | `SELFIE_DIR` | `./selfies` | her photos + the provenance ledger |
 | `UPLOAD_DIR` | `./uploads` | pictures you sent her — a separate shelf, not her gallery |
 | `USER_NAME` | `you` | your name in her prompts. The switchboard asks for this when it is still `you`, and a save applies at once — no restart. A real name (`Alex`) is what the situation block and `{{user}}` call the human; the default collides with `You` meaning her |
+| `COMPANION_NAME` | `yuri` | the fallback name for a bare single-companion install (the chat header, the `hello` event); every registered character uses her own |
 | `UTILITY_ENABLED` | `true` | the off-hot-path model work |
 | `DREAM_ENABLED` | `true` | nightly consolidation |
 
 Under the 0.2 host, active character paths are set from the registry under
 `DATA_DIR/characters/<id>/`. The other path values above are standalone defaults or legacy sources
 used by migration; they do not relocate an existing registered character.
+
+### Her records
+
+Every record *about* her rotates to a single `.1` generation at its cap and then goes — an
+always-on mind writes these forever, so the cap is the difference between a log and a leak. See
+[Architecture → the Vault](architecture.md#the-vault).
+
+| Key | Default | |
+|---|---|---|
+| `MIND_TRACE_MAX_BYTES` | `2000000` | `traces/ticks.jsonl` |
+| `MIND_ACTIVITY_LOG_MAX_BYTES` | `512000` | `traces/activity.jsonl` (state transitions) |
+| `MIND_SIGNAL_MAX_BYTES` | `2000000` | `traces/signals.jsonl` |
+| `MIND_PROMPT_LOG_MAX_BYTES` | `32000000` | `traces/prompts.jsonl` — whole prompts, so it is the big one |
+| `TOOL_LOG_MAX_BYTES` | `2000000` | `tool-logs/calls.jsonl` |
+| `MIND_PROMPT_CAPTURE` | `true` | keep every assembled prompt for the mind debug page's context view. `false` = no prompts on disk. A captured prompt holds `USER.md` and recalled memories verbatim |
+| `MIND_PROMPT_MAX_CHARS` | `200000` | longest single message kept inside a captured prompt |
 
 ### The night's budgets
 
@@ -263,6 +284,22 @@ local client.
 
 Backend-specific keys (`QWEN_*`, `SOVITS_*`) are in [Voice](voice.md).
 
+### The voice socket
+
+Bounds on `/ws/voice`. The connection cap is shared by every character on the node; the rest
+apply per socket. Both voice routes (the browser's and the native window's) read these.
+
+| Key | Default | |
+|---|---|---|
+| `VOICE_WS_MAX_CONNECTIONS` | `8` | voice connections the whole node accepts at once |
+| `VOICE_WS_INITIAL_TIMEOUT_S` | `10` | a connection that never says `hello` is closed after this |
+| `VOICE_WS_IDLE_TIMEOUT_S` | `60` | one that sends nothing, not even a pong, is closed after this |
+| `VOICE_WS_HEARTBEAT_S` | `20` | how often an open connection is pinged |
+| `VOICE_WS_MAX_FRAME_BYTES` | `2048` | largest audio frame (2048 = 32 ms at 16 kHz) |
+| `VOICE_WS_MAX_UTTERANCE_S` | `60` | longest single utterance |
+| `VOICE_WS_MAX_MESSAGE_BYTES` | `65536` | largest control message |
+| `VOICE_WS_MAX_QUEUE` | `16` | messages queued per connection |
+
 ## Tools
 
 | Key | Default | |
@@ -276,7 +313,7 @@ Backend-specific keys (`QWEN_*`, `SOVITS_*`) are in [Voice](voice.md).
 | `WORKSPACE_DIGEST_FILES` | `20` | newest workspace files named in Yuri's prompt |
 | `SKILLS_ENABLED` | `true` | enables `read_skill`, `write_skill`, and `delete_skill` |
 | `TOOL_RATE_SELFEDIT` | `1` | `propose_edit` — the one hand that reaches at her identity |
-| `MCP_SERVERS` | *(unset)* | path to `mcp-servers.json` — third-party servers |
+| `MCP_SERVERS` | *(unset)* | path to `mcp-servers.json` — third-party servers; must be inside the installation folder |
 | `TOOL_RATE_EXTERNAL` | `4` | default bucket for a tool found by discovery |
 
 See [Tools](tools.md).
@@ -314,7 +351,8 @@ reliably goes wrong when you point her at an instance you already run.
 |---|---|---|
 | `SELFIE_BACKEND` | `off` | `openrouter` · `diffusers` · `krea2` · `anima` · `mock` · `off`. New installs leave her camera off. |
 | `SELFIE_MODEL` | `bytedance-seed/seedream-4.5` | the hosted route's model |
-| `SELFIE_TEMPLATES_EXTRA` | *(empty)* | your own template overlay yaml |
+| `SELFIE_CHARACTER` | *(empty)* | the appearance yaml the house camera renders; empty = the shipped Yuri. Each character's runtime points it at her own `appearance.yaml`, so this matters only for a bare install |
+| `SELFIE_TEMPLATES_EXTRA` | *(empty)* | your own template overlay yaml, inside the installation folder |
 | `SELFIE_TEMPLATES` | *(empty)* | a library that **replaces** the shipped one (a character runtime points this at her own `selfie.yaml`) |
 | `SELFIE_LOCAL_MODEL` | *(empty)* | path to a `.safetensors` checkpoint — **Use for her camera** on the Checkpoints page sets it |
 | `SELFIE_CHECKPOINT_DIR` | *(empty)* | where the Checkpoints page downloads to; blank = the folder `SELFIE_LOCAL_MODEL` is in, else `./models/checkpoints`. Read on every download, no restart |
@@ -344,11 +382,14 @@ Cadences, gates, DREAM hours, and the rest of `MIND_*` — the full table is in
 | `MIND_TOOL_PRESSURE_CEILING` | `0.5` | over it, the expensive hands are not offered |
 | `MIND_TOOL_COOLDOWN_CHEAP_S` | `21600` | desk / `set_timer` fingerprint (six hours) |
 | `MIND_TOOL_COOLDOWN_EXPENSIVE_S` | `172800` | web / camera (two days) |
+| `MIND_TOOL_COOLDOWN_S` | *(empty)* | per-tool overrides of the two above, as `tool=seconds` pairs: `web_search=3600,research=604800` |
 | `TOOL_RATE_MIND_DESK` / `_WEB` / `_CAMERA` / `_OTHER` | `20` / `4` / `1` / `1` | the mind's own buckets, not conversation's |
-| `MIND_ENGAGED_CADENCE_S` | `10` | tick while talking |
-| `MIND_DREAM_CADENCE_S` | `120` | DREAM works in capped chunks |
+| `MIND_ENGAGED_CADENCE_S` | `10` in `.env.example`, `2` in code | tick while talking |
+| `MIND_DREAM_CADENCE_S` | `120` in `.env.example`, `5` in code | DREAM works in capped chunks |
 | `MIND_INBOX_WAKE` | `true` | a document handed to her desk inbox wakes her to read it and decide (model calls, any hour); `false` = noticed at once, decided when she's next active |
 | `MIND_BLOCK_RUNS_PER_DAY` | `8` | house ceiling on [block](blocks.md) runs a day, every block together |
+| `MIND_MUSE_COOLDOWN_S` | `7200` | free time (SPEC §22.7): with nothing on her list ready and nothing to react to, how often she looks back over her days and decides what to do next. `0` = never |
+| `MIND_SOUL_CACHE_S` | `300` | how long the mind reuses her rendered card between calls; an approved self-edit still applies at once |
 
 ### Blocks
 
@@ -382,6 +423,37 @@ or replies, so it rings two or three times a day at most; `false` mutes the whol
 `libnotify` needs `notify-send` on `PATH` (Debian/Ubuntu: `libnotify-bin`). Without either, her
 reach-outs are still filed in her inbox and show the next time you open her room.
 
+## Worlds
+
+Her home is a World run by a headless Node process (SPEC §40, [World engine](world-engine.md)).
+
+| Key | Default | |
+|---|---|---|
+| `MAX_RUNNING_WORLDS` | `2` | Worlds that may run at once on this machine; each Node + Rapier process takes a few hundred MB |
+| `YURIOS_NODE_BIN` | *(empty)* | an explicit Node ≥ 22.18 binary, for a daemon whose `PATH` lacks `nvm`'s. `install.sh` records it when it has to |
+| `TOOL_RATE_WORLD` | `12` | calls per minute for her world hands (`world_go_to`, `world_look_around`, …) |
+
+### World authoring
+
+Texture and prop generation in the world editor (SPEC §40.10). Every local GPU job here shares
+the camera's park gate, so her chat model is lent out rather than run out of memory.
+
+| Key | Default | |
+|---|---|---|
+| `COMFYUI_URL` | *(empty)* | the ComfyUI server for world textures and prop reference images — the primary provider |
+| `COMFYUI_UNET` | `qwen-image-Q4_K_M.gguf` | Qwen-Image diffusion model, by its ComfyUI file name |
+| `COMFYUI_LORA` | `Qwen-Image-Lightning-8steps-V1.0.safetensors` | optional speed-up LoRA; empty = none |
+| `COMFYUI_CLIP` | `qwen_2.5_vl_7b_fp8_scaled.safetensors` | Qwen-Image text encoder |
+| `COMFYUI_VAE` | `qwen_image_vae.safetensors` | Qwen-Image VAE |
+| `COMFYUI_STEPS` | `8` | diffusion steps per image |
+| `WORLD_IMAGE_FALLBACK` | `forge` | `forge` (her camera's own backends, when ComfyUI is unset or down) · `off` |
+| `TRELLIS_PYTHON` | *(empty)* | a Python with Microsoft TRELLIS installed, for image-to-3D props; empty = no 3D generation |
+| `TRELLIS_SETUP` | *(empty)* | optional shell script sourced before the TRELLIS worker runs |
+| `TRELLIS_MODEL` | `microsoft/TRELLIS-image-large` | Hugging Face model id |
+| `TRELLIS_FACES` | `16000` | triangle ceiling for a generated prop (at most 19500) |
+| `TRELLIS_TEXTURE_SIZE` | `1024` | baked texture resolution, 256–2048 |
+| `TRELLIS_MIN_FREE_GB` | `10.0` | free system RAM (GiB) required before TRELLIS is spawned |
+
 ## The room and the window
 
 | Key | Default | |
@@ -409,6 +481,13 @@ setting itself, because a typed config field would arrive too late. They're list
 
 Neither disables anything of hers. `yurios doctor` prints what this section and your
 model choices add up to on the wire.
+
+## Set by the host, not by you
+
+Seven fields exist on the config but are written by the host as it builds each character's
+runtime, so neither `yurios settings` nor the settings panel shows them, and a value in `.env` is
+ignored: `CHARACTER_ID`, `TELEGRAM_BOT_TOKEN_ENV`, `TELEGRAM_CHAT_ID_ENV`, `CONNECTION_API_KEY`,
+`WORLD_RESIDENT`, `WORLD_HANDS` and `WORLD_EMBODIED`.
 
 ## Per-character overrides
 

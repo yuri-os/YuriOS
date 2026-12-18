@@ -134,7 +134,7 @@ rule:
 > *belief about now*.
 
 The world model is the long-absent "B" (beliefs) of BDI given a concrete home, structure, and
-contract (§5.5).
+contract (§19).
 
 ### 2.4 Alignment for companions: warmth, sycophancy, and contested harm
 
@@ -401,7 +401,7 @@ flowchart TB
 
 **Gate 1 (salience-to-act)** runs every tick over every signal, open goal, and standing impulse,
 using pure heuristics: a base score per signal type (nothing outranks the person currently
-speaking), a **surprise bonus** from violated expectations (§5.5), and goal scores from priority,
+speaking), a **surprise bonus** from violated expectations (§19.3), and goal scores from priority,
 due-ness, and commitment. Below threshold, the tick rests.
 
 **Gate 2 (salience-to-interrupt)** is scored *only* when a reach-out goal has already crossed

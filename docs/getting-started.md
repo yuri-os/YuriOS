@@ -50,9 +50,11 @@ An uncensored model on purpose: she's a companion, not an assistant, and a refus
 plays her badly — it breaks character to decline, which is the one thing a person in the room
 never does.
 
-The current recommendation is the local `gguf/mradermacher/Qwen3-14B-Uncensored-GGUF`; it downloads
-automatically on selection. Ollama, LM Studio, OpenRouter and any OpenAI-compatible server also
-work. OpenAI and Anthropic routes exist, but they are untested and not recommended: their safety
+The first choice on offer is **YuriCore-9B** (`gguf/Yuri-OS/YuriCore-9B-GGUF`), the model made for
+YuriOS: the first page and `yurios configure` list it first, with the quant that fits your GPU
+(`Q8_0` or `Q4_K_M`) marked as recommended, and it downloads automatically on selection. See the
+README's [YuriCore](../README.md#yuricore) section. Any other GGUF, Ollama, LM Studio, OpenRouter
+and any OpenAI-compatible server also work. OpenAI and Anthropic routes exist, but they are untested and not recommended: their safety
 tuning is likely to be too restrictive for a companion.
 Memory uses the bundled local embedder by default and can switch to LM Studio or Ollama; OpenRouter
 embeddings are not supported. See [Models & connections](models.md).
@@ -63,7 +65,7 @@ embeddings are not supported. See [Models & connections](models.md).
 yurios status                      # runtime health, characters, configuration, and address
 ```
 
-The installer has already started the daemon. That address opens the **character switchboard**. Select a card to enter her sanctuary; leaving
+The installer has already started the daemon. That address opens the **character switchboard**. Select a card to enter her World; leaving
 the room returns to the switchboard *without* stopping that character's background life.
 
 ![The character switchboard](img/switchboard.png)
@@ -133,6 +135,7 @@ More on all of it in [The mind](mind.md).
 
 ## 5. Where to go next
 
+- Shorter replies, another reply, or plan something together → [In the room](conversation.md)
 - Put her on your desktop instead of in a tab → [Bodies](bodies.md#desktop-mode)
 - Give her a second body → [Bodies](bodies.md#live2d)
 - Talk to her without a GPU → [Bodies](bodies.md#the-text-room--no-body)

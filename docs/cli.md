@@ -25,11 +25,11 @@ yurios configure                      # pick a model (and optionally a camera)
 yurios pair                           # owner token + QR for a phone
 yurios pair --url http://localhost:8768  # a sign-in link for this machine's browser
 yurios tray                           # why the icon is or isn't there
-yurios download                       # the recommended GGUF, or pass an id
+yurios download                       # fetch CHAT_MODEL's GGUF now, or pass a gguf/… id
 ```
 
 Every `.env` knob this build has is on `yurios settings` — the same table the
-House settings page renders (four runtime-only names are hidden). A
+House settings page renders (the [few the host sets itself](configuration.md#set-by-the-host-not-by-you) are hidden). A
 save writes `.env` and asks for a restart; it does not hot-apply.
 
 ```bash

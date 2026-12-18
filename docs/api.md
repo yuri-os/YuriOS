@@ -109,6 +109,97 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `POST /api/house/checkpoints/downloads` | `{"version_id": n, "file"?: "…"}` — fetch the recommended file of a cached version, or another of its `variants`; the address and size come from the cache, never the request |
 | `DELETE /api/house/checkpoints/downloads/{file}` | stop one and delete its `.part` |
 | `POST /api/house/checkpoints/use` | `{"file": "…"}` — check the file's header and set `SELFIE_LOCAL_MODEL` (and `SELFIE_BACKEND=diffusers` if needed); `restart_required: true` |
+| `GET /api/house` | `{boot_id, restartable, why_not}` — whether `POST /api/house/restart` can bring her back (only under `yurios start`'s supervisor). Owner or loopback |
+| `POST /api/house/restart` | restart the whole node; `409` when nothing would start it again (foreground or desktop-window runs). Answers `{restarting, boot_id}` — poll `GET /api/house` for a new `boot_id` |
+| `GET /api/house/mcp-servers` | `{configured, path, exists, servers, error}` — the third-party MCP servers file, with secret-looking `env` values masked. **Direct local access only**, not merely owner |
+| `PUT /api/house/mcp-servers` | `{servers}` — validated and written whole; a masked value keeps the saved secret. `restart_required: true`. Direct local only |
+| `POST /api/house/mcp-servers/test` | `{name, server}` — spawn that one entry, list its tools, close it: `{ok, tools}` or `{ok: false, error}`. Direct local only |
+| `GET\|PUT /api/house/selfie-overlay` | the house's selfie template overlay (`SELFIE_TEMPLATES_EXTRA`) as `{text}`, with its `slots`; a PUT that would not parse is `422` |
+| `GET /api/tray` | `{state, detail}` — whether her tray icon is up, and if not, why |
+| `PUT /api/characters/{id}/tags` | `{tags: […]}` — her user-defined tags, written to the registry, `card.json` and `soul.yaml` without restarting or approving her |
+| `POST\|DELETE /api/characters/{id}/desktop` | float her on this machine's desktop, or close that window: `{id, opened, already_open}` / `{id, closed}`. **Direct local only** — the window opens on the host's screen. `409` while she is under review or not running |
+| `GET /api/characters/{id}/selfies/{name}/thumb` | a small WebP of one selfie, for the face picker |
+| `GET\|PUT /api/characters/{id}/setting` | where she is (`vault/world/setting.md`): `{setting}`. A PUT saves your words as authored, commits at once, and reaches her next prompt with no restart; an empty one deletes the file so a fresh one is derived at her next start |
+| `POST /api/characters/{id}/setting/derive` | `{model?}` → `{setting, model}` — a better *where she is*, written from her card by the utility model. Proposed, never saved; `502` when the model has nothing |
+
+### Signing in
+
+| Route | |
+|---|---|
+| `GET /auth?next=` | the owner-token form. `?token=` (the pairing link and QR) or a single-use `?code=` signs the browser in with a session cookie and redirects to `next` |
+| `POST /api/auth/session` | `{token, next?}` (JSON or form) → the session cookie; `401` for a wrong token, `429` when rate-limited |
+| `POST /api/auth/sign-in-code` | an owner-authenticated, **direct-local** caller mints a single-use, 60-second sign-in code — how the tray opens a signed-in browser without putting the token in its history |
+
+### Pages
+
+| Route | |
+|---|---|
+| `GET /settings/` | the house settings page |
+| `GET /characters/{id}/text/` | her text room — no WebGL ([Bodies](bodies.md#the-text-room--no-body)) |
+| `GET /characters/{id}/mind/` | her mind debug page ([below](#the-mind-debug-page)) |
+| `GET /worlds/{wid}/?resident={id}` | a World's page; a stopped World shows the **Start & Enter** gate |
+
+### Bodies
+
+| Route | |
+|---|---|
+| `GET /api/bodies` | the body library: every VRM and Live2D rig the node has |
+| `POST /api/bodies/{kind}` | multipart `file` — add a `vrm` (a `.vrm`) or a `live2d` rig (its folder, zipped); checked before it is kept. `400` with the reason |
+| `DELETE /api/bodies/{kind}/{body_id}` | take one out of the library; whoever wore it goes back to the default |
+| `GET /api/bodies/vrm/{body_id}.vrm` · `GET /api/bodies/live2d/{body_id}/files/{path}` | the files themselves; a rig's files are served sandboxed, by an extension allowlist |
+| `GET\|PUT /api/characters/{id}/body` | what she wears: `{backend?, vrm?, live2d?}`, each optional; an id the library does not know is `400`. A new VRM is put on in her open rooms at once |
+| `GET /api/characters/{id}/config` | the Live2D room's question — `{avatar_model, avatar_model_url, avatar_available, runtime_ready}` from her record and the library |
+| `POST /api/live2d/runtime` | fetch what the default Live2D body lacks (`{fetched}`); concurrent callers share one download. Owner or loopback; `502` with the reason |
+
+### Her modules: night jobs, skills, camera
+
+These are the host's, so they work with her stopped. Each write commits to her Vault.
+
+| Route | |
+|---|---|
+| `GET /api/characters/{id}/dream-jobs` | `{jobs: [{name, front, text, builtin}], kinds, builtins, running}` — her job files on disk |
+| `PUT /api/characters/{id}/dream-jobs/{name}` | `{text}` — the whole file, validated; `422` with the shape of one that would work |
+| `DELETE /api/characters/{id}/dream-jobs/{name}` | remove it; `reverted: true` when a builtin goes back to its shipped prompt |
+| `GET /api/characters/{id}/dream-jobs/export` | every job file, as one zip |
+| `POST /api/characters/{id}/dream-jobs/import` | multipart `files` (`.md` or zips of them), `overwrite?` → `{imported, skipped, refused}`; each file stands alone. Size, count and expansion limits apply (`413`) |
+| `GET /api/characters/{id}/skills` · `GET …/skills/{name}` | her skills, and one `SKILL.md` as `{folder, text}` |
+| `PUT /api/characters/{id}/skills/{name}` | `{text, create?}` — write one `SKILL.md` |
+| `DELETE /api/characters/{id}/skills/{name}` | remove a skill folder |
+| `GET /api/characters/{id}/selfie-templates` | `{book, source, slots, shipped}` — her scene library (`source` is `character` or `shipped`) |
+| `PUT\|DELETE /api/characters/{id}/selfie-templates` | `{book}` — save hers (at least one row); `DELETE` throws hers away and she uses the shipped one |
+| `GET /api/characters/{id}/selfie-templates/export` | her library as YAML |
+| `POST /api/selfie-templates/parse` | `{text}` — a YAML library as the studio's rows, for an import; refuses what the camera would |
+| `GET /api/characters/{id}/selfie-prompts` | the camera's wording layers (`house` and `her` editable), the fields, architectures and the resolved `effective` prompt |
+| `PUT /api/characters/{id}/selfie-prompts` | `{scope: "her"\|"house", profile}`; `DELETE …?scope=` resets that layer |
+
+### Worlds
+
+Host routes (SPEC §40.6); the design is in [World engine](world-engine.md).
+
+| Route | |
+|---|---|
+| `GET /api/worlds` | every World with its live state (`STARTING`, `RUNNING`, `STOPPED`, `CRASHED`) |
+| `POST /api/worlds` | `{name, preset?, clock_mode?, fixed_hour?, autostart?, start?, max_active_residents?, id?}` — create one from a preset (`new-york` if none) |
+| `GET\|PATCH\|DELETE /api/worlds/{wid}` | one World; `PATCH` takes `name`, `clock_mode`, `fixed_hour` and the like |
+| `POST /api/worlds/{wid}/start` · `POST /api/worlds/{wid}/stop` · `POST /api/worlds/{wid}/restart` | its Node process |
+| `POST /api/worlds/jobs` · `GET /api/worlds/jobs/{job_id}` | create a World as a background job — `{kind, name, preset?, lat?, lon?, radius?, …}` for a city preset, a real place or a template — and follow it |
+| `GET /api/worlds/events` | the house-level SSE stream for Worlds (below) |
+| `GET\|PUT /api/worlds/{wid}/residents` | who lives there |
+| `PUT /api/characters/{id}/residence` | `{world, unit?}` — move her; `""` for no World. A unit is named within one World, and an unknown one is `409` |
+| `POST /api/characters/{id}/home` | give her the default home (a Lakeside Cottage) if she lives nowhere; answers the World her room opens on |
+| `POST /api/worlds/{wid}/arrive` | `{actor_id?, unit_id?}` — put your walking avatar at a resident's door |
+| `POST /api/worlds/{wid}/focus` | `{actor_id}` — focus a resident in the running World |
+| `GET /api/worlds/{wid}/assets/providers` | which generators can run here (ComfyUI, the built-in forge fallback, TRELLIS) and why not |
+| `POST /api/worlds/{wid}/assets/generate` | `{assetId, category?, provider?, prompt, seed?, references?, size?}` — a texture or prop, as a job; `503` when generation is unavailable |
+| `GET /api/worlds/{wid}/assets/jobs` · `…/jobs/{job_id}` · `POST …/jobs/{job_id}/cancel` | follow or cancel those jobs |
+| `GET /worlds/{wid}/world/{path}` | the World's static files, proxied from its Node process |
+| `WS /ws/worlds/{wid}/view` | the view, proxied with bounded, coalescing queues; one tab at a time holds the walking avatar's input lease |
+| `WS /ws/worlds/{wid}/audio` | spatial speech for the residents near your avatar |
+
+`/api/worlds/events` carries `world` (one World's state; sticky per World), `world_lifecycle`
+(its process: started, stopped, `scene_changed`, …), `world_removed`, `world_job` (creation jobs)
+and `world_asset_job` (generation jobs). It is the house's bus, separate from each character's
+`/api/events`.
 
 A character summary looks like:
 
@@ -119,7 +210,7 @@ A character summary looks like:
   "enabled": true, "review_required": false, "loop_enabled": true,
   "loops": {"mind": true, "utility": true, "dream": true, "hands": true},
   "hands": {"enabled": true, "available": false},
-  "notify": {"enabled": false, "available": true},
+  "notify": {"enabled": true, "available": true},
   "unread": 0,
   "model": "lm_studio/…", "voice": "kokoro", "connection_profile": "default",
   "body_backend": "vrm", "body_model": "",
@@ -178,6 +269,9 @@ field, the line within it, and the card's own text either side of `match`. A cre
 | `POST /api/chat/cancel` | `{client_id, selfie_ids?}` → cancel that browser turn and its correlated camera work |
 | `POST /api/chat/resend` | `{id, session_id?, client_id?, channel?}` → send a line of yours that got no reply again: a fresh turn at the bottom, the old line removed as the new one is drawn; answers as `/api/chat`. 409 for an answered line |
 | `POST /api/chat/discard` | `{id}` → delete a line of yours that got no reply, from the conversation and every room (`message_removed` event). 409 for an answered line |
+| `POST /api/regenerate` | `{id, client_id?, channel?}` — another reply in place of her last one (SPEC §39.2). It streams as `draft` like any reply and lands on her line as a `swipe` event; answers with the line as it now stands. `409` for any line but her last reply, `404` for an unknown id |
+| `POST /api/swipe` | `{id, swipe}` — make reply number `swipe` (from 0) the one that stands on her last line, as the ‹ › on it do (SPEC §39.3). Nothing is generated; publishes `swipe` |
+| `GET /api/reasoning/{key}` | `{text}` — one reply's reasoning, fetched only when its disclosure is opened; `404` once it is gone (`SAVE_CHAT_REASONING=false` keeps only the latest 100) |
 | `POST /api/greeting` | `{session_id?, channel?}` → `{session_id, message}`. She speaks first: the voice route greets on connect, a text client asks. Committed `proactive`, never persisted. A new `session_id` is **not** an arrival if another viewer is already in the room, or if the last one left within 60 s (`GREET_REJOIN_S`) — the skip still marks the session greeted (`message: null`) so a flap does not fire again. The first-ever call plays her cold open |
 | `GET /api/history?limit=&before=` | `{messages, has_more}`, oldest first, `Cache-Control: no-store`. No arguments is the end of the conversation (100 entries) — the catch-up window a reconnecting page asks for. A page *opening* asks for `limit=6`, the same six the walk-back control loads, so one earlier line is enough to offer it. Either way it survives a restart: the ring is seeded from `<vault>/state/conversation.jsonl`, the one log the chat column and the §7.1 window are both read from. `before=<message id>` is the `limit` entries just *older* than that one — the walk back at the top of the column, six a press. `limit` is capped at 200 |
 | `POST /api/rate` | `{id, thumbs}` → `{rating: {id, thumbs}}`. 👍 (`1`) or 👎 (`-1`) on one of her replies, by the transcript id the page drew; `0` takes it back. Appends to `corpus/ratings.jsonl` under the reply's corpus id and publishes a `rating` event. `404` for a line the conversation does not hold, `409` for one with no corpus record (a greeting, a reach-out, a selfie, your own line) |
@@ -240,6 +334,16 @@ claiming a body on a screen.
 | `shelf` | a document was added to her shelf (`{action: "add", name, bytes, replaced, unchanged, passages, calls, digested, chars}`) |
 | `block` | a block ran or was changed: a run's `{name, lane, values, moved}`, a person's edit `{name, change, by: "you"}` — the inner-life panel and the mind page redraw on it |
 | `ask_settled` | `{id, answer: {outcome: "yes"\|"no"\|"gone", at, …}}` — an `ask` row stopped waiting; every room redraws it as what you answered |
+| `swipe` | her last line as it now stands — `text`, which reply of how many (`swipe`, `swipes`), whether it can be asked again, and the rating on *this* reply — after a regenerate or a swipe |
+| `reasoning` | a reply's reasoning as it streams, for the disclosure under her line (`again` set on a regenerate) |
+| `typing` | `{on}` — she is composing a reply; sticky |
+| `busy` | `{on, label, detail?}` — her model is occupied (loading, downloading, another turn), and with what; sticky |
+| `connection` | `{state, busy, links, detail, fallback}` — whether her model's server answers; the banner in every room follows it. Sticky ([`GET /api/connection`](#health-and-boot)) |
+| `brain` | `{chat_model, chat_device, chat_thinking}` — the model she runs on and where; sticky, re-published when it is swapped |
+| `reply_length` | `{level, levels}` — her reply-length setting (SPEC §38); sticky |
+| `style` | `{}` — conversation controls changed; refetch `GET /api/memory/style` |
+| `activity` | `{id, revision}` — a Together activity changed; refetch it |
+| `goal_question` | `{id, settled?}` — a question waiting on you was asked, or settled; refetch `GET /api/mind/questions` |
 
 Publishes are non-blocking (a stalled client loses events, never blocks the publisher) and
 thread-safe.
@@ -277,6 +381,9 @@ waits ~20 s for the models rather than being answered by a stand-in.
 | `GET /api/health` | what's actually wired: character, channels, voice (loaded/listeners/stt/tts/vad), tools, mind, activity, selfies, `image_input` (+ `image_input_detail`), viewers, context |
 | `GET /api/boot` | the startup board the enter gate polls: each service pending → loading → ready/failed/skipped, with timings |
 | `GET /api/context` | `{used, limit, exact}` — prompt tokens against the window |
+| `GET /api/connection` | the `connection` event's snapshot, for a caller not holding the stream |
+| `POST /api/connection/check` | ask her model's server again, now |
+| `POST /api/connection/start` | start her local model server (LM Studio through `lms`, or `ollama serve`), as the banner's button does. Owner or loopback |
 
 Backends degrade rather than fail, so `/api/health` is where "why is she silent / why won't she
 set a timer?" gets answered without reading logs.
@@ -330,6 +437,9 @@ Set `X-Room-Session` for session-specific conversation controls.
 | `POST /api/mind/interests/{id}/aside` | Send `{}` as the owner to set aside a current interest. |
 | `GET /api/mind` | Owner interests and pending questions, activity state, cadence, budget, goals (each with its `desk` path), shelf, pending self-edits, `goal_filing` (the switch, plus how many of her own goals are open against the cap), `handed` (documents handed to her desk: `path`, `name`, `at`, `state` `waiting`/`read`/`gone`, and once read `read_at`, `outcome`, `goal`) and `inbox_wake` |
 | `GET /api/timers` | due-ordered `{timers: [{id, label, due}]}` pending countdowns; runtime state available even when the mind is off |
+| `POST /api/timers/{id}/cancel` | take one countdown off her board now, and let go of the goal mirroring it; publishes `timers`. `404` for one that is not running |
+| `POST /api/mind/budget/reset` | zero today's token ledger (SPEC §17.3). It does not move her up the ladder |
+| `GET /api/mind/soul` · `…/soul/file?path=` | her SOUL documents, listed with sizes and what each supplies, and one read-only preview (`truncated` past the preview size) |
 | `GET /api/mind/journal?days=` | her `[she]` lines by day (max 30) |
 | `GET /api/mind/trace?n=` | the tick-trace tail (max 200) |
 | `POST /api/mind/edits/{id}` | `{"approve": bool}` — queued as a signal the loop consumes next tick |
@@ -343,6 +453,7 @@ Set `X-Room-Session` for session-specific conversation controls.
 | `PUT /api/mind/workspace/file` | `{path, text, revision?}` — writes a desk file and publishes `workspace`. A stale revision returns 409 |
 | `POST /api/mind/workspace/inbox` | multipart `file` — hand her a `.md`/`.txt`/`.pdf` document: written to `inbox/` on her desk (never indexed), publishes `workspace`, and posts a `handed` signal so she reads it and decides what to do with it. Answers `{path, name, bytes, replaced, noticed, wakes}`; `413` past the desk's per-file limit |
 | `GET /api/mind/research` · `…/research/file?name=` | the research corpus, and one document |
+| `GET /api/mind/research/page?url=` | a page she read, found on her shelf by its address — what a `read_page` chip opens; `404` for one read without being kept |
 | `POST /api/mind/research` | multipart `file` — put a `.md`/`.txt`/`.pdf` document on her shelf for SENSE to read (a PDF goes on as the `.md` of its text); answers with its shelf name and the model calls the read will cost, commits, publishes `shelf`. `415` unreadable, `409` a `web-`/`research-` name, `413` too big (5 MB text, 50 MB PDF), `503` no mind |
 | `GET /api/mind/dream` | tonight's roster, builtins and files folded together |
 | `POST /api/mind/dream/run` | manually run DREAM; `day` must be canonical `YYYY-MM-DD`, and `budget` is typed then clamped to `1..MIND_DREAM_TICK_TOKENS` |
@@ -366,13 +477,21 @@ and the preview work with the mind off; a run and your answer to a parked stage 
 | `GET /api/mind/blocks/files/{name}` · `PUT` · `DELETE` | the whole folder (`{"files": {"BLOCK.md": …, "overlays/<value>.md": …}}`), validated whole before a byte lands |
 | `PUT /api/mind/blocks/files/{name}/{path}` · `DELETE` | one file of it, validated as part of the whole; `BLOCK.md` alone cannot be deleted |
 
-The house's half works with her stopped: `GET /api/blocks/library`;
-`POST /api/blocks/library/{preset}/character` (a preset that ships its own soul, as a new character,
-`201`); and under `/api/characters/{id}/blocks` — list, `GET`/`PUT`/`DELETE …/{name}`,
-`POST …/{name}/enabled`, `PUT …/{name}/owner` (`auto_apply`, `panel`), `GET …/export` and
-`…/{name}/export` (zip, definitions only), `POST …/import` (multipart `files`, `overwrite`),
-`POST …/install` (`{library, name?}`), `POST …/{name}/copy` (`{to, overwrite?}`), and
-`…/{name}/preview` / `…/audit`. Every change publishes a `block` event.
+The house's half works with her stopped. Every change publishes a `block` event.
+
+| Route | |
+|---|---|
+| `GET /api/blocks/library` | the presets that ship with YuriOS |
+| `POST /api/blocks/library/{preset}/character` | a preset that ships its own soul, as a new character (`201`) |
+| `GET /api/characters/{id}/blocks` | her blocks |
+| `GET\|PUT\|DELETE /api/characters/{id}/blocks/{name}` | one block: `{files, error, row}`; a `PUT` sends `{files}`, validated whole |
+| `POST /api/characters/{id}/blocks/{name}/enabled` | switch it on or off |
+| `PUT /api/characters/{id}/blocks/{name}/owner` | `{auto_apply?, panel?}` — the two switches only you hold |
+| `GET /api/characters/{id}/blocks/export` · `GET /api/characters/{id}/blocks/{name}/export` | every block, or one, as a zip — definitions only, never where she is in them |
+| `POST /api/characters/{id}/blocks/import` | multipart `files`, `overwrite?`; each block stands alone |
+| `POST /api/characters/{id}/blocks/install` | `{library, name?}` — add a preset. Installing is the consent |
+| `POST /api/characters/{id}/blocks/{name}/copy` | `{to, overwrite?}` — the design to another character, never the state |
+| `GET /api/characters/{id}/blocks/{name}/preview` · `GET /api/characters/{id}/blocks/{name}/audit` | as the runtime's, with her stopped |
 
 `/api/mind/dream` and `/api/mind/dream/jobs` answer different questions and are not
 interchangeable: the first is the roster that will run tonight, builtins and files folded
@@ -402,6 +521,7 @@ Served at `/characters/{id}/mind` (`web/mind/`), over a read-only API on the **h
 | `GET …/debug/graph?days=` | the joined graph behind Map, Timeline, Space, Stories, Goals and Ledger (SPEC §24.4): every record in the window (`days` 7 by default, `0` for everything retained), the links between them — each `explicit` or `inferred`, with its reason — and the stories built from them; reads the rolled `.1` logs too |
 | `GET …/debug/ticks?page=&state=&q=` | full tick records; `…/ticks/{tick_id}` joins the calls, prompts and signals it caused, and adds the graph's `event` and `why` for it |
 | `GET …/debug/signals?page=&type=` · `…/debug/goals` · `…/debug/self-edits` | the inbox, her intentions, the queue waiting on your ruling |
+| `GET …/debug/goals/{goal_id}` | one goal's whole record |
 | `GET …/debug/calls?page=&tool=&verdict=&corr_id=` | the tool audit, with the rendered photo joined on `corr_id` |
 | `GET …/debug/selfies?page=` | the render ledger |
 | `GET …/debug/prompts/days?page=` | days that have model calls, counted by kind |
@@ -435,9 +555,19 @@ dispatches to the child app's `/api/mind` above, and a host route by that name w
 |---|---|
 | `GET /api/settings` | the schema-driven form and current values |
 | `POST /api/settings` | surgical `.env` write of changed fields only |
+| `GET /api/models/yuricore` | `{gpu, choices, chat_model, utility_model}` — both YuriCore quants for this machine, the recommended one first, each with `downloaded` |
+| `POST /api/models/yuricore` | `{quant}` — put her on YuriCore in one step: both models and the GGUF profile saved, the download started. `restart_required` when anything changed |
+| `GET /api/models/gguf?repo=` | `{repo, quants}` — what a Hugging Face repository serves, or `error` |
+| `GET /api/models/gguf/download?model=` | `{model, state, detail}` — how far a GGUF's download is (`downloaded`/`missing` when this process is not fetching it) |
+| `POST /api/models/gguf/download` | `{model: "gguf/owner/name[:quant]"}` — start that download now |
+| `GET /api/models/gguf/downloads` | every GGUF fetch in flight — the switchboard's banner |
+| `GET /api/pairing` | the owner token as scannable links, one per address that might reach this machine; `no-store` |
+| `POST /api/pairing/token` | generate a new owner token and honour it at once. Every session under the old one is revoked |
 | `GET /api/models?provider=` | what a provider can serve right now: `lm_studio` · `ollama` · `openrouter`. A local server adds `loaded` — the ids it has in memory (LM Studio's developer API, Ollama's `/api/ps`) — which the picker lists first, marked active. A failure returns an empty list plus an `error` string, never a 500; a 401/403 adds `key` — where a key for this listing goes (`scope: "profile"` with `save`, or `scope: "house"` with `field`) — so the picker takes it in place |
 
-**Loopback callers only** — it reads and writes secrets. Non-loopback gets `403`.
+**Owner or loopback only** — these read and write secrets. A non-loopback caller without the
+owner token or session gets `403`. Secrets are write-only: the form reports `configured`, never
+the value.
 
 ### Assets
 

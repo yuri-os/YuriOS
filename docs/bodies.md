@@ -130,7 +130,7 @@ headless session, a screen reader, or a machine whose whole GPU you'd rather lea
 
 She knows the difference. While only text rooms, Telegram or the terminal are talking to her,
 her prompt says no screen is showing her body right now and she is reaching you as text; the
-moment a sanctuary or Live2D page opens, it says her body is on screen. A companion written to
+moment her World, her body page or a Live2D page opens, it says her body is on screen. A companion written to
 live in your phone is never told her eyes are blinking on a page nobody has open.
 
 What you keep:
@@ -166,8 +166,8 @@ python -m yurios.world --window --body live2d    # overrides DESKTOP_BODY
 
 ![Desktop mode](img/desktop-mode.png)
 
-Same server, same page, no browser. What `--window` *means* is the page's decision: in desktop
-mode the sanctuary is never built (the desktop is the room), the renderer clears to alpha 0, a
+Same server, same page, no browser. What `--window` *means* is the page's decision: the body page
+builds no room around her (the desktop is the room), the renderer clears to alpha 0, a
 neutral light rig replaces the lamp, and the camera frames the full body. Both sockets, every
 avatar command, the tools and her ambient life are unchanged. `rain` arrives as sound only.
 
@@ -206,7 +206,7 @@ detail and the manual flags are in [`desktop-shell/README.md`](../desktop-shell/
 
 ## The enter gesture
 
-The browser page gates on one click ("enter the sanctuary") before connecting its sockets, so the
+The browser page gates on one click (**Enter**; **Start & Enter** on a World that isn't running) before connecting its sockets, so the
 `AudioContext` is user-activated and her greeting is actually audible. While she wakes, a **boot
 board** shows the startup log — each service pending → loading → ready/failed/skipped, with
 timings. Desktop mode auto-enters but still resumes a suspended audio context on the first click,

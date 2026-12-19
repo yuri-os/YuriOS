@@ -39,6 +39,7 @@ from yurios.desktop.voice.ws_limits import VoiceConnectionLimiter, uvicorn_ws_op
 
 from yurios.mind.together import Activities
 from yurios.mind.hands import permits
+from yurios.mind.lane import shared_lane
 from yurios.mind.loop import MindLoop
 from yurios.mind.promptlog import PromptLog
 from yurios.mind.signals import SignalBus
@@ -1875,7 +1876,8 @@ class Runtime:
                         timers=self.timers, hub=self.hub,
                         speak=self.speak_ambient,
                         post_message=self.post_message,
-                        park_gate=self.park_gate, asks=self.asks)
+                        park_gate=self.park_gate, asks=self.asks,
+                        lane=shared_lane())
         mind.set_hands_enabled(self._hands_granted)
         mind.set_hands_boot(self.tools_settled)
         if self._world_residence is not None:

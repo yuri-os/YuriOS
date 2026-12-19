@@ -31,6 +31,7 @@ from ..desktop_windows import DesktopWindows
 from ..main import DIST_DIR, WEB_DIR, _RawAssetNoCache
 from . import (backups, bodies, brains, checkpoints, house, modules, pages, studio,
                switchboard)
+from . import background as background_routes
 from . import blocks as block_routes
 from . import debug as debug_routes
 from . import worlds as worlds_routes
@@ -81,7 +82,12 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
                 log.warning("tray failed to start", exc_info=True)
                 tray = None
         app.state.tray = tray
-        yield
+        monitor = asyncio.create_task(background_routes.watch_hold(app.state.lane))
+        try:
+            yield
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
         if tray is not None:
             await tray.stop()
         await asyncio.to_thread(windows.close_all)
@@ -104,6 +110,9 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     app.state.desktop_windows = windows
     app.state.lifecycle_lock = asyncio.Lock()
     app.state.purge_challenges = {}
+    # The house's background lane (SPEC §44): every character's own thinking
+    # queues in it, on this node's settings.
+    app.state.lane = background_routes.configure(base)
 
     @app.exception_handler(CharacterBusy)
     async def busy(_request: Request, exc: CharacterBusy) -> JSONResponse:
@@ -147,6 +156,7 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     # House settings' own surfaces (SPEC §11.3, §11.4): the restart, the files
     # `.env` only names, and the files a character carries as modules.
     house.register(app, host, require)
+    background_routes.register(app, host, require)
     # …and the local camera's checkpoints from Civitai (SPEC §11.5)
     checkpoints.register(app, host, require)
     modules.register(app, host, require)

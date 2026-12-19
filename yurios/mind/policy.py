@@ -114,6 +114,7 @@ class Appraisal:
     kind: str                # 'signal' | 'goal' | 'dream' | 'impulse'
     score: float
     why: str
+    blocked: bool = False    # trace only, even when gate 1 is set to zero
 
 
 SIGNAL_BASE = {

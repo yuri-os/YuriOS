@@ -2,6 +2,7 @@ import { $, $$, element, errorMessage, setBusy, showToast } from "../shared/dom.
 import { backupsApi, charactersApi, worldsApi } from "./api.js";
 import { startDownloadBanner } from "./downloads.js";
 import { initWorldsBoard } from "./worlds.js";
+import { initBackgroundStrip } from "./background.js";
 import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
 import { request } from "../shared/http.js";
 import { ApiError, studioApi } from "../studio/api.js";
@@ -2495,3 +2496,4 @@ setView(state.view);
 loadCharacters();
 loadUserNameAsk();
 const worldsBoard = initWorldsBoard({ toast });
+initBackgroundStrip({ root: $("#background-work"), list: $("#background-list"), toast });

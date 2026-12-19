@@ -911,6 +911,8 @@ PAGES: list[dict] = [
          ]},
          {"title": "Budget", "fields": [
              ("MIND_DAILY_TOKENS", "Daily token budget"),
+             ("MIND_BACKGROUND_SLOTS", "Background jobs at once (all characters)"),
+             ("MIND_BACKGROUND_MIN_FREE_GB", "Hold background work below (GB free)"),
              ("MIND_BLOCK_RUNS_PER_DAY", "Block runs a day"),
              ("MIND_DREAM_TICK_TOKENS", "Night tick budget"),
              ("MIND_DREAM_RESEARCH_TOKENS", "Night research budget"),

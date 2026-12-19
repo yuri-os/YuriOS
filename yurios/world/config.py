@@ -276,6 +276,13 @@ class Config(VoiceConfig):
     # self-edit lands without waiting this out.
     mind_soul_cache_s: float = 300.0
     mind_daily_tokens: int = 300_000            # the budget governor's cap (§17.3)
+    # The house's background lane (SPEC §44): how many characters' own thinking
+    # (goal steps, free time, reading, blocks, DREAM) may run at once on this
+    # node. 0 = no limit, for a house whose models are all hosted.
+    mind_background_slots: int = 1
+    # Below this much free space on the data disk the lane starts nothing new
+    # (0 = never hold). A step already running finishes.
+    mind_background_min_free_gb: float = 2.0
     # The house ceiling on block runs per day, shared across every block (§41.2).
     # A block may also set its own lower `max_runs_per_day`.
     mind_block_runs_per_day: int = 8

@@ -567,6 +567,38 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   letter-spacing: .08em;
   text-transform: uppercase;
 }
+.background-work {
+  margin-top: 22px;
+}
+.background-work[hidden] { display: none; }
+.background-title {
+  margin: 0 0 10px;
+  color: var(--soft);
+  font: 10px var(--font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.background-list {
+  display: grid;
+  gap: 8px;
+}
+.background-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--amber);
+  background: var(--panel);
+  font: 11px var(--font-mono);
+  color: var(--soft);
+}
+.background-running { border-left-color: var(--acid); }
+.background-held { border-left-color: var(--red); }
+.background-who { color: var(--ink); font-weight: 600; }
+.background-what { flex: 1 1 16ch; min-width: 0; overflow-wrap: anywhere; }
+.background-aside { margin-left: auto; }
 .world-jobs {
   display: grid;
   gap: 8px;

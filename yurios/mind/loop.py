@@ -57,6 +57,8 @@ from .hands import (Hands, build_guard, stands_down_while_talking,
                     strip_native_calls)
 from .journal import Journal
 from .knowledge import KnowledgeStore
+from .lane import (MAINTENANCE, OWN, REQUESTED, BackgroundLane, LaneCancelled,
+                   LaneHeld)
 from .promptlog import PromptLog
 from . import (acts, blockwork, goalwork, handed, handwork, housekeeping,
                muse, prompts, questions)
@@ -112,6 +114,7 @@ class MindLoop:
                  post_message,                             # Runtime.post_message
                  park_gate=None,                           # Runtime.park_gate
                  asks=None,                                # Runtime.asks
+                 lane: BackgroundLane | None = None,       # lane.shared_lane()
                  rng: random.Random | None = None):
         self.cfg = cfg
         self.clock = clock
@@ -133,6 +136,10 @@ class MindLoop:
         # MindLoop built without a host (tests, scripts) has a door that is
         # simply always open rather than a None to test for at every call.
         self.park_gate = park_gate if park_gate is not None else ParkGate()
+        # The house's background lane (SPEC §44, mind/lane.py): where her own
+        # thinking queues behind the other characters'. None in a mind built
+        # without a host, which then thinks whenever it decides to.
+        self.lane = lane
         self.rng = rng or random.Random(cfg.mind_seed or None)
 
         # the mind's home: the same Vault the brain already keeps (SPEC §15.2)
@@ -806,11 +813,10 @@ class MindLoop:
                               f"{a.why}; hands: {', '.join(offer.tools)}")
             appraisals.append(a)
         if offer.reason:
-            # Configured, and blocked for a nameable reason. Scored 0.0, which
-            # is below every threshold there is: this exists to be *read* in the
+            # Configured, and blocked for a nameable reason. This exists to be *read* in the
             # trace, not to compete. With the house switch off there is no
             # reason string at all — off means invisible (principle 9).
-            appraisals.append(Appraisal("tool_step", "impulse", 0.0, offer.reason))
+            appraisals.append(Appraisal("tool_step", "impulse", 0.0, offer.reason, blocked=True))
         if self.knowledge.pending_docs() and not self.knowledge.busy:
             appraisals.append(Appraisal("ingest", "impulse", 0.55,
                                         "new document on the shelf"))
@@ -849,13 +855,17 @@ class MindLoop:
             # hand does. If it were left to act, it would only be given up
             # at the model's door.
             appraisals = [Appraisal(a.subject, a.kind, 0.0,
-                                    f"{a.why} — waits: {WAITS_FOR_CHAT}")
+                                    f"{a.why} — waits: {WAITS_FOR_CHAT}", blocked=True)
                           if self._thinks(a) else a for a in appraisals]
 
+        if self.lane is not None:
+            appraisals = self._lane_filter(appraisals, now)
+
         # ---- DECIDE: exactly one intention, or REST ---------------------------
-        appraisals.sort(key=lambda a: a.score, reverse=True)
-        chosen = next((a for a in appraisals
-                       if a.score >= self.cfg.mind_act_threshold), None)
+        appraisals.sort(key=lambda a: (a.blocked, -a.score))
+        eligible = [a for a in appraisals
+                    if not a.blocked and a.score >= self.cfg.mind_act_threshold]
+        chosen = eligible[0] if eligible else None
         decided = {"intention": self._describe(chosen),
                    "runners_up": [self._describe(a) for a in appraisals[1:4]],
                    # what her hands could reach for, and why not when they
@@ -866,9 +876,7 @@ class MindLoop:
         # more than one thing worth doing? one intention per tick still holds —
         # the runners-up just shorten the next heartbeat instead of piling into
         # this one (the DREAM chunking discipline, generalised)
-        self._backlog = (sum(
-            1 for a in appraisals if a.score >= self.cfg.mind_act_threshold) > 1
-            or eligible_reviews > 1)
+        self._backlog = len(eligible) > 1 or eligible_reviews > 1
 
         # ---- ACT: at most one act, through the host's own surfaces ------------
         acted: dict = {"what": None, "result": "rest"}
@@ -878,7 +886,7 @@ class MindLoop:
             considered = dict(self.considered)
             mused = self.last_mused
             try:
-                acted, interrupt, act_notes = await self._act(chosen, offer)
+                acted, interrupt, act_notes = await self._act_in_lane(chosen, offer)
                 reflect_notes.extend(act_notes)
             except prompts.YieldedToChat:
                 # Given up for you, not failed (§17.4). The goal's history does
@@ -889,6 +897,15 @@ class MindLoop:
                 self.considered, self.last_mused = considered, mused
                 acted = {"what": self._describe(chosen),
                          "result": f"yielded: {WAITS_FOR_CHAT}"}
+            except (LaneHeld, LaneCancelled) as e:
+                # Not started, so not attempted (SPEC §44): like a yield, the
+                # goal's history does not record it and its cooldown does not
+                # start. A held lane lets the next tick choose again; a job you
+                # set aside stays out of DECIDE until it comes back.
+                waited = True
+                self.considered, self.last_mused = considered, mused
+                verb = "held" if isinstance(e, LaneHeld) else "set aside"
+                acted = {"what": self._describe(chosen), "result": f"{verb}: {e}"}
             except ModelNotReady as e:
                 # her weights are still on their way (SPEC §2.4): a wait with a
                 # progress line, said once a tick — not a traceback every tick.
@@ -960,6 +977,80 @@ class MindLoop:
                                   "tick": self._tick_id,
                                   "intention": decided["intention"]})
         return {"tick_id": self._tick_id, **trace_rec}
+
+    # ---- the house's background lane (SPEC §44) ----------------------------------
+
+    def _lane_key(self, a: Appraisal) -> str:
+        """What a set-aside names: the goal, or the impulse."""
+        if isinstance(a.subject, Goal):
+            return f"goal:{a.subject.id}"
+        return str(a.subject)
+
+    def _lane_rank(self, a: Appraisal) -> int:
+        """Asked for, her own, or maintenance (mind/lane.py)."""
+        if isinstance(a.subject, Goal):
+            goal = a.subject
+            source = goal.provenance.split(":", 1)[0]
+            if goal.kind == "maintenance" or source == "maintenance":
+                return MAINTENANCE
+            if source in ("user", "promise"):
+                return REQUESTED
+            return OWN
+        if a.subject == "dream":
+            return MAINTENANCE
+        if a.subject == "handed":                  # a document you gave her
+            return REQUESTED
+        return OWN
+
+    def _delivers_reach_out(self, a: Appraisal) -> bool:
+        """A tool step or dated preparation still needs a slot before Gate 2."""
+        goal = a.subject
+        return (a.kind == "goal" and isinstance(goal, Goal) and goal.kind == "reach_out"
+                and not (goal.dated and goalwork.needs_preparing(self, goal)))
+
+    def _uses_lane(self, a: Appraisal) -> bool:
+        return self._thinks(a) and not self._delivers_reach_out(a)
+
+    def _lane_filter(self, appraisals: list[Appraisal], now: float) -> list[Appraisal]:
+        """Her thinking waits while the lane is held or you set it aside; the
+        rest of the tick (signals, greetings, reach-outs) goes on."""
+        assert self.lane is not None
+        held = self.lane.held()
+        character = self._lane_character()
+        out = []
+        for a in appraisals:
+            if a.blocked or not self._uses_lane(a):
+                out.append(a)
+                continue
+            if held:
+                out.append(Appraisal(a.subject, a.kind, 0.0, f"{a.why} — waits: {held}",
+                                     blocked=True))
+                continue
+            until = self.lane.set_aside_until(character, self._lane_key(a), now)
+            if until is not None:
+                out.append(Appraisal(a.subject, a.kind, 0.0,
+                                     f"{a.why} — set aside by you for "
+                                     f"{max(1, round((until - now) / 60))} more min",
+                                     blocked=True))
+                continue
+            out.append(a)
+        return out
+
+    def _lane_character(self) -> str:
+        return str(getattr(self.cfg, "character_id", "")
+                   or getattr(self.cfg, "companion_name", "") or "her")
+
+    async def _act_in_lane(self, chosen: Appraisal,
+                           offer=None) -> tuple[dict, dict, list[str]]:
+        """`_act`, behind a lane slot when the act is her own thinking."""
+        if self.lane is None or not self._uses_lane(chosen):
+            return await self._act(chosen, offer)
+        async with self.lane.slot(
+                character=self._lane_character(),
+                name=str(getattr(self.cfg, "companion_name", "") or ""),
+                key=self._lane_key(chosen), what=self._describe(chosen),
+                rank=self._lane_rank(chosen), clock=self.clock):
+            return await self._act(chosen, offer)
 
     #: The impulses that are her own thinking, and so wait while you talk
     #: (§17.4). Not `announce` or `self_talk`, which are things she says.
@@ -1066,11 +1157,9 @@ class MindLoop:
             self.considered[goal.id] = self.clock.now()
             with correlate.scope(goal_id=goal.id):
                 if goal.kind == "reach_out":
-                    # A dated reach-out can need preparation even without hands.
-                    if chosen.kind == "tool_step" or (
-                            goal.dated and goalwork.needs_preparing(self, goal)):
-                        return await goalwork.prepare(self, goal, offer)
-                    return await acts.reach_out(self, goal)
+                    if self._delivers_reach_out(chosen):
+                        return await acts.reach_out(self, goal)
+                    return await goalwork.prepare(self, goal, offer)
                 return await self._act_goal_work(
                     goal, offer if chosen.kind == "tool_step" else None)
         return ({"what": None, "result": "rest"}, {}, [])

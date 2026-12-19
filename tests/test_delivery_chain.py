@@ -17,6 +17,7 @@ filing, the acknowledgement) fails at least one of them.
 """
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 
@@ -27,6 +28,7 @@ from starlette.testclient import TestClient                   # noqa: E402
 
 from yurios.kernel.clock import VirtualClock                  # noqa: E402
 from yurios.mind.acts import deliver_report                   # noqa: E402
+from yurios.mind.lane import OWN, BackgroundLane              # noqa: E402
 from yurios.world.main import create_app                      # noqa: E402
 
 from .conftest import SIM_START, CannedChat, FakeEmbedder, FakeUtility  # noqa: E402
@@ -139,6 +141,27 @@ def _acknowledge(app, vault) -> int:
 
 
 # ---- the mind's own deliveries, through the real runtime --------------------
+
+@pytest.mark.parametrize("held", [False, True])
+async def test_a_decided_reach_out_bypasses_a_busy_or_held_lane(cfg, seeded_vault, held):
+    clock = VirtualClock(start=SIM_START.timestamp())
+    _, rt = _house(cfg, seeded_vault, clock)
+    lane = rt.mind.lane = BackgroundLane()
+    q = rt.hub.subscribe()
+    goal = rt.mind.goals.add("send the reply", kind="reach_out", priority=0.95,
+                             meta={"say": LINE, "decided": True})
+    async with lane.slot(character="mia", name="Mia", key="muse", what="muse",
+                         rank=OWN, clock=clock):
+        if held:
+            lane.configure(hold=lambda: "disk low")
+        await asyncio.wait_for(rt.mind.tick(), timeout=5)
+        assert rt.mind.goals.get(goal.id).state == "done"
+        assert not lane.snapshot()["queued"]
+    seen = []
+    _drain(q, seen)
+    entry = next(e for e in rt.transcript if e.get("text") == LINE)
+    _assert_reached_every_link(rt, seeded_vault, seen, entry)
+
 
 async def test_a_reach_out_into_an_empty_room_reaches_every_link(cfg, seeded_vault):
     clock = VirtualClock(start=SIM_START.timestamp())

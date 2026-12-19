@@ -116,6 +116,9 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `POST /api/house/mcp-servers/test` | `{name, server}` — spawn that one entry, list its tools, close it: `{ok, tools}` or `{ok: false, error}`. Direct local only |
 | `POST /api/house/support-bundle` | write a redacted support bundle into `.yurios/support/` (SPEC §36.7) and answer `{filename, size, folder, url}`. Returns `409` while writing or if the timestamp is taken. Keeps the newest five page bundles and preserves CLI archives. Sends nothing. Owner or loopback |
 | `GET /api/house/support-bundle/{name}` | fetch a bundle by its `yurios-support-<stamp>.zip` name. Other names and symbolic links return `404`. Owner or loopback |
+| `GET /api/house/background` | the house's background lane (SPEC §44): `{slots, held, running, queued}`. Each job carries `id`, `character`, `name`, `what`, `rank` (`asked for`, `her own`, `maintenance`), `queued_at` and `started_at`; a waiting one also has `position` and `reason`. Owner or loopback |
+| `GET /api/house/background/events` | SSE: the same snapshot as a `background` event on connect and on every change. Owner or loopback |
+| `POST /api/house/background/{id}/cancel` | set a waiting job aside for an hour; answers the new snapshot. `409` once it has started or finished. Owner or loopback |
 | `GET\|PUT /api/house/selfie-overlay` | the house's selfie template overlay (`SELFIE_TEMPLATES_EXTRA`) as `{text}`, with its `slots`; a PUT that would not parse is `422` |
 | `GET /api/tray` | `{state, detail}` — whether her tray icon is up, and if not, why |
 | `PUT /api/characters/{id}/tags` | `{tags: […]}` — her user-defined tags, written to the registry, `card.json` and `soul.yaml` without restarting or approving her |
@@ -202,6 +205,9 @@ Host routes (SPEC §40.6); the design is in [World engine](world-engine.md).
 (its process: started, stopped, `scene_changed`, …), `world_removed`, `world_job` (creation jobs)
 and `world_asset_job` (generation jobs). It is the house's bus, separate from each character's
 `/api/events`.
+
+`/api/house/background/events` carries one type, `background`: the lane's whole snapshot (SPEC §44),
+sticky, on connect and on every change.
 
 A character summary looks like:
 

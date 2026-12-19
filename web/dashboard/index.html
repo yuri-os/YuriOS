@@ -149,6 +149,12 @@
       <datalist id="board-tag-suggestions"></datalist>
       <div id="character-grid" class="character-grid" aria-live="polite" aria-busy="true"></div>
 
+      <!-- SPEC §44: every character's own thinking waits in one queue on this node -->
+      <section id="background-work" class="background-work" aria-labelledby="background-title" hidden>
+        <h2 id="background-title" class="background-title">Background work</h2>
+        <div id="background-list" class="background-list" role="status" aria-live="polite"></div>
+      </section>
+
       <section id="empty-state" class="empty-state" hidden>
         <span class="empty-orbit" aria-hidden="true"><i></i></span>
         <p class="eyebrow">No signal yet</p>

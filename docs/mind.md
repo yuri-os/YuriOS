@@ -111,6 +111,34 @@ fetched page's estimated model calls before reading starts; pages that do not fi
 the shelf. `RESEARCH_MAX_PAGES`, `TOOL_RATE_RESEARCH`, and the stop button on the inner-life tab
 bound the rest of the run.
 
+## The house's background lane
+
+```ini
+MIND_BACKGROUND_SLOTS=1           # characters' own thinking at once, on the whole node (0 = no limit)
+MIND_BACKGROUND_MIN_FREE_GB=2     # below this much free data disk, start nothing new (0 = never)
+```
+
+Every character on a node shares one machine. When her one intention for a tick is her own
+thinking (a goal step, free time, reading a handed document, a block, a night's DREAM chunk), she
+takes a place in one queue for the whole house first (SPEC §44). One runs at a time by default; the
+others wait. Talking to her never waits in it, and a step that is running still stands down when
+you start a conversation (§17.4).
+
+The queue is ordered by rank. First comes work you asked for or she promised you, then her own work,
+then DREAM and maintenance. Within a rank, the character who was served longest ago goes first, so
+a busy character cannot keep a quiet one waiting forever. Set `MIND_BACKGROUND_SLOTS=0` on a node
+whose models are all hosted: they share no card, so there is nothing to queue for.
+
+When the data disk runs low the queue holds. Nothing new starts, a running step finishes, and her
+trace says `waits: background work paused: … GB free on the data disk`. She still greets you,
+answers and reaches out. Getting a message ready can wait for a slot. Delivering it goes
+straight to Gate 2. Work already queued returns to her next decision without counting as tried.
+
+The switchboard shows a **Background work** strip whenever something is running, waiting or held.
+**Set aside** on a waiting job keeps that piece of work out of her choices for an hour; it is not
+counted as tried, and it comes back on its own. This applies even at a zero act threshold.
+A running step is never stopped from there.
+
 ## The two gates
 
 This is the make-or-break component, and collapsing the two thresholds is precisely the
@@ -778,6 +806,8 @@ MIND_SOUL_IN_PROMPTS=full         # full | brief | off — her card in private p
 MIND_SOUL_CACHE_S=300             # reuse her rendered card this long (a self-edit applies at once)
 MIND_COMPACT_FOLLOWUPS=false      # resend the whole step each round. true drops her card and the situation after the first call
 MIND_DAILY_TOKENS=300000
+MIND_BACKGROUND_SLOTS=1           # house-wide: characters' own thinking at once (0 = no limit)
+MIND_BACKGROUND_MIN_FREE_GB=2     # hold new background work below this much free data disk (0 = never)
 MIND_DREAM_TICK_TOKENS=40000
 MIND_DREAM_RESEARCH_TOKENS=120000
 MIND_DREAM_RESEARCH_SEARCHES=8

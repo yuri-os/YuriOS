@@ -6244,3 +6244,41 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   artifact path. Offer the original action and omit an empty view. A preview MUST NOT
   generate speech, settle a choice, mark finished work heard, or deliver a held picture.
   The committed reply rule in §22.8 and inbox visibility rule in §32.5 still apply.
+
+## §44 — The house's background lane
+
+- §44.1 **One queue for her own thinking.** A host runs every character in one process, so their
+  background work shares one machine. Goal and tool steps, blocks, `promise_review`, `ingest`,
+  `handed`, `dream` and `muse` **MUST** take a slot in the process-wide lane (`mind/lane.py`)
+  before acting and give it back however the act ends. Preparing a reach-out (§18.2c) takes a
+  slot. Delivery through Gate 2, chat turns, signals, greetings and murmurs never pass through
+  the lane. A slot holder still stands down for a conversation at the
+  model's door (§17.4). `MIND_BACKGROUND_SLOTS` (default 1; 0 = no limit) is how many slots
+  the house has. `dreamjobs._NIGHT_LOCK` (§21) and the camera's park lock (§7.6) still apply
+  inside a slot.
+- §44.2 **Order.** Waiters are ranked: work the owner asked for (a goal with `user:` or
+  `promise:` provenance, a document handed to her desk), then her own (other goals, free time,
+  reading, blocks), then maintenance (DREAM, `maintenance` goals). Ranks are strict. Within a
+  rank the character whose last grant is oldest goes first, then arrival order, so one character
+  cannot starve another. The lane **MUST NOT** read a clock: timestamps come from the asking
+  mind's injected clock (§27).
+- §44.3 **Holding.** The host **MAY** hold the lane with a reason. It holds while the data disk
+  has less than `MIND_BACKGROUND_MIN_FREE_GB` free (default 2; 0 = never). A held lane starts
+  and queues nothing new, and a slot already running finishes its step. A hold releases existing
+  waiters without an attempt so the next tick can choose again. DECIDE reads the hold
+  before choosing: her thinking scores 0 with `waits: <reason>` in the trace, and the rest of
+  the tick still acts.
+- §44.4 **Setting aside.** The owner **MAY** set a waiting job aside. It leaves the queue, the
+  tick records it as not attempted (no goal history, no cooldown), and DECIDE scores that goal or
+  impulse 0 for that character for one hour, saying so in the trace. Held and set-aside work
+  stays ineligible even when `MIND_ACT_THRESHOLD` is zero. A running job **MUST NOT**
+  be stopped this way. A mind stopped while it waits leaves the queue and returns any slot it
+  was given.
+- §44.5 **Visibility.** `GET /api/house/background` answers `{slots, held, running, queued}`, each
+  job with its character, what it is, its rank and times, and for a waiting one its position and
+  reason. Every change, including a hold starting or ending while idle, publishes a `background`
+  event on the lane's hub. `GET /api/house/background/events` streams the current snapshot once
+  on connect and each change thereafter. `POST /api/house/background/{id}/cancel` sets a waiting
+  job aside and returns the snapshot with it removed (`409` when it is no longer waiting).
+  All three are owner-or-loopback. The switchboard
+  shows the strip only when something is running, waiting or held.

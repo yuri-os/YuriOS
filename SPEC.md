@@ -153,6 +153,12 @@ day you rewrote her constitution as "tick 91: rest". The line is what the messag
 person's edit commits at once, a tick, a turn or a night waits. Such a commit still carries
 the whole tree and still restarts the window; the subject names the headline change and the
 diff shows the rest.
+
+Every git command on a Vault **MUST** address the Vault's own repository and nothing else.
+The Vault's parent is a `GIT_CEILING_DIRECTORIES` boundary on every call, so a Vault whose
+`.git` is missing fails rather than being taken as part of a repository that encloses its
+folder. `git init` **MUST** be checked: a failed one raises before any `config`, `add` or
+`commit` runs.
 `soul/` is seeded once
 from `soul-src` and then lives in the Vault; `CONSTITUTION.md` is never edited by the
 reactive body (Part II gates who may edit it, §23).
@@ -6282,3 +6288,59 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   job aside and returns the snapshot with it removed (`409` when it is no longer waiting).
   All three are owner-or-loopback. The switchboard
   shows the strip only when something is running, waiting or held.
+
+## §45 — The program and her data
+
+- §45.1 **Two folders.** The *program* is the folder holding the `yurios` package and what ships
+  beside it: `web/`, `engine/`, `soul-src/`, `cards/`, `desktop-shell/`, `.env.example`. The
+  *installation* is the folder holding `.env`, `.yurios/`, `data/`, the legacy `vault/`, `models/`
+  and the records beside them. A checkout is both. A packaged program **MUST** be
+  treated as read-only. Nothing at runtime **MAY** write under the program folder unless the
+  program folder is also the installation. A shipped file **MUST** be found from the package's
+  own location (`yurios.paths.PROGRAM_DIR`), never through the working directory.
+- §45.2 **Which installation.** `yurios.paths.install_root()` decides it, in order:
+  `YURIOS_ROOT` when set; for a packaged program, the platform's data folder
+  (`$XDG_DATA_HOME/YuriOS`, else `~/.local/share/YuriOS` on Linux;
+  `~/Library/Application Support/YuriOS` on macOS; `%APPDATA%\YuriOS` on Windows); for a
+  checkout (`pyproject.toml` beside the package), the checkout; otherwise the working directory.
+  The working directory **MUST NOT** change the answer in the first three cases, and `yurios`
+  and `python -m yurios.world` both enter the installation before reading `.env`. A relative
+  `YURIOS_ROOT` is resolved once, where it is first read, and written back to the environment as
+  an absolute path so later reads and child processes agree. `daemon.install_root` is this
+  function. The package's import-time privacy defaults (§11) read the installation's `.env`,
+  never one in the working directory. A program is *packaged* exactly when `yurios/_build.json` exists. The
+  packager writes it (`{version, commit, built, target}`) and a checkout **MUST NOT** contain one.
+- §45.3 **First run.** A packaged program has no installer step. The first `yurios` command, or a
+  server started directly, **MUST** prepare its installation before reading `.env`
+  (`yurios.firstrun.prepare`):
+  - create the folder (mode 0700);
+  - write `.env` from the program's `.env.example` with a fresh owner token, as `install.sh` does.
+    The template is always the running program's, never a copy found in the installation.
+    It is never written in place: it is hard-linked into place, or renamed where the filesystem
+    has no hard links, so a failed write leaves no `.env` rather than an empty one;
+  - tighten its permissions (§11.8);
+  - seed a Vault from the program's `soul-src/` (`yurios.seed`, §5.1) when the installation
+    holds no mind in any layout. `DATA_DIR` and `VAULT_DIR` are read through the config itself,
+    relative to the installation (a blank value is the installation folder). A `.env` the config
+    cannot load counts as a mind, so nothing is seeded. A mind is anything in the
+    `VAULT_DIR` folder, a `layout.json` or `characters.json` in `DATA_DIR`, or an entry in
+    `DATA_DIR/characters/`. The Vault is seeded at `VAULT_DIR`.
+
+  Preparation is idempotent and **MUST NOT** overwrite an existing `.env` or seed over an
+  existing mind. An installation that already has its `.env` and a mind **MUST** be left
+  untouched: no lock file, no permission repair. Preparation runs before every command,
+  `yurios doctor` included (§11.8); startup still repairs permissions. `.env` is created so that it can never replace one that appeared meanwhile.
+  Seeding refuses a target folder that holds anything. It builds the whole Vault, git commit
+  included, in a staging folder beside it and renames it into place only when complete, so a
+  failure leaves no Vault and the next run starts over. Concurrent preparations of one
+  installation take turns on `.yurios/firstrun.lock`, and the holder removes staging folders a
+  killed seed left. A staging folder is named `.<vault>.seeding-*` and carries a marker file
+  from creation until just before the rename. Cleanup **MUST** delete only folders whose
+  name starts with that exact prefix (never a glob) and that carry the marker. The process then works in the installation.
+- §45.4 **Fetched files.** The Live2D runtime and rigs fetched at runtime (§6.6) live at
+  `<installation>/live2d/vendor` and are served at `/live2d/vendor/`. A checkout that is its own
+  installation keeps them at `web/live2d/vendor`, where earlier builds fetched them.
+- §45.5 **Versions.** Support bundles and diagnostics (§36.7) report the program's commit.
+  A packaged program has no git, so it reports the `version` and `commit` in its build file.
+  A program that is neither packaged nor a git checkout (an installed wheel) reports no commit.
+  The installation's own git, if it has one, **MUST NOT** be reported as the program's.

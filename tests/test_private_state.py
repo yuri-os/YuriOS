@@ -36,7 +36,6 @@ def run_installer(root, **extra):
 
 
 def test_native_installer_seeds_without_disclosing_and_preserves_on_upgrade(tmp_path):
-    (tmp_path / ".env.example").write_bytes((ROOT / ".env.example").read_bytes())
     output = run_installer(tmp_path)
     path = tmp_path / ".env"
     token = dotenv_values(path)["OWNER_TOKEN"]
@@ -54,7 +53,6 @@ def test_native_installer_seeds_without_disclosing_and_preserves_on_upgrade(tmp_
 
 
 def test_injected_secret_is_neither_copied_nor_printed(tmp_path):
-    (tmp_path / ".env.example").write_text("OWNER_TOKEN=\n")
     token = "an-externally-managed-token-of-sufficient-length"
     assert token not in run_installer(tmp_path, OWNER_TOKEN=token)
     assert dotenv_values(tmp_path / ".env")["OWNER_TOKEN"] == ""

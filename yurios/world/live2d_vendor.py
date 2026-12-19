@@ -48,10 +48,25 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from yurios import paths
 from yurios.desktop.avatar_models import MODELS
 
-# yurios/world/ → the repo → web/live2d/vendor, beside the page that loads it
-VENDOR = Path(__file__).resolve().parents[2] / "web" / "live2d" / "vendor"
+def vendor_dir() -> Path:
+    """Where fetched rigs and runtime scripts go, always served at /live2d/vendor/.
+
+    Fetched at runtime, so they belong to her data folder rather than the program
+    (SPEC §45): `<data>/live2d/vendor`. A checkout that is its own installation
+    keeps the folder it always had, `web/live2d/vendor` beside the page, so an
+    existing checkout doesn't fetch 46 MB again. `MODELS` paths are relative to
+    the folder above this one, so its last component stays `vendor`.
+    """
+    root = paths.install_root()
+    if root == paths.PROGRAM_DIR:
+        return paths.PROGRAM_DIR / "web" / "live2d" / "vendor"
+    return root / "live2d" / "vendor"
+
+
+VENDOR = vendor_dir()
 
 # PixiJS v6 is required by pixi-live2d-display (it targets Pixi v6, not v7+).
 # Use the Cubism-4-ONLY build (cubism4.min.js): the combined index.min.js bundle

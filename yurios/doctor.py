@@ -387,8 +387,12 @@ def _node_version(node_bin: str) -> tuple[int, int, int] | None:
 
 
 def engine_lines(root: Path | None = None) -> list[str]:
-    """Whether the 3D world engine runtime and assets are ready (SPEC §40.13)."""
-    root = root or Path.cwd()
+    """Whether the 3D world engine runtime and assets are ready (SPEC §40.13).
+
+    The engine ships with the program, not in her data folder (SPEC §45)."""
+    from yurios import paths
+
+    root = root or paths.PROGRAM_DIR
     engine_dir = root / "engine"
     if not engine_dir.is_dir():
         return []

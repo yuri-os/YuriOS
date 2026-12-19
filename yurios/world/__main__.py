@@ -18,7 +18,7 @@ import logging
 import os
 from pathlib import Path
 
-from yurios import private_state
+from yurios import paths, private_state
 
 from .config import Config
 from .logsetup import configure as configure_logging
@@ -66,6 +66,18 @@ def main(argv: list[str] | None = None) -> None:
                     help="print the dependency check (yurios.doctor) and exit")
     args = ap.parse_args(argv)
 
+    # Stand in the installation before .env is read, by the same rule as the CLI
+    # (SPEC §45.2). The package's privacy defaults were already read from there
+    # at import, so a server that kept the launch folder would take its config
+    # from one installation and those from another. A second house is
+    # `YURIOS_ROOT`, not a different working directory.
+    root = paths.install_root()
+    if paths.packaged():
+        # A desktop launcher may start the server straight from the read-only
+        # program: prepare her data folder first.
+        from yurios.firstrun import prepare
+        prepare(root)
+    os.chdir(root)
     configure_logging()       # redacted, and no per-request URLs (logsetup.py)
     cfg = Config()
     if args.check:

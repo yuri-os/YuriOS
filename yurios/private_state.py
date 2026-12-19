@@ -15,6 +15,7 @@ from typing import Any
 
 from dotenv import dotenv_values
 
+from yurios import paths
 from yurios.app.vaultgit import atomic_write
 from yurios.security import generate_owner_token
 
@@ -45,11 +46,54 @@ def write_settings(path: Path, text: str) -> None:
     atomic_write(path, text)
 
 
-def install(root: Path) -> None:
-    """Create a fresh native .env, or retain the existing authentication choice."""
+def create_settings(path: Path, text: str) -> bool:
+    """Write a new `.env` only if none exists; False when one already did.
+
+    Never replaces: the file is finished under a private temporary name and then
+    hard-linked into place, which fails if another process got there first.
+    Checking first and replacing after would let a second first run overwrite the
+    owner token a first one had already written and started serving.
+    """
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.", suffix=".new")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            return False
+        except OSError:
+            # No hard links on this filesystem (FAT, some network shares). Rename
+            # the finished file into place instead: a write that fails leaves no
+            # .env at all, never an empty one a retry would keep — and an empty
+            # one is a house with no owner token. Rename can replace, so look
+            # again first; a first run holds `firstrun.LOCK_NAME` across this,
+            # so the only other writer it could miss is one that holds no lock.
+            if path.exists() or path.is_symlink():
+                return False
+            os.replace(tmp, path)
+        return True
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+
+
+def install(root: Path, *, template: Path | None = None) -> None:
+    """Create a fresh native .env, or retain the existing authentication choice.
+
+    The template is the running program's own `.env.example` (SPEC §45.3), never
+    one found in the installation: a leftover copy there (an old checkout moved
+    into the data folder) would hand a new install stale settings, or a token
+    someone wrote into it, in place of the shipped defaults and a fresh one. In
+    a checkout the two are the same file.
+    """
     path = root / ".env"
     if not path.exists() and not path.is_symlink():
-        example = root / ".env.example"
+        example = template or paths.PROGRAM_DIR / ".env.example"
         text = example.read_text(encoding="utf-8")  # normalise Windows newlines
         values = {k.upper(): v for k, v in dotenv_values(example).items()}
         if not (os.environ.get("OWNER_TOKEN") or values.get("OWNER_TOKEN")):
@@ -59,7 +103,7 @@ def install(root: Path) -> None:
                                  for line in text.splitlines()) + "\n"
             else:
                 text = text.rstrip("\n") + "\nOWNER_TOKEN=" + token + "\n"
-        write_settings(path, text)
+        create_settings(path, text)
     tighten(root)
 
 

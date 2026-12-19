@@ -21,7 +21,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             is_configured, normalize_model, provider_connection,
                             provider_model, save_model_choice, update_env,
                             validate_model)
-from yurios import envfile, pairing, private_state, qr
+from yurios import envfile, pairing, paths, private_state, qr
 from yurios.security import generate_owner_token, is_loopback
 from yurios.world.config import Config
 
@@ -1476,6 +1476,15 @@ def main(argv: list[str] | None = None) -> int:
     # Nothing the user typed changes meaning: a subcommand that takes a path
     # resolves it while parsing, above (`yurios.ctl.util.here`).
     root = _root()
+    if paths.packaged():
+        # No installer ran: the first command makes her data folder (SPEC §45).
+        from yurios.firstrun import prepare
+        from yurios.seed import SeedError
+        try:
+            prepare(root)
+        except (OSError, SeedError) as exc:
+            print(f"Cannot prepare YuriOS's data folder at {root}: {exc}", file=sys.stderr)
+            return 1
     try:
         os.chdir(root)
     except OSError as exc:

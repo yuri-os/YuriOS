@@ -2120,6 +2120,18 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
     async def live2d_preview_page():
         return raw_assets.page(WEB_DIR / "live2d" / "preview.html", WEB_DIR, frame_self=True)
 
+    # The fetched rigs live with her data, not the program (SPEC §45), so their
+    # mount goes first: Starlette takes the first mount whose prefix matches.
+    from . import live2d_vendor
+    if live2d_vendor.VENDOR != WEB_DIR / "live2d" / "vendor":
+        # Made now, so a page asking before the first fetch gets a 404, not
+        # StaticFiles' 500 for a folder that isn't there.
+        try:
+            live2d_vendor.VENDOR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        except OSError:
+            pass
+        app.mount("/live2d/vendor", StaticFiles(directory=live2d_vendor.VENDOR,
+                                                check_dir=False), name="live2d-vendor")
     app.mount("/live2d", StaticFiles(directory=WEB_DIR / "live2d", html=True),
               name="live2d")
     # Her body + animations are large binaries kept out of the Vite bundle

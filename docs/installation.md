@@ -232,6 +232,27 @@ yurios start                       # background daemon
 yurios pair --url http://localhost:8768  # sign in without a tray
 ```
 
+## Where the program ends and her data begins
+
+YuriOS keeps two folders apart: the **program** (the `yurios` package, the web build, the world
+engine, the shipped SOUL and cards) and the **installation**, which holds everything that is
+yours: `.env`, `data/` (every character's Vault, traces and photos), `.yurios/`, downloaded
+models, and the Live2D runtime a room fetches on first open. Upgrading or replacing the program
+never touches the installation, and backing her up means copying that folder alone.
+
+Which installation a `yurios` command addresses doesn't depend on the folder your terminal is in:
+
+| | The installation is |
+|---|---|
+| `YURIOS_ROOT` is set | that folder |
+| a packaged build | the platform's data folder: `~/.local/share/YuriOS` on Linux (or `$XDG_DATA_HOME/YuriOS`), `~/Library/Application Support/YuriOS` on macOS, `%APPDATA%\YuriOS` on Windows |
+| a checkout installed by `./install.sh` | the checkout itself, as it always was |
+
+A packaged build has no installer step. Its first command creates the folder, writes a private
+`.env` with a fresh owner token, and seeds her Vault from the shipped SOUL. It never overwrites a
+`.env` that exists or seeds over a house that already has a character. The [Docker](#docker) image
+is laid out the same way: the program is in `/opt/yurios` and the installation is the `/yurios` volume.
+
 ## Docker
 
 An optional alternative to the script, for a machine you would rather not install Python, Node and

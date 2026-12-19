@@ -228,10 +228,28 @@ def _git_env(vault: Path) -> dict | None:
     return os.environ | {"GIT_CONFIG_GLOBAL": str(shim)}
 
 
+class VaultGitError(RuntimeError):
+    """Git could not make or address the Vault's own repository."""
+
+
+def _ceiling(vault: Path) -> str:
+    """The Vault's parent, as `GIT_CEILING_DIRECTORIES` wants it.
+
+    Git looks for a repository by walking up from where it is asked to work. A
+    Vault whose `.git` is missing (a failed `git init`, a copy made without it)
+    would then be addressed as part of whatever repository holds its folder — a
+    dotfiles repo, a checkout — and `add -A` and `commit` would write her mind
+    into it. The ceiling stops the walk at the Vault: no `.git` there, no repo.
+    """
+    return str(Path(vault).resolve().parent)
+
+
 def _git(vault: Path, *args: str) -> subprocess.CompletedProcess:
+    env = _git_env(vault) or dict(os.environ)
+    env["GIT_CEILING_DIRECTORIES"] = _ceiling(vault)
     return subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-C", str(vault), *args],
-        capture_output=True, text=True, env=_git_env(vault))
+        capture_output=True, text=True, env=env)
 
 
 #: Every function here that shells out to git, by name. Each one is a
@@ -258,19 +276,31 @@ def ensure_repo(vault: Path, *, temporary: bool = False) -> None:
     vault = Path(vault)
     if (vault / ".git").exists():
         return
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=_ceiling(vault))
     if temporary:
         safe = vault.resolve().as_posix()
-        subprocess.run(["git", "-C", str(vault), "init", "-q"],
-                       capture_output=True, text=True)
+        init = subprocess.run(["git", "-C", str(vault), "init", "-q"],
+                              capture_output=True, text=True, env=env)
+        _check_init(vault, init)
         for key, value in (("user.name", "yurios-vault"), ("user.email", "vault@localhost")):
             subprocess.run(["git", "-c", f"safe.directory={safe}", "-C", str(vault),
                             "config", key, value],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, env=env)
         return
-    _git(vault, "init", "-q")
+    _check_init(vault, _git(vault, "init", "-q"))
     # the Vault is the *user's* repo; give it an identity so commits work anywhere
     _git(vault, "config", "user.name", "yurios-vault")
     _git(vault, "config", "user.email", "vault@localhost")
+
+
+def _check_init(vault: Path, result: subprocess.CompletedProcess) -> None:
+    """Refuse to go on unless `git init` made the Vault its own repository.
+
+    Every command after it (`config`, `add`, `commit`) would otherwise run
+    against whatever repository encloses the folder."""
+    if result.returncode != 0 or not (vault / ".git").is_dir():
+        detail = (result.stderr or result.stdout or "").strip()
+        raise VaultGitError(f"git init failed in {vault}" + (f": {detail}" if detail else ""))
 
 
 #: How long the Vault waits between commits (SPEC §2.1). A commit per turn and

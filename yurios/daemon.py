@@ -36,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from yurios import private_state, wsl_keepalive
+from yurios import paths, private_state, wsl_keepalive
 
 try:                                  # POSIX only; Windows falls back below.
     import fcntl
@@ -73,20 +73,11 @@ def install_root() -> Path:
     `./vault` that isn't there, and a boot that fails on data it was never going
     to find.
 
-    So the executing package names the installation instead. `install.sh` links
-    the launcher into the install's own venv and installs the project in place,
-    which puts `yurios/` inside the project directory — the one above this file.
-    A non-editable install has no project above it, and there the working
-    directory is still the best answer available. `YURIOS_ROOT` overrides both,
-    for a second checkout or a test.
+    So the executing package names the installation instead: `YURIOS_ROOT`, else
+    the platform's data folder for a packaged program, else the checkout the
+    package sits in, else the working directory (`yurios.paths`, SPEC §45).
     """
-    override = os.environ.get("YURIOS_ROOT")
-    if override:
-        return Path(override).expanduser().resolve()
-    project = Path(__file__).resolve().parent.parent
-    if (project / "pyproject.toml").exists():
-        return project
-    return Path.cwd()
+    return paths.install_root()
 
 
 def runtime_dir(root: Path) -> Path:

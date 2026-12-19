@@ -5,6 +5,8 @@ import os
 
 from dotenv import dotenv_values
 
+from yurios import paths as _paths
+
 # Two of our libraries reach the network on nothing but an `import`, and both read
 # their off switch from the ENVIRONMENT at that moment — before any typed config
 # object exists, so neither can be a Config field (§11). Local-first is a promise
@@ -23,13 +25,15 @@ from dotenv import dotenv_values
 #     AI harness is driving the machine. This drops both from it.
 #
 # `setdefault` keeps the precedence honest: a real environment variable wins, then
-# `.env` — the same file the typed config reads, read the same way, without
-# exporting the rest of it — then these.
+# the installation's `.env` — the file the typed config reads, without exporting the
+# rest of it — then these. The installation's, not the working directory's: this
+# runs before the CLI enters the installation, and a stray `.env` wherever a command
+# was typed must not switch either of these back on (SPEC §45.2).
 _LOCAL_FIRST_DEFAULTS = {
     "LITELLM_LOCAL_MODEL_COST_MAP": "True",
     "HF_HUB_DISABLE_TELEMETRY": "1",
 }
 
-_dotenv = dotenv_values(".env")
+_dotenv = dotenv_values(_paths.install_root() / ".env")
 for _key, _default in _LOCAL_FIRST_DEFAULTS.items():
     os.environ.setdefault(_key, _dotenv.get(_key) or _default)

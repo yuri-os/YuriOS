@@ -35,7 +35,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
-from yurios import daemon
+from yurios import daemon, paths
 from yurios.world.logsetup import redact as redact_bot_tokens
 
 #: How much of her log the bundle carries, and how far back it looks for errors.
@@ -237,17 +237,30 @@ def characters_shape(data_dir: Path) -> list[dict[str, Any]]:
 
 
 def versions(root: Path) -> dict[str, Any]:
+    """Versions and the program's commit. A packaged program has no git: its
+    commit is the one the packager wrote down (SPEC §45)."""
     packages: dict[str, str | None] = {}
     for name in PACKAGES:
         try:
             packages[name] = metadata.version(name)
         except metadata.PackageNotFoundError:
             packages[name] = None
+    build = paths.build_info()
+    if build is not None:
+        return {"python": sys.version.split()[0], "platform": platform.platform(),
+                "machine": platform.machine(), "commit": build.get("commit"),
+                "version": build.get("version"), "packaged": True, "packages": packages}
+    # The program's own checkout or nothing: an installed wheel has no git, and
+    # whatever repo the installation folder sits in says nothing about the build.
+    program = paths.PROGRAM_DIR
     commit = None
+    if not (program / ".git").exists():
+        return {"python": sys.version.split()[0], "platform": platform.platform(),
+                "machine": platform.machine(), "commit": None, "packages": packages}
     try:
-        head = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+        head = subprocess.run(["git", "-C", str(program), "rev-parse", "--short", "HEAD"],
                               capture_output=True, text=True, timeout=5)
-        dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain",
+        dirty = subprocess.run(["git", "-C", str(program), "status", "--porcelain",
                                 "--untracked-files=no"],
                                capture_output=True, text=True, timeout=5)
         if head.returncode == 0:
@@ -258,9 +271,9 @@ def versions(root: Path) -> dict[str, Any]:
             "machine": platform.machine(), "commit": commit, "packages": packages}
 
 
-def disk(paths: Mapping[str, Path]) -> dict[str, Any]:
+def disk(places: Mapping[str, Path]) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for label, path in paths.items():
+    for label, path in places.items():
         try:
             usage = shutil.disk_usage(path if path.exists() else path.parent)
         except OSError as exc:

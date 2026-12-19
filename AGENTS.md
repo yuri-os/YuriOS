@@ -27,7 +27,7 @@
 
 ## Runtime and configuration
 
-- `yurios` is the console entry point and defaults to starting the daemon. Invoke it from the project root: it treats the current directory as the installation and reads its `.env`, `.yurios/`, and `.venv`.
+- `yurios` is the console entry point and defaults to starting the daemon. The working directory doesn't choose the installation: `yurios` and `python -m yurios.world` both enter `yurios.paths.install_root()` (`YURIOS_ROOT`, else the platform data folder for a packaged build, else this checkout) and read its `.env` and `.yurios/` (SPEC §45). A second house is `YURIOS_ROOT=<folder>`, not a different working directory.
 - Use `yurios start --foreground` for attached server logs; `yurios status`, `stop`, `restart`, and `log` manage the background daemon. `yurios configure` saves the house model choice to `.env`; restart before the daemon uses it.
 - `yurios start` launches the supervisor (`yurios/daemon.py`), which owns `.yurios/yurios.pid` as a held lock, restarts the server when it dies (with backoff and a crash-loop stop), and records `.yurios/last-exit.json`. Treat the lock as the only answer to "is she running" — never a bare pid check.
 - `python -m yurios.world` is the server entry point. Normal startup migrates legacy single-character state into `DATA_DIR` before creating the character host.

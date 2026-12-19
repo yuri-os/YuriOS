@@ -1,0 +1,34 @@
+#!/bin/sh
+# The AppImage's entry point: the `yurios` command, run from inside the image.
+#
+# Everything here is the program, read-only and mounted at a new path every run;
+# her data is the platform's data folder (yurios/paths.py, SPEC §45). Nothing is
+# compiled, fetched or installed at runtime.
+#
+#   ./YuriOS-x86_64.AppImage            start her if needed, open the house
+#   ./YuriOS-x86_64.AppImage status     any other `yurios` command, as usual
+set -eu
+
+HERE="$(dirname "$(readlink -f "$0")")"
+
+# The bundled git (her Vault's history) and Node (the world engine). Each finds
+# its own libraries by RPATH, so no LD_LIBRARY_PATH leaks into the browser or
+# anything else the house opens.
+PATH="$HERE/usr/bin:$PATH"
+GIT_EXEC_PATH="$HERE/usr/libexec/git-core"
+GIT_TEMPLATE_DIR="$HERE/usr/share/git-core/templates"
+YURIOS_NODE_BIN="$HERE/usr/bin/node"
+# The interpreter is the image's alone: no user site-packages, no outside path,
+# and not the working directory either — `python -m` would otherwise put it
+# first on sys.path, and launched from inside a YuriOS checkout that checkout's
+# `yurios` would run instead of the image's. Exported, so every Python the
+# house spawns (the daemon, the server, her tool hands) inherits it.
+PYTHONNOUSERSITE=1
+PYTHONSAFEPATH=1
+export PATH GIT_EXEC_PATH GIT_TEMPLATE_DIR YURIOS_NODE_BIN PYTHONNOUSERSITE PYTHONSAFEPATH
+unset PYTHONHOME PYTHONPATH
+
+if [ "$#" -eq 0 ]; then
+    set -- open
+fi
+exec "$HERE/usr/python/bin/python3" -m yurios "$@"

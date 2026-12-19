@@ -1,0 +1,391 @@
+"""How a packaged YuriOS is launched and sits on the desktop (SPEC §45.6).
+
+A checkout is started from a terminal. A packaged program is started by a
+double-click, a menu entry or the login session, so it needs four things a
+checkout never did:
+
+- **Its version**, from the packager's build file (or the checkout's metadata).
+- **A supervisor that outlives the click.** An AppImage is a mounted image: the
+  mount lasts exactly as long as the process the AppImage started. A supervisor
+  forked from that process and left running loses its own program files the
+  moment the click's process exits. So under an AppImage the supervisor is
+  started by running the AppImage *again* (`$APPIMAGE daemon …`): that run has a
+  mount of its own, held for as long as the supervisor lives.
+- **A way into her room**, signed in: the owner token is traded over loopback
+  for a single-use code, as the tray does, so the token never reaches the
+  browser's history.
+- **Desktop entries**: a menu entry, and an open-at-login entry that starts her
+  without opening anything. Both are freedesktop `.desktop` files that name the
+  AppImage by its path, and both are re-pointed when that file has moved.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections.abc import Mapping
+from importlib import metadata
+from pathlib import Path
+from urllib.parse import quote
+
+from yurios import pairing, paths
+
+#: Written into every entry this module writes: how it knows a file is its own.
+ENTRY_KEY = "X-YuriOS-Entry"
+ENTRY_NAME = "yurios.desktop"
+ICON_NAME = "yurios"
+ICON_SIZE = 256
+#: Remembers what the person chose about the menu entry, so a removed one stays removed.
+CHOICES = Path(".yurios") / "desktop.json"
+
+
+def version() -> str:
+    """The program's version: the build file's, else the installed metadata's."""
+    build = paths.build_info()
+    if build and build.get("version"):
+        return str(build["version"])
+    try:
+        return metadata.version("yurios")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def version_text() -> str:
+    build = paths.build_info() or {}
+    commit = str(build.get("commit") or "")[:12]
+    return f"YuriOS {version()}" + (f" ({commit})" if commit else "")
+
+
+def appimage(env: Mapping[str, str] | None = None) -> Path | None:
+    """The AppImage file this program was started from, or None.
+
+    The AppImage runtime sets `APPIMAGE` to the file's absolute path. It is only
+    believed for a packaged program, so a stray variable in a checkout's shell
+    can't make `yurios start` launch some other file."""
+    env = os.environ if env is None else env
+    value = env.get("APPIMAGE")
+    if not value or not paths.packaged():
+        return None
+    path = Path(value)
+    return path if path.is_absolute() and path.is_file() else None
+
+
+def self_command(env: Mapping[str, str] | None = None) -> list[str]:
+    """argv that runs this program's CLI from outside it: the AppImage, or this Python."""
+    image = appimage(env)
+    if image is not None:
+        return [str(image)]
+    return [sys.executable, "-m", "yurios"]
+
+
+def supervisor_command(root: Path, env: Mapping[str, str] | None = None) -> list[str]:
+    """argv for a detached supervisor of the installation at `root`."""
+    image = appimage(env)
+    if image is not None:
+        return [str(image), "daemon", "--root", str(root)]
+    return [sys.executable, "-m", "yurios.daemon", "--root", str(root)]
+
+
+# --- her room -----------------------------------------------------------------
+
+def origin(host: str, port: int) -> str:
+    """Where this machine reaches the server: a wildcard bind is reached on loopback."""
+    if host in ("", "0.0.0.0", "::", "[::]"):
+        host = "127.0.0.1"
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{port}"
+
+
+def local_origin(host: str, port: int) -> str | None:
+    """`origin`, when its address is this machine's — pinned to the address that
+    was checked (`security.local_address`) — else None: nothing is sent there."""
+    from yurios.security import local_address
+
+    if host in ("", "0.0.0.0", "::", "[::]"):
+        host = "127.0.0.1"
+    address = local_address(host.strip("[]"))
+    return None if address is None else origin(address, port)
+
+
+def signed_in_url(base: str, token: str, path: str = "/") -> str:
+    """A link into the house that signs this browser in, or the bare page.
+
+    The reusable owner token is spent only on loopback, never through a proxy,
+    for a single-use code (`pairing.sign_in_code`); the link carries the code.
+    With no token there is nothing to sign in to, and if the trade fails — or
+    the house is on an address that isn't loopback — the page asks."""
+    code = pairing.sign_in_code(base, token)
+    if code:
+        return f"{base}/auth?code={quote(code, safe='')}&next={quote(path, safe='')}"
+    return f"{base}{path}"
+
+
+def open_url(url: str) -> bool:
+    """Hand a URL to the desktop's browser. False when there is nothing to hand it to."""
+    if sys.platform == "win32":                  # pragma: no cover - not Linux
+        try:
+            os.startfile(url)                    # type: ignore[attr-defined]
+        except OSError:
+            return False
+        return True
+    opener = shutil.which("xdg-open") or shutil.which("open")
+    if opener is None:
+        return False
+    try:
+        subprocess.Popen([opener, url], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
+def notify(summary: str, body: str = "") -> None:
+    """A desktop notification, for a launch with no terminal to print to. Never raises."""
+    sender = shutil.which("notify-send")
+    if sender is None:
+        return
+    try:
+        subprocess.run([sender, "--app-name=YuriOS", summary, body], timeout=5,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+# --- desktop entries ----------------------------------------------------------
+
+def _data_home(env: Mapping[str, str]) -> Path:
+    base = env.get("XDG_DATA_HOME")
+    return Path(base) if base and Path(base).is_absolute() else Path.home() / ".local" / "share"
+
+
+def _config_home(env: Mapping[str, str]) -> Path:
+    base = env.get("XDG_CONFIG_HOME")
+    return Path(base) if base and Path(base).is_absolute() else Path.home() / ".config"
+
+
+def menu_path(env: Mapping[str, str] | None = None) -> Path:
+    return _data_home(os.environ if env is None else env) / "applications" / ENTRY_NAME
+
+
+def login_path(env: Mapping[str, str] | None = None) -> Path:
+    return _config_home(os.environ if env is None else env) / "autostart" / ENTRY_NAME
+
+
+def icon_path(env: Mapping[str, str] | None = None) -> Path:
+    return (_data_home(os.environ if env is None else env) / "icons" / "hicolor"
+            / f"{ICON_SIZE}x{ICON_SIZE}" / "apps" / f"{ICON_NAME}.png")
+
+
+def exec_quote(arg: str) -> str:
+    """One argument of a desktop entry's `Exec=` key, quoted per the spec.
+
+    Inside double quotes, `"`, `` ` ``, `$` and `\\` take a backslash; and since
+    the whole value is also a string value, every backslash is then doubled
+    again. A literal `%` is `%%` (a lone one would be a field code)."""
+    inner = "".join("\\" + ch if ch in '"`$\\' else ch for ch in arg)
+    return '"' + inner.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
+def exec_line(command: list[str]) -> str:
+    return "Exec=" + " ".join(exec_quote(arg) for arg in command)
+
+
+def entry_text(command: list[str], *, kind: str) -> str:
+    """A `.desktop` file for `command`. kind: "menu" (opens her) or "login"."""
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=YuriOS",
+        "Comment=Your companion, running on this computer",
+        exec_line(command),
+        f"Icon={ICON_NAME}",
+        "Terminal=false",
+        "Categories=Utility;",
+    ]
+    if kind == "login":
+        # Starts her for the session; opens nothing (SPEC §45.6).
+        lines += ["NoDisplay=true", "X-GNOME-Autostart-enabled=true"]
+    else:
+        lines += ["StartupNotify=false"]
+    lines.append(f"{ENTRY_KEY}={kind}")
+    return "\n".join(lines) + "\n"
+
+
+def _main_group(text: str) -> dict[str, str]:
+    """The `[Desktop Entry]` group's keys (the first value of each)."""
+    keys: dict[str, str] = {}
+    group = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            group = stripped[1:-1]
+        elif group == "Desktop Entry" and "=" in stripped and not stripped.startswith("#"):
+            key, _, value = stripped.partition("=")
+            keys.setdefault(key.strip(), value.strip())
+    return keys
+
+
+def switched_off(path: Path, kind: str) -> bool:
+    """Whether the desktop has turned our entry off without deleting it.
+
+    A desktop's own settings switch an autostart entry off in place —
+    GNOME's Startup Applications and Tweaks write `X-GNOME-Autostart-enabled=false`,
+    KDE and the spec write `Hidden=true` — and a menu editor hides a menu entry
+    with `NoDisplay=true` (our login entry carries that one on purpose)."""
+    try:
+        keys = _main_group(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return False
+    if keys.get("Hidden", "").lower() == "true":
+        return True
+    if kind == "login":
+        return keys.get("X-GNOME-Autostart-enabled", "").lower() == "false"
+    return keys.get("NoDisplay", "").lower() == "true"
+
+
+def ours(path: Path) -> bool:
+    """Whether `path` is an entry this module wrote (never touch anyone else's)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return any(line.startswith(f"{ENTRY_KEY}=") for line in text.splitlines())
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(text, encoding="utf-8")
+    temp.chmod(0o644)
+    os.replace(temp, path)
+
+
+def write_icon(path: Path, size: int = ICON_SIZE) -> None:
+    """Her ◇, the tray's mark, as a PNG."""
+    from PIL import Image
+
+    from yurios.world.tray import _gem_argb
+
+    argb = _gem_argb(size, glow=False)
+    rgba = bytearray(len(argb))
+    rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = argb[1::4], argb[2::4], argb[3::4], argb[0::4]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.tmp")
+    Image.frombytes("RGBA", (size, size), bytes(rgba)).save(temp, format="PNG")
+    temp.chmod(0o644)
+    os.replace(temp, path)
+
+
+def install_entry(kind: str, command: list[str],
+                  env: Mapping[str, str] | None = None) -> Path:
+    """Write the menu ("menu") or open-at-login ("login") entry. Refuses a stranger's file."""
+    path = menu_path(env) if kind == "menu" else login_path(env)
+    if (path.exists() or path.is_symlink()) and not ours(path):
+        raise FileExistsError(f"{path} exists and is not YuriOS's own entry; left alone")
+    _write(path, entry_text(command, kind=kind))
+    if kind == "menu":
+        write_icon(icon_path(env))
+    return path
+
+
+def remove_entry(kind: str, env: Mapping[str, str] | None = None) -> bool:
+    """Remove our entry of this kind. False when there was none of ours."""
+    path = menu_path(env) if kind == "menu" else login_path(env)
+    if not ours(path):
+        return False
+    path.unlink(missing_ok=True)
+    if kind == "menu":
+        icon = icon_path(env)
+        icon.unlink(missing_ok=True)
+    return True
+
+
+def entry_command(kind: str, env: Mapping[str, str] | None = None) -> list[str]:
+    """What each entry runs: the menu opens her room, login only starts her."""
+    return [*self_command(env), "open" if kind == "menu" else "start"]
+
+
+def refresh_entries(env: Mapping[str, str] | None = None) -> list[Path]:
+    """Re-point our existing entries at this program, if it has moved. Answers what changed.
+
+    An AppImage is one file a person can move or replace with a newer one; an
+    entry naming the old path would start nothing at the next login.
+
+    Only the `Exec=` line is ours to change. Everything else in the file may be
+    the desktop's by now — switching an autostart entry off writes
+    `X-GNOME-Autostart-enabled=false` or `Hidden=true` into it in place — and a
+    refresh that rewrote the whole file would quietly turn it back on."""
+    changed: list[Path] = []
+    for kind in ("menu", "login"):
+        path = menu_path(env) if kind == "menu" else login_path(env)
+        if not ours(path):
+            continue
+        try:
+            current = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        updated = _with_exec(current, exec_line(entry_command(kind, env)))
+        if updated != current:
+            _write(path, updated)
+            changed.append(path)
+    return changed
+
+
+def _with_exec(text: str, wanted: str) -> str:
+    """`text` with its `[Desktop Entry]` group's `Exec=` line replaced (or added)."""
+    lines = text.splitlines(keepends=True)
+    group = None
+    header = None
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            group = stripped[1:-1]
+            if group == "Desktop Entry":
+                header = index
+        elif group == "Desktop Entry" and stripped.split("=", 1)[0].strip() == "Exec":
+            ending = line[len(line.rstrip("\r\n")):] or "\n"
+            lines[index] = wanted + ending
+            return "".join(lines)
+    if header is None:
+        return text                         # not an entry we can make sense of
+    lines.insert(header + 1, wanted + "\n")
+    return "".join(lines)
+
+
+def _choices(root: Path) -> dict:
+    try:
+        value = json.loads((root / CHOICES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def remember(root: Path, **choices: bool) -> None:
+    path = root / CHOICES
+    value = {**_choices(root), **choices}
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+
+
+def integrate(root: Path, env: Mapping[str, str] | None = None) -> Path | None:
+    """On an AppImage's launch: add the menu entry the first time, unless the
+    person has removed it before, and re-point the entries that exist. Answers
+    the menu entry when this call added it."""
+    if appimage(env) is None:
+        return None
+    added = None
+    if "menu" not in _choices(root) and not menu_path(env).exists():
+        try:
+            added = install_entry("menu", entry_command("menu", env), env)
+        except OSError:
+            added = None
+        remember(root, menu=added is not None)
+    refresh_entries(env)
+    return added

@@ -16,14 +16,39 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 log = logging.getLogger("world.tools")
+
+# How the interpreter running her was walled off from the machine's own Python:
+# no user site-packages, no working directory on sys.path. The MCP SDK's
+# sanitized spawn environment would drop both.
+INTERPRETER_ISOLATION = ("PYTHONNOUSERSITE", "PYTHONSAFEPATH")
+
+
+def server_environment(default: Mapping[str, str], extra: Mapping[str, str] | None,
+                       environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The tool server's environment.
+
+    The SDK spawns with a sanitized default env, so config vars for the server
+    (TIMER_*, SEARCH_*) are passed explicitly, merged on top. That sanitizing
+    also drops how this interpreter was isolated: a packaged build sets both
+    `INTERPRETER_ISOLATION` keys (packaging/appimage/AppRun), and without them
+    her hands would import from ~/.local's user site-packages and the working
+    directory ahead of the program's own (SPEC §45.6). They are forwarded only
+    when set, so a checkout run from its own folder still finds itself there."""
+    environ = os.environ if environ is None else environ
+    env = {**default, **(extra or {})}
+    for key in INTERPRETER_ISOLATION:
+        if key in environ and key not in env:
+            env[key] = environ[key]
+    return env
 
 
 @dataclass
@@ -170,9 +195,7 @@ class McpToolRunner:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import get_default_environment, stdio_client
 
-        # the SDK spawns with a sanitized default env — config vars for the
-        # server (TIMER_*, SEARCH_*) must be passed explicitly, merged on top
-        env = {**get_default_environment(), **(self.env or {})}
+        env = server_environment(get_default_environment(), self.env)
         params = StdioServerParameters(command=self.command[0],
                                        args=self.command[1:], env=env)
         try:

@@ -18,6 +18,7 @@ import ipaddress
 import json
 import secrets
 import socket
+import sys
 import time
 from collections.abc import Mapping
 from http.cookies import SimpleCookie
@@ -58,6 +59,120 @@ def is_loopback(host: str | None) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def _kernel_local_addresses() -> set[ipaddress.IPv4Address | ipaddress.IPv6Address] | None:
+    """This machine's own addresses, from the kernel's tables (Linux), or None
+    where there are none to read.
+
+    Read rather than probed: Linux binds a socket to an address it doesn't hold
+    when `net.ipv4.ip_nonlocal_bind` (or its IPv6 twin) is on, so a successful
+    bind proves nothing there. `/proc/net/fib_trie` marks each local IPv4
+    address `/32 host LOCAL`; `/proc/net/if_inet6` lists the IPv6 ones. Both
+    describe this process's network namespace. Unreadable tables are an empty
+    set, which leaves only loopback trusted."""
+    if not sys.platform.startswith("linux"):
+        return None
+    found: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
+    try:
+        with open("/proc/net/fib_trie", encoding="ascii", errors="replace") as table:
+            last = ""
+            for line in table:
+                entry = line.strip()
+                if entry.startswith("|-- "):
+                    last = entry[4:]
+                elif entry.startswith("/32 host LOCAL") and last:
+                    try:
+                        found.add(ipaddress.IPv4Address(last))
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+    try:
+        with open("/proc/net/if_inet6", encoding="ascii", errors="replace") as table:
+            for line in table:
+                field = (line.split() or [""])[0]
+                if len(field) == 32:
+                    try:
+                        found.add(ipaddress.IPv6Address(int(field, 16)))
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+    return found
+
+
+def _bound_here(family: int, address: tuple) -> bool:
+    """Whether the kernel lets a socket bind `address` — its own, on systems
+    with no non-local bind (macOS, Windows)."""
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as probe:
+            probe.bind((address[0], 0, *address[2:]))
+    except OSError:
+        return False
+    return True
+
+
+def _numeric(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return None
+
+
+def local_address(host: str | None) -> str | None:
+    """The numeric address to connect to for `host`, if it is this machine's;
+    else None. For outbound requests that carry the owner token.
+
+    Decided on numbers alone. A literal is checked as it is. A name —
+    `localhost` included — is resolved here, once; every address it resolves to
+    must be this machine's, and the answer is the one it will be reached on, so
+    the caller connects to what was checked and no second lookup can land
+    elsewhere. That is the first IPv4 address, when there is one: uvicorn binds
+    a host without a `:` as IPv4, so that is where she listens. Not
+    `is_loopback`, which is about who a request came *from* and trusts
+    Starlette's `testclient` marker. A `HOST=192.168.1.20` left in `.env` after
+    DHCP moved the box may name somebody else's machine by now."""
+    if not host:
+        return None
+    host = host.strip("[]")
+    literal = _numeric(host) is not None
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM,
+                                   flags=socket.AI_NUMERICHOST if literal else 0)
+    except (OSError, UnicodeError):
+        return None
+    if not infos:
+        return None
+    local = _kernel_local_addresses()
+    for family, _kind, _proto, _canon, address in infos:
+        ip = _numeric(str(address[0]))
+        if ip is None:
+            return None
+        if ip.is_loopback:
+            continue
+        if local is not None:
+            if ip not in local:
+                return None
+        elif not _bound_here(family, address):
+            return None
+    if literal:
+        return host                           # exactly what was checked
+    ipv4 = [info for info in infos if info[0] == socket.AF_INET]
+    return str((ipv4 or infos)[0][4][0])
+
+
+def is_local_literal(host: str | None) -> bool:
+    """Whether `host` is a numeric address of this machine — what a request
+    carrying the owner token may be sent to. A name is never one: the
+    connection would resolve it again."""
+    return bool(host) and _numeric(str(host).strip("[]")) is not None \
+        and local_address(host) is not None
+
+
+def is_this_machine(host: str | None) -> bool:
+    """Whether `host` is an address of this machine (`local_address`)."""
+    return local_address(host) is not None
 
 
 def _session_value(owner_token: str) -> str:

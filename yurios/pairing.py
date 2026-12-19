@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from yurios import qr
-from yurios.security import is_loopback
+from yurios.security import is_loopback, local_address
 
 
 def _dialable(host: str | None) -> bool:
@@ -189,6 +189,42 @@ def link(origin: str, token: str, *, target: str = "/") -> str:
     """The pairing URL: one GET that trades the token for a session cookie."""
     return (f"{origin.rstrip('/')}/auth?token={quote(token, safe='')}"
             f"&next={quote(target, safe='')}")
+
+
+def sign_in_code(origin: str, token: str) -> str:
+    """Trade the reusable owner token for a single-use 60-second code, or "".
+
+    Only to a loopback origin: the house mints codes for direct-local callers
+    alone (`security.mint_sign_in_code`), so the token sent anywhere else buys
+    nothing and is one more place it went. And never through a proxy: httpx
+    follows `HTTP_PROXY` even for 127.0.0.1 unless `NO_PROXY` names it, which
+    would hand the bearer token to the proxy in plain HTTP (SPEC §11.1).
+
+    The trade goes to the numeric loopback address the origin was checked as
+    (`security.local_address`), never to a name the connection would resolve
+    again — `localhost` included, and Starlette's `testclient` marker, which
+    `is_loopback` trusts for an incoming peer, never."""
+    if not token:
+        return ""
+    try:
+        parts = urlsplit(origin)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return ""
+    address = local_address(host)
+    if address is None or not ipaddress.ip_address(address.split("%", 1)[0]).is_loopback:
+        return ""
+    import httpx
+
+    try:
+        response = httpx.post(f"{_origin(address, port or 80)}/api/auth/sign-in-code",
+                              headers={"Authorization": f"Bearer {token}"},
+                              timeout=5.0, follow_redirects=False, trust_env=False)
+        if response.status_code != 200:
+            return ""
+        return str((response.json() or {}).get("code") or "").strip()
+    except Exception:               # noqa: BLE001 — the caller falls back to asking
+        return ""
 
 
 def describe(cfg: Any, token: str, *, live: bool,

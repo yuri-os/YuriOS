@@ -6344,3 +6344,52 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   A packaged program has no git, so it reports the `version` and `commit` in its build file.
   A program that is neither packaged nor a git checkout (an installed wheel) reports no commit.
   The installation's own git, if it has one, **MUST NOT** be reported as the program's.
+- §45.6 **The Linux AppImage.** `packaging/appimage/build.sh` builds it from `git archive HEAD`,
+  so only committed files can reach it; it writes the build file (§45.2) with that commit. The
+  image carries a relocatable CPython 3.12 with every dependency installed into it (CPU torch,
+  the prebuilt CPU llama.cpp wheel, the `voice` and `llm` extras), the program with a prebuilt
+  `web/dist` and engine, Node ≥22.18 for her World (§40.13), and git with its own libraries.
+  It **MUST NOT** run `npm`, a compiler or a package install at runtime, and **MUST NOT** need
+  Python, Node or git on the machine. Kokoro's phonemiser uses the `espeakng-loader` wheel's
+  library and data when no system espeak-ng works (§9.1), and its spaCy model
+  (`en_core_web_sm`, which misaki otherwise pip-installs on first use) is installed in the
+  image, pinned by hash. The image's interpreter **MUST NOT** import the program from the
+  working directory (`PYTHONSAFEPATH`, with `PYTHONNOUSERSITE`, inherited by every Python the
+  house spawns — her tool server too, past the MCP SDK's sanitized environment). Weights the program downloads through
+  Hugging Face go under `<installation>/models/huggingface` unless `HF_HOME` is set
+  (`yurios.firstrun.environment`).
+  - **Its mount.** An AppImage's files exist only while the process that mounted them runs. So
+    under an AppImage the detached supervisor **MUST** be started by running the AppImage again
+    (`$APPIMAGE daemon --root <installation>`), never forked from the launching process, whose
+    exit unmounts the program under it. `APPIMAGE` is only believed for a packaged program.
+  - **Launching.** With no arguments the AppImage runs `yurios open`: start her if she isn't
+    running, wait until she is ready, then open the house in the desktop's browser, signed in
+    with a single-use code minted over loopback (§11.1). The owner token **MUST NOT** appear in the
+    URL. The trade for that code **MUST NOT** send the token anywhere but a loopback address
+    (the house mints codes for no one else), nor through a proxy (`pairing.sign_in_code`); a
+    house on another address opens on its sign-in page. The CLI's own requests to her
+    (`cli._ask`, `HostClient`) carry the token — a LAN-bound house asks it of every
+    caller, its own CLI included — so they **MUST NOT** go through a proxy, and **MUST NOT** be
+    made at all unless her address is this machine's, checked for each request
+    (`security.local_address`): a `HOST` the machine no longer holds may name somebody else's
+    box, and a refused request sends neither the token nor its body. On Linux "this machine's"
+    is read from the kernel's address tables, not inferred from a bind, which
+    `ip_nonlocal_bind` lets succeed for any address. A request carrying the token goes only to a
+    numeric address: a name — `localhost` included — is resolved once, and the request goes to
+    the address that was checked (the first IPv4 one, where uvicorn binds a name), never to the
+    name for the connection to resolve again. Starlette's `testclient` marker, loopback to
+    `is_loopback` for an incoming peer, is a name like any other outbound. A launch
+    that fails — by a refusal or an exception — also says why in a desktop notification, since a
+    double-click has no terminal. Any other arguments are a `yurios` command.
+  - **Desktop entries.** `yurios desktop on|off` writes or removes the applications-menu entry
+    (`$XDG_DATA_HOME/applications/yurios.desktop` and its icon); `yurios autostart on|off`
+    writes or removes the login entry (`$XDG_CONFIG_HOME/autostart/yurios.desktop`), which runs
+    `start` and opens nothing. Both name the AppImage by its path, carry an `X-YuriOS-Entry` key,
+    and **MUST NOT** overwrite or remove a file without that key. Every launch from an AppImage
+    re-points existing entries at the AppImage's current path, before any argument is read, and
+    changes only their `Exec=` line: a desktop switches an entry off in place (`Hidden=true`,
+    `X-GNOME-Autostart-enabled=false`, a menu editor's `NoDisplay=true`), that choice **MUST**
+    survive a refresh, and `status` reports such an entry as off. The first `open` from an AppImage
+    adds the menu entry unless the person has turned it off before (`.yurios/desktop.json`).
+  - **Uninstalling.** `yurios uninstall` from a packaged program stops her and removes the two
+    entries. It **MUST NOT** delete the installation; it says where that is.

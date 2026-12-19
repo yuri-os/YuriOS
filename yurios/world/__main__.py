@@ -75,8 +75,9 @@ def main(argv: list[str] | None = None) -> None:
     if paths.packaged():
         # A desktop launcher may start the server straight from the read-only
         # program: prepare her data folder first.
-        from yurios.firstrun import prepare
+        from yurios.firstrun import environment, prepare
         prepare(root)
+        environment(root)
     os.chdir(root)
     configure_logging()       # redacted, and no per-request URLs (logsetup.py)
     cfg = Config()

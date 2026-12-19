@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
+import io
 import os
 import shutil
 import signal
@@ -21,7 +23,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             is_configured, normalize_model, provider_connection,
                             provider_model, save_model_choice, update_env,
                             validate_model)
-from yurios import envfile, pairing, paths, private_state, qr
+from yurios import envfile, launcher, pairing, paths, private_state, qr
 from yurios.security import generate_owner_token, is_loopback
 from yurios.world.config import Config
 
@@ -66,21 +68,53 @@ def _read_pid(path: Path) -> int | None:
     return daemon.running_pid(path)
 
 
-def _health_url(cfg: Config) -> str:
-    return f"http://{cfg.host}:{cfg.port}/api/health"
+class NotThisMachine(httpx.ConnectError):
+    """`HOST` is not an address of this machine: no request goes there at all."""
 
 
-def _characters_url(cfg: Config) -> str:
-    return f"http://{cfg.host}:{cfg.port}/api/characters"
+def _shown(cfg: Config) -> str:
+    """Her address as the person configured it, for printing only."""
+    return launcher.origin(cfg.host, cfg.port)
 
 
-def _character_health_url(cfg: Config, character_id: str) -> str:
-    return f"http://{cfg.host}:{cfg.port}/api/characters/{character_id}/health"
+def _base(cfg: Config) -> str:
+    """Where this machine reaches her: a wildcard bind on loopback, an IPv6
+    address in brackets (`http://::1:8768` is not a URL httpx will open), a
+    name pinned to the address checked — and only ever this machine.
+
+    Every request to her carries the owner token and some carry her data, so a
+    `HOST` that has stopped being this machine's (DHCP moved the box; the
+    address is somebody else's now) refuses the request before it is made,
+    rather than sending it bare (SPEC §45.6). The refusal is an
+    `httpx.ConnectError`, so each caller already treats it as her not
+    answering."""
+    base = launcher.local_origin(cfg.host, cfg.port)
+    if base is None:
+        raise NotThisMachine(f"HOST={cfg.host} is not an address of this machine; "
+                             "nothing was sent to it")
+    return base
 
 
 def _owner_headers(cfg: Config) -> dict[str, str]:
     token = cfg.owner_token
     return {"Authorization": f"Bearer {token}"} if token else {}
+
+
+def _ask(cfg: Config, method: str, path: str, *, timeout: float) -> httpx.Response:
+    """Every request this CLI makes to her own server, and the only one.
+
+    One check, one lookup: `_base` refuses an address that isn't this
+    machine's and pins a name to the number it was checked as, and the request
+    goes to that number. It carries the owner token — a house bound to a LAN
+    address asks it of every caller, this CLI included, since the request
+    arrives from that address rather than loopback — and so never goes through
+    a proxy: httpx sends even 127.0.0.1 through `HTTP_PROXY` unless `NO_PROXY`
+    names it, which would hand the bearer token over in plain HTTP (SPEC §11.1,
+    §45.6). A refusal is an `httpx.ConnectError`, which every caller already
+    reads as her not answering."""
+    url = _base(cfg) + path
+    send = httpx.post if method == "POST" else httpx.get
+    return send(url, timeout=timeout, headers=_owner_headers(cfg), trust_env=False)
 
 
 def _wait_for_ready(cfg: Config, *, proc: subprocess.Popen | None = None) -> str | None:
@@ -94,8 +128,7 @@ def _wait_for_ready(cfg: Config, *, proc: subprocess.Popen | None = None) -> str
     while time.monotonic() < ceiling:
         gone = proc is not None and proc.poll() is not None
         try:
-            response = httpx.get(_health_url(cfg), timeout=1.0,
-                                 headers=_owner_headers(cfg))
+            response = _ask(cfg, "GET", "/api/health", timeout=1.0)
             response.raise_for_status()
             return None
         except httpx.HTTPStatusError as e:
@@ -207,8 +240,7 @@ def _wait_for_shutdown(cfg: Config) -> bool:
     deadline = time.monotonic() + _STOP_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         try:
-            response = httpx.get(_health_url(cfg), timeout=1.0,
-                                 headers=_owner_headers(cfg))
+            response = _ask(cfg, "GET", "/api/health", timeout=1.0)
             response.raise_for_status()
         except httpx.HTTPError:
             return True
@@ -722,11 +754,9 @@ def _pair_over_api(cfg, *, rotate: bool) -> dict | None:
     """
     # Not `cfg.host`: a wildcard bind is not an address, and it would travel as
     # the Host header and come back offered as somewhere to point a phone.
-    host = "127.0.0.1" if cfg.host in ("0.0.0.0", "::", "") else cfg.host
-    base = f"http://{host}:{cfg.port}/api/pairing"
     try:
-        with httpx.Client(timeout=5.0, headers=_owner_headers(cfg)) as client:
-            response = (client.post(base + "/token") if rotate else client.get(base))
+        response = (_ask(cfg, "POST", "/api/pairing/token", timeout=5.0) if rotate
+                    else _ask(cfg, "GET", "/api/pairing", timeout=5.0))
         if response.status_code in (401, 403):
             return None            # .env has drifted from the running token
         response.raise_for_status()
@@ -950,8 +980,7 @@ def command_tray(args) -> int:
         print("YuriOS tray")
         _status_row("Setting", f"TRAY_ENABLED={'true' if cfg.tray_enabled else 'false'}")
         try:
-            response = httpx.get(f"http://{cfg.host}:{cfg.port}/api/tray", timeout=2.0,
-                                 headers=_owner_headers(cfg))
+            response = _ask(cfg, "GET", "/api/tray", timeout=2.0)
             if response.status_code == 404:
                 # A daemon older than this endpoint. Worth saying precisely:
                 # "not answering" would send someone looking for a crash.
@@ -1029,16 +1058,17 @@ def command_status(args) -> int:
     cfg = _configured_cfg(root)
     pid = _read_pid(_pid_path(root))
     try:
-        response = httpx.get(_health_url(cfg), timeout=2.0,
-                             headers=_owner_headers(cfg))
+        response = _ask(cfg, "GET", "/api/health", timeout=2.0)
         response.raise_for_status()
         status = response.json()
         if not isinstance(status, dict):
             raise ValueError("health endpoint did not return an object")
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError) as exc:
         print("YuriOS status")
         _status_row("Daemon", "running (not answering)" if pid else "stopped")
-        _status_row("Address", f"http://{cfg.host}:{cfg.port}")
+        _status_row("Address", _shown(cfg))
+        if isinstance(exc, NotThisMachine):
+            _status_row("Problem", str(exc))
         _status_row("Model", f"configured: {cfg.chat_model}")
         # "She's not running" is only half an answer; the supervisor wrote the
         # other half when she went down.
@@ -1047,8 +1077,7 @@ def command_status(args) -> int:
             _status_row("Last exit", summary)
         return 1
     try:
-        characters_response = httpx.get(_characters_url(cfg), timeout=2.0,
-                                        headers=_owner_headers(cfg))
+        characters_response = _ask(cfg, "GET", "/api/characters", timeout=2.0)
         characters_response.raise_for_status()
         characters = _character_records(characters_response.json())
     except (httpx.HTTPError, ValueError):
@@ -1056,7 +1085,7 @@ def command_status(args) -> int:
         characters = None
     print("YuriOS status")
     _status_row("Daemon", "running" + (f" (pid {pid})" if pid else ""))
-    _status_row("Address", f"http://{cfg.host}:{cfg.port}")
+    _status_row("Address", _shown(cfg))
     degraded = status.get("degraded")
     if isinstance(degraded, list) and degraded:
         # She answers, so the daemon is "running" — the endpoint is where the
@@ -1081,9 +1110,8 @@ def command_status(args) -> int:
         character_status = status if character_id == primary else None
         if character_status is None and record.get("runtime_state") == "ready":
             try:
-                detail_response = httpx.get(
-                    _character_health_url(cfg, character_id), timeout=2.0,
-                    headers=_owner_headers(cfg))
+                detail_response = _ask(
+                    cfg, "GET", f"/api/characters/{character_id}/health", timeout=2.0)
                 detail_response.raise_for_status()
                 detail = detail_response.json()
                 character_status = detail if isinstance(detail, dict) else None
@@ -1183,6 +1211,8 @@ def _extra_launchers(expected: Path) -> list[Path]:
 def command_uninstall(args) -> int:
     """Remove the launcher and venv created by install.sh, but not project data."""
     root = _root().resolve()
+    if paths.packaged():
+        return _uninstall_packaged(args, root)
     venv_dir = Path(sys.prefix).resolve()
     expected_venv = (root / ".venv").resolve()
     launcher = Path.home() / ".local" / "bin" / "yurios"
@@ -1227,6 +1257,145 @@ def command_uninstall(args) -> int:
         print(f"Could not remove {venv_dir}: {exc}", file=sys.stderr)
         return 1
     return 0
+
+
+def _uninstall_packaged(args, root: Path) -> int:
+    """A packaged program is one file (or folder) nothing else points into, so
+    uninstalling it is: stop her, take our desktop entries back, and say what
+    is left. Her data folder stays unless the person deletes it (SPEC §45.6)."""
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("Refusing unattended uninstall; rerun with `yurios uninstall --yes`.",
+                  file=sys.stderr)
+            return 2
+        answer = input("Stop YuriOS and remove its menu and login entries? [y/N] ")
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("Uninstall cancelled.")
+            return 0
+    if command_stop(args):
+        return 1
+    for kind in ("menu", "login"):
+        launcher.remove_entry(kind)
+    image = launcher.appimage()
+    print("Removed YuriOS's menu and login entries.")
+    if image is not None:
+        print(f"Delete {image} to remove the program.")
+    print(f"Her data is still in {root}: delete that folder too only if you want "
+          "every character, memory and setting gone.")
+    return 0
+
+
+def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command its args
+    """Start her if she isn't running, then open the house in the browser, signed in.
+
+    What a double-click runs. With no terminal to print to, a failure is also a
+    desktop notification, or the click would simply seem to do nothing — and
+    that covers an exception as much as a refusal: a `.env` that doesn't parse
+    raises before anything can return a code."""
+    root = _root()
+    try:
+        return _open(root)
+    except Exception as exc:
+        launcher.notify("YuriOS couldn't start",
+                        f"{type(exc).__name__}: {exc}".splitlines()[0]
+                        + f" — see {daemon.log_path(root)}")
+        raise
+
+
+def _open(root: Path) -> int:
+    try:
+        launcher.integrate(root)
+    except OSError as exc:
+        # The menu entry is a convenience; it is no reason not to open her.
+        print(f"Could not update YuriOS's desktop entries: {exc}", file=sys.stderr)
+    failure = io.StringIO()
+    with contextlib.redirect_stderr(_Tee(sys.stderr, failure)):
+        code = command_start(argparse.Namespace(foreground=False))
+    if code:
+        reason = failure.getvalue().strip().splitlines()
+        launcher.notify("YuriOS couldn't start", reason[0] if reason else
+                        f"See {daemon.log_path(root)}")
+        return code
+    cfg = _configured_cfg(root)
+    base = _base(cfg)
+    if not launcher.open_url(launcher.signed_in_url(base, cfg.owner_token or "", "/")):
+        print(f"No browser to open; she is at {base}/", file=sys.stderr)
+        launcher.notify("YuriOS is running", f"Open {base}/ in your browser.")
+        return 1
+    return 0
+
+
+class _Tee:
+    """Write to two streams: the terminal, and what a notification will quote."""
+
+    def __init__(self, *streams) -> None:
+        self.streams = streams
+
+    def write(self, text: str) -> int:
+        for stream in self.streams:
+            try:
+                stream.write(text)
+            except (OSError, ValueError):   # a closed stderr under a launcher
+                pass
+        return len(text)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            try:
+                stream.flush()
+            except (OSError, ValueError):
+                pass
+
+
+def _entry_command(args, kind: str, noun: str) -> int:
+    """`yurios desktop` (the menu entry) and `yurios autostart` (open at login)."""
+    if not sys.platform.startswith("linux"):
+        print(f"The {noun} is a Linux desktop entry; this system has none.", file=sys.stderr)
+        return 1
+    path = launcher.menu_path() if kind == "menu" else launcher.login_path()
+    action = args.action
+    if action == "status":
+        if launcher.ours(path) and launcher.switched_off(path, kind):
+            # Switched off in the desktop's own settings, in place: that is the
+            # person's answer, and `on` here is how to take it back.
+            print(f"{noun}: off — turned off in your desktop's settings ({path}); "
+                  f"`yurios {'desktop' if kind == 'menu' else 'autostart'} on` turns it back on")
+        elif launcher.ours(path):
+            print(f"{noun}: on ({path})")
+        elif path.exists():
+            print(f"{noun}: {path} exists but is not YuriOS's own entry")
+        else:
+            print(f"{noun}: off")
+        return 0
+    if action == "on":
+        try:
+            written = launcher.install_entry(kind, launcher.entry_command(kind))
+        except OSError as exc:
+            print(f"Could not write the {noun}: {exc}", file=sys.stderr)
+            return 1
+        if kind == "menu":
+            launcher.remember(_root(), menu=True)
+        print(f"{noun}: on ({written})")
+        return 0
+    removed = launcher.remove_entry(kind)
+    if kind == "menu":
+        launcher.remember(_root(), menu=False)
+    print(f"{noun}: off" + ("" if removed else " (there was none of YuriOS's)"))
+    return 0
+
+
+def command_desktop(args) -> int:
+    return _entry_command(args, "menu", "menu entry")
+
+
+def command_autostart(args) -> int:
+    return _entry_command(args, "login", "start at login")
+
+
+def command_daemon(args) -> int:
+    """The supervisor, run as a `yurios` subcommand: how an AppImage starts one
+    that holds its own mount (yurios/launcher.py)."""
+    return daemon.main(["--root", str(args.root or _root()), *args.server])
 
 
 def _start_search_instance(root: Path) -> None:
@@ -1305,7 +1474,10 @@ def command_start(args) -> int:
     # What's launched is the supervisor (yurios/daemon.py), not the server: it
     # owns the pid file, puts her back up when she dies, and leaves the reason
     # on disk when she stays down.
-    proc = subprocess.Popen([sys.executable, "-m", "yurios.daemon", "--root", str(root)],
+    # Under an AppImage the supervisor is the AppImage run again, so it holds a
+    # mount of its own rather than this process's, which ends when we do
+    # (yurios/launcher.py, SPEC §45.6).
+    proc = subprocess.Popen(launcher.supervisor_command(root),
                             cwd=root, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
                             start_new_session=True)
@@ -1327,7 +1499,7 @@ def command_start(args) -> int:
               f"yurios pair --url http://localhost:{cfg.port}")
         print("To sign in a phone, run `yurios pair` for a code to scan.")
     else:
-        print(f"Open http://{cfg.host}:{cfg.port}")
+        print(f"Open {_shown(cfg)}")
     return 0
 
 
@@ -1339,8 +1511,7 @@ def _report_tray(cfg) -> None:
     extension that loads at your next login. Only the daemon can tell those
     apart, so it is asked rather than guessed at."""
     try:
-        response = httpx.get(f"http://{cfg.host}:{cfg.port}/api/tray", timeout=2.0,
-                             headers=_owner_headers(cfg))
+        response = _ask(cfg, "GET", "/api/tray", timeout=2.0)
         payload = response.json()
     except Exception:                       # noqa: BLE001 — never fail a start over this
         return
@@ -1387,7 +1558,18 @@ def command_restart(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if launcher.appimage() is not None:
+        # Every launch from an AppImage, whatever the command — before parsing,
+        # since `--version` and `--help` exit inside it. The login entry naming
+        # where the file used to be would start nothing at the next login, and
+        # the person who moved it may only ever run `status` from the new place
+        # (SPEC §45.6). Only `Exec=` changes: the rest is the desktop's.
+        try:
+            launcher.refresh_entries()
+        except OSError:
+            pass
     parser = argparse.ArgumentParser(prog="yurios")
+    parser.add_argument("--version", action="version", version=launcher.version_text())
     sub = parser.add_subparsers(dest="command")
     configure = sub.add_parser("configure", help="choose a language model or selfie backend")
     configure.add_argument("--model", help="model id, or NONE")
@@ -1463,6 +1645,21 @@ def main(argv: list[str] | None = None) -> int:
     stop.set_defaults(func=command_stop)
     restart = sub.add_parser("restart", help="restart the YuriOS daemon")
     restart.set_defaults(func=command_restart, foreground=False)
+    open_ = sub.add_parser("open", help="start YuriOS if needed and open it in the browser")
+    open_.set_defaults(func=command_open)
+    desktop = sub.add_parser("desktop", help="her entry in the applications menu: "
+                                             "status, on or off")
+    desktop.add_argument("action", nargs="?", default="status", choices=["status", "on", "off"])
+    desktop.set_defaults(func=command_desktop)
+    autostart = sub.add_parser("autostart", help="start her when you log in: status, on or off")
+    autostart.add_argument("action", nargs="?", default="status",
+                           choices=["status", "on", "off"])
+    autostart.set_defaults(func=command_autostart)
+    # How `yurios start` launches a supervisor from an AppImage; not for people.
+    supervise = sub.add_parser("daemon", help=argparse.SUPPRESS)
+    supervise.add_argument("--root", default=None)
+    supervise.add_argument("server", nargs="*")
+    supervise.set_defaults(func=command_daemon)
     from yurios.ctl import register as register_ctl
     register_ctl(sub)
     args = parser.parse_args(argv)
@@ -1478,13 +1675,16 @@ def main(argv: list[str] | None = None) -> int:
     root = _root()
     if paths.packaged():
         # No installer ran: the first command makes her data folder (SPEC §45).
-        from yurios.firstrun import prepare
+        from yurios.firstrun import environment, prepare
         from yurios.seed import SeedError
         try:
             prepare(root)
         except (OSError, SeedError) as exc:
             print(f"Cannot prepare YuriOS's data folder at {root}: {exc}", file=sys.stderr)
+            if args.command == "open":
+                launcher.notify("YuriOS couldn't prepare its data folder", str(exc))
             return 1
+        environment(root)
     try:
         os.chdir(root)
     except OSError as exc:

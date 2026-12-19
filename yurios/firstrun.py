@@ -160,3 +160,13 @@ def prepare(root: Path, *, soul_src: Path | None = None) -> list[str]:
     if created:
         log.info("prepared %s: %s", root, ", ".join(created))
     return created
+
+
+def environment(root: Path) -> None:
+    """What a packaged program sets for itself and every process it starts.
+
+    `HF_HOME`: the embedder's and the voice's downloaded weights belong to her
+    data folder (SPEC §45.1), not to a cache an uninstall or a cleaner sweeps,
+    and not to `~/.cache` where a checkout keeps them. Set only when unset, so
+    a person's own choice stands."""
+    os.environ.setdefault("HF_HOME", str(root / "models" / "huggingface"))

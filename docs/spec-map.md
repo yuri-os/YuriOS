@@ -21,7 +21,7 @@ a section are folded into it.
 | **§8** — Ambient life is the mind's, not a scripted machine | `yurios/app/core/assemble.py`<br>`web/js/stage/GazeController.js`<br>`yurios/world/brain.py`<br>`yurios/world/main.py`<br>*+1 more* | `tests/test_mind_loop.py`<br>`tests/test_voice_ws_fork.py` |
 | **§9** — The voice loop | `web/js/voice.js`<br>`yurios/world/routes/voice_ws.py`<br>`yurios/desktop/voice/emotion.py`<br>`yurios/world/turns.py`<br>*+12 more* | `tests/test_events.py`<br>`tests/test_channels.py`<br>`tests/test_voice_ws_fork.py`<br>*+5 more* |
 | **§10** — Topology: one event bus + one audio socket | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`web/js/voice.js`<br>`web/tests/chat-reply-unbusy.test.js`<br>*+27 more* | `tests/test_channels.py`<br>`tests/test_draft_cadence.py`<br>`tests/test_events.py`<br>*+4 more* |
-| **§11** — Config | `yurios/security.py`<br>`web/shared/settings.js`<br>`yurios/desktop/routes/settings.py`<br>`web/settings/settings.js`<br>*+54 more* | `tests/test_house_settings.py`<br>`tests/test_envfile.py`<br>`tests/test_security.py`<br>*+9 more* |
+| **§11** — Config | `yurios/security.py`<br>`web/shared/settings.js`<br>`yurios/cli.py`<br>`yurios/desktop/routes/settings.py`<br>*+55 more* | `tests/test_house_settings.py`<br>`tests/test_envfile.py`<br>`tests/test_launcher.py`<br>*+10 more* |
 | **§12** — Omissions → superseded by §26 | — | — |
 | **§13** — Tests → superseded by §27 | — | — |
 | **§14** — Extends to → superseded by §28 | — | — |
@@ -55,6 +55,6 @@ a section are folded into it.
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
-| **§45** — The program and her data | `yurios/__init__.py`<br>`yurios/cli.py`<br>`yurios/daemon.py`<br>`yurios/doctor.py`<br>*+8 more* | `tests/test_program_data_split.py` |
+| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/firstrun.py`<br>`yurios/launcher.py`<br>`yurios/__init__.py`<br>*+12 more* | `tests/test_launcher.py`<br>`tests/test_program_data_split.py`<br>`tests/test_tts_espeak.py` |
 
-*1886 citation sites over 197 sections.*
+*1904 citation sites over 199 sections.*

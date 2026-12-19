@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=YuriOS
+Comment=Your companion, running on this computer
+Exec=yurios
+Icon=yurios
+Terminal=false
+Categories=Utility;
+StartupNotify=false

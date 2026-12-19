@@ -109,3 +109,33 @@ def test_the_probe_runs_espeak_in_a_child_process(monkeypatch):
 
     monkeypatch.delenv("ESPEAK_DATA_PATH", raising=False)
     assert tts_kokoro._espeak_ok() is False              # exit(1) is not "fine"
+
+
+def test_with_no_system_espeak_the_wheels_own_data_is_used(monkeypatch, caplog, tmp_path):
+    """A packaged program brings no system espeak-ng (SPEC §45.6, §9.1). The wheel's
+    library works once ESPEAK_DATA_PATH names the data that ships beside it, so
+    that is the last thing tried before refusing."""
+    monkeypatch.delenv("ESPEAK_DATA_PATH", raising=False)
+    wheel = tmp_path / "espeak-ng-data"
+    monkeypatch.setattr(tts_kokoro, "_system_espeak_data", lambda: None)
+    monkeypatch.setattr(tts_kokoro, "_wheel_espeak_data", lambda: wheel)
+    monkeypatch.setattr(tts_kokoro, "_espeak_ok", lambda data_dir=None: data_dir == wheel)
+
+    with caplog.at_level("INFO"):
+        tts_kokoro.ensure_espeak()
+    assert tts_kokoro.os.environ["ESPEAK_DATA_PATH"] == str(wheel)
+
+
+def test_the_wheels_data_dir_needs_a_phontab(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    data = tmp_path / "espeak-ng-data"
+    data.mkdir()
+    fake = types.SimpleNamespace(get_data_path=lambda: str(data))
+    monkeypatch.setitem(sys.modules, "espeakng_loader", fake)
+    assert tts_kokoro._wheel_espeak_data() is None
+    (data / "phontab").write_bytes(b"\0")
+    assert tts_kokoro._wheel_espeak_data() == data
+    monkeypatch.setitem(sys.modules, "espeakng_loader", None)      # not installed
+    assert tts_kokoro._wheel_espeak_data() is None

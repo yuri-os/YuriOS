@@ -253,6 +253,45 @@ A packaged build has no installer step. Its first command creates the folder, wr
 `.env` that exists or seeds over a house that already has a character. The [Docker](#docker) image
 is laid out the same way: the program is in `/opt/yurios` and the installation is the `/yurios` volume.
 
+## The Linux AppImage
+
+The AppImage is the whole program in one file: Python, every library she needs, the web build,
+the world engine, Node and git. Nothing else needs to be installed, and it compiles and
+downloads no code when it runs. It needs Ubuntu 22.04, Debian 12 or newer (x86_64).
+
+```bash
+chmod +x YuriOS-0.2.0-x86_64.AppImage
+./YuriOS-0.2.0-x86_64.AppImage          # or double-click it
+```
+
+The first launch makes her data folder (`~/.local/share/YuriOS`), adds YuriOS to your
+applications menu, starts her and opens the house in your browser, already signed in. Later
+launches open the house again, starting her first if she isn't running. If she can't start, a
+desktop notification says why.
+
+- **Start at login:** `./YuriOS-….AppImage autostart on`. It starts her and opens nothing.
+- **The menu entry:** `./YuriOS-….AppImage desktop off` takes it away and later launches leave
+  it away. `desktop on` puts it back.
+- **Moving or replacing the file:** the menu and login entries follow it the next time it runs.
+  Your data folder doesn't move.
+- **Any other command:** `./YuriOS-….AppImage status`, `… log -f`, `… stop`, and so on, as
+  in [the command line](cli.md).
+- **Uninstall:** `./YuriOS-….AppImage uninstall` stops her and removes the menu and login
+  entries. Then delete the AppImage. Her data folder stays until you delete it yourself.
+
+What it does not include yet: the GPU build of llama.cpp (GGUF models run on the processor;
+LM Studio or Ollama can serve them on a GPU), the floating desktop window, and signing.
+Downloaded model weights go in `~/.local/share/YuriOS/models`.
+
+To build one from a checkout (Docker with buildx; about a 2 GB download):
+
+```bash
+packaging/appimage/build.sh             # → dist/YuriOS-<version>-x86_64.AppImage and .sha256
+```
+
+It builds the last commit, from committed files only. Your `.env`, `data/` and models never go
+into it.
+
 ## Docker
 
 An optional alternative to the script, for a machine you would rather not install Python, Node and

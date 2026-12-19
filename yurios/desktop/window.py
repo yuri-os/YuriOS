@@ -43,6 +43,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import uvicorn
 
 from yurios.pairing import link as pairing_link
+from yurios.pairing import sign_in_code as pairing_sign_in_code
 
 from .config import Config
 from .main import create_app
@@ -373,21 +374,11 @@ def _exchange_sign_in_code(origin: str, token: str) -> str:
     """Trade the reusable `OWNER_TOKEN` over loopback for a single-use 60s code (HIGH-13)."""
     if not token:
         return ""
-    import httpx
-
-    try:
-        resp = httpx.post(
-            f"{origin.rstrip('/')}/api/auth/sign-in-code",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=5.0,
-            follow_redirects=False,
-        )
-        if resp.status_code == 200:
-            code = str((resp.json() or {}).get("code") or "").strip()
-            if code:
-                return code
-    except Exception:  # noqa: BLE001 — degrade to interactive login, never leak token in argv
-        pass
+    # Loopback only, no proxy (`pairing.sign_in_code`); on failure, degrade to
+    # interactive login — never the token in argv.
+    code = pairing_sign_in_code(origin, token)
+    if code:
+        return code
     print("[window] could not mint a single-use sign-in code — sign in once in the window",
           flush=True)
     return ""

@@ -104,7 +104,27 @@ def ensure_espeak() -> None:
                     "espeakng-loader wheel's copy doesn't resolve) — using the system "
                     "install at %s", system)
         return
+    wheel = _wheel_espeak_data()
+    if wheel is not None and _espeak_ok(wheel):
+        # No system espeak-ng (a packaged program brings none, SPEC §45.6): the
+        # wheel's library works once it is told where its own data is.
+        os.environ["ESPEAK_DATA_PATH"] = str(wheel)
+        log.info("kokoro: using the espeakng-loader wheel's phoneme data at %s", wheel)
+        return
     raise RuntimeError(_ESPEAK_HINT)
+
+
+def _wheel_espeak_data() -> Path | None:
+    """The phoneme data the `espeakng-loader` wheel carries beside its library."""
+    try:
+        import espeakng_loader
+    except ImportError:
+        return None
+    try:
+        found = Path(espeakng_loader.get_data_path())
+    except Exception:                                    # noqa: BLE001 — a probe
+        return None
+    return found if (found / "phontab").is_file() else None
 
 
 # A small register→voice map (the ../kokoro impl has the full 54-voice table).

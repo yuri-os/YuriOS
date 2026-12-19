@@ -43,6 +43,8 @@ LOG_LINES = 400
 ERROR_SCAN_LINES = 20_000
 MAX_ERRORS = 50
 MAX_LINE_CHARS = 2_000
+#: Only a bundle made by House settings participates in its rolling retention.
+HOUSE_BUNDLE = b"YuriOS House settings"
 #: Below either, background work is worth pausing (YIP C4): say so up front.
 LOW_DISK_BYTES = 5 * 1024 ** 3
 LOW_DISK_FRACTION = 0.05
@@ -338,7 +340,7 @@ def _log_lines(path: Path, count: int) -> list[str]:
 
 
 def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
-                 now: datetime.datetime | None = None) -> Path:
+                 now: datetime.datetime | None = None, from_house: bool = False) -> Path:
     """Write the bundle and return its path. Reads only what is named above."""
     if cfg is None:
         from yurios.world.config import Config
@@ -397,9 +399,19 @@ def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
         except OSError:
             pass
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+            if from_house:
+                archive.comment = HOUSE_BUNDLE
             for name, text in parts.items():
                 archive.writestr(f"yurios-support-{stamp}/{name}", text)
-        temporary.replace(dest)
+        if from_house:
+            # The terminal may have written the same second's filename.
+            dest.touch(mode=0o600, exist_ok=False)
+        try:
+            temporary.replace(dest)
+        except OSError:
+            if from_house:
+                dest.unlink(missing_ok=True)
+            raise
     finally:
         temporary.unlink(missing_ok=True)
     return dest

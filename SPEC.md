@@ -5217,6 +5217,15 @@ The terminal is a first-class client of the host, not a second implementation of
   read, a character's name — and the README **MUST** say that plainly rather than imply the
   bundle is anonymous. `tests/test_support_bundle.py` plants each kind of secret and private text
   where this install keeps it and reads every byte of the result for it.
+  House settings **MUST** offer the same bundle without a terminal: `POST /api/house/support-bundle`
+  (owner or loopback) writes it with `write_bundle` on a worker thread, never on the event loop,
+  into the same `.yurios/support/` folder, one at a time (a second request while one is being
+  written is `409`), and answers its name, size and folder. `GET /api/house/support-bundle/{name}`
+  serves only a regular file whose name is exactly `yurios-support-<YYYYMMDD-HHMMSS>.zip` in that
+  folder. It **MUST NOT** follow a linked file or support folder. The page keeps the newest five
+  bundles it wrote and deletes only its own older bundles. Terminal and unmarked archives **MUST**
+  survive page writes, including a filename collision (`409`). The panel **MUST** say what the
+  bundle holds before it is written and, after, where the kept copy is and that nothing was sent.
 
 ---
 

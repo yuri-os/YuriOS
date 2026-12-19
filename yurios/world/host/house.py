@@ -1,6 +1,6 @@
 """The house itself, from House settings (SPEC §11.3).
 
-Three things the `.env` table cannot be, because they are not lines in it:
+Four things the `.env` table cannot be, because they are not lines in it:
 
 - **Restart.** Everything in `.env` is read at boot, so a save is a promise
   about the next start — and the page that made it used to send you to a
@@ -16,6 +16,9 @@ Three things the `.env` table cannot be, because they are not lines in it:
 - **The house scene overlay.** `SELFIE_TEMPLATES_EXTRA` is the same story for
   her camera: a YAML of scenes merged over every character's library. Written
   verbatim after it parses, so the comments you put in it survive.
+- **A support bundle.** `yurios doctor --bundle` without a terminal (SPEC §36.7):
+  the same redacted zip, written to the same `.yurios/support/` folder and handed
+  to the browser to save. Nothing is sent anywhere.
 
 Owner-or-loopback, like the `.env` panel these sit beside: each one writes a
 file the server will execute or read at boot, or ends the server outright.
@@ -28,13 +31,14 @@ import logging
 import os
 import re
 import uuid
+import zipfile
 from pathlib import Path
 
 from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
-from yurios import daemon, envfile
+from yurios import daemon, envfile, support
 from yurios.characters import selfiebook
 from yurios.private_state import write_settings
 from yurios.security import is_direct_local, owner_or_loopback, require_json
@@ -50,6 +54,10 @@ RESTART_DELAY_S = 0.4
 #: `uvx`/`npx` fetching a package on first run is the usual slow case.
 MCP_TEST_TIMEOUT_S = 90.0
 DEFAULT_MCP_FILE = "mcp-servers.json"
+#: The bundles the browser writes are kept beside the terminal's, and only the
+#: newest few of the page's own are kept: each is a fresh copy of the same facts.
+SUPPORT_KEEP = 5
+_SUPPORT_NAME = re.compile(r"yurios-support-\d{8}-\d{6}\.zip", re.ASCII)
 DEFAULT_OVERLAY_FILE = "data/selfie-extra.yaml"
 _SECRET_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH)", re.IGNORECASE)
 _MASKED_ENV = "__YURIOS_SECRET_MASKED__"
@@ -189,6 +197,74 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
 
         asyncio.get_running_loop().call_later(RESTART_DELAY_S, stop)
         return {"restarting": True, "boot_id": boot_id}
+
+    # --- support bundle (SPEC §36.7) ---------------------------------------------
+
+    support_lock = asyncio.Lock()
+
+    def support_dir() -> Path:
+        return daemon.runtime_dir(daemon.install_root()) / "support"
+
+    def support_file(folder: Path, name: str) -> Path | None:
+        if not _SUPPORT_NAME.fullmatch(name):
+            return None
+        path = folder / name
+        if folder.is_symlink() or path.is_symlink():
+            return None
+        resolved = path.resolve()
+        return resolved if resolved.parent == folder.resolve() and resolved.is_file() else None
+
+    def write_support_bundle() -> tuple[Path, int]:
+        folder = support_dir()
+        if folder.is_symlink():
+            raise OSError("cannot write to a linked support folder")
+        path = support.write_bundle(daemon.install_root(), from_house=True)
+        # The CLI uses the same filenames. Unmarked and unreadable archives
+        # are never ours to delete. Always keep the one we just promised.
+        kept = 1
+        for candidate in sorted(folder.glob("yurios-support-*.zip"), reverse=True):
+            if candidate == path or support_file(folder, candidate.name) is None:
+                continue
+            try:
+                with zipfile.ZipFile(candidate) as archive:
+                    if archive.comment != support.HOUSE_BUNDLE:
+                        continue
+            except (OSError, zipfile.BadZipFile):
+                continue
+            kept += 1
+            if kept > SUPPORT_KEEP:
+                candidate.unlink(missing_ok=True)
+        return path, path.stat().st_size
+
+    @app.post("/api/house/support-bundle")
+    async def support_bundle(request: Request):
+        """Write a redacted bundle and answer where to fetch it. Sends nothing."""
+        _require_local(request)
+        if support_lock.locked():
+            raise HTTPException(409, "a support bundle is already being written")
+        async with support_lock:
+            # The doctor's table and the log scan take seconds: off the loop,
+            # or every character's room waits for them.
+            try:
+                path, size = await asyncio.to_thread(write_support_bundle)
+            except FileExistsError as exc:
+                raise HTTPException(409, "a bundle with this timestamp already exists, "
+                                         "retry shortly") from exc
+            except OSError as exc:
+                log.exception("support bundle failed")
+                raise HTTPException(500, f"couldn't write the bundle: {exc}") from exc
+        return {"filename": path.name, "size": size,
+                "folder": str(path.parent),
+                "url": f"/api/house/support-bundle/{path.name}"}
+
+    @app.get("/api/house/support-bundle/{name}")
+    async def fetch_support_bundle(name: str, request: Request):
+        _require_local(request)
+        path = support_file(support_dir(), name)
+        if path is None:
+            raise HTTPException(404, "no such bundle")
+        return FileResponse(path, media_type="application/zip", filename=name,
+                            headers={"Cache-Control": "no-store"})
 
     # --- MCP servers ------------------------------------------------------------
 

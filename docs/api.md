@@ -114,6 +114,8 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `GET /api/house/mcp-servers` | `{configured, path, exists, servers, error}` — the third-party MCP servers file, with secret-looking `env` values masked. **Direct local access only**, not merely owner |
 | `PUT /api/house/mcp-servers` | `{servers}` — validated and written whole; a masked value keeps the saved secret. `restart_required: true`. Direct local only |
 | `POST /api/house/mcp-servers/test` | `{name, server}` — spawn that one entry, list its tools, close it: `{ok, tools}` or `{ok: false, error}`. Direct local only |
+| `POST /api/house/support-bundle` | write a redacted support bundle into `.yurios/support/` (SPEC §36.7) and answer `{filename, size, folder, url}`. Returns `409` while writing or if the timestamp is taken. Keeps the newest five page bundles and preserves CLI archives. Sends nothing. Owner or loopback |
+| `GET /api/house/support-bundle/{name}` | fetch a bundle by its `yurios-support-<stamp>.zip` name. Other names and symbolic links return `404`. Owner or loopback |
 | `GET\|PUT /api/house/selfie-overlay` | the house's selfie template overlay (`SELFIE_TEMPLATES_EXTRA`) as `{text}`, with its `slots`; a PUT that would not parse is `422` |
 | `GET /api/tray` | `{state, detail}` — whether her tray icon is up, and if not, why |
 | `PUT /api/characters/{id}/tags` | `{tags: […]}` — her user-defined tags, written to the registry, `card.json` and `soul.yaml` without restarting or approving her |

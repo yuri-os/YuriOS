@@ -357,6 +357,10 @@ yurios doctor --bundle             # writes .yurios/support/yurios-support-<stam
 yurios doctor --bundle ~/Desktop   # …or into a folder you name
 ```
 
+Without a terminal: **House settings → Overview → Support bundle → Write a support bundle**
+writes the same zip into the same folder and hands your browser a copy to save. The page
+keeps its last five bundles. Archives from the terminal and older unmarked copies stay put.
+
 The bundle is versions, disk space, why she last stopped, the doctor's table, your settings with
 every key, token and password shown only as set or not, each character's models and switches, and
 the end of the server log with errors counted. It is written on your machine and sent nowhere. It

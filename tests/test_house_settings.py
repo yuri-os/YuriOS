@@ -8,6 +8,7 @@ scene overlay), and managing a character's night jobs, scene library and skills.
 from __future__ import annotations
 
 import asyncio
+import datetime
 
 import httpx
 
@@ -127,6 +128,103 @@ def test_a_supervised_server_ends_itself_to_be_started_again(board, monkeypatch)
     assert board.app.state.restart_requested is True
     board.client.get("/api/house")              # let the loop run the scheduled stop
     assert server.should_exit is True
+
+
+# --- support bundle (SPEC §36.7) ------------------------------------------------------
+
+def test_the_board_writes_a_support_bundle_and_hands_it_back(board, monkeypatch):
+    """`yurios doctor --bundle` without a terminal: written where the CLI writes
+    it, fetched by name, and only the page's own newest few are kept."""
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    written = []
+    folder = board.root / ".yurios" / "support"
+    folder.mkdir(parents=True)
+    cli = folder / "yurios-support-20261219-090000.zip"
+    with zipfile.ZipFile(cli, "w") as archive:
+        archive.writestr("README.txt", "terminal copy")
+
+    def fake_write(root, *, from_house):
+        stamp = f"20261220-1000{len(written):02d}"
+        path = daemon.runtime_dir(root) / "support" / f"yurios-support-{stamp}.zip"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as archive:
+            if from_house:
+                archive.comment = house_routes.support.HOUSE_BUNDLE
+            archive.writestr("README.txt", "browser copy")
+        written.append(path)
+        return path
+
+    monkeypatch.setattr(house_routes.support, "write_bundle", fake_write)
+    for _ in range(house_routes.SUPPORT_KEEP + 2):
+        made = board.client.post("/api/house/support-bundle")
+        assert made.status_code == 200
+    answer = made.json()
+    assert answer["filename"] == written[-1].name
+    assert answer["size"] == written[-1].stat().st_size
+    assert answer["folder"] == str(board.root / ".yurios" / "support")
+
+    fetched = board.client.get(answer["url"])
+    assert fetched.status_code == 200 and fetched.content == written[-1].read_bytes()
+    assert "attachment" in fetched.headers["content-disposition"]
+    kept = sorted(p.name for p in (board.root / ".yurios" / "support").iterdir())
+    assert kept == [cli.name] + [p.name for p in written[-house_routes.SUPPORT_KEEP:]]
+
+
+def test_a_house_bundle_never_overwrites_a_cli_bundle_from_the_same_second(board, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    support = house_routes.support
+    monkeypatch.setattr(support, "doctor_text", lambda cfg: "doctor table\n")
+    write = support.write_bundle
+    now = datetime.datetime(2026, 12, 20, 10, 0)
+    cli = write(board.root, now=now)
+    original = cli.read_bytes()
+    monkeypatch.setattr(support, "write_bundle", lambda root, **kw: write(root, now=now, **kw))
+    assert board.client.post("/api/house/support-bundle").status_code == 409
+    assert cli.read_bytes() == original
+
+
+@pytest.mark.parametrize("linked_folder", [False, True])
+def test_support_download_rejects_links_even_with_a_valid_bundle_name(board, monkeypatch, linked_folder):
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    folder = board.root / ".yurios" / "support"
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    name = "yurios-support-20261220-100000.zip"
+    try:
+        if linked_folder:
+            (board.root / name).write_bytes(b"outside the support directory")
+            folder.symlink_to(board.root, target_is_directory=True)
+        else:
+            folder.mkdir()
+            (folder / name).symlink_to(board.env)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    assert board.client.get(f"/api/house/support-bundle/{name}").status_code == 404
+
+
+def test_a_support_bundle_is_fetched_only_by_its_own_name(board, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    (board.root / ".env").write_text("SECRET=x\n", encoding="utf-8")
+    # A slash never reaches the route at all; it is not served either way.
+    escaped = board.client.get("/api/house/support-bundle/..%2F.env")
+    assert escaped.status_code != 200 and b"SECRET" not in escaped.content
+    for name in (".env", "yurios-support-x.zip", "yurios-support-20261220-100000.zip"):
+        assert board.client.get(f"/api/house/support-bundle/{name}").status_code == 404
+
+
+def test_a_real_bundle_from_the_board_carries_no_env_secret(board, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    secret = "sk-or-v1-" + "a1b2c3d4" * 6
+    (board.root / ".env").write_text(f"OPENROUTER_API_KEY={secret}\n", encoding="utf-8")
+    monkeypatch.setattr(house_routes.support, "doctor_text", lambda cfg: "doctor table\n")
+    made = board.client.post("/api/house/support-bundle")
+    assert made.status_code == 200
+    body = board.client.get(made.json()["url"]).content
+    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+        assert archive.comment == house_routes.support.HOUSE_BUNDLE
+        names = archive.namelist()
+        assert any(n.endswith("/README.txt") for n in names)
+        for n in names:
+            assert secret not in archive.read(n).decode("utf-8", "replace")
 
 
 # --- MCP servers --------------------------------------------------------------------

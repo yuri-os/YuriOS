@@ -33,7 +33,15 @@ RUN cd web && npm ci && npm run build
 
 # --- the AppDir ---------------------------------------------------------------
 FROM ${BASE_IMAGE} AS appdir
-ARG TORCH_VERSION=2.11.0
+# torch and torchaudio are pinned as a pair, and held through the main install by
+# a constraint: constraints.txt leaves torch out on purpose (install.sh asks each
+# machine which build it wants), so without one uv may swap this CPU build for
+# PyPI's CUDA torch — 3.8 GB of nvidia-* — whenever a pin there conflicts with
+# it (torch 2.11/2.12 want setuptools<82). torch 2.16 dropped torch.jit.script,
+# which spaCy's curated-transformers (loaded by misaki) still calls. torchaudio's
+# CPU builds stop at 2.11, which asks only torch>=2.11.
+ARG TORCH_VERSION=2.15.0
+ARG TORCHAUDIO_VERSION=2.11.0
 ARG PYTHON_VERSION=3.12
 ARG COMMIT=unknown
 ARG BUILT=unknown
@@ -77,14 +85,16 @@ ENV PY=/AppDir/usr/python/bin/python3
 # the image: it fails to import on a machine without a Vulkan loader.
 WORKDIR /src
 COPY pyproject.toml constraints.txt ./
-RUN uv pip install --python "$PY" \
-      "torch==${TORCH_VERSION}+cpu" "torchaudio==${TORCH_VERSION}+cpu" \
+RUN printf 'torch==%s+cpu\ntorchaudio==%s+cpu\n' "${TORCH_VERSION}" "${TORCHAUDIO_VERSION}" > /tmp/torch-cpu.txt \
+    && uv pip install --python "$PY" -r /tmp/torch-cpu.txt \
       --index-url https://download.pytorch.org/whl/cpu \
     && uv pip install --python "$PY" --no-deps --only-binary llama-cpp-python \
       --index-url "${LLAMA_CPU_WHEELS}" \
       "llama-cpp-python==$(sed -n 's/^llama-cpp-python==//p' constraints.txt)" \
-    && uv pip install --python "$PY" -c constraints.txt -r pyproject.toml \
+    && uv pip install --python "$PY" -c constraints.txt -c /tmp/torch-cpu.txt -r pyproject.toml \
       --extra voice --extra llm \
+    && "$PY" -c "import importlib.metadata as m, torch; assert torch.__version__ == '${TORCH_VERSION}+cpu' and torch.version.cuda is None, torch.__version__; gpu = sorted(d.metadata['Name'] for d in m.distributions() if d.metadata['Name'].startswith(('nvidia-', 'cuda-', 'triton'))); assert not gpu, gpu" \
+    && rm /tmp/torch-cpu.txt \
     && curl -fsSL "${SPACY_MODEL_URL}" -o "/tmp/${SPACY_MODEL_URL##*/}" \
     && echo "${SPACY_MODEL_SHA256}  /tmp/${SPACY_MODEL_URL##*/}" | sha256sum -c - \
     && uv pip install --python "$PY" --no-deps "/tmp/${SPACY_MODEL_URL##*/}" \

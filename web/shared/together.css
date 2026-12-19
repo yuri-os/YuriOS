@@ -44,6 +44,9 @@ dialog.together[open] { display:flex; flex-direction:column; }
 .tg-return .tg-row { padding:10px 0; border-top:1px solid #33404a; margin-top:6px; }
 .tg-row span { flex:1; min-width:0; }
 .tg-row goal-choice { flex-basis:100%; }
+/* the line a return row's Show reached, flashed once so the eye lands on it */
+.msg.tg-found { animation:tg-found 1.6s ease-out; }
+@keyframes tg-found { from { box-shadow:0 0 0 2px var(--acid,#c8f980); } to { box-shadow:0 0 0 2px transparent; } }
 @media(max-width:480px) {
   .tg-body,.together header { padding:10px; gap:9px; }
   .together button,.tg-return button { padding:8px; font-size:13px; }

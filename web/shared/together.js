@@ -379,13 +379,39 @@ async function loadCatalogue() {
   try { catalogue = await api(); } catch { /* owner-only; ordinary chat still works */ }
 }
 
+// A message row exists to reach a line the column is not showing. One already
+// drawn is already marked "while you were away" where it sits; a row pointing
+// at it would only scroll to what is on screen.
+const drawn = (messages,id) => [...messages.children].some(n=>n.dataset?.messageId===id);
+
+async function reach(item, go) {
+  go.disabled = true;
+  go.textContent = 'Finding…';
+  const target = await window.WorldChat?.reveal?.(item.id);
+  if (!target) {
+    go.replaceWith(label('small','No longer in the chat history.'));
+    return;
+  }
+  go.disabled = false;
+  go.textContent = 'Show';
+  // Centred, unless that would cut off its top: a picture is often taller than
+  // the column, and one still loading grows downward after the scroll.
+  const loading = [...target.querySelectorAll('img')].some(img=>!img.complete);
+  const tall = target.offsetHeight > (target.parentElement?.clientHeight || window.innerHeight);
+  target.scrollIntoView({block: loading || tall ? 'start' : 'center'});
+  target.classList.remove('tg-found');
+  void target.offsetWidth;              // restart the flash on a second click
+  target.classList.add('tg-found');
+}
+
 async function welcome() {
   const messages = document.querySelector('#messages');
   if (!messages) return;
   const panel = el('aside',{className:'tg-return'});
   try {
-    const {items} = await api('/return');
-    if (!items?.length) return;
+    const items = ((await api('/return')).items || [])
+      .filter(item=>item.kind!=='message' || !drawn(messages,item.id));
+    if (!items.length) return;
     panel.append(actions(label('strong','Pick up where you left off'),button('Dismiss',()=>panel.remove())));
     for (const item of items) {
       const line = el('div',{className:'tg-row'},label('span',item.title));
@@ -398,11 +424,10 @@ async function welcome() {
         const answer = button('Answer',()=>{choice.hidden=false;answer.remove();});
         choice.hidden=true;
         line.append(answer,choice);
-      } else line.append(button('Show',()=>{
-        const target = [...messages.querySelectorAll('[data-message-id]')].find(n=>n.dataset.messageId===item.id);
-        if (target) target.scrollIntoView({block:'center'});
-        else line.append(label('small','Find this message in earlier chat.'));
-      }));
+      } else {
+        const go = button('Show',()=>reach(item,go));
+        line.append(go);
+      }
       panel.append(line);
     }
     messages.append(panel);

@@ -98,7 +98,9 @@ draw on local material. They cannot browse, contact anyone or carry out external
 A pause protects the activity even if a draft is already being written.
 
 After a break the chat can show **Pick up where you left off** with up to three shortcuts.
-Resume a thread, open finished work, answer an existing question or find an inbox message.
+Resume a thread, open finished work, answer an existing question, or reach an inbox message
+that's older than the chat on screen. **Show** reads back through earlier chat until the message
+is drawn. A message already in the chat is marked where it sits and gets no row.
 Opening a file leaves the news available for your next conversation.
 
 The routes behind all of this are in [HTTP & event API → Conversation](api.md#conversation),

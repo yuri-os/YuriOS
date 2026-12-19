@@ -2,6 +2,9 @@
 import {afterEach, expect, it, vi} from 'vitest';
 
 afterEach(() => {
+  // a module that never saw its room-history still has a once-listener on
+  // window; spend it here, against this test's page, not the next test's
+  window.dispatchEvent(new Event('room-history'));
   vi.unstubAllGlobals();
   vi.resetModules();
   document.body.replaceChildren();
@@ -97,4 +100,55 @@ it('leaves ordinary chat alone and offers no work on a closed activity',async()=
   for (const gone of ['Resume','Pause','Notes & settings','Archive','Finish','Abandon']) expect(labels).not.toContain(gone);
   expect(labels).toContain('Export Markdown');
   expect(document.querySelector('.tg-compose textarea')).toBeNull();
+});
+
+it('gives no return row to a message already in the chat, and reads back for one that is not',async()=>{
+  document.body.innerHTML = '<div class="style-strip"><button class="style-open"></button></div>'
+    + '<div id="messages"><div class="msg her unheard" data-message-id="m-here"></div></div>';
+  window.YuriOSRuntime = {apiPath:p=>p,sessionKey:()=>'sid'};
+  const items = [{kind:'message',id:'m-here',title:'A picture'},
+                 {kind:'message',id:'m-old',title:'An older note'},
+                 {kind:'message',id:'m-gone',title:'Lost'}];
+  vi.stubGlobal('fetch',vi.fn(async url=>Response.json(url.endsWith('/return') ? {items} : {items:[]})));
+  const messages = document.querySelector('#messages');
+  const older = Object.assign(document.createElement('div'),{className:'msg her'});
+  older.dataset.messageId = 'm-old';
+  older.scrollIntoView = vi.fn();
+  window.WorldChat = {reveal:vi.fn(async id=>{
+    if (id !== 'm-old') return null;
+    messages.prepend(older);
+    return older;
+  })};
+  await import('../shared/together.js');
+  window.dispatchEvent(new Event('room-history'));
+  await vi.waitFor(()=>expect(document.querySelector('.tg-return')).toBeTruthy());
+  const rows = [...document.querySelectorAll('.tg-return .tg-row')];
+  expect(rows.map(r=>r.firstChild.textContent)).toEqual(['An older note','Lost']);
+  rows[0].querySelector('button').click();
+  await vi.waitFor(()=>expect(older.scrollIntoView).toHaveBeenCalledWith({block:'center'}));
+  expect(older.classList.contains('tg-found')).toBe(true);
+  expect(rows[0].querySelector('button').textContent).toBe('Show');
+  // a picture taller than the column keeps its top in view rather than centring
+  Object.defineProperty(older,'offsetHeight',{value:900,configurable:true});
+  Object.defineProperty(messages,'clientHeight',{value:600,configurable:true});
+  rows[0].querySelector('button').click();
+  await vi.waitFor(()=>expect(older.scrollIntoView).toHaveBeenLastCalledWith({block:'start'}));
+  rows[1].querySelector('button').click();
+  await vi.waitFor(()=>expect(rows[1].textContent).toContain('No longer in the chat history.'));
+  expect(rows[1].querySelector('button')).toBeNull();
+  delete window.WorldChat;
+});
+
+it('shows no panel when every row it had was a message already in the chat',async()=>{
+  document.body.innerHTML = '<div class="style-strip"><button class="style-open"></button></div>'
+    + '<div id="messages"><div class="msg her" data-message-id="m-here"></div></div>';
+  window.YuriOSRuntime = {apiPath:p=>p,sessionKey:()=>'sid'};
+  const fetch = vi.fn(async url=>Response.json(url.endsWith('/return')
+    ? {items:[{kind:'message',id:'m-here',title:'A picture'}]} : {items:[]}));
+  vi.stubGlobal('fetch',fetch);
+  await import('../shared/together.js');
+  window.dispatchEvent(new Event('room-history'));
+  await vi.waitFor(()=>expect(fetch.mock.calls.some(([u])=>u.endsWith('/return'))).toBe(true));
+  await new Promise(r=>setTimeout(r,0));
+  expect(document.querySelector('.tg-return')).toBeNull();
 });

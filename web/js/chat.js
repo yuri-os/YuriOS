@@ -1972,6 +1972,23 @@
     }
   }
 
+  /** One committed line's bubble, reading back a page at a time until it is
+   *  drawn — or null once the archive ends without it. A page that fails, or
+   *  a walk already running from the button, leaves `oldestId` where it was,
+   *  and that stops the loop rather than spinning on it. */
+  async function reveal(id) {
+    const find = () => [...(messages?.children || [])]
+      .find((el) => el.dataset?.messageId === id) || null;
+    let node = find();
+    while (!node && earlierEl && oldestId) {
+      const before = oldestId;
+      await loadEarlier();
+      node = find();
+      if (oldestId === before) break;
+    }
+    return node;
+  }
+
   /* `history` is null when the failsafe gives up waiting: live lines start
    * drawing, and the opening history — which is still the history — is laid
    * down whenever it does arrive, in its place rather than dropped. */
@@ -2223,6 +2240,8 @@
     // the live reply model and thinking switch, for text-room options
     brain: null,
     scrollToLatest: scroll,
+    // a line by transcript id, read back into the column if it is not drawn
+    reveal,
     // the shelf list on the inner-life tab opens its documents in this popup
     openShelfDoc,
     addPendingUser,

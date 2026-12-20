@@ -35,7 +35,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
-from yurios.app.providers import gguf_audit, gguf_fit, gguf_room, gguf_stream
+from yurios.app.providers import gguf_audit, gguf_fit, gguf_room, gguf_stream, llama_build
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
@@ -154,12 +154,14 @@ class Placement:
 
 
 def place(options: _Options, *, asked: int | str, offload: bool,
-          card: gguf_fit.GPU | None, wsl: bool = False, amd: bool = False) -> Placement:
+          card: gguf_fit.GPU | None, wsl: bool = False, amd: bool = False,
+          no_gpu_build: str = "") -> Placement:
     """Say where a load landed. *asked* is GGUF_N_GPU_LAYERS as the key holds it
     (`auto` or a number), *offload* whether this llama.cpp can use a GPU at all,
     *card* the machine's NVIDIA card, None for none, *wsl* whether this is WSL
     and *amd* whether an AMD GPU is here: in both the installer keeps the CPU
-    build and recommends LM Studio (SPEC §2.4)."""
+    build and recommends LM Studio (SPEC §2.4). *no_gpu_build* is why a packaged
+    program that carries a GPU build left it unused (SPEC §45.6)."""
     layers = options.gpu_layers
     name = card.name if card is not None else ""
     if layers < 0:
@@ -175,6 +177,9 @@ def place(options: _Options, *, asked: int | str, offload: bool,
                              True)
         if card is None:
             return Placement("cpu", 0, "CPU", False)
+        if no_gpu_build:
+            return Placement("cpu", 0, f"CPU — {no_gpu_build}, so the {name} sits unused",
+                             True)
         where = "; on Windows, LM Studio runs her on it" if wsl else ""
         return Placement("cpu", 0, f"CPU — this llama.cpp build has no GPU support, "
                                    f"so the {name} sits unused{where}", True)
@@ -207,9 +212,11 @@ def _record_placement(model: str, key: tuple, options: _Options) -> None:
         card = gguf_fit.gpu()
     except Exception:  # noqa: BLE001 — a driver that won't answer is no card
         card = None
+    choice = llama_build.chosen()
     found = place(options, asked=key[2], offload=_gpu_offload(), card=card,
                   wsl=bool(os.environ.get("WSL_DISTRO_NAME")),
-                  amd=card is None and gguf_fit.amd_gpu())
+                  amd=card is None and gguf_fit.amd_gpu(),
+                  no_gpu_build=choice.failed if choice else "")
     _placements[model] = found
     (log.warning if found.warn else log.info)("GGUF %s runs on: %s", model, found.detail)
 
@@ -242,6 +249,7 @@ def _load_llama(path: Path, options: _Options):
         import torch  # noqa: F401
     except Exception:
         pass
+    llama_build.select()
     try:
         import llama_cpp
     except ImportError as e:
@@ -493,6 +501,7 @@ def _collect_llama_errors() -> list[str]:
         import torch  # noqa: F401 — before llama_cpp, as in _load_llama
     except Exception:
         pass
+    llama_build.select()
     import llama_cpp
     import llama_cpp._logger  # noqa: F401 — installs its own hook on import; ours replaces it
 
@@ -995,6 +1004,7 @@ def _requested(path: Path, key: tuple) -> _Options:
 
 def _gpu_offload() -> bool:
     try:
+        llama_build.select()
         import llama_cpp
         return bool(llama_cpp.llama_supports_gpu_offload())
     except Exception:  # noqa: BLE001 — no llama.cpp yet: the load says why

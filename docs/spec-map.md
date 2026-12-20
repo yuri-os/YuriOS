@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>*+79 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+41 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>*+80 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+41 more* |
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+21 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+11 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+8 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
@@ -55,6 +55,6 @@ a section are folded into it.
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
-| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/firstrun.py`<br>`yurios/world/host/app.py`<br>*+17 more* | `tests/test_launcher.py`<br>`tests/conftest.py`<br>`tests/test_desktop_windows.py`<br>*+4 more* |
+| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/firstrun.py`<br>`yurios/world/host/app.py`<br>*+20 more* | `tests/test_launcher.py`<br>`tests/conftest.py`<br>`tests/test_desktop_windows.py`<br>*+6 more* |
 
-*1935 citation sites over 201 sections.*
+*1941 citation sites over 201 sections.*

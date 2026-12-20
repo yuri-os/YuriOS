@@ -6376,7 +6376,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
 - §45.6 **The Linux AppImage.** `packaging/appimage/build.sh` builds it from `git archive HEAD`,
   so only committed files can reach it; it writes the build file (§45.2) with that commit. The
   image carries a relocatable CPython 3.12 with every dependency installed into it (CPU torch,
-  the prebuilt CPU llama.cpp wheel, the `voice`, `llm` and `desktop` extras), the program with a
+  the prebuilt CPU llama.cpp wheel, the `voice`, `llm` and `desktop` extras), the GPU llama.cpp
+  beside it (below), the program with a
   prebuilt `web/dist` and engine, Node ≥22.18 for her World (§40.13), and git with its own
   libraries. Her desktop window (§6.5) needs X libraries that `install.sh --desktop` gets from
   apt and a fresh desktop lacks (`xcb-cursor`, `xkbcommon-x11`, the xcb utilities). The image
@@ -6395,6 +6396,30 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   house spawns — her tool server too, past the MCP SDK's sanitized environment). Weights the program downloads through
   Hugging Face go under `<installation>/models/huggingface` unless `HF_HOME` is set
   (`yurios.firstrun.environment`).
+  - **Its GPU.** Built once for every machine, the image carries both llama.cpp builds: the CPU
+    wheel, installed as usual, and the same version's Vulkan wheel — the one `install.sh` puts on
+    an NVIDIA machine, checked against the hash `install.sh` carries (§2.4) — in a folder of its
+    own that the build file's `llama_gpu` names. The Vulkan build cannot simply replace the CPU
+    one: without a Vulkan loader it fails to import. So each process chooses before its first
+    `import llama_cpp` (`providers/llama_build.py`): the GPU build when the machine has an NVIDIA
+    card (the GPU the Vulkan wheel is reviewed on) and that build, in a child process, imports
+    and reports GPU offload; otherwise the CPU build. The probe runs in a child so a Vulkan driver
+    that crashes on start takes down only the probe. The choice goes into `YURIOS_LLAMA_BUILD`,
+    so the processes the house spawns take it without probing again. When a card is there and
+    the GPU build didn't start, the model readout **MUST** say why beside "CPU" (§2.4's "a GPU
+    sitting unused"). torch stays the CPU build: voice and embeddings run on the CPU, and a CUDA
+    torch would add gigabytes. An AMD GPU gets the CPU build and the LM Studio recommendation,
+    as from `install.sh`.
+  - **Its licenses.** The build writes `THIRD_PARTY_LICENSES.md` beside the program
+    (`scripts/notices.py`) and a copy beside the AppImage for the release. It lists every Python
+    distribution in the image (the GPU folder's included), every JavaScript package the web
+    bundle and the engine carry (`scripts/npm_licenses.mjs`, the lockfiles' non-dev entries),
+    and the programs and libraries the build adds (CPython and what is built into it, git, Node,
+    the window's X libraries, the AppImage runtime). Each entry has its license and that
+    license's full text where the component ships one; a text shared by several components is
+    printed once. A component under a copyleft license (GPL, LGPL, AGPL, MPL, EPL) **MUST** also
+    be listed with where its source can be had. The hand-kept asset notices
+    (`THIRD_PARTY_NOTICES.md`) close the file. `CHANGELOG.md` ships beside it too.
   - **Its mount.** An AppImage's files exist only while the process that mounted them runs. So
     under an AppImage the detached supervisor **MUST** be started by running the AppImage again
     (`$APPIMAGE daemon --root <installation>`), never forked from the launching process, whose
@@ -6490,3 +6515,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     runs no script.
   - A name that isn't one page or one picture under `docs/` is `404`. A program shipped without
     `docs/` says where the pages live.
+  - Two pages are about the program itself and live beside it, not in `docs/`:
+    `/help/changelog` (`CHANGELOG.md`) and `/help/licenses` (the build's
+    `THIRD_PARTY_LICENSES.md`, §45.6; a checkout has none, so `THIRD_PARTY_NOTICES.md` and then
+    `LICENSE` stand in). A docs link to either file **MUST** become a link to its page. A page is
+    rendered on a worker thread, since the license list runs to a megabyte and the event loop
+    carries every character's rooms.

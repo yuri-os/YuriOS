@@ -1,0 +1,101 @@
+# Changelog
+
+What changed in each YuriOS release, for the people who run her. The newest
+release is first. A packaged program shows this file at `/help/changelog`, and
+its updater shows the section for the version it offers (SPEC §45.8).
+
+Each release has a `## <version> — <date>` heading; the updater reads the
+section under it as that version's release notes, so keep the heading's shape.
+
+## Unreleased
+
+Everything since 0.2.0. It becomes the next release's notes.
+
+### Install and run
+
+- **A Linux AppImage.** One file that runs on Ubuntu 22.04, Debian 12 or newer
+  with no Python, Node, git or build tools on the machine. It adds a menu entry,
+  an open-at-login entry, a `yurios` command, a tray with Help and Stop, and her
+  desktop window. It uses an NVIDIA card through Vulkan when one is there, and
+  the CPU otherwise. `yurios uninstall` removes the program's entries and keeps
+  her data.
+- **The program and her data are separate.** A packaged program keeps
+  everything of hers in the platform's data folder, never beside the program
+  and never in the folder you ran it from (SPEC §45).
+- **Help pages built in.** The house serves its own documentation at `/help/`,
+  the version that matches the program, with no network.
+- **Her GGUF model runs on the GPU** through a prebuilt Vulkan llama.cpp on
+  Linux with an NVIDIA card. No compiler needed.
+- **Windows through WSL**, with a disk-room check before a model download and a
+  daemon WSL keeps running.
+- **A turn waits for her model to load** instead of failing while it loads.
+- **Support bundles.** `yurios doctor --bundle`, or House settings → Support
+  bundle, writes a redacted zip to attach to a bug report. Nothing is sent.
+
+### Conversation and continuity
+
+- Conversation controls for questions, initiative, reassurance, playfulness and
+  listening. Each can be set for the next reply, the session, until a time, or
+  for good.
+- "Pick up where you left off" after time away, without repeating what's
+  already in the chat.
+- **Together:** shared activities such as a story you write with her. Pause,
+  resume, finish, and export to Markdown.
+- She can ask you one missing detail for a goal, and carry on with the same goal
+  once you answer.
+- Up to three interests of her own, shown in Inner Life, which she can set
+  aside.
+- Ask her again in her last reply's place, and keep the version you go on from.
+- Replies come in a length you can nudge.
+- Her reply unfolds as it arrives. A line that got no reply can be sent again
+  or deleted.
+
+### Memory and ownership
+
+- A Memory page that shows where each memory came from, with Correct, Forget,
+  Keep as fiction and Make temporary or lasting.
+- Backups list every file's checksum, and a changed file is refused on restore.
+- Export review shows where private details matched, and reviews more than
+  credentials.
+
+### Her mind
+
+- One house-wide background queue for every character's own thinking. Chat
+  always comes first, and new work waits when disk space is low.
+- Goals: questions, plans, length limits, a desk file of their own, and pictures
+  they hold until they're delivered.
+- Documents: shelf uploads, PDFs and a desk inbox.
+- Timers are promises that survive a restart.
+- DREAM jobs are priced by the prompt they send, and the night's report finishes
+  on time.
+
+### Worlds
+
+- **Her World:** a 3D place she lives in, with the Lakeside Cottage as her
+  default home. Residents with VRM bodies, spatial speech and a social life, a
+  live world editor, and generated assets (SPEC §40).
+- **Blocks:** authored story arcs and overlays a character card can carry
+  (SPEC §41).
+
+### Bodies and pictures
+
+- Each character floats in her own desktop window, in a VRM body of her own.
+- A body library with previews in the studio.
+- Pictures → Checkpoints: her camera's checkpoints from Civitai, with safe
+  previews.
+
+### Security
+
+- An owner token on every transport, including loopback.
+- Untrusted-data framing for web pages and tool answers.
+- File jails for her hands.
+- GGUF files are checked before they load.
+- The CLI talks only to this machine.
+
+## 0.2.0 — 2026-07-29
+
+Every companion gets a room of her own: one house holds several characters,
+each with her own Vault, mind, model choice, body and voice. The switchboard
+manages them, and character cards import and export with a privacy review. A
+0.1 installation is copied into the new layout on first start and never moved
+(SPEC §33).

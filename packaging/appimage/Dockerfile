@@ -32,6 +32,13 @@ RUN cd engine && npm ci && npm run build && npm prune --omit=dev
 COPY web/ web/
 # web's build reads the engine's built view (engine/packages/view/dist).
 RUN cd web && npm ci && npm run build
+# The JavaScript the image carries, and Node's own license, for the license list.
+COPY scripts/npm_licenses.mjs /tmp/npm_licenses.mjs
+RUN mkdir -p /notices \
+    && node /tmp/npm_licenses.mjs engine engine > /notices/npm-engine.json \
+    && node /tmp/npm_licenses.mjs web web > /notices/npm-web.json \
+    && cp /usr/local/LICENSE /notices/node-LICENSE \
+    && node --version | tr -d v > /notices/node-version
 
 # --- the AppDir ---------------------------------------------------------------
 FROM ${BASE_IMAGE} AS appdir
@@ -53,6 +60,7 @@ ARG APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3
 ARG RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 ARG RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 ARG LLAMA_CPU_WHEELS=https://abetlen.github.io/llama-cpp-python/whl/cpu
+ARG LLAMA_VULKAN_WHEELS=https://abetlen.github.io/llama-cpp-python/whl/vulkan
 # Kokoro's English phonemiser (misaki) loads this spaCy model and, when it is
 # missing, pip-installs it at runtime — which a read-only image cannot do (SPEC
 # §45.6). It is not on PyPI, so it is pinned here by hash; move it with spacy.
@@ -83,10 +91,9 @@ ENV PY=/AppDir/usr/python/bin/python3
 
 # Dependencies before the program, in install.sh's order: CPU torch (not PyPI's
 # CUDA build), llama.cpp's prebuilt CPU wheel (PyPI has only its source), then
-# everything else held to constraints.txt. The GPU (Vulkan) llama.cpp is not in
-# the image: it fails to import on a machine without a Vulkan loader.
+# everything else held to constraints.txt.
 WORKDIR /src
-COPY pyproject.toml constraints.txt ./
+COPY pyproject.toml constraints.txt install.sh ./
 RUN printf 'torch==%s+cpu\ntorchaudio==%s+cpu\n' "${TORCH_VERSION}" "${TORCHAUDIO_VERSION}" > /tmp/torch-cpu.txt \
     && uv pip install --python "$PY" -r /tmp/torch-cpu.txt \
       --index-url https://download.pytorch.org/whl/cpu \
@@ -101,6 +108,21 @@ RUN printf 'torch==%s+cpu\ntorchaudio==%s+cpu\n' "${TORCH_VERSION}" "${TORCHAUDI
     && echo "${SPACY_MODEL_SHA256}  /tmp/${SPACY_MODEL_URL##*/}" | sha256sum -c - \
     && uv pip install --python "$PY" --no-deps "/tmp/${SPACY_MODEL_URL##*/}" \
     && rm "/tmp/${SPACY_MODEL_URL##*/}"
+
+# The GPU llama.cpp, in a folder of its own: the same version as the CPU wheel,
+# the Vulkan build install.sh puts on an NVIDIA machine, checked against the
+# SHA-256 install.sh carries (one reviewed hash, one place). It cannot replace
+# the CPU wheel, since it fails to import without a Vulkan loader; the program
+# chooses between them each start (yurios/app/providers/llama_build.py, SPEC
+# §45.6). _build.json's `llama_gpu` names the folder.
+RUN version="$(sed -n 's/^llama-cpp-python==//p' constraints.txt)" \
+    && sha="$(bash -c 'eval "$(sed -n "/^llama_vulkan_sha256()/,/^}/p" install.sh)"; llama_vulkan_sha256 "$1"' _ "$version")" \
+    && printf 'llama-cpp-python==%s --hash=sha256:%s\n' "$version" "$sha" > /tmp/llama-vulkan.txt \
+    && uv pip install --python "$PY" --target /AppDir/usr/lib/llama-vulkan --no-deps \
+      --only-binary llama-cpp-python --index-url "${LLAMA_VULKAN_WHEELS}" --require-hashes \
+      -r /tmp/llama-vulkan.txt \
+    && rm /tmp/llama-vulkan.txt \
+    && test -f /AppDir/usr/lib/llama-vulkan/llama_cpp/lib/libggml-vulkan.so
 
 # git, with the libraries it needs beside it (found by RPATH). glibc itself is
 # the machine's. The templates keep `info/exclude`, which seeding appends to.
@@ -184,9 +206,53 @@ from pathlib import Path
 program = Path("/AppDir/opt/yurios")
 version = tomllib.loads((program / "pyproject.toml").read_text())["project"]["version"]
 build = {"version": version, "commit": os.environ.get("COMMIT", "unknown"),
-         "built": os.environ.get("BUILT", "unknown"), "target": "linux-x86_64-appimage"}
+         "built": os.environ.get("BUILT", "unknown"), "target": "linux-x86_64-appimage",
+         # the GPU llama.cpp, relative to this folder (llama_build.gpu_dir)
+         "llama_gpu": "../../usr/lib/llama-vulkan"}
 (program / "yurios" / "_build.json").write_text(json.dumps(build, indent=2) + "\n")
 print(json.dumps(build))
+PY
+# What the image carries that YuriOS didn't write, and under which licenses
+# (scripts/notices.py, SPEC §45.6): THIRD_PARTY_LICENSES.md beside the program,
+# where /help/licenses shows it, and a copy beside the AppImage for the release.
+COPY --from=frontend /notices /tmp/notices
+RUN cd /AppDir/opt/yurios && "$PY" - <<'PY'
+import glob, os, subprocess, sys
+from pathlib import Path
+
+sys.path.insert(0, "/AppDir/opt/yurios")
+from scripts import notices
+
+def deb(package):
+    version = subprocess.run(["dpkg-query", "-W", "-f=${Version}\t${source:Package}", package],
+                             capture_output=True, text=True, check=True).stdout
+    version, source = version.split("\t")
+    return (f"{package}|{version}|see its copyright file below|"
+            f"https://launchpad.net/ubuntu/+source/{source or package}/{version}|"
+            f"/usr/share/doc/{package}/copyright")
+
+python = Path(glob.glob("/AppDir/usr/python/lib/python3.*/LICENSE.txt")[0])
+qt_host = os.environ["QT_HOST_PACKAGES"].split()
+components = [
+    f"CPython|{sys.version.split()[0]}|PSF-2.0|https://www.python.org/downloads/source/|{python}",
+    "Libraries built into CPython (python-build-standalone): OpenSSL, SQLite, libffi, zlib, "
+    "bzip2, xz, ncurses, libedit, mpdecimal, expat, Tcl/Tk, libuuid||Apache-2.0, blessing "
+    "(public domain), MIT, Zlib, bzip2-1.0.6, 0BSD, X11, BSD-3-Clause, BSD-2-Clause, TCL|"
+    "https://gregoryszorc.com/docs/python-build-standalone/main/running.html#licensing|",
+    deb("git"),
+    f"Node.js|{Path('/tmp/notices/node-version').read_text().strip()}|MIT (and the licenses "
+    "of what it bundles, in its text)|https://nodejs.org/en/download|/tmp/notices/node-LICENSE",
+    *[deb(package) for package in qt_host],
+    "AppImage type2-runtime|20251108|MIT|https://github.com/AppImage/type2-runtime|",
+]
+site = glob.glob("/AppDir/usr/python/lib/python3.*/site-packages")[0]
+args = ["--site", site, "--site", "/AppDir/usr/lib/llama-vulkan",
+        "--npm", "/tmp/notices/npm-engine.json", "--npm", "/tmp/notices/npm-web.json",
+        "--notices", "THIRD_PARTY_NOTICES.md", "--title", "YuriOS AppImage",
+        "--out", "THIRD_PARTY_LICENSES.md"]
+for spec in components:
+    args += ["--component", spec]
+sys.exit(notices.main(args))
 PY
 # The entry point, the desktop entry and its icon (Yuri's portrait, written by
 # the same code the house uses for its menu entry).
@@ -227,6 +293,9 @@ assert found and all(where.startswith("/AppDir/usr/lib/qt-host/") for where in f
 assert "libxkbcommon.so.0" in found, found
 print("xcb plugin resolves", len(found), "bundled libraries inside the image")
 PY
+# The GPU llama.cpp is wired in: the program finds its folder, and the builder,
+# which has no Vulkan loader, is told exactly that rather than some other failure.
+RUN cd / && "$PY" -c "from yurios.app.providers import llama_build as b; d = b.gpu_dir(); assert d is not None, 'no GPU folder'; why = b.probe(d); assert 'no Vulkan loader' in why, why; print('GPU llama.cpp at', d, '-', why)"
 # (A heredoc ends its RUN, so the phonemiser's check is a RUN of its own.)
 RUN cd / && "$PY" -c "import spacy; assert spacy.util.is_package('en_core_web_sm'); from yurios.desktop.voice.backends.tts_kokoro import ensure_espeak; ensure_espeak(); from misaki import en, espeak; g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False)); print('phonemes', g2p('hello there')[0])"
 
@@ -239,6 +308,8 @@ RUN version="$("$PY" -c "import json; print(json.load(open('/AppDir/opt/yurios/y
     && mkdir -p /out \
     && ARCH=x86_64 appimagetool --no-appstream --comp zstd --runtime-file /tmp/runtime-x86_64 \
          /AppDir "/out/YuriOS-${version}-x86_64.AppImage" \
+    && cp /AppDir/opt/yurios/THIRD_PARTY_LICENSES.md "/out/YuriOS-${version}-x86_64.licenses.md" \
+    && cp /AppDir/opt/yurios/CHANGELOG.md /out/CHANGELOG.md \
     && cd /out && sha256sum "YuriOS-${version}-x86_64.AppImage" > "YuriOS-${version}-x86_64.AppImage.sha256"
 
 FROM scratch AS out

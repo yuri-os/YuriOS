@@ -291,9 +291,19 @@ desktop notification says why.
   Launching an AppImage again afterwards is a first launch: it adds the menu entry and the
   command back.
 
-What it does not include yet: the GPU build of llama.cpp (GGUF models run on the processor;
-LM Studio or Ollama can serve them on a GPU), and signing.
-Downloaded model weights go in `~/.local/share/YuriOS/models`.
+- **Your GPU:** with an NVIDIA card and its driver, her GGUF model runs on the card through
+  Vulkan, as `install.sh` sets up on such a machine. Nothing to install: the AppImage carries
+  both builds of llama.cpp and checks at each start which one works here. Without an NVIDIA card,
+  or if the GPU build doesn't start, she runs on the processor. Her model readout (and
+  `yurios status`) then says why, and LM Studio or Ollama can still serve her model on any GPU.
+  Her voice and memory run on the processor either way.
+- **Licenses:** `/help/licenses` lists every component the AppImage carries, with its
+  license. The same list sits beside the download as
+  `YuriOS-<version>-x86_64.licenses.md`. [What changed](../CHANGELOG.md) is in each release's
+  notes and at `/help/changelog`.
+
+It isn't signed: there are no code-signing certificates for YuriOS. Check a download against its
+`.sha256` file. Downloaded model weights go in `~/.local/share/YuriOS/models`.
 
 To build one from a checkout (Docker with buildx; about a 2 GB download):
 

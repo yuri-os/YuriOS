@@ -108,5 +108,8 @@ every config key, route and event type is listed, every stated default is the sh
 - [`SPEC.md`](../SPEC.md) — the normative specification. Section numbers (`§7.6`) are stable and
   cited from the source.
 - [`PROVENANCE.md`](../PROVENANCE.md) — where subsystems came from.
+- [Changelog](../CHANGELOG.md) — what changed in each release.
+- [Licenses](../THIRD_PARTY_NOTICES.md) — the components and assets YuriOS ships, and their
+  licenses. A packaged build lists everything it carries.
 - [Building Agentic Waifus](https://yurios.org/book/index.html) — how she was built, chapter by
   chapter.

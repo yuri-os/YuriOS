@@ -77,6 +77,8 @@ def test_every_link_between_the_shipped_docs_lands_on_a_page_and_a_heading():
             if "." in target.rsplit("/", 1)[-1]:
                 assert (help_pages.DOCS_DIR / target).is_file(), href
                 continue
+            if target in help_pages.PROGRAM_PAGES:      # beside the program, not in docs/
+                continue
             if target not in pages or (fragment and fragment not in anchors[target]):
                 broken.append(f"{name or 'README'} → /help/{href}")
     assert broken == []
@@ -123,3 +125,26 @@ def test_a_link_in_docs_to_a_file_elsewhere_is_not_served(client, tmp_path, monk
     response = client.get("/help/leak")
     assert response.status_code == 404 and "OWNER_TOKEN" not in response.text
     assert client.get("/help/alias").status_code == 200
+
+
+def test_the_changelog_is_a_help_page_and_docs_link_to_it(client):
+    response = client.get("/help/changelog")
+    assert response.status_code == 200 and "<h1" in response.text and "Changelog" in response.text
+    _, body = help_pages.render("See [what changed](../CHANGELOG.md#unreleased).")
+    assert 'href="/help/changelog#unreleased"' in body
+
+
+def test_the_license_list_is_the_builds_when_it_has_one(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(help_pages.paths, "PROGRAM_DIR", tmp_path)
+    (tmp_path / "LICENSE").write_text("Apache License\n<i>raw</i>")
+    assert "Apache License" in client.get("/help/licenses").text   # the last stand-in
+    assert "<i>raw</i>" not in client.get("/help/licenses").text
+    (tmp_path / "THIRD_PARTY_NOTICES.md").write_text("# Third-Party Notices\n")
+    assert "Third-Party Notices" in client.get("/help/licenses").text
+    (tmp_path / "THIRD_PARTY_LICENSES.md").write_text("# Third-party licenses in this build\n")
+    assert "Third-party licenses in this build" in client.get("/help/licenses").text
+
+
+def test_a_build_without_any_license_file_says_where_they_are(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(help_pages.paths, "PROGRAM_DIR", tmp_path)
+    assert client.get("/help/licenses").status_code == 404

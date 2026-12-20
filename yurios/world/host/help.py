@@ -14,6 +14,7 @@ stays as text.
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import re
 import unicodedata
@@ -30,6 +31,13 @@ from .hosting import CharacterHost
 #: The pages, as shipped beside the package (SPEC §45.1: found from the
 #: package's own location, never the working directory).
 DOCS_DIR = paths.PROGRAM_DIR / "docs"
+#: Pages about the program itself, kept beside it rather than in docs/ (SPEC
+#: §45.7): the changelog, and the license list a packaged build carries, which a
+#: checkout doesn't have, so there the hand-kept notices stand in for it.
+PROGRAM_PAGES: dict[str, tuple[str, ...]] = {
+    "changelog": ("CHANGELOG.md",),
+    "licenses": ("THIRD_PARTY_LICENSES.md", "THIRD_PARTY_NOTICES.md", "LICENSE"),
+}
 #: What `/help/<name>` may name: one page or one picture, never a path out.
 _PAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 _IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -58,6 +66,9 @@ def _href(target: str, docs: Path) -> str | None:
         return target
     fragment = f"#{parts.fragment}" if parts.fragment else ""
     resolved = (docs / unquote(parts.path)).resolve()
+    for name, files in PROGRAM_PAGES.items():
+        if resolved in {(docs.resolve().parent / file) for file in files}:
+            return f"/help/{name}{fragment}"
     if not paths.is_relative_to(resolved, docs.resolve()):
         return None
     relative = PurePosixPath(resolved.relative_to(docs.resolve()).as_posix())
@@ -165,7 +176,20 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     def html_response(text: str, status: int = 200) -> Response:
         return Response(text, status_code=status, media_type="text/html", headers=headers)
 
+    def program_page(name: str) -> Response:
+        for file in PROGRAM_PAGES[name]:
+            source = paths.PROGRAM_DIR / file
+            if source.is_file():
+                text = source.read_text(encoding="utf-8", errors="replace")
+                if source.suffix != ".md":          # a plain license text
+                    text = f"# {file}\n\n```text\n{text}\n```\n"
+                title, body = render(text)
+                return html_response(page(title, body))
+        return html_response(_missing(), 404)
+
     def show(name: str) -> Response:
+        if name in PROGRAM_PAGES:
+            return program_page(name)
         source = (DOCS_DIR / f"{name}.md").resolve()
         if not DOCS_DIR.is_dir():
             return html_response(_missing(), 404)
@@ -183,9 +207,11 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     async def help_root():
         return RedirectResponse("/help/", status_code=307)
 
+    # Rendered on a worker thread: the license list runs to a megabyte, and a
+    # host's event loop carries every character's rooms.
     @app.get("/help/")
     async def help_index():
-        return show("README")
+        return await asyncio.to_thread(show, "README")
 
     @app.get("/help/{name:path}")
     async def help_page(name: str):
@@ -200,4 +226,4 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             return FileResponse(path, media_type=_IMAGES[suffix], headers=headers)
         if len(parts) != 1:
             raise HTTPException(404, "no such help page")
-        return show(name[:-3] if name.endswith(".md") else name)
+        return await asyncio.to_thread(show, name[:-3] if name.endswith(".md") else name)

@@ -149,3 +149,38 @@ def test_her_window_icon_on_windows_is_an_ico_made_from_her_portrait(tmp_path, m
     broken = tmp_path / "broken.png"
     broken.write_bytes(b"not a picture")
     assert window._window_icon(broken, tmp_path / "w2") == ""
+
+
+def test_the_windows_build_leaves_out_what_only_a_compiler_reads(tmp_path):
+    """Headers and link libraries are 10,000 files Defender scans on every
+    install and update; the DLLs and Python beside them all stay (SPEC §45.9)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "windows_build", Path(__file__).parents[1] / "packaging" / "windows" / "build.py")
+    assert spec and spec.loader
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+
+    python = tmp_path / "python"
+    kept = ["python.exe", "python312.dll", "DLLs/_ssl.pyd", "Lib/os.py",
+            "Lib/site-packages/torch/lib/torch_cpu.dll",
+            "Lib/site-packages/torch/__init__.py",
+            "Lib/site-packages/numpy/_core/_multiarray_umath.pyd",
+            "Lib/site-packages/torch/headers.py"]
+    gone = ["include/Python.h", "libs/python312.lib",
+            "Lib/site-packages/torch/include/ATen/ATen.h",
+            "Lib/site-packages/torch/include/README",
+            "Lib/site-packages/torch/lib/torch_cpu.lib",
+            "Lib/site-packages/numpy/_core/include/numpy/ndarrayobject.h",
+            "Lib/site-packages/numpy/_core/lib/npymath.LIB",
+            "Lib/site-packages/thing/kernel.cuh", "Lib/site-packages/thing/libx.a"]
+    for name in kept + gone:
+        (python / name).parent.mkdir(parents=True, exist_ok=True)
+        (python / name).write_bytes(b"12345")
+
+    assert build.prune_build_only(python) == (len(gone), 5 * len(gone))
+    assert all((python / name).is_file() for name in kept)
+    assert not any((python / name).exists() for name in gone)
+    assert not (python / "include").exists() and not (python / "libs").exists()
+    assert not (python / "Lib/site-packages/torch/include").exists()

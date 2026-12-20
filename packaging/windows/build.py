@@ -224,6 +224,38 @@ def vc_runtime(cache: Path, python_dir: Path, work: Path) -> list[str]:
     return [p.name for p in placed]
 
 
+#: What compiling against Python, torch or NumPy needs and running them never
+#: does. The interpreter's own C API and import libraries, torch's 9,500 C++
+#: headers, and every stray header and link library: about 10,000 files that
+#: Windows Defender would scan on every install and update, for nothing.
+BUILD_ONLY_DIRS = ("include", "libs", "Lib/site-packages/torch/include")
+BUILD_ONLY_SUFFIXES = {".h", ".hh", ".hpp", ".cuh", ".lib", ".a"}
+
+
+def prune_build_only(python_dir: Path) -> tuple[int, int]:
+    """Delete what only a compiler would read (SPEC §45.9). Answers how many
+    files went and their size."""
+    gone = size = 0
+
+    def drop(path: Path) -> None:
+        nonlocal gone, size
+        size += path.stat().st_size
+        gone += 1
+        path.unlink()
+
+    for name in BUILD_ONLY_DIRS:
+        folder = python_dir / name
+        if folder.is_dir():
+            for path in folder.rglob("*"):
+                if path.is_file():
+                    drop(path)
+            shutil.rmtree(folder)
+    for path in list(python_dir.rglob("*")):
+        if path.suffix.lower() in BUILD_ONLY_SUFFIXES and path.is_file():
+            drop(path)
+    return gone, size
+
+
 def install_dependencies(uv: str, python: Path, cache: Path) -> None:
     """The AppImage's set, in its order: CPU torch, llama.cpp's prebuilt CPU
     wheel, everything else held to constraints.txt, the spaCy model by hash.
@@ -471,6 +503,8 @@ def main(argv: list[str] | None = None) -> int:
     vc_dlls = vc_runtime(cache, python.parent, work)
     log("dependencies")
     install_dependencies(uv, python, cache)
+    gone, size = prune_build_only(python.parent)
+    log(f"left out {gone} build-only files ({size // 2**20} MB)")
 
     log("node and git")
     node_zip = fetch(cache, NODE_URL, NODE_SHA256)

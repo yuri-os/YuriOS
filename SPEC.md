@@ -6634,7 +6634,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     window is pywebview over the WebView2 runtime Windows ships, with no Qt. The license list is
     written as for the AppImage (§45.6), with the C++ runtime, MinGit, Node and Inno Setup as
     components. Modules are compiled ahead of time with unchecked hashes, because an update's
-    unpacked files carry new timestamps.
+    unpacked files carry new timestamps. What only a compiler reads is left out
+    (`prune_build_only`): the interpreter's `include\` and `libs\`, torch's C++ headers, and
+    every other C/C++ header and link library (`.lib`, `.a`). Nothing YuriOS runs reads them, and
+    they are about 10,000 files Windows Defender would scan on every install and update.
   - **The installer** (`packaging/windows/yurios.iss`, Inno Setup) is per user and needs no
     administrator. It installs under `%LOCALAPPDATA%\Programs\YuriOS`: the version's folder,
     `current` (a junction to the version in use), `bin\yurios.cmd` (put on the user's `PATH`),

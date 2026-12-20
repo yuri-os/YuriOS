@@ -35,6 +35,7 @@ from . import background as background_routes
 from . import blocks as block_routes
 from . import debug as debug_routes
 from . import help as help_pages
+from . import updates as update_routes
 from . import worlds as worlds_routes
 from .hosting import CharacterBusy, CharacterHost, _RuntimeDispatcher, _turn_away
 from .world_assets import WorldAssetService
@@ -184,6 +185,7 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     # …and the docs that shipped with this program, for the tray's and the
     # switchboard's Help (SPEC §45.7)
     help_pages.register(app, host, require)
+    update_routes.register(app, host, require)
 
 
     # Both Vite entry points emit their hashed bundles into this shared root.

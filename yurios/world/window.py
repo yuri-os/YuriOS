@@ -27,6 +27,7 @@ daemon. It is what the switchboard's and the tray's Desktop buttons spawn
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 import threading
 import time
@@ -39,6 +40,7 @@ from yurios.desktop.window import (
     _wsl_bind_host, _wsl_window_url, shown, single_use_window_url,
 )
 from yurios.characters import CharacterRegistry
+from yurios import datalayout
 from yurios.daemon import install_root, runtime_dir
 from yurios.migrate import migrate_legacy_data
 from yurios.pairing import link as pairing_link
@@ -93,6 +95,7 @@ def character_url(cfg: Config, character_id: str) -> str:
 
 def _host_app(cfg: Config):
     migrate_legacy_data(cfg, cfg.data_dir)
+    datalayout.ensure_or_exit(install_root(), log=logging.getLogger("world"))
     return create_host_app(cfg, CharacterRegistry(cfg.data_dir))
 
 

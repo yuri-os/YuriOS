@@ -488,3 +488,10 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 
 /* blocks (§11.4.5): the owner-only switches under a block's head */
 .block-owner { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; }
+
+/* An update's release notes (program.js): the changelog section as written. */
+.release-notes {
+  max-height: 16em; overflow: auto; margin: 8px 0 12px; padding: 10px 12px;
+  white-space: pre-wrap; font: 12.5px/1.5 var(--font-mono);
+  border: 1px solid var(--rule); border-radius: 6px; color: var(--soft);
+}

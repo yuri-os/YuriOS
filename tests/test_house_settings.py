@@ -958,3 +958,66 @@ async def test_her_next_prompt_and_journal_line_use_your_new_name(cfg, seeded_va
     journal = "".join(p.read_text(encoding="utf-8")
                       for p in (seeded_vault / "memory" / "episodic").glob("*.md"))
     assert "Alex" in journal
+
+
+# --- the Program panel: updates (SPEC §45.8) ----------------------------------------
+
+def test_the_program_panel_reads_the_version_and_a_checkout_cannot_update(board, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    info = board.client.get("/api/house/update").json()
+    assert info["packaged"] is False and info["can_update"] is False
+    assert info["previous"] is None and info["state"] is None and info["busy"] is False
+    refused = board.client.post("/api/house/update/check")
+    assert refused.status_code == 409 and "git pull" in refused.json()["detail"]
+
+
+def test_a_check_says_what_is_offered_and_installs_nothing(board, monkeypatch):
+    from yurios import update
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    monkeypatch.setattr("yurios.world.host.updates.paths.packaged", lambda: True)
+    release = update.Release("0.3.0", "2027-01-10", "- better", 1, {
+        "linux-x86_64-appimage": update.Artifact("linux-x86_64-appimage", "Y.AppImage",
+                                                 "https://e.org/Y", 10, "0" * 64)})
+    monkeypatch.setattr(update, "fetch", lambda: release)
+    monkeypatch.setattr(update, "target", lambda: "linux-x86_64-appimage")
+    monkeypatch.setattr(update.paths, "program_version", lambda: "0.2.0")
+    offer = board.client.post("/api/house/update/check").json()
+    assert offer["verdict"] == "newer" and offer["release"]["notes"] == "- better"
+    assert not (board.root / ".yurios" / "updates").exists()
+
+    def offline():
+        raise update.UpdateError("No release has been published yet.")
+    monkeypatch.setattr(update, "fetch", offline)
+    failed = board.client.post("/api/house/update/check")
+    assert failed.status_code == 502 and "No release" in failed.json()["detail"]
+
+
+def test_installing_hands_off_to_a_process_of_its_own(board, monkeypatch, tmp_path):
+    from yurios.world.host import updates
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    image = tmp_path / "YuriOS-0.2.0-x86_64.AppImage"
+    monkeypatch.setattr(updates.launcher, "appimage", lambda env=None: image)
+    started = []
+    monkeypatch.setattr(updates.subprocess, "Popen",
+                        lambda argv, **kw: started.append((argv, kw["start_new_session"])))
+    assert board.client.post("/api/house/update/install").json() == {"started": True}
+    assert started == [([str(image), "update", "install", "--yes"], True)]
+    assert board.client.post("/api/house/update/rollback",
+                             json={"restore_data": True}).status_code == 200
+    assert started[-1][0][-3:] == ["rollback", "--yes", "--restore-data"]
+
+
+def test_a_second_install_while_one_runs_is_refused(board, monkeypatch):
+    import os
+
+    from yurios import update
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    update.write_state(board.root, {"phase": "downloading", "pid": os.getpid()})
+    assert board.client.get("/api/house/update").json()["busy"] is True
+    assert board.client.post("/api/house/update/install").status_code == 409
+
+
+def test_update_routes_are_for_the_owner(board, monkeypatch):
+    monkeypatch.setattr("yurios.world.host.updates.owner_or_loopback", lambda request: False)
+    assert board.client.get("/api/house/update").status_code == 403
+    assert board.client.post("/api/house/update/install").status_code == 403

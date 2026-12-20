@@ -55,6 +55,18 @@ def build_info(path: Path | None = None) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def program_version() -> str:
+    """The program's version: the build file's, else the installed metadata's."""
+    build = build_info()
+    if build and build.get("version"):
+        return str(build["version"])
+    from importlib import metadata
+    try:
+        return metadata.version("yurios")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
 def packaged(path: Path | None = None) -> bool:
     return (path or BUILD_FILE).is_file()
 

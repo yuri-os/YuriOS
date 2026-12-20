@@ -29,7 +29,6 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
-from importlib import metadata
 from pathlib import Path
 from urllib.parse import quote
 
@@ -48,13 +47,7 @@ COMMAND_KEY = f"# {ENTRY_KEY}=command"
 
 def version() -> str:
     """The program's version: the build file's, else the installed metadata's."""
-    build = paths.build_info()
-    if build and build.get("version"):
-        return str(build["version"])
-    try:
-        return metadata.version("yurios")
-    except metadata.PackageNotFoundError:
-        return "unknown"
+    return paths.program_version()
 
 
 def version_text() -> str:

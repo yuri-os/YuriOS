@@ -6521,3 +6521,66 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     `LICENSE` stand in). A docs link to either file **MUST** become a link to its page. A page is
     rendered on a worker thread, since the license list runs to a megabyte and the event loop
     carries every character's rooms.
+- §45.8 **Updates and rollback.** A packaged program updates itself only when the person asks:
+  `yurios update` (check, `install`, `status`, `rollback`, `snapshots`) or House settings' Program
+  panel. Nothing checks on a timer or in the background. A source checkout updates with git, and
+  says so. (`yurios/update.py`, `update_cli.py`, `world/host/updates.py`, `datalayout.py`.)
+  - **The release.** Each release publishes, beside its files, `yurios-release.json` and its
+    signature `yurios-release.json.sig`, on GitHub Releases. The program reads them from
+    `releases/latest/download/` (`YURIOS_UPDATE_FEED` overrides that, for tests). The manifest
+    names the version, the date, the release notes (that version's `CHANGELOG.md` section), the
+    data layout it writes, and, per build target (the build file's `target`), the file's
+    versioned name, https URL, size and SHA-256. There are no OS code-signing certificates, so the
+    program **MUST** believe a manifest only when it carries a valid Ed25519 signature by a key in
+    `yurios/release_keys.py`. The private keys live on the maintainer's machine, never in the
+    repository (`scripts/release.py keygen`, `manifest`, `verify`). A key is replaced by
+    shipping the new one in a release signed by the old. Only a version newer than the running
+    one is offered.
+  - **The download** goes to `.yurios/updates/downloads/`, resumes a part an earlier try left,
+    and **MUST** be kept only when its size and SHA-256 match the manifest; otherwise it is
+    deleted and nothing changes. Before downloading, the program **MUST** check there's room for
+    the download, a snapshot of her data and a margin. The download sends no app name.
+  - **Applying** runs in a process of its own (`yurios update install`; the switchboard starts it
+    detached), because it stops the house. It holds `.yurios/updates/lock` and writes each phase
+    to `.yurios/updates/state.json` before it starts, along with its pid:
+    1. The new program **MUST** answer `--version` with the manifest's version before anything
+       is touched.
+    2. Stop the house, noting whether it was running.
+    3. Snapshot her data into `.yurios/updates/snapshots/` (a tar of the installation without
+       `models/`, the fetched `live2d/`, the updates folder, logs and runtime locks). Snapshots
+       **MUST NOT** be deleted automatically.
+    4. Swap: the new file is placed beside the old under its own versioned name, by a copy into
+       a hidden part file and an atomic rename. Only then is the old one moved to
+       `.yurios/updates/programs/` (the one before it is removed). So at every moment one
+       whole program is where the entries can find it.
+    5. Start the new program. Its launch re-points the menu and login entries and the `yurios`
+       command at itself (§45.6), and its server runs the data-layout steps. If it was stopped
+       before, it is stopped again once it has started.
+
+    If the new program doesn't start, the update **MUST** be undone. Stop it. Restore the
+    snapshot if the data layout moved on, setting aside (not deleting) what it replaces. Move
+    the old program back, delete the new one, and start the old one if she was running. The
+    outcome is a notification and `yurios update status`.
+  - **Cut off part-way.** A launch that finds an unfinished state while no update holds the lock
+    **MUST** finish or undo it (`update.recover`). Before the swap, nothing changed: it
+    discards a half-written snapshot. During the swap, the new program finishes it if that's
+    what is running; the old program undoes it. Either way one whole program remains.
+  - **Data layouts.** `.yurios/data-layout.json` records the installation's data layout. No
+    record means layout 1, which is 0.2.0's. A program knows the newest layout it reads
+    (`datalayout.LAYOUT`) and the steps from each layout to the next (`datalayout.STEPS`, step
+    *n* takes *n − 1* to *n*). Before building the house, a server **MUST** run the pending steps
+    in order. Each step **MUST** be idempotent, recorded as in progress before it runs and as
+    applied after, with atomic writes, so a step cut off runs again from the start. A server
+    that finds a layout newer than it reads **MUST** refuse to start and say how to get back.
+    It exits `REFUSE_EXIT` (78), which the supervisor records and does not restart.
+  - **Rollback** (`yurios update rollback`) puts the previous program back and keeps the
+    current one in its place, so the person can go forward again. If the data layout is newer
+    than the previous program reads, it **MUST** refuse unless asked to restore the snapshot
+    too (`--restore-data`), and say that this undoes what she did since. What the snapshot
+    replaces is set aside under `.yurios/updates/set-aside/`, never deleted.
+  - **The Program panel** (House settings → Overview) shows the version and commit, links to
+    `/help/changelog` and `/help/licenses`, checks (`POST /api/house/update/check`), installs
+    (`POST /api/house/update/install`, after a second press), rolls back
+    (`POST /api/house/update/rollback`) and follows `state.json` through
+    `GET /api/house/update/events`. An EventSource reconnects by itself while the house
+    restarts. Owner-or-loopback, like the rest of House settings.

@@ -223,11 +223,11 @@ from pathlib import Path
 sys.path.insert(0, "/AppDir/opt/yurios")
 from scripts import notices
 
-def deb(package):
+def deb(package, license_):
     version = subprocess.run(["dpkg-query", "-W", "-f=${Version}\t${source:Package}", package],
                              capture_output=True, text=True, check=True).stdout
     version, source = version.split("\t")
-    return (f"{package}|{version}|see its copyright file below|"
+    return (f"{package}|{version}|{license_} (its copyright file below)|"
             f"https://launchpad.net/ubuntu/+source/{source or package}/{version}|"
             f"/usr/share/doc/{package}/copyright")
 
@@ -239,10 +239,12 @@ components = [
     "bzip2, xz, ncurses, libedit, mpdecimal, expat, Tcl/Tk, libuuid||Apache-2.0, blessing "
     "(public domain), MIT, Zlib, bzip2-1.0.6, 0BSD, X11, BSD-3-Clause, BSD-2-Clause, TCL|"
     "https://gregoryszorc.com/docs/python-build-standalone/main/running.html#licensing|",
-    deb("git"),
+    deb("git", "GPL-2.0-only"),
     f"Node.js|{Path('/tmp/notices/node-version').read_text().strip()}|MIT (and the licenses "
     "of what it bundles, in its text)|https://nodejs.org/en/download|/tmp/notices/node-LICENSE",
-    *[deb(package) for package in qt_host],
+    # xkbcommon is MIT; xcb and xkbfile are the X11 (MIT) license
+    *[deb(package, "MIT" if package.startswith("libxkbcommon") else "X11")
+      for package in qt_host],
     "AppImage type2-runtime|20251108|MIT|https://github.com/AppImage/type2-runtime|",
 ]
 site = glob.glob("/AppDir/usr/python/lib/python3.*/site-packages")[0]

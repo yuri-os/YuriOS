@@ -1589,6 +1589,21 @@ def command_restart(args) -> int:
     return command_start(args)
 
 
+def _finish_cut_off_update(root: Path) -> None:
+    """An update cut off part-way (a reboot mid-install) is finished or undone by
+    the next launch, unless an update is running now and holds the lock (SPEC §45.8)."""
+    from yurios import update
+
+    state = update.read_state(root)
+    if not state or state.get("phase") in update.FINISHED:
+        return
+    with update.update_lock(root) as mine:
+        if mine:
+            said = update.recover(root, launcher.appimage())
+            if said:
+                print(said, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     if launcher.appimage() is not None:
         # Every launch from an AppImage, whatever the command — before parsing,
@@ -1698,6 +1713,8 @@ def main(argv: list[str] | None = None) -> int:
     supervise.set_defaults(func=command_daemon)
     from yurios.ctl import register as register_ctl
     register_ctl(sub)
+    from yurios.update_cli import register as register_update
+    register_update(sub)
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         args = parser.parse_args(["start"])
@@ -1721,6 +1738,7 @@ def main(argv: list[str] | None = None) -> int:
                 launcher.notify("YuriOS couldn't prepare its data folder", str(exc))
             return 1
         environment(root)
+        _finish_cut_off_update(root)
     try:
         os.chdir(root)
     except OSError as exc:

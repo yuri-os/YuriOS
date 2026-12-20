@@ -36,6 +36,7 @@ import {
 } from "./model.js";
 import { renderSkills } from "./skills.js";
 import { renderBlocks } from "./blocks.js";
+import { programSection } from "./program.js";
 import { supportSection } from "./support.js";
 import { api, el, icon } from "./ui.js";
 import { yuricoreSection } from "./yuricore.js";
@@ -218,6 +219,7 @@ function overviewPanel(form) {
       ])
       : el("p", { className: "placeholder", textContent: "Everything is at its default." })));
 
+  panel.append(programSection());
   panel.append(supportSection());
 
   panel.append(el("section", { className: "sec" },

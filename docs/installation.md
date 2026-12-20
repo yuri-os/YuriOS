@@ -286,6 +286,14 @@ desktop notification says why.
   [the command line](cli.md). Without the command, use `./YuriOS-….AppImage status`.
 - **Her desktop window:** included. The tray's row for her floats her on the desktop, as
   [Desktop mode](bodies.md#desktop-mode) describes.
+- **Updates:** House settings → Overview → Program → **Check for updates**, or
+  `yurios update`. Nothing checks by itself. An update shows its version, size and what's new,
+  and installs only when you press Install twice (or run `yurios update install`). It checks
+  the download against the release's signature, copies her data first, puts the new AppImage
+  beside the old one under its own name, and starts it. If the new version doesn't start, the
+  old one comes back by itself. `yurios update rollback` goes back to the previous version
+  later. The copies of her data stay in `.yurios/updates/snapshots/` until you delete them
+  (`yurios update snapshots` lists them).
 - **Uninstall:** `yurios uninstall` stops her and removes the menu and login entries and the
   `yurios` command. Then delete the AppImage. Her data folder stays until you delete it yourself.
   Launching an AppImage again afterwards is a first launch: it adds the menu entry and the

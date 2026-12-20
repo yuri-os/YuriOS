@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from yurios import cli, daemon
+from yurios import cli, daemon, datalayout
 
 
 @pytest.fixture(autouse=True)
@@ -144,7 +144,7 @@ def test_a_live_holder_is_found_and_releases_the_runtime_when_it_dies(tmp_path):
     holder = subprocess.Popen([sys.executable, "-c", (
         f"import sys, time; sys.path.insert(0, {repo!r})\n"
         "from pathlib import Path\n"
-        "from yurios import daemon\n"
+        "from yurios import daemon, datalayout\n"
         f"daemon.acquire(Path({str(tmp_path)!r}))\n"
         "time.sleep(30)\n")])
     try:
@@ -275,6 +275,19 @@ def test_a_restart_she_asked_for_is_not_a_crash(tmp_path, monkeypatch, restore_s
     assert supervisor.run() == 0
     assert len(spawned) == 6
     assert supervisor.restarts == 5
+
+
+def test_a_refusal_of_newer_data_is_not_restarted(tmp_path, monkeypatch, restore_signals):
+    """A server that finds data newer than it reads exits REFUSE_EXIT (SPEC
+    §45.8): starting again would refuse again, so the supervisor stops."""
+    monkeypatch.setattr(daemon, "BACKOFF_SECONDS", (60.0,) * 6)    # would hang if used
+    supervisor = daemon.Supervisor(tmp_path)
+    spawned = _fake_children(supervisor, [FakeChild(500, datalayout.REFUSE_EXIT),
+                                          FakeChild(501, 0)])
+    assert supervisor.run() == 1
+    assert len(spawned) == 1
+    record = daemon.last_exit(tmp_path)
+    assert record["restarting"] is False and "newer than this program" in record["detail"]
 
 
 def test_the_supervised_child_knows_it_is_supervised(tmp_path, monkeypatch):

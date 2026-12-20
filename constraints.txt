@@ -98,8 +98,10 @@ confection==1.3.4
     #   spacy
     #   thinc
     #   weasel
-cryptography==50.0.2
-    # via pyjwt
+cryptography==51.0.1
+    # via
+    #   yurios (pyproject.toml)
+    #   pyjwt
 csvw==4.2.0
     # via segments
 ctranslate2==4.8.5
@@ -315,8 +317,9 @@ openai==3.48.0
     # via litellm
 opentelemetry-api==1.45.2
     # via fastapi
-packaging==26.3
+packaging==26.4
     # via
+    #   yurios (pyproject.toml)
     #   accelerate
     #   huggingface-hub
     #   litellm

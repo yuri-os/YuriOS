@@ -18,7 +18,7 @@ import logging
 import os
 from pathlib import Path
 
-from yurios import paths, private_state
+from yurios import datalayout, paths, private_state
 
 from .config import Config
 from .logsetup import configure as configure_logging
@@ -110,6 +110,7 @@ def main(argv: list[str] | None = None) -> None:
 
     result = migrate_legacy_data(cfg, cfg.data_dir)
     log.info("data layout 0.2: %s", result.status)
+    datalayout.ensure_or_exit(root, log=log)
     app = create_host_app(cfg, CharacterRegistry(cfg.data_dir))
     # This launch path, and only this one, can end itself to be started again
     # (House settings' Restart, SPEC §11.3): the window path owns a native

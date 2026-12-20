@@ -36,7 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from yurios import paths, private_state, wsl_keepalive
+from yurios import datalayout, paths, private_state, wsl_keepalive
 
 try:                                  # POSIX only; Windows falls back below.
     import fcntl
@@ -440,6 +440,14 @@ class Supervisor:
                                 restarting=False)
                     self._log(f"she stopped ({describe_exit(code)})")
                     return 0
+                if code == datalayout.REFUSE_EXIT:
+                    # Her data is newer than this program (SPEC §45.8): another
+                    # start would refuse again, and say the same thing.
+                    record_exit(self.root, pid=child.pid, code=code, requested=False,
+                                restarting=False,
+                                detail="her data is newer than this program; not restarting")
+                    self._log("she refused data newer than this program; see the line above")
+                    return 1
                 if code == RESTART_EXIT:
                     record_exit(self.root, pid=child.pid, code=code, requested=True,
                                 restarting=True, detail="restart requested")

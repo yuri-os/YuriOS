@@ -32,6 +32,19 @@ yurios autostart on                   # start her when you log in (off, status)
 yurios --version
 ```
 
+A packaged YuriOS (the AppImage) updates itself when you ask, and never otherwise:
+
+```bash
+yurios update                         # is a newer version out? its size and what's new
+yurios update install                 # download, check its signature, copy her data, install
+yurios update status                  # how the last update went
+yurios update rollback                # back to the version before the last update
+yurios update rollback --restore-data # …and her data from before it, when the new one changed it
+yurios update snapshots               # the copies of her data taken before each update
+```
+
+A source checkout says to use `git pull` and `./install.sh` instead.
+
 From the [AppImage](installation.md#the-linux-appimage), its first launch writes
 `~/.local/bin/yurios`, so these work as written: from your next login when that folder is new, and
 as `~/.local/bin/yurios <command>` until then. `./YuriOS-<version>-x86_64.AppImage <command>` works

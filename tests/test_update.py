@@ -1,0 +1,394 @@
+"""Updates and rollback for a packaged program (SPEC §45.8).
+
+Manifests are signed with a key made here; the network is an httpx
+MockTransport; "programs" are files whose behaviour a fake runner supplies, so
+every phase of an apply, and every way it can be cut off, runs offline.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from yurios import datalayout, release_keys, update, update_cli
+
+KEY = Ed25519PrivateKey.generate()
+PUBLIC = base64.b64encode(KEY.public_key().public_bytes(
+    serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+TARGET = "linux-x86_64-appimage"
+PAYLOAD = b"the new program" * 1000
+
+
+@pytest.fixture(autouse=True)
+def trusted(monkeypatch):
+    monkeypatch.setattr(release_keys, "KEYS", {"test-key": PUBLIC})
+
+
+def manifest(version="0.3.0", *, payload=PAYLOAD, url="https://example.org/new.AppImage",
+             **extra) -> bytes:
+    doc = {"schema": 1, "version": version, "date": "2027-01-10", "notes": "- better",
+           "layout": 1, "artifacts": {TARGET: {
+               "name": f"YuriOS-{version}-x86_64.AppImage", "url": url, "size": len(payload),
+               "sha256": hashlib.sha256(payload).hexdigest()}}}
+    doc.update(extra)
+    return json.dumps(doc).encode()
+
+
+def sign(body: bytes, key=KEY, key_id="test-key") -> bytes:
+    return json.dumps({"key": key_id,
+                       "signature": base64.b64encode(key.sign(body)).decode()}).encode()
+
+
+# ---- the manifest ------------------------------------------------------------
+
+def test_a_manifest_signed_by_a_shipped_key_is_believed():
+    body = manifest()
+    assert update.verify(body, sign(body)) == "test-key"
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda body, sig: (body.replace(b"0.3.0", b"0.3.1"), sig), "doesn't match"),
+    (lambda body, sig: (body, sign(body, Ed25519PrivateKey.generate())), "doesn't match"),
+    (lambda body, sig: (body, sign(body, key_id="somebody")), "doesn't know"),
+    (lambda body, sig: (body, b"not json"), "malformed"),
+])
+def test_anything_else_is_refused(change, said):
+    body, sig = change(manifest(), sign(manifest()))
+    with pytest.raises(update.UpdateError, match=said):
+        update.verify(body, sig)
+
+
+def test_the_releases_shipped_key_is_a_real_ed25519_key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    import importlib
+    keys = importlib.reload(release_keys).KEYS
+    assert keys, "the program must ship at least one release key"
+    for value in keys.values():
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(value))
+
+
+@pytest.mark.parametrize("bad", [
+    {"schema": 2},
+    {"version": "latest"},
+    {"layout": 0},
+    {"artifacts": {TARGET: {"name": "x", "url": "http://plain.example/x", "size": 1,
+                            "sha256": "0" * 64}}},
+    {"artifacts": {TARGET: {"name": "../x", "url": "https://e.org/x", "size": 1,
+                            "sha256": "0" * 64}}},
+    {"artifacts": {TARGET: {"name": "x", "url": "https://e.org/x", "size": 1,
+                            "sha256": "nothex"}}},
+])
+def test_a_manifest_with_a_bad_field_is_refused(bad):
+    with pytest.raises(update.UpdateError):
+        update.parse(manifest(**bad))
+
+
+def test_fetch_reads_the_manifest_and_its_signature():
+    body = manifest()
+
+    def serve(request):
+        if request.url.path.endswith(".sig"):
+            return httpx.Response(200, content=sign(body))
+        return httpx.Response(200, content=body)
+
+    client = httpx.Client(transport=httpx.MockTransport(serve))
+    release = update.fetch(client, "https://feed.example/yurios-release.json")
+    assert release.version == "0.3.0" and release.key == "test-key"
+    assert release.artifacts[TARGET].size == len(PAYLOAD)
+
+
+def test_no_release_yet_says_so():
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
+    with pytest.raises(update.UpdateError, match="No release"):
+        update.fetch(client, "https://feed.example/yurios-release.json")
+
+
+def test_only_a_newer_version_is_offered():
+    release = update.parse(manifest("0.3.0"))
+    assert update.offer(release, current="0.2.0", build=TARGET).verdict == "newer"
+    assert update.offer(release, current="0.3.0", build=TARGET).verdict == "current"
+    assert update.offer(release, current="0.10.0", build=TARGET).verdict == "older"
+    assert update.offer(release, current="0.2.0", build="windows-x86_64").verdict == "no-artifact"
+
+
+def test_release_notes_are_the_versions_changelog_section():
+    changelog = ("# Changelog\n\n## Unreleased\n\n- soon\n\n## 0.3.0 — 2027-01-10\n\n"
+                 "- updates\n- rollback\n\n## 0.2.0 — 2026-07-29\n\nold\n")
+    assert update.notes_for(changelog, "0.3.0") == "- updates\n- rollback"
+    assert update.notes_for(changelog, "0.9.9") == ""
+
+
+# ---- the download ------------------------------------------------------------
+
+def artifact(payload=PAYLOAD) -> update.Artifact:
+    return update.parse(manifest(payload=payload)).artifacts[TARGET]
+
+
+def test_a_download_is_kept_only_once_it_matches(tmp_path):
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, content=PAYLOAD)))
+    seen = []
+    path = update.download(artifact(), tmp_path, client=client,
+                           progress=lambda done, total: seen.append(done))
+    assert path.read_bytes() == PAYLOAD and path.name == "YuriOS-0.3.0-x86_64.AppImage"
+    assert seen[-1] == len(PAYLOAD) and not list(tmp_path.glob("*.part"))
+
+
+def test_a_cut_off_download_resumes_where_it_stopped(tmp_path):
+    (tmp_path / "YuriOS-0.3.0-x86_64.AppImage.part").write_bytes(PAYLOAD[:5000])
+    asked = []
+
+    def serve(request):
+        asked.append(request.headers.get("range"))
+        return httpx.Response(206, content=PAYLOAD[5000:])
+
+    update.download(artifact(), tmp_path, client=httpx.Client(transport=httpx.MockTransport(serve)))
+    assert asked == ["bytes=5000-"]
+    assert (tmp_path / "YuriOS-0.3.0-x86_64.AppImage").read_bytes() == PAYLOAD
+
+
+def test_a_server_that_ignores_the_range_starts_it_again(tmp_path):
+    (tmp_path / "YuriOS-0.3.0-x86_64.AppImage.part").write_bytes(b"x" * 100)
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, content=PAYLOAD)))
+    assert update.download(artifact(), tmp_path, client=client).read_bytes() == PAYLOAD
+
+
+def test_a_download_that_does_not_match_is_deleted(tmp_path):
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda r: httpx.Response(200, content=b"x" * len(PAYLOAD))))
+    with pytest.raises(update.UpdateError, match="checksum"):
+        update.download(artifact(), tmp_path, client=client)
+    assert list(tmp_path.iterdir()) == []
+
+
+# ---- snapshots ---------------------------------------------------------------
+
+def house(root: Path) -> Path:
+    (root / "data" / "characters" / "yuri").mkdir(parents=True)
+    (root / "data" / "characters" / "yuri" / "memory.md").write_text("she likes rain")
+    (root / ".env").write_text("OWNER_TOKEN=x\n")
+    (root / "models").mkdir()
+    (root / "models" / "huge.gguf").write_bytes(b"w" * 1000)
+    (root / ".yurios").mkdir()
+    (root / ".yurios" / "yurios.log").write_text("log")
+    (root / ".yurios" / "desktop.json").write_text("{}")
+    return root
+
+
+def test_a_snapshot_holds_her_data_and_not_weights_logs_or_updates(tmp_path):
+    root = house(tmp_path)
+    made = update.snapshot(root, "0.2.0-to-0.3.0")
+    import tarfile
+    names = set(tarfile.open(made).getnames())
+    assert "data/characters/yuri/memory.md" in names and ".env" in names
+    assert ".yurios/desktop.json" in names
+    assert not any(n.startswith(("models", ".yurios/updates", ".yurios/yurios.log"))
+                   for n in names)
+    assert update.snapshot_size(root) < 1000
+
+
+def test_restoring_puts_the_data_back_and_sets_aside_what_it_replaces(tmp_path):
+    root = house(tmp_path)
+    made = update.snapshot(root, "before")
+    (root / "data" / "characters" / "yuri" / "memory.md").write_text("changed by 0.3")
+    (root / "data" / "new.json").write_text("{}")
+    aside = update.restore(root, made)
+    assert (root / "data" / "characters" / "yuri" / "memory.md").read_text() == "she likes rain"
+    assert not (root / "data" / "new.json").exists()
+    assert (aside / "data" / "new.json").exists()                      # set aside, not lost
+    assert made.exists() and (root / "models" / "huge.gguf").exists()  # untouched
+
+
+# ---- applying ----------------------------------------------------------------
+
+class Programs:
+    """A fake runner: how each program file answers each command."""
+
+    def __init__(self, *, new_version="0.3.0", new_starts=True, on_new_start=None):
+        self.calls: list[tuple[str, str]] = []
+        self.new_version, self.new_starts, self.on_new_start = new_version, new_starts, on_new_start
+
+    def __call__(self, argv, timeout):
+        program, command = Path(argv[0]), argv[1]
+        self.calls.append((program.name, command))
+        newer = "0.3.0" in program.name
+        if command == "--version":
+            return subprocess.CompletedProcess(argv, 0, f"YuriOS {self.new_version if newer else '0.2.0'}\n", "")
+        if command == "start" and newer:
+            if self.on_new_start:
+                self.on_new_start()
+            return subprocess.CompletedProcess(argv, 0 if self.new_starts else 1, "",
+                                               "" if self.new_starts else "she did not come up")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+def setup_apply(tmp_path, runner, running=True):
+    root = house(tmp_path / "home")
+    apps = tmp_path / "Downloads"
+    apps.mkdir()
+    old = apps / "YuriOS-0.2.0-x86_64.AppImage"
+    old.write_bytes(b"old program")
+    staged = update.updates_dir(root) / "downloads" / "YuriOS-0.3.0-x86_64.AppImage"
+    staged.parent.mkdir(parents=True)
+    staged.write_bytes(PAYLOAD)
+    return root, old, update.Apply(root=root, old=old, staged=staged, version="0.3.0",
+                                   from_version="0.2.0", from_layout=1, run=runner,
+                                   is_running=lambda: running)
+
+
+def test_an_update_puts_the_new_program_in_place_and_keeps_the_old_one(tmp_path):
+    runner = Programs()
+    root, old, job = setup_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "done" and state["was_running"] is True
+    new = old.parent / "YuriOS-0.3.0-x86_64.AppImage"
+    assert new.read_bytes() == PAYLOAD and not old.exists()
+    assert (update.updates_dir(root) / "programs" / old.name).read_bytes() == b"old program"
+    assert Path(state["snapshot"]).is_file() and not job.staged.exists()
+    assert runner.calls == [(job.staged.name, "--version"), (old.name, "stop"),
+                            (new.name, "start")]
+    assert update.read_state(root)["phase"] == "done"
+
+
+def test_a_house_that_was_stopped_is_left_stopped(tmp_path):
+    runner = Programs()
+    _, old, job = setup_apply(tmp_path, runner, running=False)
+    assert job.go()["phase"] == "done"
+    assert (old.name, "stop") not in runner.calls
+    assert runner.calls[-1] == ("YuriOS-0.3.0-x86_64.AppImage", "stop")   # started to check
+
+
+def test_a_new_program_that_does_not_run_changes_nothing(tmp_path):
+    runner = Programs(new_version="0.2.9")
+    root, old, job = setup_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "failed" and "nothing was changed" in state["error"]
+    assert old.read_bytes() == b"old program" and runner.calls == [(job.staged.name, "--version")]
+    assert not (update.updates_dir(root) / "snapshots").exists()
+
+
+def test_a_new_program_that_does_not_start_is_undone(tmp_path):
+    runner = Programs(new_starts=False)
+    root, old, job = setup_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "rolled-back" and "did not come up" in state["error"]
+    assert old.read_bytes() == b"old program"
+    assert not (old.parent / "YuriOS-0.3.0-x86_64.AppImage").exists()
+    assert runner.calls[-1] == (old.name, "start")
+    assert "set_aside" not in state                     # the data never moved on
+
+
+def test_data_the_failed_version_moved_on_is_restored(tmp_path):
+    memory = tmp_path / "home" / "data" / "characters" / "yuri" / "memory.md"
+
+    def migrate():
+        memory.write_text("rewritten by 0.3")
+        (memory.parents[3] / ".yurios" / "data-layout.json").write_text(
+            json.dumps({"layout": 2, "applied": []}))
+
+    root, old, job = setup_apply(tmp_path, Programs(new_starts=False, on_new_start=migrate))
+    state = job.go()
+    assert state["phase"] == "rolled-back"
+    assert memory.read_text() == "she likes rain"
+    assert datalayout.read(root)["layout"] == 1
+    assert (Path(state["set_aside"]) / "data" / "characters" / "yuri" / "memory.md").exists()
+
+
+# ---- an apply cut off part-way -------------------------------------------------
+
+def cut_off(tmp_path, phase):
+    root, old, job = setup_apply(tmp_path, Programs())
+    job.state = {"from_version": "0.2.0", "to_version": "0.3.0", "from_layout": 1,
+                 "old": str(old), "new": str(job.new), "kept": str(job.kept)}
+    job.phase(phase)
+    return root, old, job
+
+
+def test_cut_off_before_the_swap_nothing_changed(tmp_path):
+    root, old, _ = cut_off(tmp_path, "snapshot")
+    (update.updates_dir(root) / "snapshots").mkdir(parents=True)
+    (update.updates_dir(root) / "snapshots" / "x.tar.part").write_bytes(b"half")
+    assert "nothing was changed" in update.recover(root, old)
+    assert update.read_state(root)["phase"] == "failed"
+    assert not list((update.updates_dir(root) / "snapshots").iterdir())
+
+
+def test_cut_off_mid_swap_the_new_program_finishes_it(tmp_path):
+    root, old, job = cut_off(tmp_path, "swapping")
+    update._place(job.staged, job.new)                 # the new one landed; the old is still there
+    update.recover(root, job.new)
+    assert update.read_state(root)["phase"] == "done"
+    assert not old.exists() and job.kept.read_bytes() == b"old program"
+
+
+def test_cut_off_mid_swap_the_old_program_keeps_itself(tmp_path):
+    root, old, job = cut_off(tmp_path, "swapping")
+    update._place(job.staged, job.new)
+    update.recover(root, old)
+    assert update.read_state(root)["phase"] == "rolled-back"
+    assert old.exists() and not job.new.exists()
+
+
+# ---- rolling back ----------------------------------------------------------------
+
+def updated(tmp_path):
+    root, old, job = setup_apply(tmp_path, Programs())
+    job.go()
+    return root, job.new
+
+
+def test_rollback_puts_the_previous_program_back(tmp_path):
+    root, new = updated(tmp_path)
+    calls = Programs()
+    result = update.rollback(root, new, run=calls, is_running=lambda: True)
+    previous = new.parent / "YuriOS-0.2.0-x86_64.AppImage"
+    assert previous.read_bytes() == b"old program" and not new.exists()
+    assert (update.updates_dir(root) / "programs" / new.name).exists()   # can go forward again
+    assert calls.calls == [(new.name, "stop"), (previous.name, "start")]
+    assert result["to"] == previous.name
+
+
+def test_rollback_past_a_data_change_needs_the_snapshot_and_says_why(tmp_path):
+    root, new = updated(tmp_path)
+    (root / datalayout.RECORD).write_text(json.dumps({"layout": 2, "applied": []}))
+    with pytest.raises(update.UpdateError, match="--restore-data"):
+        update.rollback(root, new, run=Programs(), is_running=lambda: False)
+    memory = root / "data" / "characters" / "yuri" / "memory.md"
+    memory.write_text("since the update")
+    result = update.rollback(root, new, restore_data=True, run=Programs(),
+                             is_running=lambda: False)
+    assert memory.read_text() == "she likes rain"
+    assert (Path(result["set_aside"]) / "data" / "characters" / "yuri" / "memory.md"
+            ).read_text() == "since the update"
+
+
+def test_with_nothing_to_go_back_to_it_says_so(tmp_path):
+    with pytest.raises(update.UpdateError, match="no previous version"):
+        update.rollback(house(tmp_path), tmp_path / "x.AppImage", run=Programs())
+
+
+# ---- the command -----------------------------------------------------------------
+
+def test_a_checkout_is_told_to_use_git(capsys, monkeypatch):
+    monkeypatch.setattr(update_cli.paths, "packaged", lambda: False)
+    import argparse
+    assert update_cli.command_update(argparse.Namespace(update_action="install")) == 0
+    assert "git pull" in capsys.readouterr().out
+
+
+def test_a_test_feed_on_this_machine_may_be_plain_http_and_nothing_else_may():
+    local = manifest(url="http://127.0.0.1:8099/YuriOS-0.3.0-x86_64.AppImage")
+    assert update.parse(local).artifacts[TARGET].url.startswith("http://127.0.0.1:")
+    with pytest.raises(update.UpdateError):
+        update.parse(manifest(url="http://127.0.0.1.evil.example/x"))
+    with pytest.raises(update.UpdateError, match="https"):
+        update.fetch(httpx.Client(), "http://feed.example/yurios-release.json")

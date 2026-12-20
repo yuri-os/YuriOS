@@ -902,6 +902,11 @@ class Tray:
             return
         from dbus_fast import Message, MessageType, Variant
 
+        hints = {"urgency": Variant("y", 1)}
+        if self._icon:
+            # As the picture beside the text, the way libnotify sends a file
+            # icon; as `app_icon` GNOME only draws it in the small header.
+            hints["image-path"] = Variant("s", self._icon)
         reply = await self.bus.call(Message(
             destination=NOTIFY_SERVICE, path=NOTIFY_PATH, interface=NOTIFY_INTERFACE,
             member="Notify", signature="susssasa{sv}i",
@@ -909,8 +914,8 @@ class Tray:
             # carry an exception's text.
             # The app icon by path (SPEC §45.6): the host hands it over, since
             # the tray must not import the launcher, which imports the tray.
-            body=[self.model.app_name, 0, self._icon, summary, html.escape(body, quote=False),
-                  [], {"urgency": Variant("y", 1)}, NOTIFY_TIMEOUT_MS]))
+            body=[self.model.app_name, 0, "", summary, html.escape(body, quote=False),
+                  [], hints, NOTIFY_TIMEOUT_MS]))
         if reply is not None and reply.message_type == MessageType.ERROR:
             raise RuntimeError(f"{reply.error_name}: {reply.body[0] if reply.body else ''}")
 

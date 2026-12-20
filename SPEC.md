@@ -6474,8 +6474,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     fails, the tray's) **MUST** show the app icon, named by path (`launcher.notify_icon`, a copy
     kept in `$XDG_CACHE_HOME/yurios/` and redrawn when the program is newer). It **MUST NOT**
     carry the freedesktop `desktop-entry` hint: GNOME 50 shows no banner at all for a
-    notification with it. The tray can't import the launcher, which imports the tray, so the
-    host hands the tray the path.
+    notification with it. The tray sends the path as the `image-path` hint, the way libnotify
+    sends a file icon, so GNOME draws it as the picture beside the text and not only in the
+    small header. The tray can't import the launcher, which imports the tray, so the host hands
+    the tray the path.
 - §45.7 **Help pages.** The house serves the `docs/` folder that shipped with the running
   program at `/help/`, rendered to HTML (`world/host/help.py`). These are the pages of the
   version she runs, and they read with no network, so an install with no checkout can still

@@ -928,8 +928,8 @@ async def test_a_notification_goes_out_on_the_trays_own_bus(monkeypatch):
         def Notify(self, app_name: "s", replaces_id: "u", app_icon: "s",   # noqa: N802
                    summary: "s", body: "s", actions: "as", hints: "a{sv}",
                    expire_timeout: "i") -> "u":
-            heard.append((app_name, app_icon, summary, body, hints["urgency"].value,
-                          expire_timeout, "desktop-entry" in hints))
+            heard.append((app_name, hints["image-path"].value, summary, body,
+                          hints["urgency"].value, expire_timeout, "desktop-entry" in hints))
             return 7
 
     stub = await MessageBus(bus_type=BusType.SESSION).connect()
@@ -939,7 +939,8 @@ async def test_a_notification_goes_out_on_the_trays_own_bus(monkeypatch):
     tray.bus = await MessageBus(bus_type=BusType.SESSION).connect()
     try:
         await tray._notify_on_bus("Couldn't float Yuri", "a <reason> & more")
-        # YuriOS's icon by path; no desktop-entry hint, which GNOME 50 silences.
+        # YuriOS's icon by path, as the picture beside the text; no
+        # desktop-entry hint, which GNOME 50 silences.
         assert heard == [("YuriOS", "/cache/yurios/icon.png", "Couldn't float Yuri",
                           "a &lt;reason&gt; &amp; more", 1, tray_module.NOTIFY_TIMEOUT_MS,
                           False)]

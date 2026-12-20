@@ -126,7 +126,11 @@ RUN mkdir -p /AppDir/usr/bin /AppDir/usr/libexec/git-core /AppDir/usr/lib/git \
 # folder added to its RUNPATH — so they are found by the libraries that need
 # them, for any way the window is started, and LD_LIBRARY_PATH never changes
 # for the browser or anything else the house opens.
-ARG QT_HOST_PACKAGES="libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-util1 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbfile1"
+#
+# libxkbcommon goes too, though every desktop has one: libxkbcommon-x11 reaches
+# into its private structures, so the two must be the same release. 22.04's
+# xkbcommon-x11 beside 26.04's libxkbcommon segfaulted the window on start.
+ARG QT_HOST_PACKAGES="libxkbcommon0 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-util1 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbfile1"
 RUN apt-get update && apt-get install -y --no-install-recommends ${QT_HOST_PACKAGES} \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /AppDir/usr/lib/qt-host \
@@ -142,6 +146,8 @@ from pathlib import Path
 
 host = Path("/AppDir/usr/lib/qt-host")
 bundled = {lib.name for lib in host.iterdir()}
+# The pair that must match (above): never one without the other.
+assert {"libxkbcommon.so.0", "libxkbcommon-x11.so.0"} <= bundled, bundled
 qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PyQt6/Qt6"))
 patched = []
 for path in sorted(qt.rglob("*")):
@@ -157,6 +163,7 @@ for path in sorted(qt.rglob("*")):
                         str(path)], check=True)
         patched.append(str(path.relative_to(qt)))
 assert any(name.endswith("libQt6XcbQpa.so.6") for name in patched), patched
+assert any(name.endswith("libQt6Gui.so.6") for name in patched), patched
 print("bundled:", sorted(bundled))
 print("pointed at them:", patched)
 PY
@@ -217,6 +224,7 @@ for line in subprocess.run(["ldd", str(qt / "plugins/platforms/libqxcb.so")],
         found[name] = rest.split(" (")[0]
 found = {name: os.path.realpath(where) for name, where in found.items()}
 assert found and all(where.startswith("/AppDir/usr/lib/qt-host/") for where in found.values()), found
+assert "libxkbcommon.so.0" in found, found
 print("xcb plugin resolves", len(found), "bundled libraries inside the image")
 PY
 # (A heredoc ends its RUN, so the phonemiser's check is a RUN of its own.)

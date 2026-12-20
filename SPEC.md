@@ -6366,7 +6366,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   libraries. Her desktop window (§6.5) needs X libraries that `install.sh --desktop` gets from
   apt and a fresh desktop lacks (`xcb-cursor`, `xkbcommon-x11`, the xcb utilities). The image
   carries them in `usr/lib/qt-host`, and the build adds that folder to the RUNPATH of each Qt
-  library that names one. They are found by what needs them however the window is started, and
+  library that names one. `libxkbcommon` **MUST** travel with `libxkbcommon-x11`, though every
+  desktop has its own: the x11 half uses the other's private structures, and a mismatched pair
+  crashes the window on start. They are found by what needs them however the window is started, and
   the house **MUST NOT** set `LD_LIBRARY_PATH` for them, because that would reach the browser
   it opens too.
   It **MUST NOT** run `npm`, a compiler or a package install at runtime, and **MUST NOT** need

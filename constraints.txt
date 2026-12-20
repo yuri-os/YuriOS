@@ -336,6 +336,7 @@ pillow==13.0.0
     # via
     #   yurios (pyproject.toml)
     #   diffusers
+    #   pystray
 pluggy==1.7.0
     # via pytest
 preshed==3.0.15
@@ -380,6 +381,8 @@ pyjwt==2.15.1
 pyparsing==3.3.3
     # via rdflib
 pypdf==6.21.4
+    # via yurios (pyproject.toml)
+pystray==0.19.5 ; sys_platform == 'win32'
     # via yurios (pyproject.toml)
 pytest==9.2.0
     # via
@@ -476,7 +479,9 @@ shellingham==1.5.4
 silero-vad==6.2.3
     # via yurios (pyproject.toml)
 six==1.17.0
-    # via python-dateutil
+    # via
+    #   pystray
+    #   python-dateutil
 smart-open==9.0.2
     # via weasel
 sniffio==1.3.1

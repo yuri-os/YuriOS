@@ -463,3 +463,183 @@ def test_the_outcome_is_worded_for_a_person():
         == ("Back on YuriOS 0.2.1", "")
     assert update_cli._sentence(*failed) == ("YuriOS wasn't updated. The new version didn't "
                                              "start: no display. YuriOS 0.2.0 is back.")
+
+
+# ---- the Windows install: version folders and `current` (SPEC §45.9) ---------
+#
+# Junctions are Windows'; here `current` is a symbolic link, which winsetup
+# makes and removes the same way. A "program" is a folder whose python.exe the
+# fake runner answers for.
+
+class Folders:
+    """Answers `<folder>/python/python.exe -m yurios <command>` like Programs."""
+
+    def __init__(self, *, new_version="0.3.0", new_starts=True):
+        self.calls: list[tuple[str, str]] = []
+        self.new_version, self.new_starts = new_version, new_starts
+
+    def __call__(self, argv, timeout):
+        folder, command = Path(argv[0]).parent.parent, argv[3]
+        assert argv[1:3] == ["-m", "yurios"]
+        self.calls.append((folder.name, command))
+        newer = folder.name == "app-0.3.0"
+        if command == "--version":
+            return subprocess.CompletedProcess(
+                argv, 0, f"YuriOS {self.new_version if newer else '0.2.0'}\n", "")
+        if command == "start" and newer and not self.new_starts:
+            return subprocess.CompletedProcess(argv, 1, "", "she did not come up")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+def windows_install(tmp_path):
+    from yurios import winsetup
+
+    base = tmp_path / "Programs" / "YuriOS"
+    old = base / "app-0.2.0"
+    (old / "python").mkdir(parents=True)
+    (old / "python" / "python.exe").write_bytes(b"old")
+    winsetup.point_current(base, old)
+    return base, old
+
+
+def release_zip(path: Path, folder="app-0.3.0", extra: dict | None = None) -> Path:
+    import zipfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as bundle:
+        bundle.writestr(f"{folder}/python/python.exe", "new")
+        bundle.writestr(f"{folder}/program/yurios/__init__.py", "")
+        for name, text in (extra or {}).items():
+            bundle.writestr(name, text)
+    return path
+
+
+def setup_folder_apply(tmp_path, runner, running=True):
+    root = house(tmp_path / "home")
+    base, old = windows_install(tmp_path)
+    staged = release_zip(update.updates_dir(root) / "downloads" / "YuriOS-0.3.0-windows-x64.zip")
+    job = update.FolderApply(root=root, old=old, staged=staged, version="0.3.0",
+                             from_version="0.2.0", from_layout=1, run=runner,
+                             is_running=lambda: running)
+    return root, base, old, job
+
+
+def test_a_windows_update_unpacks_beside_the_old_version_and_points_current_at_it(tmp_path):
+    from yurios import winsetup
+
+    (tmp_path / "Programs" / "YuriOS" / "app-0.1.0").mkdir(parents=True)   # from before
+    runner = Folders()
+    root, base, old, job = setup_folder_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "done" and state["kind"] == "folders"
+    new = base / "app-0.3.0"
+    assert winsetup.current(base) == new.resolve()
+    assert (new / "python" / "python.exe").read_text() == "new"
+    assert old.is_dir()                                  # kept in place, for a rollback
+    assert not (base / "app-0.1.0").exists()             # older than both: pruned
+    assert not job.staged.exists() and Path(state["snapshot"]).is_file()
+    assert runner.calls == [("app-0.3.0", "--version"), ("app-0.2.0", "stop"),
+                            ("app-0.3.0", "start")]
+
+
+def test_a_windows_version_that_does_not_answer_is_deleted_and_nothing_changes(tmp_path):
+    from yurios import winsetup
+
+    root, base, old, job = setup_folder_apply(tmp_path, Folders(new_version="0.2.9"))
+    state = job.go()
+    assert state["phase"] == "failed" and "nothing was changed" in state["error"]
+    assert not (base / "app-0.3.0").exists()
+    assert winsetup.current(base) == old.resolve()
+
+
+def test_a_windows_version_that_does_not_start_is_undone(tmp_path):
+    from yurios import winsetup
+
+    runner = Folders(new_starts=False)
+    root, base, old, job = setup_folder_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "rolled-back" and "did not come up" in state["error"]
+    assert winsetup.current(base) == old.resolve()
+    assert not (base / "app-0.3.0").exists()
+    assert runner.calls[-1] == ("app-0.2.0", "start")
+
+
+def test_a_zip_that_is_not_the_releases_folder_is_refused(tmp_path):
+    root, base, old, job = setup_folder_apply(tmp_path, Folders())
+    release_zip(job.staged, extra={"../outside.txt": "x"})
+    state = job.go()
+    assert state["phase"] == "failed" and "unpacked" in state["error"]
+    assert not (base / "app-0.3.0").exists() and not (base.parent / "outside.txt").exists()
+
+
+@pytest.mark.parametrize("phase, running_new, current_after, outcome", [
+    ("snapshot", False, "app-0.2.0", "failed"),
+    ("swapping", False, "app-0.2.0", "rolled-back"),     # cut off mid-swap, old relaunched
+    ("starting", True, "app-0.3.0", "done"),             # the new one is what came back up
+])
+def test_a_cut_off_windows_update_is_finished_or_undone(tmp_path, phase, running_new,
+                                                        current_after, outcome):
+    from yurios import winsetup
+
+    root, base, old, job = setup_folder_apply(tmp_path, Folders())
+    new = base / "app-0.3.0"
+    update.unpack(job.staged, new)
+    if phase in ("swapping", "starting"):
+        winsetup.point_current(base, new)
+    update.write_state(root, {"phase": phase, "kind": "folders", "old": str(old),
+                              "new": str(new), "kept": str(old), "pid": 1})
+    update.recover(root, new if running_new else old)
+    assert update.read_state(root)["phase"] == outcome
+    assert winsetup.current(base) == (base / current_after).resolve()
+    assert new.exists() is running_new and old.is_dir()
+
+
+def test_a_windows_rollback_points_current_back_and_keeps_both(tmp_path):
+    from yurios import winsetup
+
+    runner = Folders()
+    root, base, old, job = setup_folder_apply(tmp_path, runner)
+    assert job.go()["phase"] == "done"
+    new = base / "app-0.3.0"
+    assert update.previous_program(root, new) == old
+    result = update.rollback(root, new, run=runner, is_running=lambda: True)
+    assert winsetup.current(base) == old.resolve() and new.is_dir()
+    assert result["to"] == "app-0.2.0" and runner.calls[-1] == ("app-0.2.0", "start")
+    assert update.read_state(root)["rolled_back_to_version"] == "0.2.0"
+
+
+def test_a_windows_version_folder_names_its_version():
+    assert update.version_of("app-0.2.1") == "0.2.1"
+    assert update.version_of("app-1.0.0rc1") == "1.0.0rc1"
+    assert update.version_of("app-") is None
+
+
+def test_a_windows_update_whose_snapshot_fails_changes_nothing_and_starts_her_again(
+        tmp_path, monkeypatch):
+    from yurios import winsetup
+
+    runner = Folders()
+    root, base, old, job = setup_folder_apply(tmp_path, runner)
+
+    def no_room(root, label):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(update, "snapshot", no_room)
+    state = job.go()
+    assert state["phase"] == "failed" and "nothing was changed" in state["error"]
+    assert winsetup.current(base) == old.resolve() and not (base / "app-0.3.0").exists()
+    assert runner.calls[-2:] == [("app-0.2.0", "stop"), ("app-0.2.0", "start")]
+
+
+def test_room_counts_only_what_is_left_to_download_and_what_a_windows_zip_unpacks_to(tmp_path):
+    root = house(tmp_path / "home")
+    artifact = update.Artifact("windows-x86_64", "YuriOS-0.3.0-windows-x64.zip", "https://x",
+                               1000, "0" * 64)
+    base = update.snapshot_size(root) + update.SPARE_BYTES
+    assert update.room_needed(root, artifact) == base + 1000
+    assert update.room_needed(root, artifact, unpacked=True) == base + 1000 + 2500
+    downloads = update.updates_dir(root) / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / (artifact.name + ".part")).write_bytes(b"x" * 400)
+    assert update.room_needed(root, artifact) == base + 600
+    (downloads / artifact.name).write_bytes(b"x" * 1000)
+    assert update.room_needed(root, artifact, unpacked=True) == base + 2500

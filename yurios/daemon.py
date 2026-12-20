@@ -36,12 +36,7 @@ import threading
 import time
 from pathlib import Path
 
-from yurios import datalayout, paths, private_state, wsl_keepalive
-
-try:                                  # POSIX only; Windows falls back below.
-    import fcntl
-except ImportError:                   # pragma: no cover - not a supported host
-    fcntl = None                      # type: ignore[assignment]
+from yurios import datalayout, paths, private_state, proc, wsl_keepalive
 
 _PID_RETRY_SECONDS = 0.05
 _PID_RETRIES = 5
@@ -61,6 +56,9 @@ RESTART_EXIT = 75
 # a server started any other way (`--foreground`, a bare `python -m`) has nobody
 # to bring it back, and its Restart button says so instead of ending it.
 SUPERVISED_ENV = "YURIOS_SUPERVISED"
+# How a Windows process ends when uvicorn, having shut down on a stop, raises
+# SIGTERM again with no handler left (proc.py): the C runtime exits with 3.
+WINDOWS_SIGTERM_EXIT = 3
 
 
 def install_root() -> Path:
@@ -84,10 +82,11 @@ def request_stop(root: Path | None = None) -> int:
     """Stop this installation's house from inside it, the way `yurios stop`
     does: SIGTERM to whoever holds the runtime lock — the supervisor, which then
     stops the server and does not start it again; or, for a server run in the
-    foreground, the server itself. Answers the pid signalled."""
+    foreground, the server itself. Answers the pid signalled. (On Windows the
+    same request travels as a named event, `proc.request_stop`.)"""
     root = install_root() if root is None else root
     pid = running_pid(pid_path(root)) or os.getpid()
-    os.kill(pid, signal.SIGTERM)
+    proc.request_stop(pid)
     return pid
 
 
@@ -117,14 +116,24 @@ class Lock:
     def release(self) -> None:
         if self._fd < 0:
             return
+        if sys.platform == "win32":
+            # Windows can't delete a file that is open, and once it is closed
+            # another start may already hold it: try, and leave it if so.
+            proc.unlock(self._fd)
+            os.close(self._fd)
+            self._fd = -1
+            try:
+                self.path.unlink(missing_ok=True)
+            except PermissionError:
+                pass
+            return
         # Unlink first, so no other daemon's file can be removed by mistake:
         # whoever creates the next one does so after this line. Someone who
         # opened *this* file just before it may still lock it once we let go —
         # `acquire` notices it holds a file no longer at the path and retries.
         self.path.unlink(missing_ok=True)
         try:
-            if fcntl is not None:
-                fcntl.flock(self._fd, fcntl.LOCK_UN)
+            proc.unlock(self._fd)
         finally:
             os.close(self._fd)
             self._fd = -1
@@ -142,16 +151,14 @@ def acquire(root: Path) -> Lock | None:
     for _ in range(_LOCK_RETRIES):
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            if fcntl is not None:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if not _still_at(fd, path):
-                    # The holder released between our open and our lock: what we
-                    # hold is its unlinked file, which the next start can't see.
-                    os.close(fd)
-                    continue
-            elif running_pid(path) is not None:   # best effort without flock
+            if not proc.try_lock(fd):
                 os.close(fd)
                 return None
+            if not _still_at(fd, path):
+                # The holder released between our open and our lock: what we
+                # hold is its unlinked file, which the next start can't see.
+                os.close(fd)
+                continue
             os.ftruncate(fd, 0)
             os.write(fd, f"{os.getpid()}\n".encode())
             os.fsync(fd)
@@ -178,25 +185,20 @@ def running_pid(path: Path) -> int | None:
     Held-lock, not pid-exists: the number in an abandoned file may belong to
     anyone by now, and signalling that stranger is the bug this closes.
     """
-    if fcntl is None:                                    # pragma: no cover
-        return _pid_if_alive(path)
     try:
         fd = os.open(path, os.O_RDWR)
     except OSError:
         return None
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            pass                                         # someone holds it: she's up
-        else:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+        if proc.try_lock(fd):
+            proc.unlock(fd)
             return None                                  # stale file, no owner
-        # The holder writes its pid immediately after locking; a read that lands
-        # inside that window sees an empty file rather than a missing daemon.
+        # Someone holds it: she's up. The holder writes its pid immediately
+        # after locking; a read that lands inside that window sees an empty
+        # file rather than a missing daemon.
         for _ in range(_PID_RETRIES):
             try:
-                pid = int(os.pread(fd, 32, 0).decode().strip())
+                pid = int(proc.read_head(fd).decode().strip())
             except ValueError:
                 time.sleep(_PID_RETRY_SECONDS)
                 continue
@@ -226,7 +228,12 @@ def _looks_like_yurios(pid: int) -> bool:
     Deliberately narrow — a token, not a substring: the installation path itself
     is full of the word, and "the directory is named YuriOS" is not grounds for
     sending anything SIGTERM.
+
+    Never on Windows: there was no YuriOS there before the lock, so a pid file
+    nobody holds is always stale.
     """
+    if sys.platform == "win32":
+        return False
     try:
         command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ")
     except OSError:
@@ -246,11 +253,7 @@ def _pid_if_alive(path: Path) -> int | None:
         pid = int(path.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return None
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return None
-    return pid
+    return pid if proc.alive(pid) else None
 
 
 def tail(path: Path, lines: int) -> str:
@@ -330,7 +333,8 @@ def exit_summary(record: dict | None) -> str | None:
     if record.get("requested"):
         # uvicorn re-raises the signal it shut down on, so a clean stop still
         # reports as "killed by SIGTERM" — don't alarm anyone with it.
-        graceful = record.get("code") in (0, -signal.SIGTERM, -signal.SIGINT)
+        graceful = record.get("code") in (0, -signal.SIGTERM, -signal.SIGINT,
+                                          WINDOWS_SIGTERM_EXIT)
         line = "stopped on request" if graceful else f"stopped on request ({reason})"
     else:
         line = reason
@@ -356,6 +360,10 @@ class Supervisor:
         self.argv = list(argv or [])
         self.child: subprocess.Popen | None = None
         self.stopping = False
+        # Whether the child has been asked to stop. On Windows the ask can't
+        # land until the child listens (`proc.listen_for_stop`), early in its
+        # start, so `_wait` keeps asking until it has.
+        self.asked = False
         self.restarts = 0
         self.hold = wsl_keepalive.hold_distro
 
@@ -372,10 +380,7 @@ class Supervisor:
         child = self.child
         if child is not None and child.poll() is None:
             self._log(f"{signal.Signals(signum).name} received; stopping her")
-            try:
-                child.terminate()
-            except OSError:                    # pragma: no cover - already gone
-                pass
+            self.asked = proc.stop_child(child)
 
     def _spawn(self):
         log = log_path(self.root)
@@ -403,6 +408,8 @@ class Supervisor:
                 self._handle_stop(signal.SIGINT, None)
             if not self.stopping:
                 continue
+            if not self.asked:
+                self.asked = proc.stop_child(child)
             if deadline is None:
                 deadline = time.monotonic() + CHILD_STOP_TIMEOUT
             elif time.monotonic() > deadline:
@@ -419,6 +426,7 @@ class Supervisor:
             return 1
         signal.signal(signal.SIGTERM, self._handle_stop)
         signal.signal(signal.SIGINT, self._handle_stop)
+        proc.listen_for_stop()               # `yurios stop` on Windows (proc.py)
         # Under WSL nothing else keeps the distribution up once the window that
         # started her closes (wsl_keepalive). Off the main thread: PowerShell
         # takes seconds to start, and she needn't wait for it.
@@ -429,6 +437,7 @@ class Supervisor:
             while True:
                 child, handle = self._spawn()
                 self.child = child
+                self.asked = False
                 started = time.monotonic()
                 self._log(f"started her (pid {child.pid})")
                 code = self._wait(child)

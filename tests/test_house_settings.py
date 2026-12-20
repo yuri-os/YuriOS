@@ -996,7 +996,7 @@ def test_installing_hands_off_to_a_process_of_its_own(board, monkeypatch, tmp_pa
     from yurios.world.host import updates
     monkeypatch.setenv("YURIOS_ROOT", str(board.root))
     image = tmp_path / "YuriOS-0.2.0-x86_64.AppImage"
-    monkeypatch.setattr(updates.launcher, "appimage", lambda env=None: image)
+    monkeypatch.setattr(updates.update, "running_program", lambda: image)
     started = []
     monkeypatch.setattr(updates.subprocess, "Popen",
                         lambda argv, **kw: started.append((argv, kw["start_new_session"])))

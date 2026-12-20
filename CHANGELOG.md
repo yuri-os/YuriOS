@@ -22,6 +22,15 @@ Everything since 0.2.0. It becomes the next release's notes.
   desktop window. It uses an NVIDIA card through Vulkan when one is there, and
   the CPU otherwise. `yurios uninstall` removes the program's entries and keeps
   her data.
+- **A Windows installer.** `YuriOS-<version>-windows-x64-setup.exe` installs her
+  for your account alone: no administrator, no WSL, nothing else to install
+  first. It adds a Start menu entry, an optional start at sign-in, a `yurios`
+  command for any new terminal, and a tray icon with Help and Stop. Her desktop
+  window uses the WebView2 that Windows ships. Updates and rollback work as on
+  Linux. The uninstaller asks before it deletes her data, and the answer
+  defaults to no. Her model runs on the processor; LM Studio can run it on any
+  GPU. The installer is not signed, so Windows SmartScreen warns the first time
+  it runs.
 - **The program and her data are separate.** A packaged program keeps
   everything of hers in the platform's data folder, never beside the program
   and never in the folder you ran it from (SPEC §45).

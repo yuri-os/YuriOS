@@ -13,8 +13,10 @@ cd YuriOS
 ./install.sh                       # everything .env.example selects, no CUDA required
 ```
 
-On Windows, double-click `install.bat` (or run `.\install.bat` in PowerShell). It checks for WSL
-and offers to install it, sets up Ubuntu, and runs `./install.sh` inside it. See
+On Windows, the simplest way is the installer, `YuriOS-<version>-windows-x64-setup.exe`: no WSL
+and nothing else to install (see [Installation → The installer](installation.md#the-installer)).
+From a checkout, double-click `install.bat` (or run `.\install.bat` in PowerShell). It checks for
+WSL and offers to install it, sets up Ubuntu, and runs `./install.sh` inside it. See
 [Installation → Windows](installation.md#windows).
 
 That is the full install: her body, brain, memory, MCP tools, text chat **and her real voice**

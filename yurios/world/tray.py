@@ -41,6 +41,7 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 from urllib.parse import quote
 
 from yurios import daemon
@@ -208,6 +209,12 @@ def _open(url: str) -> None:
     """Hand a URL to the desktop. Never raises: a tray click that takes the
     daemon down with it would be a spectacular way to lose a conversation."""
     shown = url.split("?", 1)[0]     # a sign-in code is a credential, if a brief one
+    if sys.platform == "win32":
+        try:
+            os.startfile(url)
+        except OSError:
+            log.warning("could not open %s", shown, exc_info=True)
+        return
     opener = shutil.which("xdg-open") or shutil.which("open")
     if opener is None:
         log.warning("no xdg-open; cannot open %s", shown)
@@ -786,6 +793,9 @@ class Tray:
         self._refresh_lock = asyncio.Lock()
         self._closed = False         # closed from its own menu, for this run
         self._face: tuple | None = None   # the icon and tooltip the host last heard
+        # On Windows, the notification-area icon (tray_windows.py) in place of
+        # the bus, the item and the menu.
+        self._win = None
 
     # -- what the icon reads --------------------------------------------------
 
@@ -897,7 +907,11 @@ class Tray:
 
     async def _notify_on_bus(self, summary: str, body: str) -> None:
         """`org.freedesktop.Notifications.Notify`, on the session bus the tray
-        already holds — so no `notify-send` binary is needed to say it."""
+        already holds — so no `notify-send` binary is needed to say it. On
+        Windows, the icon's own notification."""
+        if self._win is not None:
+            self._win.notify(summary, body)
+            return
         if self.bus is None:
             return
         from dbus_fast import Message, MessageType, Variant
@@ -946,6 +960,8 @@ class Tray:
     async def start(self) -> str:
         """Bring the tray up. Returns a line for the boot panel, and never
         raises: no desktop, no dbus-fast and no watcher are all ordinary."""
+        if sys.platform == "win32":
+            return await self._start_windows()
         if not _session_bus_available():
             return "off · no session bus"
         try:
@@ -973,6 +989,26 @@ class Tray:
         await self._try_register()
         self._task = asyncio.create_task(self._run(), name="tray-poll")
         return "on · registered" if self._registered else "on · waiting for a tray host"
+
+    async def _start_windows(self) -> str:
+        """The notification-area icon (SPEC §45.9), drawn from the same model."""
+        try:
+            import pystray  # noqa: F401 - a probe: is the icon's library here?
+
+            from .tray_windows import WindowsIcon
+        except ImportError:
+            return "off · pystray not installed"
+        await self._refresh()
+        icon = WindowsIcon(self.model, asyncio.get_running_loop(), on_open=self._open_path,
+                           on_toggle=self._toggle, on_close=self._close,
+                           on_stop=self._stop_house,
+                           draw=lambda size, lit: _icon(size, lit=lit))
+        if not await asyncio.to_thread(icon.start):
+            return "off · the notification area refused the icon"
+        self._win = icon
+        self._registered = True
+        self._task = asyncio.create_task(self._run(), name="tray-poll")
+        return "on · notification area"
 
     async def _try_register(self) -> bool:
         """Ask the watcher to show us. False simply means nobody is hosting."""
@@ -1015,6 +1051,9 @@ class Tray:
         poll, because the model is also refreshed when the menu opens and after
         a click, and a change picked up there must still reach the icon.
         """
+        if self._win is not None:
+            self._win.update()
+            return
         if self.item is None or self.menu is None:
             return
         face = (self.model.status, self.model.tooltip(), bool(self.model.waiting))
@@ -1048,6 +1087,9 @@ class Tray:
         if self.bus is not None:
             self.bus.disconnect()
             self.bus = None
+        if self._win is not None:
+            win, self._win = self._win, None
+            await asyncio.to_thread(win.stop)
         self.item = self.menu = None
         self._face = None
         self._registered = False
@@ -1062,6 +1104,10 @@ class Tray:
         """
         if self._closed:
             return {"state": "off", "detail": "closed from its menu — back at the next start"}
+        if self._win is not None:
+            return {"state": "on",
+                    "detail": f"{len(self.model.characters)} character(s), "
+                              f"{self.model.waiting} waiting"}
         if self.bus is None:
             return {"state": "off", "detail": "not running"}
         if not self._registered:

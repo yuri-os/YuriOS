@@ -150,17 +150,19 @@ def _install_locked(args, root: Path) -> int:
     if found.verdict != "newer" or found.artifact is None:
         update.write_state(root, {**known, "phase": "done", "note": "Nothing newer to install."})
         return 0
-    image = launcher.appimage()
-    if image is None:
-        why = "This program can't replace itself here: it isn't running from its AppImage file."
+    program = update.running_program()
+    if program is None:
+        why = ("This program can't replace itself here: it isn't running from its AppImage "
+               "file or from the Windows installer's folder.")
         print(why, file=sys.stderr)
         _say_failed(root, why, **known)
         return 1
-    need = update.room_needed(root, found.artifact)
+    need = update.room_needed(root, found.artifact, unpacked=program.is_dir())
     if update.free_bytes(root) < need:
-        why = (f"Not enough free disk space: the update needs about {_human(need)} for the "
-               f"download and a copy of her data, and {_human(update.free_bytes(root))} is "
-               f"free.")
+        what = ("the download, the new version and a copy of her data" if program.is_dir()
+                else "the download and a copy of her data")
+        why = (f"Not enough free disk space: the update needs about {_human(need)} for "
+               f"{what}, and {_human(update.free_bytes(root))} is free.")
         print(why, file=sys.stderr)
         _say_failed(root, why, **known)
         return 1
@@ -209,14 +211,16 @@ def _apply(staged: Path, version: str) -> int:
 
 
 def _apply_locked(root: Path, staged: Path, version: str) -> int:
-    image = launcher.appimage()
-    if image is None:
-        print("Not running from an AppImage.", file=sys.stderr)
+    program = update.running_program()
+    if program is None:
+        print("Not running from an AppImage or the Windows installer's folder.",
+              file=sys.stderr)
         return 1
-    job = update.Apply(root=root, old=image, staged=staged, version=version,
-                       from_version=paths.program_version(),
-                       from_layout=datalayout.read(root)["layout"],
-                       log=lambda phase: print(f"  {_PHASES.get(phase, phase)}"))
+    kind = update.FolderApply if program.is_dir() else update.Apply
+    job = kind(root=root, old=program, staged=staged, version=version,
+               from_version=paths.program_version(),
+               from_layout=datalayout.read(root)["layout"],
+               log=lambda phase: print(f"  {_PHASES.get(phase, phase)}"))
     state = job.go()
     launcher.notify(*_outcome(state))
     print(_sentence(*_outcome(state)))
@@ -280,9 +284,10 @@ def _snapshots() -> int:
 
 def _rollback(args) -> int:
     root = _root()
-    image = launcher.appimage()
-    if image is None:
-        print("Not running from an AppImage.", file=sys.stderr)
+    program = update.running_program()
+    if program is None:
+        print("Not running from an AppImage or the Windows installer's folder.",
+              file=sys.stderr)
         return 1
     what = ("go back to the previous version and restore her data from before the update "
             "(what she did since is set aside)" if args.restore_data
@@ -295,7 +300,7 @@ def _rollback(args) -> int:
             print("An update is running; wait for it to finish.", file=sys.stderr)
             return 1
         try:
-            result = update.rollback(root, image, restore_data=args.restore_data,
+            result = update.rollback(root, program, restore_data=args.restore_data,
                                      log=print)
         except update.UpdateError as exc:
             print(exc, file=sys.stderr)

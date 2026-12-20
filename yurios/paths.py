@@ -39,6 +39,14 @@ from typing import Any
 
 #: The folder holding the `yurios` package and everything shipped beside it.
 PROGRAM_DIR = Path(__file__).resolve().parent.parent
+
+#: The mode a folder of hers is made with: hers alone (SPEC §11.8). Not on
+#: Windows, where Python turns 0o700 into an ACL of SYSTEM, Administrators and
+#: the folder's owner. A folder made from an elevated terminal is owned by the
+#: Administrators group, so the person's own, unelevated session is then locked
+#: out of it. There a new folder inherits its parent's ACL instead, and
+#: %APPDATA% is already the user's alone (SPEC §45.9).
+PRIVATE_DIR_MODE = 0o777 if os.name == "nt" else 0o700
 #: Written by the packager, never by a checkout: its presence is what makes this
 #: a packaged program, and it carries the version and commit git can't supply.
 BUILD_FILE = Path(__file__).resolve().parent / "_build.json"

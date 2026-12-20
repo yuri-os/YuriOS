@@ -37,7 +37,7 @@ LOCK_WAIT_S = 600.0
 @contextmanager
 def locked(path: Path, *, wait_s: float = LOCK_WAIT_S) -> Iterator[None]:
     """Hold an exclusive lock on `path` across processes, waiting for it."""
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=paths.PRIVATE_DIR_MODE)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         if sys.platform == "win32":
@@ -134,7 +134,7 @@ def prepare(root: Path, *, soul_src: Path | None = None) -> list[str]:
         return []
     created: list[str] = []
     try:
-        root.mkdir(parents=True, mode=0o700)
+        root.mkdir(parents=True, mode=paths.PRIVATE_DIR_MODE)
         created.append(str(root))
     except FileExistsError:
         pass
@@ -168,5 +168,28 @@ def environment(root: Path) -> None:
     `HF_HOME`: the embedder's and the voice's downloaded weights belong to her
     data folder (SPEC §45.1), not to a cache an uninstall or a cleaner sweeps,
     and not to `~/.cache` where a checkout keeps them. Set only when unset, so
-    a person's own choice stands."""
+    a person's own choice stands.
+
+    The build file's `path` and `env` (SPEC §45.9): the tools a package carries
+    beside the program (git, Node), put first on `PATH`, and the variables they
+    need, for a package with no launcher script to set them in — Windows runs
+    `python.exe` straight from a shortcut. Each `path` entry is relative to the
+    program folder; one that isn't there is skipped. `env` is set only when
+    unset, like `HF_HOME`."""
     os.environ.setdefault("HF_HOME", str(root / "models" / "huggingface"))
+    build = paths.build_info() or {}
+    extra = build.get("path")
+    if isinstance(extra, list):
+        current = os.environ.get("PATH", "").split(os.pathsep)
+        known = {os.path.normcase(entry) for entry in current}
+        tools = [str((paths.PROGRAM_DIR / item).resolve()) for item in extra
+                 if isinstance(item, str) and item]
+        tools = [entry for entry in tools
+                 if Path(entry).is_dir() and os.path.normcase(entry) not in known]
+        if tools:
+            os.environ["PATH"] = os.pathsep.join([*tools, *current])
+    variables = build.get("env")
+    if isinstance(variables, dict):
+        for key, value in variables.items():
+            if isinstance(key, str) and isinstance(value, str):
+                os.environ.setdefault(key, value)

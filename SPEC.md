@@ -6588,3 +6588,92 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     (`POST /api/house/update/rollback`) and follows `state.json` through
     `GET /api/house/update/events`. An EventSource reconnects by itself while the house
     restarts. Owner-or-loopback, like the rest of House settings.
+- §45.9 **Windows.** The Windows build is a folder program installed per user, with no
+  administrator rights and no WSL.
+  - **Process control** goes through `yurios/proc.py`, so a lifecycle rule means the same thing on
+    every system. The runtime and update locks are `flock` on POSIX. On Windows they are a
+    byte-range lock on one byte far past the pid, since a Windows lock is mandatory and one over
+    the pid would make it unreadable. Whether a pid is alive **MUST** be asked without signalling
+    it: on Windows `os.kill(pid, 0)` is `TerminateProcess`. A stop is SIGTERM on POSIX. On Windows
+    every house process (the supervisor, the server) listens on a named event,
+    `Local\YuriOS-stop-<pid>`, and raises SIGTERM in itself when it is set, so the same handlers
+    run: uvicorn's graceful shutdown and the supervisor's. `Local\` is the logon session's
+    namespace, so only a command run in the same Windows session can ask. A person's own
+    commands, the installer and the uninstaller always are; a remote shell (SSH) is not.
+    `Popen.terminate()` is
+    `TerminateProcess` there, so the supervisor **MUST** ask, not terminate. It asks again until
+    a child still starting can hear it, and kills only past the usual timeout. A detached
+    supervisor gets its own process group and a console with no window. It runs on `python.exe`
+    even when the launch ran `pythonw.exe`, so git, Node and her tool server share that hidden
+    console rather than each flashing up a window of their own (`launcher.console_python`).
+  - **The build file** (§45.2) may carry `path`, folders relative to the program folder that a
+    packaged program puts first on `PATH`, and `env`, variables it sets when they are unset
+    (`firstrun.environment`). A package with no launcher script brings its own tools this way.
+  - **Her folders** inherit their access list from `%APPDATA%`, which is already the user's
+    alone. They **MUST NOT** be made with mode `0o700` (`paths.PRIVATE_DIR_MODE`). Python makes
+    that an access list of SYSTEM, Administrators and the folder's owner. A folder first made
+    from an elevated terminal is owned by the Administrators group, so the person's own
+    unelevated session, including the Start menu entry, would be refused its `.env`.
+  - **The program** is built on Windows by `packaging/windows/build.py` (run by `build.ps1`, or
+    over SSH by `build.sh`) from `git archive HEAD`. Every download it makes is pinned by
+    SHA-256, and the pins it shares with the AppImage (torch, the spaCy model, the llama.cpp
+    index) are read from the AppImage's Dockerfile. One version is one folder, `app-<version>`:
+    `python\` (a relocatable CPython 3.12 with every dependency installed into it, like the
+    AppImage's), `program\` (the program folder, with the built frontends and engine), `git\`
+    (MinGit) and `node\` (Node ≥22.18). The interpreter carries a `python3XY._pth`, so it
+    **MUST NOT** import from the working directory, `PYTHONPATH`, `PYTHONHOME` or the user's
+    site-packages, whoever starts it. The build file's `path` puts `git\cmd` and `node\` first on
+    `PATH`. Its `env` sets `GIT_CONFIG_NOSYSTEM` (MinGit's system config turns on
+    `core.autocrlf` and reaches into a Git for Windows install's), `PYTHONUTF8` (a
+    Windows Python otherwise writes logs and pipes in the ANSI code page) and
+    `HF_HUB_DISABLE_SYMLINKS_WARNING`. Windows makes no symbolic links without Developer Mode, so
+    the model cache copies files instead, which needs no warning. The Microsoft C++
+    runtime that torch and llama.cpp need sits beside `python.exe`: an app-local copy taken out of
+    Microsoft's redistributable, each DLL checked for Microsoft's signature. So nothing is
+    installed system-wide and no administrator is asked. llama.cpp is the CPU build. The
+    window is pywebview over the WebView2 runtime Windows ships, with no Qt. The license list is
+    written as for the AppImage (§45.6), with the C++ runtime, MinGit, Node and Inno Setup as
+    components. Modules are compiled ahead of time with unchecked hashes, because an update's
+    unpacked files carry new timestamps.
+  - **The installer** (`packaging/windows/yurios.iss`, Inno Setup) is per user and needs no
+    administrator. It installs under `%LOCALAPPDATA%\Programs\YuriOS`: the version's folder,
+    `current` (a junction to the version in use), `bin\yurios.cmd` (put on the user's `PATH`),
+    the icon and the uninstaller. Everything that starts her from outside **MUST** go through
+    `current`, so a re-pointed link switches every one of them: the Start menu entry
+    (`pythonw.exe -m yurios open`, carrying the app id `YuriOS.YuriOS`, which the server
+    takes too, so her notifications are YuriOS's and not Python's), the login entry and the
+    command. Setup and the uninstaller themselves **MUST NOT** run anything through `current`.
+    Inno Setup runs them under RedirectionGuard, which refuses a junction made without
+    administrator rights. So the commands the installer runs name the version folder it has just
+    installed, and its stops use an installed version folder's own interpreter, found by name
+    (any version can stop her). What Setup starts inherits the guard, so the program recognises
+    `current` by the link itself, without following it (`winsetup.install_dir`). "Open YuriOS
+    now" goes through Explorer and the Start menu entry, so her long-running house isn't Setup's
+    child. It stops her before it writes anything. It offers to start her at sign-in, which is
+    `yurios autostart on`. The uninstaller stops her, removes every version folder (including
+    ones an update added), the link, the command's `PATH` entry and the login entry. Her data
+    (`%APPDATA%\YuriOS`) **MUST** stay unless the person says yes to a question that defaults to
+    no; a silent uninstall never deletes it. The installer is unsigned:
+    SmartScreen warns on its first run, and the download page says so.
+  - **Entries.** `yurios autostart on|off` writes or removes `YuriOS` under the user's
+    `Run` key, which runs `start` through `current` and opens nothing (`winsetup.py`). It
+    **MUST NOT** overwrite or remove a value it didn't write (one that doesn't run
+    `-m yurios start`). An entry switched off in Settings → Apps → Startup (or Task Manager) is
+    off: `status` says so, and `on` leaves that choice alone. The Start menu entry is the
+    installer's, so `yurios desktop` reports it and points there. `yurios uninstall` opens the
+    installer's uninstaller and exits, since it can't delete the program it runs from. A
+    launch that fails says why in a message box, which closes by itself after two minutes.
+  - **The tray** is the same `TrayModel` in the notification area (`tray_windows.py`, through
+    pystray). The icon runs its own message loop on a thread of its own. Each click is handed
+    to the house's event loop, where every tray action runs, and a click on the icon opens the
+    switchboard. Its notifications are the icon's own.
+  - **Updates** (§45.8) download `YuriOS-<version>-windows-x64.zip`, which holds one folder,
+    `app-<version>`. A running program's folder can't be moved on Windows, so nothing moves
+    (`update.FolderApply`). The zip is unpacked beside the old version (whole, through a part
+    folder, and only if every name is inside that one folder) and tried there. The swap is
+    re-pointing `current`. The old folder stays where it is and is the rollback. Version
+    folders older than the two are deleted once the new one has started. A failed start points
+    `current` back and deletes the new folder. Recovery after a cut-off apply
+    (`update._recover_folders`) leaves `current` pointing at one whole version, the new one only
+    if that is what came back up. Rollback re-points `current` at the version the last update
+    came from, else the newest other, and keeps both folders.

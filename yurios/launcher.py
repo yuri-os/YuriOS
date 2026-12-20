@@ -70,12 +70,24 @@ def appimage(env: Mapping[str, str] | None = None) -> Path | None:
     return path if path.is_absolute() and path.is_file() else None
 
 
+def console_python(executable: str | None = None) -> str:
+    """This Python, as a console program. A Windows launch from the Start menu
+    runs `pythonw.exe`, which has no console; a house run on it would give every
+    git or Node it starts a console window of its own, flashing up and away.
+    `python.exe` beside it, started detached (`proc.detached`), has a console
+    with no window that all of them share."""
+    exe = Path(executable or sys.executable)
+    if exe.name.lower() == "pythonw.exe" and exe.with_name("python.exe").is_file():
+        return str(exe.with_name("python.exe"))
+    return str(exe)
+
+
 def self_command(env: Mapping[str, str] | None = None) -> list[str]:
     """argv that runs this program's CLI from outside it: the AppImage, or this Python."""
     image = appimage(env)
     if image is not None:
         return [str(image)]
-    return [sys.executable, "-m", "yurios"]
+    return [console_python(), "-m", "yurios"]
 
 
 def supervisor_command(root: Path, env: Mapping[str, str] | None = None) -> list[str]:
@@ -83,7 +95,7 @@ def supervisor_command(root: Path, env: Mapping[str, str] | None = None) -> list
     image = appimage(env)
     if image is not None:
         return [str(image), "daemon", "--root", str(root)]
-    return [sys.executable, "-m", "yurios.daemon", "--root", str(root)]
+    return [console_python(), "-m", "yurios.daemon", "--root", str(root)]
 
 
 # --- her room -----------------------------------------------------------------
@@ -161,7 +173,14 @@ def notify_icon(env: Mapping[str, str] | None = None) -> str | None:
 
 
 def notify(summary: str, body: str = "") -> None:
-    """A desktop notification, for a launch with no terminal to print to. Never raises."""
+    """A desktop notification, for a launch with no terminal to print to. Never raises.
+    On Windows a message box (SPEC §45.9): a launch from the Start menu has
+    nothing else to answer in."""
+    if sys.platform == "win32":
+        from yurios import winsetup
+
+        winsetup.message(summary, body)
+        return
     sender = shutil.which("notify-send")
     if sender is None:
         return
@@ -439,7 +458,7 @@ def write_thumbnails(env: Mapping[str, str] | None = None) -> bool:
         info.add_text("Thumb::URI", uri)
         info.add_text("Thumb::MTime", str(mtime))
         info.add_text("Software", "YuriOS")
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=paths.PRIVATE_DIR_MODE)
         temp = path.with_name(f".{path.name}.tmp")
         master.resize((size, size), Image.Resampling.LANCZOS).save(temp, format="PNG",
                                                                     pnginfo=info)
@@ -611,6 +630,8 @@ def cli_name(env: Mapping[str, str] | None = None) -> str:
     command's folder existed won't find it until the next login — and a `yurios`
     it does find may be a checkout's, whose commands manage a different house."""
     env = os.environ if env is None else env
+    if sys.platform == "win32":
+        return _windows_cli_name(env)
     image = appimage(env)
     if image is None:
         return "yurios"
@@ -630,6 +651,23 @@ def cli_name(env: Mapping[str, str] | None = None) -> str:
     return shlex.quote(str(appimage(env)))
 
 
+def _windows_cli_name(env: Mapping[str, str]) -> str:
+    """`cli_name` for the Windows install (SPEC §45.9): `yurios` once this
+    terminal's PATH reaches the installer's command, which a terminal opened
+    before the install doesn't, else that command's full path."""
+    from yurios import winsetup
+
+    base = winsetup.install_dir()
+    if base is None:
+        return "yurios"
+    ours = winsetup.command(base)
+    found = shutil.which("yurios", path=env.get("PATH"))
+    if found and os.path.normcase(str(Path(found).resolve())) == os.path.normcase(
+            str(ours.resolve())):
+        return "yurios"
+    return f'"{ours}"' if " " in str(ours) else str(ours)
+
+
 def _choices(root: Path) -> dict:
     try:
         value = json.loads((root / CHOICES).read_text(encoding="utf-8"))
@@ -641,7 +679,7 @@ def _choices(root: Path) -> dict:
 def remember(root: Path, **choices: bool) -> None:
     path = root / CHOICES
     value = {**_choices(root), **choices}
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=paths.PRIVATE_DIR_MODE)
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)

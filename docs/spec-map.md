@@ -21,14 +21,14 @@ a section are folded into it.
 | **§8** — Ambient life is the mind's, not a scripted machine | `yurios/app/core/assemble.py`<br>`web/js/stage/GazeController.js`<br>`yurios/world/brain.py`<br>`yurios/world/main.py`<br>*+1 more* | `tests/test_mind_loop.py`<br>`tests/test_voice_ws_fork.py` |
 | **§9** — The voice loop | `web/js/voice.js`<br>`yurios/world/routes/voice_ws.py`<br>`yurios/desktop/voice/emotion.py`<br>`yurios/world/turns.py`<br>*+12 more* | `tests/test_events.py`<br>`tests/test_channels.py`<br>`tests/test_voice_ws_fork.py`<br>*+5 more* |
 | **§10** — Topology: one event bus + one audio socket | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`web/js/voice.js`<br>`web/tests/chat-reply-unbusy.test.js`<br>*+27 more* | `tests/test_channels.py`<br>`tests/test_draft_cadence.py`<br>`tests/test_events.py`<br>*+4 more* |
-| **§11** — Config | `yurios/security.py`<br>`web/shared/settings.js`<br>`yurios/cli.py`<br>`yurios/desktop/routes/settings.py`<br>*+55 more* | `tests/test_house_settings.py`<br>`tests/test_envfile.py`<br>`tests/test_launcher.py`<br>*+10 more* |
+| **§11** — Config | `yurios/security.py`<br>`web/shared/settings.js`<br>`yurios/cli.py`<br>`yurios/desktop/routes/settings.py`<br>*+56 more* | `tests/test_house_settings.py`<br>`tests/test_envfile.py`<br>`tests/test_launcher.py`<br>*+10 more* |
 | **§12** — Omissions → superseded by §26 | — | — |
 | **§13** — Tests → superseded by §27 | — | — |
 | **§14** — Extends to → superseded by §28 | — | — |
 | **§15** — The cognitive tick loop | `yurios/mind/loop.py`<br>`yurios/mind/acts.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/voice_ws.py`<br>*+12 more* | `tests/test_mind_loop.py`<br>`tests/test_topics.py`<br>`tests/test_config.py`<br>*+5 more* |
 | **§16** — The signal bus (inbound) | `yurios/mind/signals.py`<br>`yurios/mind/loop.py`<br>`yurios/world/main.py`<br>`scripts/live_check.py`<br>*+5 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_loop.py`<br>`tests/test_signal_bus.py`<br>*+1 more* |
 | **§17** — Activity states and the budget governor | `yurios/mind/policy.py`<br>`yurios/mind/budget.py`<br>`yurios/mind/prompts.py`<br>`yurios/mind/loop.py`<br>*+5 more* | `tests/test_mind_yields_to_chat.py`<br>`tests/test_dreamjobs.py`<br>`tests/test_host_debug.py`<br>*+2 more* |
-| **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/acts.py`<br>`yurios/mind/goals.py`<br>*+26 more* | `tests/test_tray.py`<br>`tests/test_host.py`<br>`tests/test_inbox.py`<br>*+8 more* |
+| **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/acts.py`<br>`yurios/mind/goals.py`<br>*+27 more* | `tests/test_tray.py`<br>`tests/test_host.py`<br>`tests/test_inbox.py`<br>*+9 more* |
 | **§19** — The world model (the present tense) | `yurios/mind/world.py`<br>`yurios/world/brain.py`<br>`yurios/world/situation.py` | `tests/test_world_model.py` |
 | **§20** — The knowledge layer (drop-folder RAG) | `yurios/mind/knowledge.py`<br>`yurios/mind/documents.py`<br>`web/js/files.js`<br>`yurios/ctl/documents.py`<br>*+2 more* | `tests/test_mind_routes.py`<br>`tests/test_cli_documents.py`<br>`tests/test_knowledge.py`<br>*+1 more* |
 | **§21** — DREAM consolidation | `yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
@@ -55,6 +55,6 @@ a section are folded into it.
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
-| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/daemon.py`<br>`yurios/datalayout.py`<br>*+28 more* | `tests/test_launcher.py`<br>`tests/conftest.py`<br>`tests/test_daemon.py`<br>*+10 more* |
+| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/firstrun.py`<br>*+32 more* | `tests/test_launcher.py`<br>`tests/test_update.py`<br>`tests/test_winsetup.py`<br>*+12 more* |
 
-*1956 citation sites over 202 sections.*
+*1978 citation sites over 203 sections.*

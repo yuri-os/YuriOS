@@ -1,0 +1,151 @@
+"""The Windows install around the program (SPEC §45.9): which install this is,
+the login entry it owns, and the `current` link every entry goes through.
+
+The registry is a fake with the real one's three operations; `current` is a
+symbolic link here where Windows makes a junction.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from yurios import launcher, winsetup
+
+BUILD = {"version": "0.3.0", "target": "windows-x86_64"}
+
+
+class Registry:
+    def __init__(self, values=None):
+        self.values: dict[tuple[str, str], object] = dict(values or {})
+
+    def get(self, key, name):
+        return self.values.get((key, name))
+
+    def set(self, key, name, value):
+        self.values[(key, name)] = value
+
+    def delete(self, key, name):
+        self.values.pop((key, name), None)
+
+
+def install(tmp_path) -> tuple[Path, Path]:
+    base = tmp_path / "Programs" / "YuriOS"
+    program = base / "app-0.3.0" / "program"
+    (program / "yurios").mkdir(parents=True)
+    winsetup.point_current(base, program.parent)
+    return base, program
+
+
+def test_the_install_is_found_from_the_program_inside_it(tmp_path):
+    base, program = install(tmp_path)
+    assert winsetup.install_dir(program, BUILD) == base
+    assert winsetup.install_dir(program, {**BUILD, "target": "linux-x86_64-appimage"}) is None
+    assert winsetup.install_dir(program, {}) is None                # no build file: a checkout
+    loose = tmp_path / "unzipped" / "app-0.3.0" / "program"
+    loose.mkdir(parents=True)
+    assert winsetup.install_dir(loose, BUILD) is None       # no `current`: not installed
+
+
+def test_the_login_entry_starts_her_through_current_and_opens_nothing(tmp_path):
+    base, _ = install(tmp_path)
+    registry = Registry()
+    assert winsetup.login_state(registry) == "off"
+    assert winsetup.login_on(base, registry) == "on"
+    value = registry.get(winsetup.RUN_KEY, winsetup.VALUE)
+    assert value == f'"{base / "current" / "python" / "pythonw.exe"}" -X utf8 -m yurios start'
+    assert winsetup.login_off(registry) and winsetup.login_state(registry) == "off"
+    assert not winsetup.login_off(registry)
+
+
+def test_someone_elses_login_value_is_never_touched(tmp_path):
+    base, _ = install(tmp_path)
+    registry = Registry({(winsetup.RUN_KEY, winsetup.VALUE): r"C:\other\thing.exe"})
+    assert winsetup.login_state(registry) == "foreign"
+    with pytest.raises(FileExistsError):
+        winsetup.login_on(base, registry)
+    assert not winsetup.login_off(registry)
+    assert registry.get(winsetup.RUN_KEY, winsetup.VALUE) == r"C:\other\thing.exe"
+
+
+def test_a_login_entry_switched_off_in_settings_stays_off(tmp_path):
+    """Settings → Apps → Startup keeps the value and marks it off: that is the
+    person's answer, and a refresh or `on` here must not undo it."""
+    base, _ = install(tmp_path)
+    registry = Registry()
+    winsetup.login_on(base, registry)
+    registry.set(winsetup.APPROVED_KEY, winsetup.VALUE, b"\x03" + b"\0" * 11)
+    assert winsetup.login_state(registry) == "switched-off"
+    assert winsetup.login_on(base, registry) == "switched-off"
+    registry.set(winsetup.APPROVED_KEY, winsetup.VALUE, b"\x02" + b"\0" * 11)
+    assert winsetup.login_state(registry) == "on"
+
+
+def test_current_is_repointed_without_touching_either_version(tmp_path):
+    base, program = install(tmp_path)
+    newer = base / "app-0.10.0"
+    (newer / "python").mkdir(parents=True)
+    winsetup.point_current(base, newer)
+    assert winsetup.current(base) == newer.resolve()
+    assert program.is_dir() and not (base / ".current.new").exists()
+    assert [p.name for p in winsetup.versions(base)] == ["app-0.3.0", "app-0.10.0"]
+
+
+def test_a_folder_where_the_link_belongs_is_never_removed(tmp_path):
+    base, _ = install(tmp_path)
+    (base / ".current.new").mkdir()
+    with pytest.raises(OSError, match="not a link"):
+        winsetup.point_current(base, base / "app-0.3.0")
+    assert (base / ".current.new").is_dir()
+
+
+def test_a_windowed_launch_runs_her_house_on_the_console_python(tmp_path):
+    folder = tmp_path / "python"
+    folder.mkdir()
+    (folder / "python.exe").write_bytes(b"")
+    (folder / "pythonw.exe").write_bytes(b"")
+    assert launcher.console_python(str(folder / "pythonw.exe")) == str(folder / "python.exe")
+    assert launcher.console_python(str(folder / "python.exe")) == str(folder / "python.exe")
+    assert launcher.console_python("/usr/bin/python3") == "/usr/bin/python3"
+
+
+def test_the_build_file_puts_the_packaged_tools_first_and_sets_what_is_unset(
+        tmp_path, monkeypatch):
+    from yurios import firstrun, paths
+
+    program = tmp_path / "app" / "program"
+    (program.parent / "git" / "cmd").mkdir(parents=True)
+    program.mkdir()
+    monkeypatch.setattr(paths, "PROGRAM_DIR", program)
+    monkeypatch.setattr(paths, "build_info", lambda path=None: {
+        "path": ["../git/cmd", "../node"], "env": {"GIT_CONFIG_NOSYSTEM": "1", "KEEP": "new"}})
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("KEEP", "mine")
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
+    firstrun.environment(tmp_path / "house")
+    import os
+    assert os.environ["PATH"].split(os.pathsep) == [str((program.parent / "git" / "cmd")
+                                                         .resolve()), "/usr/bin"]
+    assert os.environ["GIT_CONFIG_NOSYSTEM"] == "1" and os.environ["KEEP"] == "mine"
+    firstrun.environment(tmp_path / "house")                  # twice: not added twice
+    assert os.environ["PATH"].count("cmd") == 1
+
+
+def test_her_window_icon_on_windows_is_an_ico_made_from_her_portrait(tmp_path, monkeypatch):
+    """WinForms throws on a PNG icon and takes her window with it (SPEC §45.9)."""
+    from PIL import Image
+
+    from yurios.world import window
+
+    portrait = tmp_path / "yuri.png"
+    Image.new("RGBA", (300, 200), (200, 40, 120, 255)).save(portrait)
+    assert window._window_icon(portrait, tmp_path / "w") == str(portrait)   # Qt/GTK: as is
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    made = Path(window._window_icon(portrait, tmp_path / "w"))
+    assert made == tmp_path / "w" / "icon.ico"
+    with Image.open(made) as icon:
+        assert icon.format == "ICO" and (256, 256) in icon.info["sizes"]
+    broken = tmp_path / "broken.png"
+    broken.write_bytes(b"not a picture")
+    assert window._window_icon(broken, tmp_path / "w2") == ""

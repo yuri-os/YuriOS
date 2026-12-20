@@ -1,6 +1,7 @@
 # Installation
 
-YuriOS runs on Linux, macOS, and Windows via WSL. The base install includes
+YuriOS runs on Linux, macOS, and Windows (natively from its installer, or from a checkout through
+WSL). The base install includes
 sentence-transformers so local memory works without an embedding server. It pulls Torch but no
 CUDA is required and no model weights are downloaded until the embedder first starts; each optional
 voice, camera, or desktop backend is still an extra.
@@ -470,7 +471,65 @@ weekend", "the machine sleeps").
 
 ## Windows
 
-YuriOS runs on Linux, so on Windows it runs inside WSL 2. `install.bat` does the Windows side, so
+### The installer
+
+`YuriOS-<version>-windows-x64-setup.exe` is the whole program: Python, every library she needs,
+the web build, the world engine, her desktop window, Node and git. It needs Windows 10 (version
+2004 or later) or Windows 11, 64-bit, and about 3 GB free plus the model you choose. It installs
+for your account alone, so no administrator is asked, and there is no WSL and nothing to install
+first.
+
+It isn't signed: there are no code-signing certificates for YuriOS. The first time it runs,
+SmartScreen says "Windows protected your PC". Choose **More info**, then **Run anyway**. Check the
+download against its `.sha256` file first if you like:
+`(Get-FileHash .\YuriOS-…-setup.exe).Hash` in PowerShell.
+
+The installer puts the program in `%LOCALAPPDATA%\Programs\YuriOS` and offers to start her when you
+sign in, which is on by default. At the end it opens YuriOS. The first launch makes her data
+folder (`%APPDATA%\YuriOS`), starts her and opens the house in your browser, already signed in.
+Later launches from the Start menu open the house again, starting her first if she isn't running.
+If she can't start, a message says why.
+
+- **The `yurios` command:** the installer puts it on your `PATH`, so every [command](cli.md)
+  works in a new PowerShell or Command Prompt window: `yurios status`, `yurios stop`, `yurios log`.
+  No window is needed to run her, though.
+- **Stop and Help:** her icon in the notification area has **Stop YuriOS** and **Help**, as on
+  Linux. Click the icon to open the switchboard. Windows may tuck a new icon under the **^**
+  arrow. Drag it onto the taskbar to keep it in view.
+- **Start at sign-in:** `yurios autostart on` or `off`, or Settings → Apps → Startup. Switching it
+  off in Settings is respected: `yurios autostart status` says so, and nothing switches it back on.
+- **Her desktop window:** included. It uses the WebView2 runtime that Windows already has.
+- **Her model** runs on the processor. Her GGUF model on a GPU is LM Studio's job on Windows: it
+  uses any GPU, AMD included, and the first page you open offers it.
+- **Updates:** House settings → Overview → Program → **Check for updates**, or `yurios update`, as
+  on [Linux](#the-linux-appimage). The new version goes beside the old one, and the old one stays
+  until the next update, so `yurios update rollback` can go back. While it installs, an update
+  needs room for its download and the new version, about 3.5 GB for 0.2. It checks first and
+  says how much it needs.
+- **Uninstall:** Settings → Apps → YuriOS, or `yurios uninstall`. It stops her and removes the
+  program, its Start menu entry, the sign-in entry and the command. It then asks whether to delete
+  her data too. The answer defaults to **No**, and her data folder stays until you delete it
+  yourself.
+- **Licenses:** `/help/licenses`, and `YuriOS-<version>-windows-x64.licenses.md` beside the
+  download.
+
+To build one (on a Windows machine, or from Linux over SSH to one):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1   # → dist\YuriOS-<version>-windows-x64-setup.exe, .zip
+```
+
+```bash
+YURIOS_WINDOWS_BUILDER=user@host packaging/windows/build.sh    # the same, copied back to dist/
+```
+
+It builds the last commit, from committed files only, and needs nothing installed on the Windows
+machine beforehand. It fetches its own Python, Node, git and Inno Setup, each checked against a
+pinned hash. A build takes about 3 GB on the builder and a while: torch alone is a large download.
+
+### From a checkout, through WSL
+
+From a checkout, YuriOS runs inside WSL 2. `install.bat` does the Windows side, so
 you never type a Linux command yourself. Double-click it in the cloned folder, or run `.\install.bat`
 in PowerShell. It goes step by step, and you can run it again at any point:
 
@@ -507,9 +566,8 @@ Some things to know:
 - WSL 2 needs hardware virtualization. If it is switched off in the PC's BIOS/UEFI, WSL installs but
   can't start, and the installer says which setting to turn on.
 - `./install.sh` run directly on Windows can't work. In PowerShell it opens Git Bash, which explains
-  the problem and starts `install.bat` for you. A native Windows install (`pip install` into a
-  Windows Python) isn't supported: the daemon, her voice stack and `llama-cpp-python` assume Linux
-  or macOS.
+  the problem and starts `install.bat` for you. For YuriOS natively on Windows, use
+  [the installer](#the-installer) rather than a `pip install` into a Windows Python.
 - An NVIDIA GPU is usable from WSL through the Windows driver. The installer offers the CUDA Torch
   build (her voice and local camera) when `nvidia-smi` works inside Ubuntu. Her language model is
   best run in LM Studio on Windows (below), which uses any GPU, AMD included. Ollama inside WSL

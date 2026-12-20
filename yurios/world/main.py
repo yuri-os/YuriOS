@@ -33,6 +33,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 
+from yurios import paths as yurios_paths
 from yurios.desktop.voice.emotion import speakable
 from yurios.desktop.voice.fillers import FillerBank
 from yurios.desktop.voice.ws_limits import VoiceConnectionLimiter, uvicorn_ws_options
@@ -2127,7 +2128,8 @@ def create_app(cfg: Config | None = None, *, brain=None, chat_model=None,
         # Made now, so a page asking before the first fetch gets a 404, not
         # StaticFiles' 500 for a folder that isn't there.
         try:
-            live2d_vendor.VENDOR.mkdir(parents=True, exist_ok=True, mode=0o700)
+            live2d_vendor.VENDOR.mkdir(parents=True, exist_ok=True,
+                                       mode=yurios_paths.PRIVATE_DIR_MODE)
         except OSError:
             pass
         app.mount("/live2d/vendor", StaticFiles(directory=live2d_vendor.VENDOR,

@@ -6,7 +6,8 @@
         somewhere safe and offline: without it no install can be sent an update.
 
     python scripts/release.py manifest --version 0.3.0 \\
-        --artifact linux-x86_64-appimage=dist/YuriOS-0.3.0-x86_64.AppImage [--artifact …] \\
+        --artifact linux-x86_64-appimage=dist/YuriOS-0.3.0-x86_64.AppImage \\
+        --artifact windows-x86_64=dist/YuriOS-0.3.0-windows-x64.zip [--artifact …] \\
         [--layout N] [--notes-from CHANGELOG.md] [--out dist/]
         Write yurios-release.json and yurios-release.json.sig. Each artifact's URL is
         the GitHub release asset's (`v<version>` tag) unless given as target=path=url.

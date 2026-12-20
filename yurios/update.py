@@ -42,13 +42,14 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from yurios import datalayout, paths, release_keys
+from yurios import datalayout, paths, proc, release_keys, winsetup
 
 FEED_ENV = "YURIOS_UPDATE_FEED"
 FEED_URL = "https://github.com/yuri-os/YuriOS/releases/latest/download/yurios-release.json"
@@ -311,21 +312,17 @@ def _now() -> str:
 def update_lock(root: Path) -> Iterator[bool]:
     """Held while anything changes the program or her data for an update.
     Yields False when another update holds it."""
-    import fcntl
-
     path = updates_dir(root) / "lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not proc.try_lock(fd):
             yield False
             return
         try:
             yield True
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            proc.unlock(fd)
     finally:
         os.close(fd)
 
@@ -429,6 +426,14 @@ def _dir_info(rel: Path) -> tarfile.TarInfo:
     return info
 
 
+def _sync(path: Path) -> None:
+    """Get a finished file onto the disk before it is renamed into place. Opened
+    for writing: Windows flushes only through a handle that may write
+    (FlushFileBuffers), and a read-only one fails with EBADF."""
+    with open(path, "r+b") as handle:
+        os.fsync(handle.fileno())
+
+
 def snapshot(root: Path, label: str) -> Path:
     """A copy of her data, before an update changes anything. Never deleted here."""
     folder = updates_dir(root) / "snapshots"
@@ -437,11 +442,14 @@ def snapshot(root: Path, label: str) -> Path:
     final = folder / f"{stamp}-{label}.tar"
     part = final.with_suffix(".tar.part")
     keep = _snapshot_filter(root)
-    with tarfile.open(part, "w") as archive:
-        for entry in sorted(root.iterdir()):
-            archive.add(entry, arcname=entry.name, filter=keep)
-    with open(part, "rb") as handle:
-        os.fsync(handle.fileno())
+    try:
+        with tarfile.open(part, "w") as archive:
+            for entry in sorted(root.iterdir()):
+                archive.add(entry, arcname=entry.name, filter=keep)
+        _sync(part)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
     os.replace(part, final)
     return final
 
@@ -474,9 +482,30 @@ def restore(root: Path, snapshot_file: Path) -> Path:
     return aside
 
 
-# ---- the program swap (AppImage) -------------------------------------------
+# ---- the program swap ------------------------------------------------------
 
 Runner = Callable[[list[str], float], "subprocess.CompletedProcess[str]"]
+
+
+def program_argv(program: Path) -> list[str]:
+    """How to run a program's CLI: an AppImage is run itself; a Windows version
+    folder (SPEC §45.9) by its own interpreter."""
+    if program.is_dir():
+        return [str(program / "python" / "python.exe"), "-m", "yurios"]
+    return [str(program)]
+
+
+def running_program() -> Path | None:
+    """The program this process runs from, as an update sees it: the AppImage
+    file, or the Windows install's version folder. None: it can't update itself."""
+    from yurios import launcher
+
+    image = launcher.appimage()
+    if image is not None:
+        return image
+    if winsetup.install_dir() is not None:
+        return paths.PROGRAM_DIR.parent
+    return None
 
 
 def _run(argv: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
@@ -518,15 +547,16 @@ class Apply:
     def _fail(self, why: str) -> None:
         self.state.update(error=why)
 
+    kind = "file"
+
     def go(self) -> dict[str, Any]:
         self.state = {"from_version": self.from_version, "to_version": self.version,
                       "from_layout": self.from_layout, "old": str(self.old),
                       "new": str(self.new), "kept": str(self.kept), "started": _now(),
-                      "pid": os.getpid()}
+                      "pid": os.getpid(), "kind": self.kind}
         # 1. the new program answers before anything is touched
         self.phase("trying")
-        os.chmod(self.staged, 0o755)
-        tried = self._try(self.staged)
+        tried = self._stage()
         if tried:
             self.phase("failed", error=f"The new program didn't run here, so nothing was "
                                        f"changed: {tried}")
@@ -536,17 +566,51 @@ class Apply:
         was_running = (self.is_running or (lambda: running(self.root)))()
         self.state["was_running"] = was_running
         if was_running:
-            stopped = self.run([str(self.old), "stop"], 120)
+            stopped = self.run([*program_argv(self.old), "stop"], 120)
             if stopped.returncode != 0:
                 self.phase("failed", error="She couldn't be stopped, so nothing was changed: "
                            + _last_line(stopped))
                 return self.state
         # 3. her data, as it is now
         self.phase("snapshot")
-        made = snapshot(self.root, f"{self.from_version}-to-{self.version}")
+        try:
+            made = snapshot(self.root, f"{self.from_version}-to-{self.version}")
+        except OSError as exc:
+            # Nothing has changed yet: give her back as she was.
+            self._abandon()
+            if was_running:
+                self.run([*program_argv(self.old), "start"], START_TIMEOUT_S)
+            self.phase("failed", error=f"Her data couldn't be copied first, so nothing was "
+                                       f"changed: {exc}", finished=_now())
+            return self.state
         self.state["snapshot"] = str(made)
         # 4. the swap: new in place first, then old put away
         self.phase("swapping")
+        self._swap()
+        # 5. the new program starts her (its layout steps run, its entries take over)
+        self.phase("starting")
+        started = self.run([*program_argv(self.new), "start"], START_TIMEOUT_S)
+        if started.returncode == 0:
+            if not was_running:
+                self.run([*program_argv(self.new), "stop"], 120)
+            self.phase("done", finished=_now())
+            self.staged.unlink(missing_ok=True)
+            self._settle()
+            return self.state
+        self._fail("The new version didn't start: " + _last_line(started))
+        return self._roll_back()
+
+    # The steps that depend on what a program is. Here, an AppImage file.
+
+    def _stage(self) -> str:
+        """Make the new program runnable and try it; "" when it answers."""
+        os.chmod(self.staged, 0o755)
+        return self._try(self.staged)
+
+    def _abandon(self) -> None:
+        """Undo `_stage` when the update stops before the swap."""
+
+    def _swap(self) -> None:
         _place(self.staged, self.new)
         self.kept.parent.mkdir(parents=True, exist_ok=True)
         for older in self.kept.parent.iterdir():          # only the one before this…
@@ -554,22 +618,19 @@ class Apply:
                 _move(older, _retiring(self.root) / older.name)
         if self.old != self.new:
             _move(self.old, self.kept)
-        # 5. the new program starts her (its layout steps run, its entries take over)
-        self.phase("starting")
-        started = self.run([str(self.new), "start"], START_TIMEOUT_S)
-        if started.returncode == 0:
-            if not was_running:
-                self.run([str(self.new), "stop"], 120)
-            self.phase("done", finished=_now())
-            self.staged.unlink(missing_ok=True)
-            shutil.rmtree(_retiring(self.root), ignore_errors=True)
-            return self.state
-        self._fail("The new version didn't start: " + _last_line(started))
-        return self._roll_back()
+
+    def _settle(self) -> None:
+        shutil.rmtree(_retiring(self.root), ignore_errors=True)
+
+    def _unswap(self) -> None:
+        if self.kept.exists() and self.old != self.new:
+            _move(self.kept, self.old)
+            self.new.unlink(missing_ok=True)
+        _unretire(self.root)
 
     def _try(self, program: Path) -> str:
         try:
-            done = self.run([str(program), "--version"], TRY_TIMEOUT_S)
+            done = self.run([*program_argv(program), "--version"], TRY_TIMEOUT_S)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return str(exc)
         if done.returncode != 0:
@@ -579,21 +640,99 @@ class Apply:
         return ""
 
     def _roll_back(self) -> dict[str, Any]:
-        self.run([str(self.new), "stop"], 120)
+        self.run([*program_argv(self.new), "stop"], 120)
         layout = datalayout.read(self.root)["layout"]
         if layout != self.from_layout and self.state.get("snapshot"):
             aside = restore(self.root, Path(self.state["snapshot"]))
             self.state["set_aside"] = str(aside)
-        if self.kept.exists() and self.old != self.new:
-            _move(self.kept, self.old)
-            self.new.unlink(missing_ok=True)
-        _unretire(self.root)
+        self._unswap()
         if self.state.get("was_running"):
-            self.run([str(self.old), "start"], START_TIMEOUT_S)
+            self.run([*program_argv(self.old), "start"], START_TIMEOUT_S)
         else:
-            self.run([str(self.old), "--version"], TRY_TIMEOUT_S)   # re-points the entries
+            self.run([*program_argv(self.old), "--version"], TRY_TIMEOUT_S)  # re-points the entries
         self.phase("rolled-back", finished=_now())
         return self.state
+
+
+@dataclass
+class FolderApply(Apply):
+    """The Windows install's apply (SPEC §45.9). Programs are version folders
+    side by side, `app-<version>`, and `current` points at the one in use;
+    the Start menu, the login entry and the `yurios` command all go through
+    it. `old` is the folder running now and `staged` the verified zip.
+
+    A running program's folder can't be moved on Windows, so nothing moves:
+    the new folder is unpacked beside the old one and tried there, the swap
+    re-points `current`, and the old folder stays where it is as the rollback.
+    Folders older than the two are deleted once the new one has started."""
+
+    kind = "folders"
+
+    @property
+    def base(self) -> Path:
+        return self.old.parent
+
+    @property
+    def new(self) -> Path:
+        return self.base / f"app-{self.version}"
+
+    @property
+    def kept(self) -> Path:
+        return self.old
+
+    def _stage(self) -> str:
+        if winsetup.same(self.new, self.old):
+            return f"it would replace the version running now ({self.old.name})"
+        try:
+            unpack(self.staged, self.new)
+        except (OSError, zipfile.BadZipFile, UpdateError) as exc:
+            shutil.rmtree(self.new, ignore_errors=True)
+            return f"it couldn't be unpacked ({exc})"
+        tried = self._try(self.new)
+        if tried:
+            shutil.rmtree(self.new, ignore_errors=True)
+        return tried
+
+    def _abandon(self) -> None:
+        if not winsetup.same(self.new, self.old):
+            shutil.rmtree(self.new, ignore_errors=True)
+
+    def _swap(self) -> None:
+        winsetup.point_current(self.base, self.new)
+
+    def _settle(self) -> None:
+        prune(self.base, keep=(self.new, self.old))
+
+    def _unswap(self) -> None:
+        if self.old.is_dir():
+            winsetup.point_current(self.base, self.old)
+        if not winsetup.same(self.new, self.old):
+            shutil.rmtree(self.new, ignore_errors=True)
+
+
+def unpack(archive: Path, target: Path) -> None:
+    """A Windows release zip, which holds one folder named like *target*
+    (`app-<version>/…`), as *target* — whole, or not at all."""
+    prefix = target.name + "/"
+    part = target.with_name(f".{target.name}.part")
+    shutil.rmtree(part, ignore_errors=True)
+    with zipfile.ZipFile(archive) as bundle:
+        names = bundle.namelist()
+        if not names or any(not name.startswith(prefix) for name in names):
+            raise UpdateError(f"The download isn't a {target.name} program folder.")
+        bundle.extractall(part)
+    shutil.rmtree(target, ignore_errors=True)       # a try left behind by one cut off
+    os.replace(part / target.name, target)
+    shutil.rmtree(part, ignore_errors=True)
+
+
+def prune(base: Path, keep: tuple[Path, ...]) -> None:
+    """Delete the version folders other than *keep* and the one in use."""
+    in_use = winsetup.current(base)
+    for folder in winsetup.versions(base):
+        if any(winsetup.same(folder, k) for k in (*keep, in_use)):
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _retiring(root: Path) -> Path:
@@ -622,8 +761,7 @@ def _place(source: Path, target: Path) -> None:
     part = target.with_name(f".{target.name}.part")
     shutil.copyfile(source, part)
     os.chmod(part, 0o755)
-    with open(part, "rb") as handle:
-        os.fsync(handle.fileno())
+    _sync(part)
     os.replace(part, target)
 
 
@@ -649,6 +787,8 @@ def recover(root: Path, running: Path | None) -> str:
         state["finished"] = _now()
         write_state(root, state)
         return str(state["error"])
+    if state.get("kind") == "folders":
+        return _recover_folders(root, state, running)
     old, new, kept = Path(state["old"]), Path(state["new"]), Path(state["kept"])
     if phase in ("trying", "stopping", "snapshot"):
         for part in (updates_dir(root) / "snapshots").glob("*.part"):
@@ -674,6 +814,38 @@ def recover(root: Path, running: Path | None) -> str:
     return str(state.get("error") or state.get("note") or "")
 
 
+def _recover_folders(root: Path, state: dict[str, Any], running: Path | None) -> str:
+    """`recover` for the Windows install: `current` ends up pointing at one
+    whole version folder, the new one only if that is what is running."""
+    old, new = Path(state["old"]), Path(state["new"])
+    base = old.parent
+    phase = state.get("phase")
+    if phase in ("trying", "stopping", "snapshot"):
+        for part in (updates_dir(root) / "snapshots").glob("*.part"):
+            part.unlink(missing_ok=True)
+        if not winsetup.same(new, old) and not winsetup.same(new, running):
+            shutil.rmtree(new, ignore_errors=True)
+        shutil.rmtree(new.with_name(f".{new.name}.part"), ignore_errors=True)
+        state.update(phase="failed", error="The update was interrupted before the program "
+                                           "changed; nothing was changed.")
+    elif winsetup.same(running, new) and new.is_dir():
+        if not winsetup.same(winsetup.current(base), new):
+            winsetup.point_current(base, new)
+        prune(base, keep=(new, old))
+        state.update(phase="done", note="The update was interrupted after the new version "
+                                        "was in place; it was finished on the next start.")
+    else:
+        if old.is_dir() and not winsetup.same(winsetup.current(base), old):
+            winsetup.point_current(base, old)
+        if not winsetup.same(new, old) and not winsetup.same(new, running):
+            shutil.rmtree(new, ignore_errors=True)
+        state.update(phase="rolled-back", error="The update was interrupted; the previous "
+                                                "version was kept.")
+    state["finished"] = _now()
+    write_state(root, state)
+    return str(state.get("error") or state.get("note") or "")
+
+
 def running(root: Path) -> bool:
     """Whether her house is up: the supervisor's lock, the one answer (AGENTS.md)."""
     from yurios import daemon
@@ -686,11 +858,9 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
              is_running: Callable[[], bool] | None = None) -> dict[str, Any]:
     """Put the previous program back (and, if asked, the data from before the update)."""
     state = read_state(root) or {}
-    kept_dir = updates_dir(root) / "programs"
-    previous = sorted(kept_dir.glob("*")) if kept_dir.is_dir() else []
-    if not previous:
+    program = previous_program(root, current)
+    if program is None:
         raise UpdateError("There is no previous version to go back to.")
-    program = previous[-1]
     from_layout = int(state.get("from_layout") or 1)
     now_layout = datalayout.read(root)["layout"]
     if now_layout > from_layout and not restore_data:
@@ -702,7 +872,7 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
             f"set aside, not deleted.")
     was_running = (is_running or (lambda: running(root)))()
     if was_running:
-        run([str(current), "stop"], 120)
+        run([*program_argv(current), "stop"], 120)
     result: dict[str, Any] = {"from": current.name, "to": program.name}
     if restore_data:
         snap = Path(state["snapshot"]) if state.get("snapshot") else latest_snapshot(root)
@@ -710,10 +880,15 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
             raise UpdateError("There is no snapshot of her data to restore.")
         result["set_aside"] = str(restore(root, snap))
         log(f"restored her data from {snap.name}")
-    target_path = current.parent / program.name
-    _move(program, target_path)
-    _move(current, kept_dir / current.name)
-    run([str(target_path), "start" if was_running else "--version"],
+    if current.is_dir():
+        # The Windows install: both folders stay; `current` changes (SPEC §45.9).
+        target_path = program
+        winsetup.point_current(current.parent, program)
+    else:
+        target_path = current.parent / program.name
+        _move(program, target_path)
+        _move(current, updates_dir(root) / "programs" / current.name)
+    run([*program_argv(target_path), "start" if was_running else "--version"],
         START_TIMEOUT_S if was_running else TRY_TIMEOUT_S)
     write_state(root, {**state, "phase": "rolled-back", "rolled_back_to": program.name,
                        "rolled_back_to_version": version_of(program.name),
@@ -723,12 +898,30 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
 
 
 _VERSIONED = re.compile(r"^YuriOS-(\d[0-9A-Za-z.+]*)-")
+_VERSION_FOLDER = re.compile(r"^app-(\d[0-9A-Za-z.+]*)$")
 
 
 def version_of(name: str) -> str | None:
-    """The version in a release file's name (`YuriOS-<version>-<arch>.AppImage`)."""
-    found = _VERSIONED.match(name)
+    """The version in a release file's name (`YuriOS-<version>-<arch>.AppImage`)
+    or a Windows version folder's (`app-<version>`)."""
+    found = _VERSIONED.match(name) or _VERSION_FOLDER.match(name)
     return found.group(1) if found else None
+
+
+def previous_program(root: Path, current: Path | None) -> Path | None:
+    """The program a rollback would go back to, or None. For an AppImage, the
+    one kept by the last update; for the Windows install, the folder the last
+    update came from if it is still there, else the newest other version."""
+    if current is not None and current.is_dir():
+        others = [p for p in winsetup.versions(current.parent)
+                  if not winsetup.same(p, current)]
+        recorded = (read_state(root) or {}).get("old")
+        for folder in others:
+            if recorded and winsetup.same(folder, Path(recorded)):
+                return folder
+        return others[-1] if others else None
+    kept = sorted((updates_dir(root) / "programs").glob("*"))
+    return kept[-1] if kept else None
 
 
 def in_progress(state: dict[str, Any] | None) -> bool:
@@ -738,17 +931,27 @@ def in_progress(state: dict[str, Any] | None) -> bool:
     pid = state.get("pid")
     if not isinstance(pid, int) or pid <= 0:
         return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    return proc.alive(pid)
 
 
-def room_needed(root: Path, artifact: Artifact) -> int:
-    return snapshot_size(root) + artifact.size + SPARE_BYTES
+#: What a Windows release zip unpacks to, as a multiple of its size: 2.3 for
+#: 0.2 (1.0 GB to 2.4 GB), with room for a release that compresses worse.
+UNPACK_RATIO = 2.5
+
+
+def room_needed(root: Path, artifact: Artifact, *, unpacked: bool = False) -> int:
+    """Room for what is left to download, a snapshot and a margin — and, for a
+    Windows zip, the folder it unpacks to. A download already on disk (whole,
+    or a part to resume) has taken its room already."""
+    folder = updates_dir(root) / "downloads"
+    have = 0
+    for found in (folder / artifact.name, folder / (artifact.name + ".part")):
+        try:
+            have = max(have, min(found.stat().st_size, artifact.size))
+        except OSError:
+            pass
+    extra = int(UNPACK_RATIO * artifact.size) if unpacked else 0
+    return snapshot_size(root) + artifact.size - have + extra + SPARE_BYTES
 
 
 def free_bytes(root: Path) -> int:

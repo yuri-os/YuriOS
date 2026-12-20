@@ -22,7 +22,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from yurios import daemon, datalayout, launcher, paths, update
+from yurios import daemon, datalayout, paths, proc, update
 from yurios.security import owner_or_loopback
 
 from .hosting import CharacterHost
@@ -46,8 +46,9 @@ def describe(root: Path) -> dict[str, Any]:
     """What the Program panel shows."""
     info = paths.build_info() or {}
     state = update.read_state(root)
-    kept = sorted((update.updates_dir(root) / "programs").glob("*"))
-    previous = kept[-1].name if kept else None
+    program = update.running_program()
+    found = update.previous_program(root, program)
+    previous = found.name if found else None
     try:
         layout = datalayout.read(root)["layout"]
     except ValueError:
@@ -59,8 +60,8 @@ def describe(root: Path) -> dict[str, Any]:
         "commit": str(info.get("commit") or "")[:12],
         "packaged": paths.packaged(),
         "target": update.target(),
-        "program": str(launcher.appimage() or "") or None,
-        "can_update": launcher.appimage() is not None,
+        "program": str(program or "") or None,
+        "can_update": program is not None,
         "state": state,
         "busy": update.in_progress(state),
         "previous": previous,
@@ -71,16 +72,16 @@ def describe(root: Path) -> dict[str, Any]:
 
 
 def _spawn(root: Path, args: list[str]) -> None:
-    image = launcher.appimage()
-    if image is None:
-        raise HTTPException(409, "this program isn't running from its AppImage file, so it "
-                                 "can't replace itself")
+    program = update.running_program()
+    if program is None:
+        raise HTTPException(409, "this program isn't running from its AppImage file or the "
+                                 "Windows installer's folder, so it can't replace itself")
     log_file = update.updates_dir(root) / "update.log"
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with open(log_file, "ab") as out:
-        # Its own session: it outlives this server, which it stops.
-        subprocess.Popen([str(image), "update", *args], cwd=root, stdin=subprocess.DEVNULL,
-                         stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        # Detached: it outlives this server, which it stops (proc.py).
+        proc.spawn_detached([*update.program_argv(program), "update", *args], cwd=root,
+                            stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
 
 
 def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG001

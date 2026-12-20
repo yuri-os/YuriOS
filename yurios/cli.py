@@ -7,7 +7,6 @@ import getpass
 import io
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -24,6 +23,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             provider_model, save_model_choice, update_env,
                             validate_model)
 from yurios import envfile, launcher, pairing, paths, private_state, qr
+from yurios import proc as processes
 from yurios.security import generate_owner_token, is_loopback
 from yurios.world.config import Config
 
@@ -1266,6 +1266,9 @@ def _uninstall_packaged(args, root: Path) -> int:
     """A packaged program is one file (or folder) nothing else points into, so
     uninstalling it is: stop her, take our desktop entries back, and say what
     is left. Her data folder stays unless the person deletes it (SPEC §45.6)."""
+    if sys.platform == "win32":
+        # The installer's uninstaller asks, and says what it removes (SPEC §45.9).
+        return _uninstall_windows(root)
     if not args.yes:
         if not sys.stdin.isatty():
             print(f"Refusing unattended uninstall; rerun with "
@@ -1291,6 +1294,24 @@ def _uninstall_packaged(args, root: Path) -> int:
         print(f"Delete {image} to remove the program.")
     print(f"Her data is still in {root}: delete that folder too only if you want "
           "every character, memory and setting gone.")
+    return 0
+
+
+def _uninstall_windows(root: Path) -> int:
+    """Windows: the installer's own uninstaller does it (SPEC §45.9) — it stops
+    her, removes every version, the Start menu entry, the login entry and the
+    `yurios` command, and asks before deleting her data. It can't remove the
+    program this process runs from, so it is opened and this process ends."""
+    from yurios import winsetup
+
+    base = winsetup.install_dir()
+    found = winsetup.start_uninstaller(base) if base is not None else None
+    if found is None:
+        print("This copy of YuriOS wasn't installed by the Windows installer: stop it "
+              "with `yurios stop` and delete its folder.", file=sys.stderr)
+        return 1
+    print(f"The YuriOS uninstaller is open ({found}). It asks before deleting her data "
+          f"in {root}.")
     return 0
 
 
@@ -1378,6 +1399,8 @@ class _Tee:
 
 def _entry_command(args, kind: str, noun: str) -> int:
     """`yurios desktop` (the menu entry) and `yurios autostart` (open at login)."""
+    if sys.platform == "win32":
+        return _windows_entry_command(args, kind, noun)
     if not sys.platform.startswith("linux"):
         print(f"The {noun} is a Linux desktop entry; this system has none.", file=sys.stderr)
         return 1
@@ -1409,6 +1432,54 @@ def _entry_command(args, kind: str, noun: str) -> int:
     removed = launcher.remove_entry(kind)
     if kind == "menu":
         launcher.remember(_root(), menu=False)
+    print(f"{noun}: off" + ("" if removed else " (there was none of YuriOS's)"))
+    return 0
+
+
+def _windows_entry_command(args, kind: str, noun: str) -> int:
+    """The same two switches on Windows (SPEC §45.9). The login entry is a
+    value under the user's Run key; the menu entry is the installer's Start
+    menu shortcut, which its uninstaller takes away."""
+    from yurios import winsetup
+
+    base = winsetup.install_dir()
+    if base is None:
+        print(f"The {noun} belongs to the Windows installer; this copy of YuriOS "
+              "wasn't installed by it.", file=sys.stderr)
+        return 1
+    if kind == "menu":
+        if args.action == "status":
+            print(f"{noun}: the Start menu's YuriOS entry, from the installer")
+            return 0
+        print("The Start menu entry is the installer's: right-click YuriOS in Start to "
+              "unpin it, or remove YuriOS in Settings → Apps to take it away.",
+              file=sys.stderr)
+        return 1
+    action = args.action
+    if action == "status":
+        state = winsetup.login_state()
+        if state == "switched-off":
+            print(f"{noun}: off — turned off in Settings → Apps → Startup; turn it back "
+                  "on there")
+        elif state == "foreign":
+            print(f"{noun}: HKCU\\{winsetup.RUN_KEY}\\{winsetup.VALUE} exists but is not "
+                  "YuriOS's own entry")
+        else:
+            print(f"{noun}: {state}")
+        return 0
+    if action == "on":
+        try:
+            state = winsetup.login_on(base)
+        except OSError as exc:
+            print(f"Could not write the {noun}: {exc}", file=sys.stderr)
+            return 1
+        if state == "switched-off":
+            print(f"{noun}: still off — it was turned off in Settings → Apps → Startup, "
+                  "which is where to turn it back on")
+        else:
+            print(f"{noun}: on")
+        return 0
+    removed = winsetup.login_off()
     print(f"{noun}: off" + ("" if removed else " (there was none of YuriOS's)"))
     return 0
 
@@ -1506,10 +1577,9 @@ def command_start(args) -> int:
     # Under an AppImage the supervisor is the AppImage run again, so it holds a
     # mount of its own rather than this process's, which ends when we do
     # (yurios/launcher.py, SPEC §45.6).
-    proc = subprocess.Popen(launcher.supervisor_command(root),
-                            cwd=root, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
-                            start_new_session=True)
+    proc = processes.spawn_detached(launcher.supervisor_command(root),
+                                    cwd=root, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     failure = _wait_for_ready(cfg, proc=proc)
     if failure:
         if proc.poll() is None:
@@ -1568,7 +1638,7 @@ def command_stop(args) -> int:
         print("YuriOS is not running.")
         return 0
     try:
-        os.kill(pid, signal.SIGTERM)
+        processes.request_stop(pid)
     except OSError as exc:
         print(f"Could not signal YuriOS (pid {pid}): {exc}", file=sys.stderr)
         return 1
@@ -1599,7 +1669,7 @@ def _finish_cut_off_update(root: Path) -> None:
         return
     with update.update_lock(root) as mine:
         if mine:
-            said = update.recover(root, launcher.appimage())
+            said = update.recover(root, update.running_program())
             if said:
                 print(said, file=sys.stderr)
 
@@ -1730,6 +1800,8 @@ def main(argv: list[str] | None = None) -> int:
         # No installer ran: the first command makes her data folder (SPEC §45).
         from yurios.firstrun import environment, prepare
         from yurios.seed import SeedError
+        # First: seeding her Vault runs the git the package carries (§45.9).
+        environment(root)
         try:
             prepare(root)
         except (OSError, SeedError) as exc:
@@ -1737,7 +1809,6 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "open":
                 launcher.notify("YuriOS couldn't prepare its data folder", str(exc))
             return 1
-        environment(root)
         _finish_cut_off_update(root)
     try:
         os.chdir(root)

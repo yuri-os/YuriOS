@@ -18,7 +18,7 @@ import logging
 import os
 from pathlib import Path
 
-from yurios import datalayout, paths, private_state
+from yurios import datalayout, paths, private_state, proc, winsetup
 
 from .config import Config
 from .logsetup import configure as configure_logging
@@ -66,6 +66,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--check", action="store_true",
                     help="print the dependency check (yurios.doctor) and exit")
     args = ap.parse_args(argv)
+    # On Windows a stop (`yurios stop`, the supervisor, an update) arrives as a
+    # named event rather than SIGTERM; this turns it into one (proc.py).
+    proc.listen_for_stop()
+    # On Windows, the Start menu entry's app id: her tray's notifications and
+    # windows then carry YuriOS's name and icon rather than Python's (§45.9).
+    winsetup.set_app_id()
 
     # Stand in the installation before .env is read, by the same rule as the CLI
     # (SPEC §45.2). The package's privacy defaults were already read from there
@@ -77,8 +83,8 @@ def main(argv: list[str] | None = None) -> None:
         # A desktop launcher may start the server straight from the read-only
         # program: prepare her data folder first.
         from yurios.firstrun import environment, prepare
+        environment(root)        # first: seeding runs the package's git (§45.9)
         prepare(root)
-        environment(root)
     os.chdir(root)
     configure_logging()       # redacted, and no per-request URLs (logsetup.py)
     cfg = Config()

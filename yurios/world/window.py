@@ -29,6 +29,8 @@ from __future__ import annotations
 import importlib
 import logging
 import os
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -48,6 +50,8 @@ from yurios.pairing import link as pairing_link
 from .config import Config
 from .host import create_host_app
 from .main import build_server
+
+log = logging.getLogger("world.window")
 
 
 def _local_host(cfg: Config) -> str:
@@ -208,11 +212,45 @@ def _float(cfg: Config, url: str, *, title: str, storage: Path | None = None,
     options: dict = {"private_mode": False, "gui": _pick_gui(cfg)}
     _name_the_app(options["gui"])
     if icon and Path(icon).is_file():
-        options["icon"] = icon      # her portrait (SPEC §6.5)
+        shown_icon = _window_icon(Path(icon), storage)        # her portrait (SPEC §6.5)
+        if shown_icon:
+            options["icon"] = shown_icon
     if storage is not None:
         storage.mkdir(parents=True, exist_ok=True)
         options["storage_path"] = str(storage)
     webview.start(**options)        # blocks until the window closes
+
+
+#: The sizes Windows asks an .ico for: title bar, taskbar, Alt-Tab, at 100–200%.
+ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+
+
+def _window_icon(picture: Path, storage: Path | None) -> str:
+    """The icon file to hand pywebview. Qt and GTK take her portrait as it is;
+    WinForms (Windows, SPEC §45.9) takes only an .ico and throws on anything
+    else, taking the window with it. So there she is converted into one,
+    beside the window's own profile, square and at every size Windows draws.
+    A picture that can't be converted leaves the window with no icon of hers,
+    rather than with no window."""
+    if sys.platform != "win32" or picture.suffix.lower() == ".ico":
+        return str(picture)
+    from PIL import Image
+
+    target = (storage or Path(tempfile.gettempdir())) / "icon.ico"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with Image.open(picture) as image:
+            square = image.convert("RGBA")
+            side = min(square.size)
+            left, top = (square.width - side) // 2, (square.height - side) // 2
+            square = square.crop((left, top, left + side, top + side))
+            # Pillow leaves out every size larger than the picture.
+            square.resize((256, 256), Image.Resampling.LANCZOS).save(target, sizes=ICO_SIZES)
+    except (OSError, ValueError):
+        log.warning("window: her picture %s couldn't be made into an icon", picture,
+                    exc_info=True)
+        return ""
+    return str(target)
 
 
 def window_storage(character_id: str) -> Path:

@@ -180,7 +180,7 @@ def _name_the_app(gui: str | None) -> None:
     if gui != "qt":
         return
     os.environ.setdefault("RESOURCE_NAME", APP_ID)
-    # By name, as `_pick_gui` probes them: mypy cannot parse PyQt6's own stubs.
+    # By name, as `_pick_gui` probes them: mypy stays out of the binding's stubs.
     qtcore = importlib.import_module("qtpy.QtCore")
     qtgui = importlib.import_module("qtpy.QtGui")
     qtcore.QCoreApplication.setApplicationName(APP_ID)

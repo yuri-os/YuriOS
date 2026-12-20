@@ -80,7 +80,7 @@ dependencies = [
 #   [all]          voice stack (the local embedder is already in the base install)
 #   [tts-sovits]    +2 MB   just soundfile — the model lives in a server you run
 #   [voice,tts-qwen] 2.1 GB transformers, accelerate, librosa, gradio, pandas
-#   [desktop]      798 MB   pywebview + Qt (QtWebEngine)
+#   [desktop]      681 MB   pywebview + Qt (PySide6, QtWebEngine)
 #   [gpu]          6.4 GB   everything, on PyPI's CUDA torch — the old default
 #
 stt = ["faster-whisper"]                     # ears (B2 §3.2) — CTranslate2, torch-free
@@ -108,7 +108,10 @@ tts-kokoro = ["kokoro", "soundfile"]         # alias of [tts], kept for older do
 # engine (QtWebEngine = Chromium), which the vendored launcher prefers: WebKitGTK
 # caps rAF at ~30fps and needs NVIDIA quirks — a full 3D body suffers more than
 # B2's Live2D did. WINDOW_GUI=gtk + pywebview[gtk] is the lighter fallback.
-desktop = ["pywebview", "qtpy", "PyQt6", "PyQt6-WebEngine"]
+# PySide6 (LGPL-3.0) rather than PyQt6 (GPL-3.0): the window ships inside the
+# AppImage, and a GPL binding would put the whole download under the GPL. The
+# meta-package is Essentials + Addons + WebEngine, and WebEngine needs Addons.
+desktop = ["pywebview", "qtpy", "PySide6"]
 # pytest-xdist is not optional-in-spirit: the suite is 1,668 tests and about six
 # minutes of it is wall-clock waiting rather than work, so `-n 8` takes the run
 # from ~7m40s to ~1m15s. It parallelises safely because every test already gets
@@ -160,7 +163,7 @@ all = ["faster-whisper", "kokoro", "soundfile", "silero-vad", "llama-cpp-python"
 # Genuinely everything, GPU voice and desktop window included. Opt in by name.
 gpu = ["faster-whisper", "kokoro", "soundfile", "silero-vad",
        "qwen-tts", "numba>=0.61",          # the floor matters here too — see [tts-qwen]
-        "pywebview", "qtpy", "PyQt6", "PyQt6-WebEngine", "llama-cpp-python", "huggingface-hub"]
+        "pywebview", "qtpy", "PySide6", "llama-cpp-python", "huggingface-hub"]
 
 [project.scripts]
 yurios = "yurios.cli:main"
@@ -273,12 +276,12 @@ explicit_package_bases = true
 module = "yurios.world.tray"
 ignore_errors = true
 
-# With the [desktop] extra installed, PyQt6 is importable, and two typed packages
+# With the [desktop] extra installed, Qt is importable, and two typed packages
 # reach it: Pillow (`PIL.ImageQt`) and pywebview (guilib → `webview.platforms.qt` →
-# qtpy). PyQt6 6.12's QtGui.pyi has a signature mypy cannot parse ("/ must be ahead
-# of *"), and one syntax error there is "errors prevented further checking" for the
-# whole run — the numpy story above, on any machine with the extra. Neither module
-# is one we use, so the chain is cut at them. A stub itself cannot be skipped this
+# qtpy). A binding's stubs are not ours to check, and PyQt6 6.12's QtGui.pyi had a
+# signature mypy cannot parse ("/ must be ahead of *"), which stopped the whole run
+# — the numpy story above, on any machine with the extra. Neither module is one we
+# use, so the chain is cut at them. A stub itself cannot be skipped this
 # way, which is why the launcher's Qt probe imports by name (yurios/desktop/window.py).
 [[tool.mypy.overrides]]
 module = ["PIL.ImageQt", "webview.platforms.*"]

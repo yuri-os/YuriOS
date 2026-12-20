@@ -41,12 +41,18 @@ _NAME_MAX = 120
 #: What a distribution's own metadata leaves out, by normalised name: its
 #: license (None keeps the metadata's) and where its source is, when PyPI holds
 #: only binaries. espeakng-loader's wheel states no license but carries the
-#: espeak-ng library and data; the Qt wheels carry Qt, whose source is Qt's.
+#: espeak-ng library and data. Qt for Python is offered as "LGPL-3.0-only OR
+#: GPL-2.0-only OR GPL-3.0-only"; YuriOS takes it under the LGPL, and says so,
+#: with the source of the binding and of the Qt it carries.
+_QT_FOR_PYTHON = ("LGPL-3.0-only (chosen from LGPL-3.0-only OR GPL-2.0-only OR "
+                  "GPL-3.0-only)",
+                  "https://download.qt.io/official_releases/QtForPython/ and "
+                  "https://download.qt.io/official_releases/qt/")
 KNOWN: dict[str, tuple[str | None, str]] = {
     "espeakng-loader": ("GPL-3.0-or-later (the espeak-ng library and data it carries)",
                         "https://github.com/espeak-ng/espeak-ng"),
-    "pyqt6-qt6": (None, "https://download.qt.io/official_releases/qt/"),
-    "pyqt6-webengine-qt6": (None, "https://download.qt.io/official_releases/qt/"),
+    **{name: _QT_FOR_PYTHON for name in ("pyside6", "pyside6-essentials", "pyside6-addons",
+                                         "pyside6-webengine", "shiboken6")},
 }
 
 

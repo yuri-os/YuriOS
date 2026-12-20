@@ -152,7 +152,7 @@ all other local data. Re-run `./install.sh` later to recreate the virtual enviro
 | `--no-web-search` | Leaves web search off — the default for unattended runs |
 | `--lmstudio-bridge` | WSL only: connects WSL to LM Studio running on Windows (see [WSL](#wsl)). Asked when a terminal is attached, yes by default (LM Studio is the recommended way to run her model on Windows) |
 | `--no-lmstudio-bridge` | Never offers it |
-| `--desktop` | The desktop window: her in a frameless, transparent window of her own, opened from the tray or her switchboard tile (pywebview + Qt, ~800 MB). Asked when a terminal is attached on a machine with a screen, yes by default; a rerun keeps it once installed |
+| `--desktop` | The desktop window: her in a frameless, transparent window of her own, opened from the tray or her switchboard tile (pywebview + Qt, ~700 MB). Asked when a terminal is attached on a machine with a screen, yes by default; a rerun keeps it once installed |
 | `--no-desktop` | Never offers it |
 | `--tray` | Install the GNOME tray host (a shell extension; needs sudo and a logout). Never offered on a desktop that already hosts a tray |
 | `--no-tray` | Never offer it, and turn her tray icon off in `.env` |
@@ -176,7 +176,7 @@ so and continues with web search off rather than failing over an optional capabi
 
 On a machine with a screen it also **asks whether to install her desktop window** — the frameless,
 transparent window the tray's menu and her switchboard tile float her in. It is the `[desktop]`
-extra (pywebview and Qt's web engine, ~800 MB), and the default is **yes**. It is not asked on WSL,
+extra (pywebview and Qt's web engine, ~700 MB), and the default is **yes**. It is not asked on WSL,
 where her window is a Windows-side browser and never needs it, nor on a `--thin` install, nor in a
 piped or unattended run, which leaves it out. A rerun over a venv that already has it keeps it
 without asking. Without it, the tray greys her name and says why.
@@ -412,7 +412,7 @@ platform and selected CPU/CUDA build:
 | `.[forge-krea2]` | the same camera for a Krea 2 checkpoint (INT4, **wants CUDA**); also needs HF access to the gated `krea/Krea-2-Raw` | +40 MB |
 | `.[llm]` | direct llama.cpp fallback for unavailable LM Studio; downloads the selected Q4_K_M GGUF on first use | platform-dependent |
 | `.[voice,tts-qwen]` | `TTS_BACKEND=qwen3_tts` — the designed voice, **wants CUDA** | 2.1 GB |
-| `.[desktop]` | `--window`: pywebview + Qt (QtWebEngine) | 798 MB |
+| `.[desktop]` | `--window`: pywebview + Qt (PySide6, QtWebEngine) | 681 MB |
 | `.[gpu]` | genuinely everything: GPU voice and Qt, on CUDA torch | 6.4 GB |
 
 ### CPU vs CUDA torch

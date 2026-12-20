@@ -125,7 +125,7 @@ Options:
   --no-lmstudio-bridge  Never offer it
   --desktop      The desktop window: her in a frameless, transparent window of
                  her own, opened from the tray or her switchboard tile
-                 (pywebview + Qt, ~800 MB). Asked when a terminal is attached
+                 (pywebview + Qt, ~700 MB). Asked when a terminal is attached
                  on a machine with a screen, yes by default
   --no-desktop   Never offer it
   --pinned       Install against constraints.txt (the default) — the exact versions
@@ -666,7 +666,7 @@ install_system_packages() {
     # a separate package, and without it that build falls back to the CPU wheel.
     case ",$EXTRAS," in *,llm,*) wants_gpu_llama && VULKAN=true ;; esac
     if [ "$INSTALL_DESKTOP" = true ] && [ "$PLATFORM" != "wsl" ]; then
-        # PyQt's wheels contain Qt itself, but not Chromium's NSS runtime or the
+        # PySide6's wheels contain Qt itself, but not Chromium's NSS runtime or the
         # libraries used by Qt's XCB platform plugin. Minimal Ubuntu images do not
         # carry these, so the Python packages install cleanly and --window then
         # dies while importing QtWebEngine. WSL is excluded on purpose: there
@@ -941,7 +941,7 @@ select_desktop() {
     printf '    take her back.\n' >&2
     printf '\n' >&2
     printf '    What it needs:\n' >&2
-    printf '      · the [desktop] extra: pywebview and the Qt web engine (~800 MB)\n' >&2
+    printf '      · the [desktop] extra: pywebview and the Qt web engine (~700 MB)\n' >&2
     if [ "$SKIP_SYSTEM" = false ] && [ "$PLATFORM" = "linux" ] \
         && command -v apt-get >/dev/null 2>&1; then
         printf '      · the system libraries Qt draws with, installed with the rest\n' >&2
@@ -1296,6 +1296,13 @@ fi
 # `${a[@]+"${a[@]}"}`, not `"${a[@]}"`: macOS's bash 3.2 calls an empty array
 # unbound under `set -u`, and PIN_ARGS is empty on every unpinned install.
 uv pip install --python "$PYTHON" ${PIN_ARGS[@]+"${PIN_ARGS[@]}"} -e ".[$EXTRAS]"
+# The desktop window moved from PyQt6 (GPL) to PySide6 (LGPL). An install made
+# before that still holds PyQt6's ~800 MB, which nothing imports any more.
+if "$PYTHON" -c "import importlib.util as u, sys; sys.exit(0 if u.find_spec('PyQt6') else 1)" 2>/dev/null; then
+    log "Removing PyQt6, which the desktop window no longer uses (it runs on PySide6)"
+    uv pip uninstall --python "$PYTHON" PyQt6 PyQt6-Qt6 PyQt6-sip PyQt6-WebEngine PyQt6-WebEngine-Qt6 \
+        || log "Couldn't remove PyQt6; it is unused, and safe to leave"
+fi
 install_launcher
 
 prepare_local_state

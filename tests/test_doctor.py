@@ -63,7 +63,7 @@ def test_only_the_local_embedder_is_a_model_base_dependency():
     core = " ".join(project["dependencies"]).lower()
     assert "sentence-transformers" in core
     for heavy in ("torch", "faster-whisper", "kokoro", "qwen-tts", "silero",
-                   "pyqt", "pywebview"):
+                   "pyqt", "pyside", "pywebview"):
         assert heavy not in core, f"{heavy} crept into [project.dependencies]"
 
 
@@ -87,7 +87,7 @@ def test_default_extras_exclude_the_gpu_voice():
     for name in ("voice", "all"):
         joined = " ".join(table[name]).lower()
         assert "qwen" not in joined, f"[{name}] pulls qwen-tts"
-        assert "pyqt" not in joined, f"[{name}] pulls the Qt desktop stack"
+        assert "pyside" not in joined, f"[{name}] pulls the Qt desktop stack"
 
 
 # ---- the check logic itself ------------------------------------------------

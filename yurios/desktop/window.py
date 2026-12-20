@@ -134,7 +134,7 @@ def _preload_bundled_kerberos() -> None:
     """Keep a bundled Python's Kerberos libraries paired before Qt6 loads.
 
     A venv built on a conda/miniconda Python inherits the interpreter's
-    `DT_RPATH` (`<base_prefix>/lib`). PyQt6's `libQt6Network.so.6` carries
+    `DT_RPATH` (`<base_prefix>/lib`). The Qt wheel's `libQt6Network.so.6` carries
     `DT_RUNPATH`, so the dynamic linker skips `DT_RPATH` and pulls system
     `libgssapi_krb5.so.2`, which has no `DT_RUNPATH` of its own and then
     resolves `libkrb5support.so.0` back out of the bundled prefix — crashing
@@ -174,31 +174,34 @@ def _pick_gui(cfg: Config) -> str | None:
     platform engine (Linux: GTK/WebKitGTK, kept usable by the DMA-BUF quirk in
     run()). A labeled A/B on the reference rig settled the choice: WebKitGTK caps
     rAF at ~30fps and her sway blurs; Chromium holds 60 and is crisp. QT_API stops
-    qtpy grabbing a WebEngine-less PyQt5 when both bindings are installed."""
+    qtpy grabbing another binding (PyQt5 has no WebEngine) when several are installed.
+
+    The binding is PySide6 (LGPL-3.0), not PyQt6 (GPL-3.0): the window ships in
+    the AppImage, and a GPL binding would make the whole download GPL."""
     gui = (cfg.window_gui or "").strip().lower()
     if gui not in ("", "qt"):
         return gui
 
     # ORDER MATTERS: qtpy picks its binding when it is FIRST imported, and with
-    # both PyQt5 and PyQt6 installed it grabs PyQt5 — which has no WebEngine, so
-    # pywebview prints "QT cannot be loaded" and silently drops to GTK (30fps,
-    # blurry sway). QT_API must therefore be in the environment before any qtpy
-    # import anywhere in the process.
-    os.environ.setdefault("QT_API", "pyqt6")
+    # several installed it prefers PyQt5, then PyQt6, before PySide6 — and PyQt5
+    # has no WebEngine, so pywebview prints "QT cannot be loaded" and silently
+    # drops to GTK (30fps, blurry sway). QT_API must therefore be in the
+    # environment before any qtpy import anywhere in the process.
+    os.environ.setdefault("QT_API", "pyside6")
     _preload_bundled_kerberos()
     # By name rather than by `import` statement: these are probes for whether the
-    # extra is installed, and a static import is one mypy follows into PyQt6's own
-    # stubs — whose QtGui.pyi (6.12) it cannot parse, which stops the whole run.
+    # extra is installed, and a static import is one mypy follows into the
+    # binding's own stubs, which are large and not ours to typecheck.
     try:
-        importlib.import_module("PyQt6.QtWebEngineWidgets")   # the Chromium widget
+        importlib.import_module("PySide6.QtWebEngineWidgets")  # the Chromium widget
         qtpy = importlib.import_module("qtpy")                # pywebview's qt shim
     except ImportError as e:
         if gui == "qt":                          # explicitly requested — fail loud
             raise SystemExit(
-                f"WINDOW_GUI=qt needs the Qt stack (qtpy, PyQt6, PyQt6-WebEngine): {e}")
+                f"WINDOW_GUI=qt needs the Qt stack (qtpy, PySide6): {e}")
         return None                              # auto mode → pywebview picks (gtk)
-    if qtpy.API_NAME.lower() != "pyqt6":         # bound to the wrong Qt → GTK blur
-        msg = (f"qtpy bound to {qtpy.API_NAME}, not PyQt6 — QT_API was set too "
+    if qtpy.API_NAME.lower() != "pyside6":       # bound to the wrong Qt → GTK blur
+        msg = (f"qtpy bound to {qtpy.API_NAME}, not PySide6 — QT_API was set too "
                "late or overridden; the qt engine would silently fall back to GTK")
         if gui == "qt":
             raise SystemExit(msg)

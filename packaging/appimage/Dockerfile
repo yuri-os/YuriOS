@@ -170,7 +170,7 @@ host = Path("/AppDir/usr/lib/qt-host")
 bundled = {lib.name for lib in host.iterdir()}
 # The pair that must match (above): never one without the other.
 assert {"libxkbcommon.so.0", "libxkbcommon-x11.so.0"} <= bundled, bundled
-qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PyQt6/Qt6"))
+qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PySide6/Qt"))
 patched = []
 for path in sorted(qt.rglob("*")):
     if path.is_symlink() or not path.is_file():
@@ -282,7 +282,7 @@ RUN /AppDir/AppRun --version \
 import os, subprocess
 from pathlib import Path
 
-qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PyQt6/Qt6"))
+qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PySide6/Qt"))
 bundled = {lib.name for lib in Path("/AppDir/usr/lib/qt-host").iterdir()}
 found = {}
 for line in subprocess.run(["ldd", str(qt / "plugins/platforms/libqxcb.so")],

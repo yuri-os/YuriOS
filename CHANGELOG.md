@@ -13,6 +13,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- The desktop window runs on PySide6 (LGPL-3.0) instead of PyQt6 (GPL-3.0), so
+  the AppImage is no longer bound by the GPL; the extra is ~700 MB, not ~800,
+  and a rerun of `./install.sh` removes the PyQt6 an older install left.
 - **A Linux AppImage.** One file that runs on Ubuntu 22.04, Debian 12 or newer
   with no Python, Node, git or build tools on the machine. It adds a menu entry,
   an open-at-login entry, a `yurios` command, a tray with Help and Stop, and her

@@ -70,7 +70,7 @@ def test_someone_at_a_desktop_is_offered_her_window_and_enter_means_yes(tmp_path
     result, prompt = _select_desktop(tmp_path, answer="")
     assert result == "true test,llm,desktop"
     assert "Float her on your desktop?" in prompt
-    assert "~800 MB" in prompt                     # the size, before the answer
+    assert "~700 MB" in prompt                     # the size, before the answer
     assert "[Y/n]" in prompt
 
 

@@ -83,6 +83,15 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
    it with pull-to-refresh. */
 #scene{ position:fixed; inset:0; right:var(--chat-w); touch-action:none; }
 #scene canvas{ display:block; width:100%; height:100%; }
+/* her place, when the display gives no WebGL (js/stage/no-body.js): readable
+   on the room and on any desktop behind the transparent window */
+#scene .no-body{
+  position:absolute; left:50%; top:38%; transform:translate(-50%,-50%);
+  width:min(300px, calc(100% - 32px)); margin:0; padding:14px 16px;
+  background:var(--glass); border:1px solid var(--rule); border-radius:10px;
+  color:var(--soft); font:13px/1.5 var(--font-sans); text-align:center;
+  box-shadow:var(--shadow); pointer-events:none;
+}
 
 /* everything else floats over the room */
 .hud{ position:fixed; z-index:10; }

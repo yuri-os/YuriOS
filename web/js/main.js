@@ -22,6 +22,7 @@ import { ControlBridge } from './bridge.js';
 import { renderContext } from './context.js';
 import { RainSound } from './rain-sound.js';
 import { VrmStage } from './stage/VrmStage.js';
+import { NO_STAGE, showNoBody, stageOrNone } from './stage/no-body.js';
 import { initVoice } from './voice.js';
 import { VisemeDriver } from './viseme.js';
 
@@ -68,13 +69,23 @@ async function bodyUrl() {
 }
 
 async function boot() {
-  const stage = new VrmStage(document.getElementById('scene'), { transparent: true });
-  // soft sky/ground fill + one warm key from front-left
-  const hemi = new HemisphereLight(0xf5eeff, 0x35304a, 0.85);
-  const key = new DirectionalLight(0xfff0dc, 1.15);
-  key.position.set(-1.2, 1.9, -1.6);
-  stage.scene.add(hemi, key);
-  stage.start();                               // renders while she loads
+  // A display with no WebGL can't have her body, but she is still here to talk
+  // to (SPEC §6.5): the page goes on with a stand-in and a note in her place.
+  const sceneEl = document.getElementById('scene');
+  const made = stageOrNone(() => new VrmStage(sceneEl, { transparent: true }));
+  const drawn = made.stage !== null;
+  const stage = made.stage ?? NO_STAGE;
+  if (drawn) {
+    // soft sky/ground fill + one warm key from front-left
+    const hemi = new HemisphereLight(0xf5eeff, 0x35304a, 0.85);
+    const key = new DirectionalLight(0xfff0dc, 1.15);
+    key.position.set(-1.2, 1.9, -1.6);
+    stage.scene.add(hemi, key);
+    stage.start();                             // renders while she loads
+  } else {
+    console.error('no WebGL, so no body:', made.error);
+    showNoBody(sceneEl);
+  }
 
   const viseme = new VisemeDriver();
   stage.setVisemeSource(viseme.level);         // loop step 9 reads this (SPEC §5)
@@ -101,12 +112,14 @@ async function boot() {
   // wake *reads* as one instead of silently swallowing the click — the boot log
   // beside it already says what's still loading (SPEC §6.4).
   if (els.enterBtn) els.enterBtn.disabled = true;
-  try {
-    await stage.loadModel(await bodyUrl());
-    await stage.playAnimation(IDLE_URL);
-  } catch (e) {
-    console.error('model load failed:', e);
-    els.caption.textContent = 'her body failed to load — check web/models/';
+  if (drawn) {
+    try {
+      await stage.loadModel(await bodyUrl());
+      await stage.playAnimation(IDLE_URL);
+    } catch (e) {
+      console.error('model load failed:', e);
+      els.caption.textContent = 'her body failed to load — check web/models/';
+    }
   }
   // …and enabled either way: a body that failed to load must not lock you out
   // of her — the voice loop is the part that matters.

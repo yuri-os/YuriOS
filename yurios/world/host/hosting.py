@@ -684,6 +684,17 @@ class CharacterHost:
             return record.body.backend
         return self.base.desktop_body if self.base.desktop_body in {"vrm", "live2d"} else "vrm"
 
+    def desktop_icon(self, character_id: str) -> str | None:
+        """Her portrait, for her desktop window's icon (SPEC §6.5), or None.
+
+        The house answers it, not the window: opening the registry from a
+        second process could rewrite the file under the house that owns it.
+        """
+        record = self.registry.get(character_id)
+        if record is None or not record.paths.portrait.is_file():
+            return None
+        return str(record.paths.portrait)
+
     def effective_config(self, record: CharacterRecord) -> Config:
         """Her `.env`, with her record's overrides laid over it (SPEC §31.2)."""
         profile = self.connections.get(record.connection.profile)

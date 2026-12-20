@@ -271,17 +271,35 @@ def _write(path: Path, text: str) -> None:
 
 
 def write_icon(path: Path, size: int = ICON_SIZE) -> None:
-    """Her ◇, the tray's mark, as a PNG."""
+    """YuriOS's application icon as a PNG: Yuri's shipped portrait, the face her
+    house is known by — the AppImage's own icon and its menu entry's (SPEC
+    §45.6). The tray keeps its ◇, which says how she is rather than who. A
+    program shipped without the portrait gets the ◇ here too."""
+    import io
+
     from PIL import Image
 
-    from yurios.world.tray import _gem_argb
+    from yurios.characters.defaults import default_portrait_bytes
 
-    argb = _gem_argb(size, glow=False)
-    rgba = bytearray(len(argb))
-    rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = argb[1::4], argb[2::4], argb[3::4], argb[0::4]
+    portrait = default_portrait_bytes()
+    if portrait is not None:
+        with Image.open(io.BytesIO(portrait)) as source:
+            image = source.convert("RGB")
+        side = min(image.size)                       # centred square, then scaled
+        left, top = (image.width - side) // 2, (image.height - side) // 2
+        image = image.crop((left, top, left + side, top + side)).resize(
+            (size, size), Image.Resampling.LANCZOS)
+    else:
+        from yurios.world.tray import _gem_argb
+
+        argb = _gem_argb(size, glow=False)
+        rgba = bytearray(len(argb))
+        rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = (argb[1::4], argb[2::4],
+                                                          argb[3::4], argb[0::4])
+        image = Image.frombytes("RGBA", (size, size), bytes(rgba))
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.tmp")
-    Image.frombytes("RGBA", (size, size), bytes(rgba)).save(temp, format="PNG")
+    image.save(temp, format="PNG")
     temp.chmod(0o644)
     os.replace(temp, path)
 
@@ -472,6 +490,21 @@ def remember(root: Path, **choices: bool) -> None:
     temp = path.with_name(f".{path.name}.tmp")
     temp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
+
+
+def forget(root: Path) -> None:
+    """Drop every launch choice, so the next launch is a first launch again.
+
+    The choices record what a person decided — the menu entry they removed
+    stays removed — and `uninstall` is the one remover that isn't them
+    deciding against an entry. Left behind, the record would tell a reinstall
+    that the person had already taken the command and the menu entry away:
+    the reinstalled AppImage started and wrote neither (SPEC §45.6).
+    """
+    try:
+        (root / CHOICES).unlink()
+    except FileNotFoundError:
+        pass
 
 
 def integrate(root: Path, env: Mapping[str, str] | None = None) -> Path | None:

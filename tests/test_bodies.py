@@ -405,8 +405,11 @@ def test_each_window_floats_the_body_she_was_given(house):
         client.post("/api/characters/mika/desktop")
 
     argv = {proc.argv[4]: proc.argv for proc in spawn.procs}
-    assert argv["yuri"][-2:] == ["--body", "vrm"]
-    assert argv["mika"][-2:] == ["--body", "live2d"]      # no body of her own: the house's
+    def body(args):
+        return args[args.index("--body") + 1]
+
+    assert body(argv["yuri"]) == "vrm"
+    assert body(argv["mika"]) == "live2d"                 # no body of her own: the house's
 
 
 def test_a_body_changed_in_the_studio_is_the_next_windows(house):

@@ -62,6 +62,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--attach", metavar="CHARACTER", default=None,
                     help="float one character from the running house; starts no server (§6.5)")
     ap.add_argument("--title", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--icon", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--check", action="store_true",
                     help="print the dependency check (yurios.doctor) and exit")
     args = ap.parse_args(argv)
@@ -93,7 +94,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.attach:
         # Only a frame: the seams are the running house's, so their warnings are too.
         from .window import attach
-        attach(cfg, args.attach, title=args.title)
+        attach(cfg, args.attach, title=args.title, icon=args.icon)
         return
     if __name__ == "__main__":
         os.umask(0o077)

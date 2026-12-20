@@ -188,8 +188,8 @@ build = {"version": version, "commit": os.environ.get("COMMIT", "unknown"),
 (program / "yurios" / "_build.json").write_text(json.dumps(build, indent=2) + "\n")
 print(json.dumps(build))
 PY
-# The entry point, the desktop entry and her icon (the tray's ◇, drawn by the
-# same code the house uses for its menu entry).
+# The entry point, the desktop entry and its icon (Yuri's portrait, written by
+# the same code the house uses for its menu entry).
 COPY packaging/appimage/AppRun /AppDir/AppRun
 COPY packaging/appimage/yurios.desktop /AppDir/yurios.desktop
 RUN chmod 755 /AppDir/AppRun \

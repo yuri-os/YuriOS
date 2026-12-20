@@ -199,6 +199,18 @@ Clicking that line opens this section. The line will say one of these:
 Her room in the browser works in every case. Open it from **Open the switchboard** in the same
 menu.
 
+### If the window opens but her body doesn't
+
+Her body is drawn with WebGL. When the display offers none, the window opens with its controls
+and a note where she would be: "Her body can't be drawn here". She hears, talks and answers as
+usual. Only the drawing is missing.
+
+The usual cause is a virtual machine without 3D acceleration. Its only renderer is Mesa's software
+one (`llvmpipe`), and the window's web engine refuses WebGL on it. In virt-manager, shut the VM
+down, then set **Video** to *Virtio* with **3D acceleration** ticked and set **Display Spice** to
+*OpenGL* with **Listen type** *None*. On real hardware, the cause is a graphics driver that isn't
+working; `glxinfo -B` should name your GPU, not `llvmpipe`.
+
 ### WSL
 
 Under WSL the window has to be drawn by Windows, not by the VM — the launcher runs inside the VM,

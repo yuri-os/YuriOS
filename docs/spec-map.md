@@ -16,7 +16,7 @@ a section are folded into it.
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+21 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+11 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+8 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
-| **§6** — The sanctuary scene | `web/js/main.js`<br>`web/dashboard/dashboard.js`<br>`web/js/stage/VrmStage.js`<br>`yurios/desktop/voice/emotion.py`<br>*+50 more* | `tests/test_bodies.py`<br>`tests/test_boot.py`<br>`tests/test_host.py`<br>*+10 more* |
+| **§6** — The sanctuary scene | `web/js/main.js`<br>`yurios/world/window.py`<br>`web/dashboard/dashboard.js`<br>`web/js/stage/VrmStage.js`<br>*+52 more* | `tests/test_bodies.py`<br>`tests/test_boot.py`<br>`tests/test_host.py`<br>*+10 more* |
 | **§7** — Tools via MCP: the hands | `yurios/world/main.py`<br>`yurios/world/brain.py`<br>`yurios/world/selfies.py`<br>`yurios/world/tools/server.py`<br>*+49 more* | `tests/test_mcp_contract.py`<br>`tests/test_tool_tags.py`<br>`tests/test_channels.py`<br>*+24 more* |
 | **§8** — Ambient life is the mind's, not a scripted machine | `yurios/app/core/assemble.py`<br>`web/js/stage/GazeController.js`<br>`yurios/world/brain.py`<br>`yurios/world/main.py`<br>*+1 more* | `tests/test_mind_loop.py`<br>`tests/test_voice_ws_fork.py` |
 | **§9** — The voice loop | `web/js/voice.js`<br>`yurios/world/routes/voice_ws.py`<br>`yurios/desktop/voice/emotion.py`<br>`yurios/world/turns.py`<br>*+12 more* | `tests/test_events.py`<br>`tests/test_channels.py`<br>`tests/test_voice_ws_fork.py`<br>*+5 more* |
@@ -55,6 +55,6 @@ a section are folded into it.
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
-| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/firstrun.py`<br>`yurios/launcher.py`<br>`yurios/world/host/help.py`<br>*+17 more* | `tests/test_launcher.py`<br>`tests/test_desktop_windows.py`<br>`tests/test_help_pages.py`<br>*+3 more* |
+| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/firstrun.py`<br>`yurios/world/host/help.py`<br>*+17 more* | `tests/test_launcher.py`<br>`tests/test_desktop_windows.py`<br>`tests/test_help_pages.py`<br>*+3 more* |
 
-*1919 citation sites over 201 sections.*
+*1929 citation sites over 201 sections.*

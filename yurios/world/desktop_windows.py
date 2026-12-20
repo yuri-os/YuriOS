@@ -69,8 +69,12 @@ class DesktopWindows:
                  spawn: Callable[..., subprocess.Popen] = subprocess.Popen,
                  python: str = sys.executable,
                  check: Callable[[], str | None] = unavailable,
-                 body_for: Callable[[str], str | None] = lambda _id: None):
+                 body_for: Callable[[str], str | None] = lambda _id: None,
+                 icon_for: Callable[[str], str | None] = lambda _id: None):
         self.host = host
+        # Her portrait, the window's icon where the dock has no menu entry to
+        # match it to (`CharacterHost.desktop_icon`).
+        self._icon_for = icon_for
         # Which body each character floats (`CharacterHost.desktop_body`): hers
         # from the switchboard, else the house's. Asked at every open, so a body
         # changed in the board is the one the next window wears.
@@ -134,6 +138,9 @@ class DesktopWindows:
         body = self._body_for(character_id)
         if body:
             argv += ["--body", body]
+        icon = self._icon_for(character_id)
+        if icon:
+            argv.append(f"--icon={icon}")
         self._ended.pop(character_id, None)
         # The window reads the house `.env` like any other entry point, but it
         # must reach *this* server, which booted from whatever `.env` said then.

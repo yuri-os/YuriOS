@@ -288,6 +288,8 @@ desktop notification says why.
   [Desktop mode](bodies.md#desktop-mode) describes.
 - **Uninstall:** `yurios uninstall` stops her and removes the menu and login entries and the
   `yurios` command. Then delete the AppImage. Her data folder stays until you delete it yourself.
+  Launching an AppImage again afterwards is a first launch: it adds the menu entry and the
+  command back.
 
 What it does not include yet: the GPU build of llama.cpp (GGUF models run on the processor;
 LM Studio or Ollama can serve them on a GPU), and signing.

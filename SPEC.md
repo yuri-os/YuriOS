@@ -1255,7 +1255,22 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **hers**: her record's body backend when it names one, else `DESKTOP_BODY` — read from
   the record when the window opens (`CharacterHost.desktop_body`), so a body changed in the
   switchboard is the one the next window wears without restarting her, and two characters
-  out at once may float different bodies. The host passes it as `--attach <id> --body …`.
+  out at once may float different bodies. The host passes it as `--attach <id> --body …`, and
+  her portrait, when she has one, as `--icon=<path>` (`CharacterHost.desktop_icon`): the house
+  reads it from the registry, because a second process opening the registry can rewrite the
+  file under the house that owns it.
+  The window **MUST** tell the desktop it is YuriOS. Before Qt starts, its application name and
+  desktop file name are `yurios`, and so is `RESOURCE_NAME`. That makes the X11 class
+  `yurios`, which a dock matches to the AppImage's `yurios.desktop` (§45.6). Unnamed, Qt took
+  the script's name, and the dock showed `__main__.py` with a stock icon. Her portrait is the
+  window's own icon, for a dock with no menu entry to match.
+  A display that gives the page no WebGL cannot have her body: a virtual machine without 3D
+  acceleration, where the only renderer is Mesa's `llvmpipe` and Chromium refuses WebGL on it,
+  or a graphics driver that isn't working. The page **MUST** then go on without a stage
+  (`web/js/stage/no-body.js`). The chat, her voice and the rain carry on, every avatar command
+  lands on a stand-in that does nothing, and a note in her place says why. A failed stage
+  **MUST NOT** end the page's boot: it once did, which left no body, no chat and no voice, and
+  nothing on screen to say so.
   The window's dependencies are the `[desktop]` extra (pywebview and Qt's web engine, ~800 MB),
   and `install.sh` **MUST** offer it rather than leave it behind a flag nobody knows to pass:
   asked once, yes by default with the size said first, before the system packages (the answer
@@ -6430,7 +6445,15 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     because a launch that fails says only why it failed.
   - **Uninstalling.** `yurios uninstall` from a packaged program stops her and removes the two
     entries and the `yurios` command. It **MUST NOT** delete the installation; it says where
-    that is.
+    that is. It **MUST** also forget the launch choices (`.yurios/desktop.json`, which survives
+    in the kept installation), so the next launch is a first launch again. The choices record
+    what the person decided, and uninstall isn't the person taking an entry away. Kept, they
+    told a reinstall that the command and the menu entry had both been removed, and it wrote
+    neither.
+  - **Its icon.** The AppImage's icon (`.DirIcon`) and its menu entry's is Yuri's shipped
+    portrait (`characters/assets/default-portrait.png`), cropped square and written by
+    `launcher.write_icon`. The tray keeps its ◇ (§18.4.7), which shows how she is rather than
+    who. A program shipped without the portrait uses the ◇ for both.
 - §45.7 **Help pages.** The house serves the `docs/` folder that shipped with the running
   program at `/help/`, rendered to HTML (`world/host/help.py`). These are the pages of the
   version she runs, and they read with no network, so an install with no checkout can still

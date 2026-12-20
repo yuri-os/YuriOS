@@ -26,6 +26,7 @@ daemon. It is what the switchboard's and the tray's Desktop buttons spawn
 """
 from __future__ import annotations
 
+import importlib
 import os
 import threading
 import time
@@ -159,7 +160,32 @@ def run(cfg: Config | None = None) -> None:
     _float(cfg, desktop_url(cfg), title="yuri")
 
 
-def _float(cfg: Config, url: str, *, title: str, storage: Path | None = None) -> None:
+#: Who her window says it is to the desktop (SPEC §6.5): the same name as the
+#: AppImage's menu entry, `yurios.desktop`, which is what a dock matches a window
+#: to. Unnamed, Qt takes the script's — `__main__.py`, with a stock icon.
+APP_ID = "yurios"
+
+
+def _name_the_app(gui: str | None) -> None:
+    """Give the window's process the desktop's name for YuriOS, before Qt starts.
+
+    On X11 (where her window runs, `_prefer_xwayland_for_qt`) the dock matches a
+    window by its WM_CLASS: Qt takes the instance from `RESOURCE_NAME` and the
+    class from the application name, and both must be set before pywebview makes
+    the QApplication. The desktop file name is the same answer for Wayland.
+    """
+    if gui != "qt":
+        return
+    os.environ.setdefault("RESOURCE_NAME", APP_ID)
+    # By name, as `_pick_gui` probes them: mypy cannot parse PyQt6's own stubs.
+    qtcore = importlib.import_module("qtpy.QtCore")
+    qtgui = importlib.import_module("qtpy.QtGui")
+    qtcore.QCoreApplication.setApplicationName(APP_ID)
+    qtgui.QGuiApplication.setDesktopFileName(APP_ID)
+
+
+def _float(cfg: Config, url: str, *, title: str, storage: Path | None = None,
+           icon: str | None = None) -> None:
     """The window itself: frameless, transparent, on top. Blocks until closed."""
     import webview                  # the caller ran _require_webview first
     # No js_api: pywebview builds its bridge with `new Function`, which the page's
@@ -177,6 +203,9 @@ def _float(cfg: Config, url: str, *, title: str, storage: Path | None = None) ->
     # private_mode=False: see the module docstring — localStorage must exist
     # (voice.js keeps the session id there: same someone every relaunch).
     options: dict = {"private_mode": False, "gui": _pick_gui(cfg)}
+    _name_the_app(options["gui"])
+    if icon and Path(icon).is_file():
+        options["icon"] = icon      # her portrait (SPEC §6.5)
     if storage is not None:
         storage.mkdir(parents=True, exist_ok=True)
         options["storage_path"] = str(storage)
@@ -201,7 +230,8 @@ def window_storage(character_id: str) -> Path:
     return target
 
 
-def attach(cfg: Config | None, character_id: str, *, title: str | None = None) -> None:
+def attach(cfg: Config | None, character_id: str, *, title: str | None = None,
+           icon: str | None = None) -> None:
     """Float one character from the house that is already running (SPEC §6.5).
 
     No server here: the daemon is the server, and this process is only the
@@ -219,4 +249,4 @@ def attach(cfg: Config | None, character_id: str, *, title: str | None = None) -
     _require_webview()
     os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")   # see run()
     _float(cfg, url, title=title or character_id,
-           storage=window_storage(character_id))
+           storage=window_storage(character_id), icon=icon)

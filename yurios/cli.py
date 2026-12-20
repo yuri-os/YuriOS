@@ -1282,6 +1282,7 @@ def _uninstall_packaged(args, root: Path) -> int:
     for kind in ("menu", "login"):
         launcher.remove_entry(kind)
     command = launcher.remove_command()
+    launcher.forget(root)               # a reinstall is a first launch (SPEC §45.6)
     image = launcher.appimage()
     print("Removed YuriOS's menu and login entries"
           + (f" and the `yurios` command ({launcher.command_path()})." if command else "."))

@@ -689,9 +689,7 @@ def test_entries_and_icon_land_in_the_xdg_folders(packaged, xdg):
     icon = launcher.icon_path()
     assert icon == data / "icons" / "hicolor" / "256x256" / "apps" / "yurios.png"
     with Image.open(icon) as png:
-        assert png.size == (256, 256) and png.mode == "RGBA"
-        assert png.getpixel((128, 128))[3] == 255          # her ◇'s heart is opaque
-        assert png.getpixel((2, 2))[3] == 0                 # the corner is not
+        assert png.size == (256, 256)
     assert menu.stat().st_mode & 0o777 == 0o644
 
     assert launcher.remove_entry("menu") and launcher.remove_entry("login")
@@ -941,3 +939,55 @@ def test_uninstall_takes_the_command_back_too(packaged, xdg, monkeypatch, tmp_pa
     assert cli._uninstall_packaged(Namespace(yes=True), tmp_path / "data") == 0
     assert not command.exists()
     assert "the `yurios` command" in capsys.readouterr().out
+
+
+def test_a_reinstall_after_uninstall_is_a_first_launch_again(packaged, xdg, monkeypatch,
+                                                            tmp_path):
+    """Found on a fresh Ubuntu: uninstall, reboot, double-click — she started,
+    and neither the command nor the menu entry came back, because the choices
+    file still said both had been added once and then taken away."""
+    root = tmp_path / "data"
+    monkeypatch.setattr(cli, "_root", lambda: root)
+    monkeypatch.setattr(cli, "command_stop", lambda args: 0)
+    assert launcher.integrate(root) is not None
+    assert launcher.integrate_command(root) is not None
+    assert cli._uninstall_packaged(Namespace(yes=True), root) == 0
+    assert not launcher.menu_path().exists() and not launcher.command_path().exists()
+
+    assert launcher.integrate(root) is not None
+    assert launcher.integrate_command(root) is not None
+    assert launcher.menu_path().exists() and launcher.command_path().exists()
+
+
+def test_a_command_the_person_removed_stays_removed(packaged, xdg, tmp_path):
+    root = tmp_path / "data"
+    command = launcher.integrate_command(root)
+    command.unlink()                                  # theirs to take away
+    assert launcher.integrate_command(root) is None
+    assert not command.exists()
+
+
+def test_the_app_icon_is_yuris_portrait(tmp_path):
+    """The AppImage's icon and its menu entry's is the face her house is known
+    by (SPEC §45.6); the tray keeps the ◇."""
+    import io
+
+    from yurios.characters.defaults import default_portrait_bytes
+
+    launcher.write_icon(tmp_path / "yurios.png")
+    with Image.open(io.BytesIO(default_portrait_bytes())) as source:
+        expected = source.convert("RGB").resize((256, 256), Image.Resampling.LANCZOS)
+    with Image.open(tmp_path / "yurios.png") as png:
+        assert png.size == (256, 256) and png.mode == "RGB"
+        assert png.getpixel((128, 100)) == expected.getpixel((128, 100))
+
+
+def test_without_the_portrait_the_app_icon_is_the_tray_mark(tmp_path, monkeypatch):
+    from yurios.characters import defaults
+
+    monkeypatch.setattr(defaults, "default_portrait_bytes", lambda: None)
+    launcher.write_icon(tmp_path / "yurios.png")
+    with Image.open(tmp_path / "yurios.png") as png:
+        assert png.mode == "RGBA"
+        assert png.getpixel((128, 128))[3] == 255          # the ◇'s heart is opaque
+        assert png.getpixel((2, 2))[3] == 0                 # the corner is not

@@ -6,6 +6,7 @@ a real window: the spawn is a fake, and the attach-side URL is a pure function.
 """
 from __future__ import annotations
 
+import os
 import secrets
 import subprocess
 import sys
@@ -348,11 +349,92 @@ def test_the_entry_point_routes_attach_without_booting_a_server(monkeypatch):
 
     seen = []
     monkeypatch.setattr(window, "attach",
-                        lambda cfg, cid, *, title=None: seen.append((cid, title)))
+                        lambda cfg, cid, *, title=None, icon=None: seen.append((cid, title, icon)))
     monkeypatch.setattr(entry, "build_server",
                         lambda *a, **k: pytest.fail("attach must not start a server"))
-    entry.main(["--attach", "yuri", "--title", "Yuri"])
-    assert seen == [("yuri", "Yuri")]
+    entry.main(["--attach", "yuri", "--title", "Yuri", "--icon=/data/yuri/portrait.png"])
+    assert seen == [("yuri", "Yuri", "/data/yuri/portrait.png")]
+
+
+# --- who the window says it is -------------------------------------------------
+
+
+def test_her_portrait_goes_to_the_window_as_its_icon():
+    spawn = Spawner()
+    windows = DesktopWindows("127.0.0.1", 8768, spawn=spawn, python="/py", check=lambda: None,
+                             icon_for=lambda cid: f"/data/{cid}/portrait.png")
+    windows.open("yuri", title="Yuri")
+    assert spawn.procs[0].argv[-1] == "--icon=/data/yuri/portrait.png"
+
+
+def test_no_portrait_no_icon_argument():
+    spawn = Spawner()
+    DesktopWindows("127.0.0.1", 8768, spawn=spawn, python="/py",
+                   check=lambda: None).open("yuri", title="Yuri")
+    assert not any(arg.startswith("--icon") for arg in spawn.procs[0].argv)
+
+
+def test_the_house_answers_her_portrait_only_when_she_has_one(house, tmp_path):
+    app, _ = house()
+    host = app.state.host
+    portrait = host.registry.get("yuri").paths.portrait
+    assert host.desktop_icon("yuri") == str(portrait)
+    portrait.unlink()
+    assert host.desktop_icon("yuri") is None
+    assert host.desktop_icon("nobody") is None
+
+
+class _QtApp:
+    names: dict = {}
+
+    @classmethod
+    def setApplicationName(cls, name):
+        cls.names["application"] = name
+
+    @classmethod
+    def setDesktopFileName(cls, name):
+        cls.names["desktop_file"] = name
+
+
+def test_the_window_names_itself_for_the_dock_before_qt_starts(monkeypatch):
+    """Unnamed, Qt took the script's name: the dock showed `__main__.py` with a
+    stock icon. Named `yurios`, a dock matches it to the menu entry."""
+    from types import SimpleNamespace
+
+    modules = {"qtpy.QtCore": SimpleNamespace(QCoreApplication=_QtApp),
+               "qtpy.QtGui": SimpleNamespace(QGuiApplication=_QtApp)}
+    monkeypatch.setattr(window.importlib, "import_module", modules.__getitem__)
+    monkeypatch.delenv("RESOURCE_NAME", raising=False)
+    _QtApp.names.clear()
+    window._name_the_app("qt")
+    assert _QtApp.names == {"application": "yurios", "desktop_file": "yurios"}
+    assert os.environ["RESOURCE_NAME"] == "yurios"
+
+
+def test_a_window_on_another_engine_is_not_given_qt(monkeypatch):
+    monkeypatch.setattr(window.importlib, "import_module",
+                        lambda name: pytest.fail(f"imported {name}"))
+    window._name_the_app("gtk")
+    window._name_the_app(None)
+
+
+def test_the_icon_reaches_the_window_only_when_the_file_is_there(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+
+    started = []
+    fake = SimpleNamespace(create_window=lambda *a, **k: None,
+                           start=lambda **k: started.append(k))
+    monkeypatch.setitem(sys.modules, "webview", fake)
+    monkeypatch.setattr(window, "_pick_gui", lambda cfg: None)
+    portrait = tmp_path / "portrait.png"
+    portrait.write_bytes(b"\x89PNG")
+    window._float(Config(_env_file=None), "http://127.0.0.1:8768/", title="Yuri",
+                  icon=str(portrait))
+    window._float(Config(_env_file=None), "http://127.0.0.1:8768/", title="Yuri",
+                  icon=str(tmp_path / "gone.png"))
+    assert started[0]["icon"] == str(portrait)
+    assert "icon" not in started[1]
 
 
 # --- the way out --------------------------------------------------------------

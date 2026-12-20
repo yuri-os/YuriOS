@@ -148,13 +148,20 @@ def open_url(url: str) -> bool:
     return True
 
 
+#: The freedesktop hint that ties a notification to the app's menu entry, so the
+#: desktop draws it with YuriOS's name and icon (SPEC §45.6) rather than a stock
+#: one. Every notifier sends it.
+NOTIFY_HINT = "string:desktop-entry:yurios"
+
+
 def notify(summary: str, body: str = "") -> None:
     """A desktop notification, for a launch with no terminal to print to. Never raises."""
     sender = shutil.which("notify-send")
     if sender is None:
         return
     try:
-        subprocess.run([sender, "--app-name=YuriOS", summary, body], timeout=5,
+        subprocess.run([sender, "--app-name=YuriOS", f"--hint={NOTIFY_HINT}", "--",
+                        summary, body], timeout=5,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.SubprocessError):
@@ -340,6 +347,25 @@ def app_icon(size: int = ICON_SIZE):
     return out if scale == 1 else out.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def _face(size: int):
+    """Her face edge to edge, opaque, for a file manager's thumbnail: Files
+    frames and rounds a thumbnail itself, and draws a checkerboard behind any
+    transparent pixel, which turned the icon's inset into a grey border."""
+    import io
+
+    from PIL import Image
+
+    from yurios.characters.defaults import default_portrait_bytes
+
+    portrait = default_portrait_bytes()
+    if portrait is None:
+        return app_icon(size)
+    with Image.open(io.BytesIO(portrait)) as source:
+        image = source.convert("RGB")
+    face = ICON_FACE if image.size == (832, 832) else _centre_square(image.size)
+    return image.crop(face).resize((size, size), Image.Resampling.LANCZOS)
+
+
 def _centre_square(size: tuple[int, int]) -> tuple[int, int, int, int]:
     side = min(size)
     left, top = (size[0] - side) // 2, (size[1] - side) // 2
@@ -400,7 +426,7 @@ def write_thumbnails(env: Mapping[str, str] | None = None) -> bool:
         return False
     from PIL import Image, PngImagePlugin
 
-    master = app_icon(max(size for _, size in targets))
+    master = _face(max(size for _, size in targets))
     for path, size in targets:
         info = PngImagePlugin.PngInfo()
         info.add_text("Thumb::URI", uri)

@@ -226,6 +226,8 @@ class NotifyChannel(Channel):
         safe_body = html.escape(body, quote=False)
         proc = await asyncio.create_subprocess_exec(
             exe, "--app-name", self.app_name, "--expire-time", "12000",
+            # YuriOS's menu entry: its icon rather than a stock one (SPEC §45.6)
+            "--hint=string:desktop-entry:yurios",
             "--", title, safe_body,
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
         _, stderr = await proc.communicate()

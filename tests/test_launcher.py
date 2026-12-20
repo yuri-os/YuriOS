@@ -924,15 +924,28 @@ def test_a_yurios_that_belongs_to_another_install_is_not_recommended(packaged, x
     assert launcher.cli_name() == "yurios"
 
 
-def test_the_first_open_says_how_to_reach_the_command(packaged, xdg, monkeypatch, tmp_path,
-                                                      capsys):
+def test_the_first_open_tells_a_terminal_about_the_command_but_raises_no_notification(
+        packaged, xdg, monkeypatch, tmp_path, capsys):
+    """A double-click that opens her has nothing to report about a terminal
+    nobody has opened: the line goes to a terminal, if there is one."""
     said: list[tuple[str, str]] = []
     monkeypatch.setattr(launcher, "notify", lambda summary, body="": said.append((summary, body)))
     command = launcher.install_command()
     cli._announce_command(command)
-    assert said and said[0][0] == "YuriOS's command is ready"
-    assert "next login" in said[0][1] and "~/.local/bin/yurios stop" in said[0][1]
-    assert "next login" in capsys.readouterr().out
+    assert said == []
+    out = capsys.readouterr().out
+    assert "next login" in out and "~/.local/bin/yurios stop" in out
+
+
+def test_a_launch_notification_carries_yurios_identity(monkeypatch):
+    """Tied to the menu entry, so the desktop draws YuriOS's name and icon."""
+    calls = []
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: "/usr/bin/notify-send")
+    monkeypatch.setattr(launcher.subprocess, "run", lambda argv, **k: calls.append(argv))
+    launcher.notify("YuriOS couldn't start", "-the reason")
+    argv = calls[0]
+    assert "--hint=string:desktop-entry:yurios" in argv
+    assert argv[-3:] == ["--", "YuriOS couldn't start", "-the reason"]
 
 
 def test_uninstall_takes_the_command_back_too(packaged, xdg, monkeypatch, tmp_path, capsys):
@@ -1010,6 +1023,8 @@ def test_the_appimage_file_gets_her_icon_in_the_file_manager(packaged, xdg, tmp_
     for folder, size in launcher.THUMBNAIL_SIZES:
         text, dimensions = _thumbnail_text(cache / folder / name)
         assert dimensions == (size, size)
+        with Image.open(cache / folder / name) as png:
+            assert png.mode == "RGB"                  # opaque: no checkerboard in Files
         assert text["Thumb::URI"] == uri
         assert text["Thumb::MTime"] == str(int(packaged.stat().st_mtime))
         assert (cache / folder / name).stat().st_mode & 0o777 == 0o600

@@ -6441,8 +6441,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     sign-in and pairing hints, `pair`, `settings`' restart line, `uninstall`'s refusal and the
     chat client's "start it with". The name is `yurios` only when that name runs this
     AppImage, either directly or through the script; otherwise it is the script's full path,
-    else the AppImage. The first `open` says the same in a notification once she is up,
-    because a launch that fails says only why it failed.
+    else the AppImage. The first `open` prints the same to a terminal, if it has one. It
+    **MUST NOT** raise a notification for it: a double-click that opens her has nothing to
+    report about a terminal nobody has opened.
   - **Uninstalling.** `yurios uninstall` from a packaged program stops her and removes the two
     entries and the `yurios` command. It **MUST NOT** delete the installation; it says where
     that is. It **MUST** also forget the launch choices (`.yurios/desktop.json`, which survives
@@ -6463,10 +6464,16 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   - **Its file.** A file manager draws an executable with a stock gear. Nothing reads the icon
     inside an AppImage, and GNOME Files 50 ignores a custom-icon tag. File managers do draw a
     file's cached thumbnail, so every launch **MUST** make sure the AppImage has current ones
-    (`launcher.write_thumbnails`). These follow the freedesktop thumbnail spec, the same way
+    (`launcher.write_thumbnails`). A thumbnail is her face edge to edge and opaque, because
+    Files frames and rounds thumbnails itself and draws a checkerboard behind transparent
+    pixels. These follow the freedesktop thumbnail spec, the same way
     `appimaged` gives AppImages their icons: one PNG per cache size, named for the MD5 of the
     file's URI, carrying that URI and the file's mtime. A move or a newer download voids them,
     and the next launch writes new ones. Uninstall removes them.
+  - **Its notifications.** Every notification the program raises (a launch that fails, the
+    tray's, and her messages through `notify-send`) **MUST** carry the freedesktop hint
+    `desktop-entry: yurios`. That ties it to the menu entry, so the desktop draws it with
+    YuriOS's name and icon rather than a stock one.
 - §45.7 **Help pages.** The house serves the `docs/` folder that shipped with the running
   program at `/help/`, rendered to HTML (`world/host/help.py`). These are the pages of the
   version she runs, and they read with no network, so an install with no checkout can still

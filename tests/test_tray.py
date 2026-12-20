@@ -928,7 +928,8 @@ async def test_a_notification_goes_out_on_the_trays_own_bus(monkeypatch):
         def Notify(self, app_name: "s", replaces_id: "u", app_icon: "s",   # noqa: N802
                    summary: "s", body: "s", actions: "as", hints: "a{sv}",
                    expire_timeout: "i") -> "u":
-            heard.append((app_name, summary, body, hints["urgency"].value, expire_timeout))
+            heard.append((app_name, summary, body, hints["urgency"].value, expire_timeout,
+                          hints["desktop-entry"].value))
             return 7
 
     stub = await MessageBus(bus_type=BusType.SESSION).connect()
@@ -938,8 +939,9 @@ async def test_a_notification_goes_out_on_the_trays_own_bus(monkeypatch):
     tray.bus = await MessageBus(bus_type=BusType.SESSION).connect()
     try:
         await tray._notify_on_bus("Couldn't float Yuri", "a <reason> & more")
+        # Tied to the menu entry, so the desktop draws YuriOS's name and icon.
         assert heard == [("YuriOS", "Couldn't float Yuri", "a &lt;reason&gt; &amp; more",
-                          1, tray_module.NOTIFY_TIMEOUT_MS)]
+                          1, tray_module.NOTIFY_TIMEOUT_MS, "yurios")]
 
         # No notification daemon answering is an error the click logs, not a crash.
         monkeypatch.setattr(tray_module, "NOTIFY_SERVICE", "org.yurios.NobodyHere")
@@ -1029,7 +1031,7 @@ async def test_stop_yurios_says_so_and_then_stops_the_house():
     tray._stop_house()
     while tray._jobs:
         await asyncio.gather(*list(tray._jobs))
-    assert order == ["said: YuriOS is stopping", "stopped"]
+    assert order == ["said: Stopping YuriOS", "stopped"]
 
 
 @pytest.mark.asyncio

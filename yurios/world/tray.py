@@ -60,6 +60,9 @@ NOTIFY_SERVICE = "org.freedesktop.Notifications"
 NOTIFY_INTERFACE = "org.freedesktop.Notifications"
 NOTIFY_PATH = "/org/freedesktop/Notifications"
 NOTIFY_TIMEOUT_MS = 12000
+#: Ties the notification to YuriOS's menu entry, for its name and icon; the same
+#: hint `launcher.NOTIFY_HINT` gives `notify-send` (SPEC §45.6).
+NOTIFY_DESKTOP_ENTRY = "yurios"
 
 #: How long a window the tray just opened is watched for dying as it starts.
 #: Qt's web engine takes a few seconds to come up, and that is where a missing
@@ -907,7 +910,9 @@ class Tray:
             # The body is markup to most notification daemons, and a reason can
             # carry an exception's text.
             body=[self.model.app_name, 0, "", summary, html.escape(body, quote=False),
-                  [], {"urgency": Variant("y", 1)}, NOTIFY_TIMEOUT_MS]))
+                  [], {"urgency": Variant("y", 1),
+                       "desktop-entry": Variant("s", NOTIFY_DESKTOP_ENTRY)},
+                  NOTIFY_TIMEOUT_MS]))
         if reply is not None and reply.message_type == MessageType.ERROR:
             raise RuntimeError(f"{reply.error_name}: {reply.body[0] if reply.body else ''}")
 
@@ -921,8 +926,7 @@ class Tray:
         """Say it, then stop: once the signal lands there is no house left to
         raise the notification from."""
         log.info("tray: stop requested from its menu")
-        await self._say("YuriOS is stopping",
-                        "Open YuriOS again from your applications to start her.")
+        await self._say("Stopping YuriOS", "")
         try:
             await asyncio.to_thread(self._stopper)
         except OSError as exc:

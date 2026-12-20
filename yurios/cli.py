@@ -1340,9 +1340,11 @@ def _open(root: Path) -> int:
 
 
 def _announce_command(command: Path) -> None:
-    """Say once that `yurios` now works in a terminal — and, when this session's
-    PATH doesn't reach it yet, that a terminal finds it only after the next
-    login (Ubuntu's `~/.profile` adds `~/.local/bin` only if it existed at login)."""
+    """Say once, to a terminal if there is one, that `yurios` now works there —
+    and, when this session's PATH doesn't reach it yet, that a terminal finds it
+    only after the next login (Ubuntu's `~/.profile` adds `~/.local/bin` only if
+    it existed at login). Not as a notification: a double-click that opens her
+    has nothing to report about a terminal nobody has opened."""
     if launcher.cli_name() == "yurios":
         body = "Type `yurios` in a terminal for its commands: `yurios stop`, `yurios status`…"
     else:
@@ -1350,7 +1352,6 @@ def _announce_command(command: Path) -> None:
                 f"{launcher.cli_name()} — `{launcher.cli_name()} stop`, "
                 f"`{launcher.cli_name()} status`…")
     print(body)
-    launcher.notify("YuriOS's command is ready", body)
 
 
 class _Tee:

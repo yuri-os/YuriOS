@@ -55,6 +55,6 @@ a section are folded into it.
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
-| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/firstrun.py`<br>`yurios/world/host/help.py`<br>*+18 more* | `tests/test_launcher.py`<br>`tests/test_desktop_windows.py`<br>`tests/test_help_pages.py`<br>*+3 more* |
+| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/firstrun.py`<br>`yurios/world/host/app.py`<br>*+17 more* | `tests/test_launcher.py`<br>`tests/conftest.py`<br>`tests/test_desktop_windows.py`<br>*+4 more* |
 
-*1934 citation sites over 201 sections.*
+*1935 citation sites over 201 sections.*

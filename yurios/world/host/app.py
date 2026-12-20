@@ -75,9 +75,13 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
         # reason for the daemon not to run.
         tray = None
         if base.tray_enabled:
+            from yurios import launcher
+
             from ..tray import Tray
+            # Drawn once per program version, off the loop (SPEC §45.6).
+            icon = await asyncio.to_thread(launcher.notify_icon) or ""
             tray = Tray(host, base_url=f"http://{base.host}:{base.port}",
-                        windows=windows)
+                        windows=windows, icon=icon)
             try:
                 log.info("tray: %s", await tray.start())
             except Exception:            # noqa: BLE001

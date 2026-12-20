@@ -148,10 +148,23 @@ def open_url(url: str) -> bool:
     return True
 
 
-#: The freedesktop hint that ties a notification to the app's menu entry, so the
-#: desktop draws it with YuriOS's name and icon (SPEC §45.6) rather than a stock
-#: one. Every notifier sends it.
-NOTIFY_HINT = "string:desktop-entry:yurios"
+def notify_icon(env: Mapping[str, str] | None = None) -> str | None:
+    """The app icon as a file a notification can name (SPEC §45.6), or None.
+
+    Named by path, not tied to the menu entry by the `desktop-entry` hint:
+    GNOME 50 shows no banner at all for a notification carrying that hint. It
+    is kept in the cache rather than borrowed from the menu entry, whose icon
+    goes when the person turns the entry off, and redrawn when the program is
+    newer than it."""
+    env = os.environ if env is None else env
+    cache = Path(env.get("XDG_CACHE_HOME") or Path(env.get("HOME") or Path.home()) / ".cache")
+    path = cache / "yurios" / "icon.png"
+    try:
+        if not path.is_file() or path.stat().st_mtime < Path(__file__).stat().st_mtime:
+            write_icon(path)
+    except (OSError, ValueError):
+        return None
+    return str(path)
 
 
 def notify(summary: str, body: str = "") -> None:
@@ -159,9 +172,10 @@ def notify(summary: str, body: str = "") -> None:
     sender = shutil.which("notify-send")
     if sender is None:
         return
+    icon = notify_icon()
     try:
-        subprocess.run([sender, "--app-name=YuriOS", f"--hint={NOTIFY_HINT}", "--",
-                        summary, body], timeout=5,
+        subprocess.run([sender, "--app-name=YuriOS", *([f"--icon={icon}"] if icon else []),
+                        "--", summary, body], timeout=5,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.SubprocessError):

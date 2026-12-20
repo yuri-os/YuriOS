@@ -937,15 +937,33 @@ def test_the_first_open_tells_a_terminal_about_the_command_but_raises_no_notific
     assert "next login" in out and "~/.local/bin/yurios stop" in out
 
 
-def test_a_launch_notification_carries_yurios_identity(monkeypatch):
-    """Tied to the menu entry, so the desktop draws YuriOS's name and icon."""
+def test_a_launch_notification_shows_yurios_icon(monkeypatch, tmp_path):
+    """By path. Not by the `desktop-entry` hint: GNOME 50 shows no banner at
+    all for a notification that carries it."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     calls = []
     monkeypatch.setattr(launcher.shutil, "which", lambda name: "/usr/bin/notify-send")
     monkeypatch.setattr(launcher.subprocess, "run", lambda argv, **k: calls.append(argv))
     launcher.notify("YuriOS couldn't start", "-the reason")
     argv = calls[0]
-    assert "--hint=string:desktop-entry:yurios" in argv
+    icon = tmp_path / "cache" / "yurios" / "icon.png"
+    assert f"--icon={icon}" in argv and icon.is_file()
+    assert not any(arg.startswith("--hint") for arg in argv)
     assert argv[-3:] == ["--", "YuriOS couldn't start", "-the reason"]
+
+
+def test_the_notification_icon_is_drawn_once_and_again_for_a_newer_program(monkeypatch,
+                                                                           tmp_path):
+    env = {"XDG_CACHE_HOME": str(tmp_path / "cache")}
+    drawn = []
+    real = launcher.write_icon
+    monkeypatch.setattr(launcher, "write_icon", lambda path, size=256: (drawn.append(1),
+                                                                         real(path, size)))
+    first = launcher.notify_icon(env)
+    assert launcher.notify_icon(env) == first and len(drawn) == 1
+    os.utime(first, (0, 0))                       # older than the program
+    launcher.notify_icon(env)
+    assert len(drawn) == 2
 
 
 def test_uninstall_takes_the_command_back_too(packaged, xdg, monkeypatch, tmp_path, capsys):

@@ -928,20 +928,21 @@ async def test_a_notification_goes_out_on_the_trays_own_bus(monkeypatch):
         def Notify(self, app_name: "s", replaces_id: "u", app_icon: "s",   # noqa: N802
                    summary: "s", body: "s", actions: "as", hints: "a{sv}",
                    expire_timeout: "i") -> "u":
-            heard.append((app_name, summary, body, hints["urgency"].value, expire_timeout,
-                          hints["desktop-entry"].value))
+            heard.append((app_name, app_icon, summary, body, hints["urgency"].value,
+                          expire_timeout, "desktop-entry" in hints))
             return 7
 
     stub = await MessageBus(bus_type=BusType.SESSION).connect()
     stub.export(tray_module.NOTIFY_PATH, Notifications())
     monkeypatch.setattr(tray_module, "NOTIFY_SERVICE", stub.unique_name)
-    tray = Tray(FakeHost([]), opener=lambda _: None)
+    tray = Tray(FakeHost([]), opener=lambda _: None, icon="/cache/yurios/icon.png")
     tray.bus = await MessageBus(bus_type=BusType.SESSION).connect()
     try:
         await tray._notify_on_bus("Couldn't float Yuri", "a <reason> & more")
-        # Tied to the menu entry, so the desktop draws YuriOS's name and icon.
-        assert heard == [("YuriOS", "Couldn't float Yuri", "a &lt;reason&gt; &amp; more",
-                          1, tray_module.NOTIFY_TIMEOUT_MS, "yurios")]
+        # YuriOS's icon by path; no desktop-entry hint, which GNOME 50 silences.
+        assert heard == [("YuriOS", "/cache/yurios/icon.png", "Couldn't float Yuri",
+                          "a &lt;reason&gt; &amp; more", 1, tray_module.NOTIFY_TIMEOUT_MS,
+                          False)]
 
         # No notification daemon answering is an error the click logs, not a crash.
         monkeypatch.setattr(tray_module, "NOTIFY_SERVICE", "org.yurios.NobodyHere")

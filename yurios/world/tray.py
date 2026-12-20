@@ -60,9 +60,6 @@ NOTIFY_SERVICE = "org.freedesktop.Notifications"
 NOTIFY_INTERFACE = "org.freedesktop.Notifications"
 NOTIFY_PATH = "/org/freedesktop/Notifications"
 NOTIFY_TIMEOUT_MS = 12000
-#: Ties the notification to YuriOS's menu entry, for its name and icon; the same
-#: hint `launcher.NOTIFY_HINT` gives `notify-send` (SPEC §45.6).
-NOTIFY_DESKTOP_ENTRY = "yurios"
 
 #: How long a window the tray just opened is watched for dying as it starts.
 #: Qt's web engine takes a few seconds to come up, and that is where a missing
@@ -763,11 +760,12 @@ class Tray:
                  base_url: str = "http://127.0.0.1:8768",
                  poll_seconds: float = POLL_SECONDS, opener=None, windows=None,
                  notifier=None, start_grace: float = WINDOW_START_GRACE_S,
-                 stopper=None):
+                 stopper=None, icon: str = ""):
         self.host = host
         # How "Stop YuriOS" ends the house: `daemon.request_stop` by default,
         # which tests replace rather than signal their own process.
         self._stopper = stopper or daemon.request_stop
+        self._icon = icon                  # a file path, or "" for the daemon's own
         # The host's `DesktopWindows` (SPEC §6.5): who is out on the desktop, and
         # the switch each name in the menu is. None leaves the names inert.
         self._windows = windows
@@ -909,10 +907,10 @@ class Tray:
             member="Notify", signature="susssasa{sv}i",
             # The body is markup to most notification daemons, and a reason can
             # carry an exception's text.
-            body=[self.model.app_name, 0, "", summary, html.escape(body, quote=False),
-                  [], {"urgency": Variant("y", 1),
-                       "desktop-entry": Variant("s", NOTIFY_DESKTOP_ENTRY)},
-                  NOTIFY_TIMEOUT_MS]))
+            # The app icon by path (SPEC §45.6): the host hands it over, since
+            # the tray must not import the launcher, which imports the tray.
+            body=[self.model.app_name, 0, self._icon, summary, html.escape(body, quote=False),
+                  [], {"urgency": Variant("y", 1)}, NOTIFY_TIMEOUT_MS]))
         if reply is not None and reply.message_type == MessageType.ERROR:
             raise RuntimeError(f"{reply.error_name}: {reply.body[0] if reply.body else ''}")
 

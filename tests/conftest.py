@@ -141,6 +141,15 @@ def no_desktop_notifications(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def cache_elsewhere(tmp_path_factory, monkeypatch):
+    """A host that starts its tray draws the app icon into `$XDG_CACHE_HOME/yurios`
+    for its notifications (SPEC §45.6), and an AppImage launch writes thumbnails
+    under `$XDG_CACHE_HOME/thumbnails`: neither may land in the developer's real
+    `~/.cache`. One folder for the session, since the suite reads no cache."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.getbasetemp() / "xdg-cache"))
+
+
+@pytest.fixture(autouse=True)
 def installation_elsewhere(_empty_installation, monkeypatch):
     """Keep the CLI's idea of "the installation" off this machine's real one.
 

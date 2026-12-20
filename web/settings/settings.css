@@ -489,9 +489,15 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 /* blocks (§11.4.5): the owner-only switches under a block's head */
 .block-owner { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; }
 
+/* A panel of prose and a button or two (program.js, support.js): the body ends
+ * with room under its last line, whichever line that is. */
+.sec-prose .sec-body { padding-bottom: 16px; }
+.sec-prose .row-actions { padding-bottom: 0; }
+.sec-prose .sec-text code { padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; font-size: 11.5px; color: var(--ink); }
+
 /* An update's release notes (program.js): the changelog section as written. */
 .release-notes {
-  max-height: 16em; overflow: auto; margin: 8px 0 12px; padding: 10px 12px;
+  max-height: 16em; overflow: auto; margin: 12px 18px 0; padding: 10px 12px;
   white-space: pre-wrap; font: 12.5px/1.5 var(--font-mono);
   border: 1px solid var(--rule); border-radius: 6px; color: var(--soft);
 }

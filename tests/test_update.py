@@ -355,6 +355,14 @@ def test_rollback_puts_the_previous_program_back(tmp_path):
     assert (update.updates_dir(root) / "programs" / new.name).exists()   # can go forward again
     assert calls.calls == [(new.name, "stop"), (previous.name, "start")]
     assert result["to"] == previous.name
+    state = update.read_state(root)
+    assert state["phase"] == "rolled-back" and state["rolled_back_to_version"] == "0.2.0"
+
+
+def test_a_release_files_version_is_read_from_its_name():
+    assert update.version_of("YuriOS-0.2.1-x86_64.AppImage") == "0.2.1"
+    assert update.version_of("YuriOS-1.0.0rc1-x86_64.AppImage") == "1.0.0rc1"
+    assert update.version_of("something-else.AppImage") is None
 
 
 def test_rollback_past_a_data_change_needs_the_snapshot_and_says_why(tmp_path):
@@ -392,3 +400,64 @@ def test_a_test_feed_on_this_machine_may_be_plain_http_and_nothing_else_may():
         update.parse(manifest(url="http://127.0.0.1.evil.example/x"))
     with pytest.raises(update.UpdateError, match="https"):
         update.fetch(httpx.Client(), "http://feed.example/yurios-release.json")
+
+
+
+def test_an_update_that_fails_keeps_the_rollback_the_last_one_left(tmp_path):
+    """0.2.0 → 0.3.0 kept 0.2.0; then 0.3.0 → 0.4.0 doesn't start. Undoing it
+    must leave 0.2.0 kept, not delete it to make room for a swap that failed."""
+    root, new = updated(tmp_path)
+    programs = update.updates_dir(root) / "programs"
+    assert [p.name for p in programs.iterdir()] == ["YuriOS-0.2.0-x86_64.AppImage"]
+    staged = update.updates_dir(root) / "downloads" / "YuriOS-0.4.0-x86_64.AppImage"
+    staged.write_bytes(b"newest")
+
+    def runner(argv, timeout):
+        program, command = Path(argv[0]).name, argv[1]
+        if command == "--version":
+            return subprocess.CompletedProcess(argv, 0, "YuriOS 0.4.0\n", "")
+        failed = command == "start" and "0.4.0" in program
+        return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "no")
+
+    job = update.Apply(root=root, old=new, staged=staged, version="0.4.0",
+                       from_version="0.3.0", from_layout=1, run=runner,
+                       is_running=lambda: True)
+    assert job.go()["phase"] == "rolled-back"
+    assert sorted(p.name for p in programs.iterdir()) == ["YuriOS-0.2.0-x86_64.AppImage"]
+    assert new.read_bytes() == PAYLOAD
+    assert not (update.updates_dir(root) / "retiring").exists()
+
+
+def test_a_cut_off_swap_puts_the_set_aside_program_back(tmp_path):
+    root, new = updated(tmp_path)
+    retiring = update.updates_dir(root) / "retiring"
+    retiring.mkdir()
+    kept = update.updates_dir(root) / "programs" / "YuriOS-0.2.0-x86_64.AppImage"
+    kept.rename(retiring / kept.name)
+    update.write_state(root, {"phase": "swapping", "old": str(new),
+                              "new": str(new.parent / "YuriOS-0.4.0-x86_64.AppImage"),
+                              "kept": str(kept.parent / new.name), "pid": 0})
+    update.recover(root, new)
+    assert kept.is_file() and not retiring.exists()
+
+
+def test_a_second_install_while_one_holds_the_lock_changes_nothing(tmp_path, monkeypatch,
+                                                                    capsys):
+    from yurios import update_cli
+    root = house(tmp_path / "home")
+    monkeypatch.setattr(update_cli, "_root", lambda: root)
+    update.write_state(root, {"phase": "done", "to_version": "0.2.0"})
+    with update.update_lock(root):
+        assert update_cli._install(type("Args", (), {"yes": True})()) == 1
+    assert "already running" in capsys.readouterr().err
+    assert update.read_state(root)["phase"] == "done"
+
+
+def test_the_outcome_is_worded_for_a_person():
+    from yurios import update_cli
+    failed = update_cli._outcome({"phase": "rolled-back", "from_version": "0.2.0",
+                                  "error": "The new version didn't start: no display."})
+    assert failed == ("YuriOS wasn't updated",
+                      "The new version didn't start: no display. YuriOS 0.2.0 is back.")
+    assert update_cli._outcome({"phase": "rolled-back", "rolled_back_to_version": "0.2.1"}) \
+        == ("Back on YuriOS 0.2.1", "")

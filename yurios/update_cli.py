@@ -129,6 +129,17 @@ def _check() -> int:
 
 def _install(args) -> int:
     root = _root()
+    # Held from the first state written to the last, so a second install (a
+    # double press, the CLI beside the panel) neither overwrites this one's
+    # state nor downloads into the same file.
+    with update.update_lock(root) as mine:
+        if not mine:
+            print("Another update is already running.", file=sys.stderr)
+            return 1
+        return _install_locked(args, root)
+
+
+def _install_locked(args, root: Path) -> int:
     update.write_state(root, {"phase": "checking", "pid": os.getpid()})
     found = _fetch()
     if found is None:
@@ -161,9 +172,19 @@ def _install(args) -> int:
             print("Update cancelled.")
         return 0 if ok is False else 2
 
+    # A terminal redraws one line; a log (the switchboard's update.log) gets a
+    # line per tenth, not a carriage-return smear of every chunk.
+    live = sys.stdout.isatty()
+    said = [-1]
+
     def progress(done: int, total: int) -> None:
-        print(f"\r  downloading {_human(done)} of {_human(total)} "
-              f"({100 * done // max(total, 1)}%)", end="", flush=True)
+        pct = 100 * done // max(total, 1)
+        line = f"  downloading {_human(done)} of {_human(total)} ({pct}%)"
+        if live:
+            print(f"\r{line}", end="", flush=True)
+        elif pct // 10 > said[0]:
+            said[0] = pct // 10
+            print(line, flush=True)
         update.write_state(root, {**known, "phase": "downloading", "done": done,
                                   "total": total, "pid": os.getpid()})
 
@@ -174,27 +195,31 @@ def _install(args) -> int:
         print(f"\n{exc}", file=sys.stderr)
         _say_failed(root, str(exc), **known)
         return 1
-    print("\n  the download matches the release's checksum")
-    return _apply(staged, found.release.version)
+    print(("\n" if live else "") + "  the download matches the release's checksum")
+    return _apply_locked(root, staged, found.release.version)
 
 
 def _apply(staged: Path, version: str) -> int:
     root = _root()
-    image = launcher.appimage()
-    if image is None:
-        print("Not running from an AppImage.", file=sys.stderr)
-        return 1
     with update.update_lock(root) as mine:
         if not mine:
             print("Another update is already running.", file=sys.stderr)
             return 1
-        job = update.Apply(root=root, old=image, staged=staged, version=version,
-                           from_version=paths.program_version(),
-                           from_layout=datalayout.read(root)["layout"],
-                           log=lambda phase: print(f"  {_PHASES.get(phase, phase)}"))
-        state = job.go()
+        return _apply_locked(root, staged, version)
+
+
+def _apply_locked(root: Path, staged: Path, version: str) -> int:
+    image = launcher.appimage()
+    if image is None:
+        print("Not running from an AppImage.", file=sys.stderr)
+        return 1
+    job = update.Apply(root=root, old=image, staged=staged, version=version,
+                       from_version=paths.program_version(),
+                       from_layout=datalayout.read(root)["layout"],
+                       log=lambda phase: print(f"  {_PHASES.get(phase, phase)}"))
+    state = job.go()
     launcher.notify(*_outcome(state))
-    print(" ".join(part for part in _outcome(state) if part))
+    print(_sentence(*_outcome(state)))
     return 0 if state.get("phase") == "done" else 1
 
 
@@ -205,13 +230,21 @@ _PHASES = {"trying": "trying the new version", "stopping": "stopping her house",
 
 
 def _outcome(state: dict) -> tuple[str, str]:
+    """A notification's title and body for how an update ended."""
     phase = state.get("phase")
     if phase == "done":
-        return (f"YuriOS updated to {state.get('to_version')}", "")
+        return (f"YuriOS updated to {state.get('to_version')}", str(state.get("note") or ""))
     if phase == "rolled-back":
-        return (f"YuriOS {state.get('from_version')} kept",
-                str(state.get("error") or "The update didn't work, so it was undone."))
+        if state.get("rolled_back_to_version"):
+            return (f"Back on YuriOS {state['rolled_back_to_version']}", "")
+        why = str(state.get("error") or "The update didn't work, so it was undone.")
+        return ("YuriOS wasn't updated",
+                f"{why.rstrip('.')}. YuriOS {state.get('from_version')} is back.")
     return ("YuriOS wasn't updated", str(state.get("error") or ""))
+
+
+def _sentence(title: str, detail: str) -> str:
+    return f"{title}: {detail}" if detail else f"{title}."
 
 
 def _status() -> int:
@@ -223,7 +256,8 @@ def _status() -> int:
     if state.get("phase") not in update.FINISHED:
         title = f"An update to {state.get('to_version')} is in progress " \
                 f"({_PHASES.get(state.get('phase', ''), state.get('phase'))})"
-    print(title + (f": {detail}" if detail else "."))
+        detail = ""
+    print(_sentence(title, detail))
     if state.get("snapshot"):
         print(f"Her data before it: {state['snapshot']}")
     if state.get("set_aside"):
@@ -266,7 +300,8 @@ def _rollback(args) -> int:
         except update.UpdateError as exc:
             print(exc, file=sys.stderr)
             return 1
-    print(f"Back on {result['to']}: {result['program']}")
+    print(f"Back on YuriOS {update.version_of(result['to']) or result['to']}; its program "
+          f"is {result['program']}.")
     if result.get("set_aside"):
         print(f"The data it replaced is in {result['set_aside']}.")
     return 0

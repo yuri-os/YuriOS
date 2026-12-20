@@ -40,15 +40,17 @@ export function supportSection({ request = api, save = saveFile } = {}) {
       write.disabled = false;
     }
   });
-  return section("Support bundle", [
-    el("p", { textContent: "For a bug report: versions, why she last stopped, what .env selects "
+  const panel = section("Support bundle", [
+    el("p", { className: "sec-text", textContent: "For a bug report: versions, why she last stopped, what .env selects "
       + "against what is installed, disk space, and the end of the log with secrets, your name "
       + "and your home folder scrubbed out. It never holds her Vault, memories, journals, "
       + "prompts, pictures, cards or any key. The log tail can still name a page she read." }),
-    el("p", {}, "The same as ", el("code", { textContent: "yurios doctor --bundle" }),
-      " in a terminal."),
-    write, note.node, result,
+    el("p", { className: "sec-text" }, "The same as ",
+      el("code", { textContent: "yurios doctor --bundle" }), " in a terminal."),
+    el("div", { className: "row-actions" }, write), note.node, result,
   ]);
+  panel.classList.add("sec-prose");
+  return panel;
 }
 
 /** Start the browser's own download of a same-origin link. */

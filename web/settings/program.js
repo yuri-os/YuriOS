@@ -37,8 +37,9 @@ export function stepLine(state) {
     return state.note ? state.note : `Updated to YuriOS${to}.`;
   }
   if (state.phase === "rolled-back") {
-    return `Went back to YuriOS ${state.from_version || "before"}: `
-      + `${state.error || "the update was undone."}`;
+    if (state.rolled_back_to_version) return `Went back to YuriOS ${state.rolled_back_to_version}.`;
+    return `Not updated; YuriOS ${state.from_version || "as it was"} is back. `
+      + `${state.error || ""}`.trim();
   }
   if (state.phase === "failed") return `Not updated: ${state.error || "it failed."}`;
   const step = STEPS[state.phase] || state.phase;
@@ -60,26 +61,34 @@ function follow(onState, onLost) {
 
 export function programSection({ request = api, listen = follow,
   reload = () => window.location.reload() } = {}) {
-  const facts = el("p", { textContent: "Reading the version…" });
-  const links = el("p", { className: "row-links" },
+  const facts = el("p", { className: "sec-text", textContent: "Reading the version…" });
+  const links = el("p", { className: "sec-text" }, el("span", { className: "row-links" },
     el("a", { className: "text-link", href: "/help/changelog", textContent: "What's new" }),
-    el("a", { className: "text-link", href: "/help/licenses", textContent: "Licenses" }));
+    el("a", { className: "text-link", href: "/help/licenses", textContent: "Licenses" })));
   const note = status();
   const offerBox = el("div", { hidden: true });
   const progress = status();
   const back = el("div", { hidden: true });
-  const controls = el("div", { className: "row-links" });
+  const controls = el("div", { className: "row-actions" });
+  const text = (words) => el("p", { className: "sec-text", textContent: words });
   let info = null;
   let stop = null;
+  // The outcome on record when Install or Go back was pressed: the stream's
+  // first event repeats it until the new process writes its own.
+  let stale = null;
 
   const watch = () => {
     if (stop) return;
     stop = listen((event) => {
       const state = event.state;
+      if (stale && state && state.finished === stale) return;
+      stale = null;
       progress.say(stepLine(state), state?.phase === "failed" ? "error" : "");
-      if (state?.phase === "done" && state.to_version && info
-          && state.to_version !== info.version) {
-        progress.say(`Updated to YuriOS ${state.to_version}. Reload the page to use it.`);
+      const now = state?.phase === "done" ? state.to_version
+        : state?.phase === "rolled-back" ? state.rolled_back_to_version : null;
+      if (now && info && now !== info.version) {
+        progress.say(`${state.phase === "done" ? "Updated to" : "Back on"} YuriOS ${now}. `
+          + "Reload the page to use it.");
         controls.replaceChildren(button("Reload", () => reload(), "button"));
       }
     }, () => {
@@ -93,6 +102,7 @@ export function programSection({ request = api, listen = follow,
   const install = (version) => confirmButton(`Install YuriOS ${version}`,
     "Her house stops while it installs; press again", async () => {
       try {
+        stale = info?.state?.finished || null;
         await request("/api/house/update/install", { method: "POST" });
         offerBox.hidden = true;
         progress.say(stepLine({ phase: "checking", to_version: version }));
@@ -112,13 +122,14 @@ export function programSection({ request = api, listen = follow,
       if (offer.verdict === "newer") {
         note.say("");
         offerBox.replaceChildren(
-          el("p", {}, el("strong", { textContent: `YuriOS ${release.version} is out` }),
+          el("p", { className: "sec-text" },
+            el("strong", { textContent: `YuriOS ${release.version} is out` }),
             ` (you have ${offer.current}): ${sizeLabel(offer.artifact.size)} to download. `
             + "A copy of her data is taken before anything changes, and if the new version "
             + "doesn't start, this one comes back."),
           release.notes ? el("pre", { className: "release-notes", textContent: release.notes })
             : null,
-          install(release.version));
+          el("div", { className: "row-actions" }, install(release.version)));
         offerBox.hidden = false;
       } else if (offer.verdict === "no-artifact") {
         note.say(`YuriOS ${release.version} is out, but not yet for this kind of install.`);
@@ -134,11 +145,13 @@ export function programSection({ request = api, listen = follow,
 
   const rollbackControls = (data) => {
     if (!data.previous) return [];
+    const previous = data.previous_version ? `YuriOS ${data.previous_version}` : data.previous;
     const go = (restore) => async () => {
       try {
+        stale = data.state?.finished || null;
         await request("/api/house/update/rollback",
           { method: "POST", body: { restore_data: restore } });
-        progress.say(`Going back to ${data.previous}…`);
+        progress.say(`Going back to ${previous}…`);
         watch();
       } catch (error) {
         note.say(`Couldn't go back: ${error.message}`, "error");
@@ -146,16 +159,16 @@ export function programSection({ request = api, listen = follow,
     };
     if (data.rollback_needs_data) {
       return [
-        el("p", { textContent: "Since the update her data is in a newer layout than the "
-          + "previous version reads. Going back restores the copy of her data taken before "
-          + "the update, which undoes what she has done since; the data it replaces is set "
-          + "aside, not deleted." }),
-        confirmButton("Go back and restore her data", "This undoes what she did since; "
-          + "press again", go(true)),
+        text(`Since the update her data is in a newer layout than ${previous} reads. Going `
+          + "back restores the copy of her data taken before the update, which undoes what "
+          + "she has done since; the data it replaces is set aside, not deleted."),
+        el("div", { className: "row-actions" }, confirmButton(
+          `Go back to ${previous} and restore her data`,
+          "This undoes what she did since; press again", go(true))),
       ];
     }
-    return [confirmButton(`Go back to ${data.previous}`, "Her house restarts; press again",
-      go(false))];
+    return [el("div", { className: "row-actions" }, confirmButton(`Go back to ${previous}`,
+      "Her house restarts; press again", go(false)))];
   };
 
   request("/api/house/update").then((data) => {
@@ -164,13 +177,13 @@ export function programSection({ request = api, listen = follow,
     facts.replaceChildren(el("strong", { textContent: `YuriOS ${data.version}` }), commit,
       data.program ? el("span", {}, " — ", el("code", { textContent: data.program })) : "");
     if (!data.packaged) {
-      controls.replaceChildren(el("p", { className: "muted", textContent: "This copy runs "
-        + "from a source checkout, which updates with git: git pull, then ./install.sh." }));
+      controls.replaceWith(text("This copy runs from a source checkout, which updates with "
+        + "git: git pull, then ./install.sh."));
       return;
     }
     if (!data.can_update) {
-      controls.replaceChildren(el("p", { className: "muted", textContent: "This program "
-        + "can't replace itself from here: it isn't running from its program file." }));
+      controls.replaceWith(text("This program can't replace itself from here: it isn't "
+        + "running from its program file."));
       return;
     }
     controls.replaceChildren(check);
@@ -178,15 +191,21 @@ export function programSection({ request = api, listen = follow,
     if (data.busy) watch();
     back.replaceChildren(...rollbackControls(data));
     back.hidden = !data.previous;
-    if (data.snapshots?.length) {
-      back.append(el("p", { className: "muted", textContent: `${data.snapshots.length} `
-        + `cop${data.snapshots.length === 1 ? "y" : "ies"} of her data from before updates `
-        + "are kept in .yurios/updates/snapshots; they are never deleted automatically." }));
+    const kept = data.snapshots?.length || 0;
+    if (kept) {
+      back.append(el("p", { className: "sec-text" }, kept === 1
+        ? "A copy of her data from before the update is kept in "
+        : `${kept} copies of her data from before updates are kept in `,
+      el("code", { textContent: ".yurios/updates/snapshots" }),
+      ". Nothing deletes them but you."));
       back.hidden = false;
     }
   }).catch((error) => {
     facts.textContent = `Couldn't read the version: ${error.message}`;
   });
 
-  return section("Program", [facts, links, controls, note.node, offerBox, progress.node, back]);
+  const panel = section("Program", [facts, links, controls, note.node, offerBox,
+    progress.node, back]);
+  panel.classList.add("sec-prose");
+  return panel;
 }

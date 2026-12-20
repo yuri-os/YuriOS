@@ -6551,8 +6551,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
        **MUST NOT** be deleted automatically.
     4. Swap: the new file is placed beside the old under its own versioned name, by a copy into
        a hidden part file and an atomic rename. Only then is the old one moved to
-       `.yurios/updates/programs/` (the one before it is removed). So at every moment one
-       whole program is where the entries can find it.
+       `.yurios/updates/programs/`. So at every moment one whole program is where the entries
+       can find it. The program kept from the update before waits in `.yurios/updates/retiring/`
+       and is deleted only once the new one has started. An update that fails **MUST NOT** cost
+       the rollback the last one left.
     5. Start the new program. Its launch re-points the menu and login entries and the `yurios`
        command at itself (§45.6), and its server runs the data-layout steps. If it was stopped
        before, it is stopped again once it has started.
@@ -6565,6 +6567,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     **MUST** finish or undo it (`update.recover`). Before the swap, nothing changed: it
     discards a half-written snapshot. During the swap, the new program finishes it if that's
     what is running; the old program undoes it. Either way one whole program remains.
+    `yurios update install` holds the update lock from its first state written to its last, so
+    a second install changes nothing.
   - **Data layouts.** `.yurios/data-layout.json` records the installation's data layout. No
     record means layout 1, which is 0.2.0's. A program knows the newest layout it reads
     (`datalayout.LAYOUT`) and the steps from each layout to the next (`datalayout.STEPS`, step

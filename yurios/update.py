@@ -549,9 +549,9 @@ class Apply:
         self.phase("swapping")
         _place(self.staged, self.new)
         self.kept.parent.mkdir(parents=True, exist_ok=True)
-        for older in self.kept.parent.iterdir():          # only the one before this
-            if older != self.kept:
-                older.unlink(missing_ok=True)
+        for older in self.kept.parent.iterdir():          # only the one before this…
+            if older != self.kept:                        # …once this one has started
+                _move(older, _retiring(self.root) / older.name)
         if self.old != self.new:
             _move(self.old, self.kept)
         # 5. the new program starts her (its layout steps run, its entries take over)
@@ -562,6 +562,7 @@ class Apply:
                 self.run([str(self.new), "stop"], 120)
             self.phase("done", finished=_now())
             self.staged.unlink(missing_ok=True)
+            shutil.rmtree(_retiring(self.root), ignore_errors=True)
             return self.state
         self._fail("The new version didn't start: " + _last_line(started))
         return self._roll_back()
@@ -586,12 +587,29 @@ class Apply:
         if self.kept.exists() and self.old != self.new:
             _move(self.kept, self.old)
             self.new.unlink(missing_ok=True)
+        _unretire(self.root)
         if self.state.get("was_running"):
             self.run([str(self.old), "start"], START_TIMEOUT_S)
         else:
             self.run([str(self.old), "--version"], TRY_TIMEOUT_S)   # re-points the entries
         self.phase("rolled-back", finished=_now())
         return self.state
+
+
+def _retiring(root: Path) -> Path:
+    """Where the program kept from the update before waits while this one is
+    tried: deleted when the new one starts, put back when it is undone, so an
+    update that fails never costs the rollback the last one left."""
+    return updates_dir(root) / "retiring"
+
+
+def _unretire(root: Path) -> None:
+    folder = _retiring(root)
+    if not folder.is_dir():
+        return
+    for program in folder.iterdir():
+        _move(program, updates_dir(root) / "programs" / program.name)
+    folder.rmdir()
 
 
 def _last_line(done: subprocess.CompletedProcess[str]) -> str:
@@ -640,6 +658,7 @@ def recover(root: Path, running: Path | None) -> str:
     elif running is not None and running == new and new.is_file():
         if old != new and old.exists():
             _move(old, kept)
+        shutil.rmtree(_retiring(root), ignore_errors=True)
         state.update(phase="done", note="The update was interrupted after the new version "
                                         "was in place; it was finished on the next start.")
     else:
@@ -647,6 +666,7 @@ def recover(root: Path, running: Path | None) -> str:
             _move(kept, old)
         if old != new and old.exists():
             new.unlink(missing_ok=True)
+        _unretire(root)
         state.update(phase="rolled-back", error="The update was interrupted; the previous "
                                                 "version was kept.")
     state["finished"] = _now()
@@ -696,9 +716,19 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
     run([str(target_path), "start" if was_running else "--version"],
         START_TIMEOUT_S if was_running else TRY_TIMEOUT_S)
     write_state(root, {**state, "phase": "rolled-back", "rolled_back_to": program.name,
-                       "finished": _now()})
+                       "rolled_back_to_version": version_of(program.name),
+                       "error": "", "finished": _now()})
     result["program"] = str(target_path)
     return result
+
+
+_VERSIONED = re.compile(r"^YuriOS-(\d[0-9A-Za-z.+]*)-")
+
+
+def version_of(name: str) -> str | None:
+    """The version in a release file's name (`YuriOS-<version>-<arch>.AppImage`)."""
+    found = _VERSIONED.match(name)
+    return found.group(1) if found else None
 
 
 def in_progress(state: dict[str, Any] | None) -> bool:

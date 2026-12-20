@@ -64,6 +64,7 @@ def describe(root: Path) -> dict[str, Any]:
         "state": state,
         "busy": update.in_progress(state),
         "previous": previous,
+        "previous_version": update.version_of(previous) if previous else None,
         "rollback_needs_data": bool(previous and layout is not None and layout > from_layout),
         "snapshots": [{"name": s.name, "size": s.stat().st_size} for s in snapshots],
     }

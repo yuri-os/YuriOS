@@ -90,21 +90,45 @@ it('the latest version says so, and a failed check says why', async () => {
 it('a rollback past a data change says it restores her data', async () => {
   const { panel, asked } = panelWith({
     '/api/house/update': { ...INFO, previous: 'YuriOS-0.1.9-x86_64.AppImage',
-      rollback_needs_data: true, snapshots: [{ name: 'a.tar', size: 10 }] },
+      previous_version: '0.1.9', rollback_needs_data: true,
+      snapshots: [{ name: 'a.tar', size: 10 }] },
     '/api/house/update/rollback': (options) => ({ started: true, body: options.body }),
   });
   await tick();
+  expect(panel.textContent).toContain('newer layout than YuriOS 0.1.9 reads');
   expect(panel.textContent).toContain('undoes what she has done since');
-  expect(panel.textContent).toContain('1 copy of her data');
-  await pressTwice([...panel.querySelectorAll('button')]
-    .find((b) => b.textContent.startsWith('Go back')));
+  expect(panel.textContent).toContain('A copy of her data from before the update is kept');
+  const back = [...panel.querySelectorAll('button')]
+    .find((b) => b.textContent === 'Go back to YuriOS 0.1.9 and restore her data');
+  await pressTwice(back);
   expect(asked).toContain('POST /api/house/update/rollback');
 });
 
 it('words each step of an update', () => {
   expect(stepLine({ phase: 'snapshot', to_version: '0.3.0' })).toBe('Copying her data (YuriOS 0.3.0)…');
-  expect(stepLine({ phase: 'rolled-back', from_version: '0.2.0', error: 'it did not start' }))
-    .toBe('Went back to YuriOS 0.2.0: it did not start');
+  expect(stepLine({ phase: 'rolled-back', from_version: '0.2.0',
+    error: 'YuriOS 0.2.1 did not start.' }))
+    .toBe('Not updated; YuriOS 0.2.0 is back. YuriOS 0.2.1 did not start.');
+  expect(stepLine({ phase: 'rolled-back', from_version: '0.2.0', rolled_back_to_version: '0.2.1' }))
+    .toBe('Went back to YuriOS 0.2.1.');
   expect(stepLine({ phase: 'failed', error: 'Cancelled.' })).toBe('Not updated: Cancelled.');
   expect(sizeLabel(300)).toBe('1 KB');
+});
+
+it('the outcome already on record is not taken for the new run', async () => {
+  let follow = null;
+  const finished = { phase: 'done', to_version: '0.2.0', finished: '2026-12-20T12:43:30Z' };
+  const { panel } = panelWith({
+    '/api/house/update': { ...INFO, state: finished, previous: 'YuriOS-0.1.9-x86_64.AppImage',
+      previous_version: '0.1.9' },
+    '/api/house/update/rollback': { started: true },
+  }, { listen: (onState) => { follow = onState; return () => {}; } });
+  await tick();
+  await pressTwice([...panel.querySelectorAll('button')]
+    .find((b) => b.textContent === 'Go back to YuriOS 0.1.9'));
+  follow({ state: finished });
+  expect(panel.textContent).toContain('Going back to YuriOS 0.1.9');
+  follow({ state: { ...finished, phase: 'rolled-back', rolled_back_to_version: '0.1.9',
+    finished: '2026-12-20T12:50:00Z' } });
+  expect(panel.textContent).toContain('Back on YuriOS 0.1.9. Reload the page');
 });

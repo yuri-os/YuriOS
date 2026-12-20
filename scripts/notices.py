@@ -51,9 +51,15 @@ _QT_FOR_PYTHON = ("LGPL-3.0-only (chosen from LGPL-3.0-only OR GPL-2.0-only OR "
 KNOWN: dict[str, tuple[str | None, str]] = {
     "espeakng-loader": ("GPL-3.0-or-later (the espeak-ng library and data it carries)",
                         "https://github.com/espeak-ng/espeak-ng"),
-    **{name: _QT_FOR_PYTHON for name in ("pyside6", "pyside6-essentials", "pyside6-addons",
-                                         "pyside6-webengine", "shiboken6")},
 }
+
+
+def _known(key: str) -> tuple[str | None, str]:
+    """KNOWN's answer for a normalised name; every Qt for Python wheel (the
+    meta-package pulls new ones in, PySide6_Pdf among them) takes the LGPL."""
+    if key.startswith("pyside6") or key == "shiboken6":
+        return _QT_FOR_PYTHON
+    return KNOWN.get(key, (None, ""))
 
 
 @dataclass
@@ -114,7 +120,7 @@ def python_components(sites: list[Path]) -> list[Component]:
         if key in seen or key == "yurios":
             continue
         version = dist.version or ""
-        license_, source = KNOWN.get(key, (None, ""))
+        license_, source = _known(key)
         seen[key] = Component(name, version, license_ or _license_name(dist.metadata),
                               source or f"https://pypi.org/project/{name}/{version}/#files",
                               "Python", _texts(dist))

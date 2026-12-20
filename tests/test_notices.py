@@ -46,6 +46,17 @@ def test_a_package_whose_metadata_says_nothing_gets_what_is_known(tmp_path):
     assert component.source == "https://github.com/espeak-ng/espeak-ng"
 
 
+def test_every_qt_for_python_wheel_is_taken_under_the_lgpl(tmp_path):
+    """Qt for Python offers LGPL-3.0 OR GPL; the list says which one we take, for
+    every wheel the meta-package pulls in, the ones nobody named included."""
+    three_ways = "License-Expression: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only\n"
+    for name in ("PySide6", "PySide6_Essentials", "PySide6_Pdf", "shiboken6"):
+        dist(tmp_path, name, "6.12.1", three_ways, {})
+    for component in notices.python_components([tmp_path]):
+        assert component.license.startswith("LGPL-3.0-only (chosen"), component.name
+        assert "download.qt.io" in component.source
+
+
 def test_javascript_packages_come_from_the_collector(tmp_path):
     collected = tmp_path / "web.json"
     collected.write_text(json.dumps([{"name": "three", "version": "0.185.1", "license": "MIT",

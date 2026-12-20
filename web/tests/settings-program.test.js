@@ -109,6 +109,8 @@ it('words each step of an update', () => {
   expect(stepLine({ phase: 'rolled-back', from_version: '0.2.0',
     error: 'YuriOS 0.2.1 did not start.' }))
     .toBe('Not updated; YuriOS 0.2.0 is back. YuriOS 0.2.1 did not start.');
+  expect(stepLine({ phase: 'rolled-back', from_version: '0.2.0', error: 'it refused to start' }))
+    .toBe('Not updated; YuriOS 0.2.0 is back. it refused to start.');
   expect(stepLine({ phase: 'rolled-back', from_version: '0.2.0', rolled_back_to_version: '0.2.1' }))
     .toBe('Went back to YuriOS 0.2.1.');
   expect(stepLine({ phase: 'failed', error: 'Cancelled.' })).toBe('Not updated: Cancelled.');

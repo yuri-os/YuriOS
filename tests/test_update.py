@@ -461,3 +461,5 @@ def test_the_outcome_is_worded_for_a_person():
                       "The new version didn't start: no display. YuriOS 0.2.0 is back.")
     assert update_cli._outcome({"phase": "rolled-back", "rolled_back_to_version": "0.2.1"}) \
         == ("Back on YuriOS 0.2.1", "")
+    assert update_cli._sentence(*failed) == ("YuriOS wasn't updated. The new version didn't "
+                                             "start: no display. YuriOS 0.2.0 is back.")

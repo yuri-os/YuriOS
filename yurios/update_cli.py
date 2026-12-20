@@ -244,7 +244,7 @@ def _outcome(state: dict) -> tuple[str, str]:
 
 
 def _sentence(title: str, detail: str) -> str:
-    return f"{title}: {detail}" if detail else f"{title}."
+    return f"{title}. {detail}" if detail else f"{title}."
 
 
 def _status() -> int:

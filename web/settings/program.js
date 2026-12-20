@@ -38,8 +38,9 @@ export function stepLine(state) {
   }
   if (state.phase === "rolled-back") {
     if (state.rolled_back_to_version) return `Went back to YuriOS ${state.rolled_back_to_version}.`;
-    return `Not updated; YuriOS ${state.from_version || "as it was"} is back. `
-      + `${state.error || ""}`.trim();
+    const why = (state.error || "").trim();
+    return `Not updated; YuriOS ${state.from_version || "as it was"} is back.`
+      + (why ? ` ${why}${/[.!?]$/.test(why) ? "" : "."}` : "");
   }
   if (state.phase === "failed") return `Not updated: ${state.error || "it failed."}`;
   const step = STEPS[state.phase] || state.phase;

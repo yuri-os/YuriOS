@@ -59,6 +59,20 @@ def test_a_build_that_cannot_start_says_why(tmp_path, body, said):
     assert said in llama_build.probe(stand_in(tmp_path, body))
 
 
+@pytest.mark.parametrize("loader, said", [
+    (False, "no Vulkan loader (vulkan-1.dll"),
+    (True, "Could not find module"),
+])
+def test_on_windows_a_build_with_no_vulkan_driver_says_so(tmp_path, monkeypatch, loader, said):
+    """Windows names only the DLL it was opening, never vulkan-1.dll (SPEC §45.9)."""
+    folder = stand_in(tmp_path, "raise RuntimeError(\"Failed to load shared library "
+                                "'llama.dll': Could not find module 'llama.dll' "
+                                "(or one of its dependencies).\")\n")
+    monkeypatch.setattr(llama_build.sys, "platform", "win32")
+    monkeypatch.setattr(llama_build, "vulkan_loader", lambda: loader)
+    assert said in llama_build.probe(folder)
+
+
 def test_a_probe_that_hangs_is_given_up_on(tmp_path):
     folder = stand_in(tmp_path, "import time\ntime.sleep(30)\n")
     assert "longer than" in llama_build.probe(folder, timeout=1)

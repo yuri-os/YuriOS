@@ -24,6 +24,8 @@ under `%LOCALAPPDATA%\\Programs\\YuriOS`:
                so nothing is installed system-wide and no administrator is asked.
     program\\   the program (PROGRAM_DIR): the committed tree, the built web
                frontends and world engine, `_build.json`
+    llama-vulkan\\  llama.cpp's GPU (Vulkan) build, beside the CPU one in python\\;
+               each start chooses (`llama_build`, `_build.json`'s `llama_gpu`)
     git\\       MinGit, for her Vault's history
     node\\      node.exe, for her World (SPEC §40.13)
 
@@ -76,6 +78,20 @@ INNO_VERSION = "7.1.1"
 INNO_URL = ("https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/"
             "innosetup-7.1.1-x64.exe")
 INNO_SHA256 = "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0"
+
+#: llama.cpp's GPU build: the pinned llama-cpp-python's Windows Vulkan wheel,
+#: from the same author's index as the AppImage's (its Dockerfile's
+#: LLAMA_VULKAN_WHEELS), by version. install.sh carries the manylinux wheel's
+#: hash, this the win_amd64 one's: a pin moves only with both. 0.3.38 reviewed
+#: 21 Dec 2026: llama_cpp\lib holds the CPU build's DLLs plus ggml-vulkan.dll,
+#: which needs only vulkan-1.dll, the loader every GPU driver installs.
+LLAMA_VULKAN_WIN_SHA256 = {
+    "0.3.38": "8ff57108f7d4f5fe52b5c258a845a351db497f220f8257eee75c6191f408a065",
+}
+#: Its folder beside python\ and program\, and `llama_gpu` in the build file
+#: (relative to the program folder, as `llama_build.gpu_dir` reads it).
+LLAMA_GPU_DIR = "llama-vulkan"
+LLAMA_GPU = f"../{LLAMA_GPU_DIR}"
 
 #: What a package carries beside the program and puts first on PATH, and the
 #: variables it needs (`firstrun.environment`, SPEC §45.9). PYTHONUTF8 because a
@@ -232,9 +248,16 @@ BUILD_ONLY_DIRS = ("include", "libs", "Lib/site-packages/torch/include")
 BUILD_ONLY_SUFFIXES = {".h", ".hh", ".hpp", ".cuh", ".lib", ".a"}
 
 
-def prune_build_only(python_dir: Path) -> tuple[int, int]:
-    """Delete what only a compiler would read (SPEC §45.9). Answers how many
-    files went and their size."""
+#: In the GPU build's folder, beside the `llama_cpp` package: the wheel's copy
+#: of the same DLLs for C programs (`bin`), its headers and its link libraries.
+#: `llama_cpp` loads only its own `llama_cpp\lib`.
+GPU_UNUSED_DIRS = ("bin", "include", "lib")
+
+
+def prune_build_only(python_dir: Path,
+                     dirs: tuple[str, ...] = BUILD_ONLY_DIRS) -> tuple[int, int]:
+    """Delete what only a compiler would read (SPEC §45.9), and *dirs* whole.
+    Answers how many files went and their size."""
     gone = size = 0
 
     def drop(path: Path) -> None:
@@ -243,7 +266,7 @@ def prune_build_only(python_dir: Path) -> tuple[int, int]:
         gone += 1
         path.unlink()
 
-    for name in BUILD_ONLY_DIRS:
+    for name in dirs:
         folder = python_dir / name
         if folder.is_dir():
             for path in folder.rglob("*"):
@@ -282,6 +305,27 @@ def install_dependencies(uv: str, python: Path, cache: Path) -> None:
     run([python, "-c", check])
 
 
+def install_gpu_llama(uv: str, python: Path, app: Path, cache: Path) -> Path:
+    """llama.cpp's Vulkan build in a folder of its own, as in the AppImage
+    (SPEC §45.6): the same version as the CPU wheel, by its reviewed hash. It
+    can't replace the CPU build, which it would take down with it on a machine
+    with no Vulkan driver: it doesn't import there. Answers the folder."""
+    version = constraint("llama-cpp-python")
+    sha = LLAMA_VULKAN_WIN_SHA256.get(version)
+    if not sha:
+        raise SystemExit(f"no reviewed Windows Vulkan wheel hash for llama-cpp-python "
+                         f"{version}: add it to LLAMA_VULKAN_WIN_SHA256")
+    folder = app / LLAMA_GPU_DIR
+    pins = cache / "llama-vulkan.txt"
+    pins.write_text(f"llama-cpp-python=={version} --hash=sha256:{sha}\n", encoding="ascii")
+    run([uv, "pip", "install", "--python", python, "--target", folder, "--no-deps",
+         "--only-binary", "llama-cpp-python", "--index-url",
+         dockerfile_args()["LLAMA_VULKAN_WHEELS"], "--require-hashes", "-r", pins])
+    if not (folder / "llama_cpp" / "lib" / "ggml-vulkan.dll").is_file():
+        raise SystemExit(f"the Vulkan wheel left no llama_cpp\\lib\\ggml-vulkan.dll in {folder}")
+    return folder
+
+
 # ---- the program -----------------------------------------------------------
 
 def stage_program(app: Path) -> Path:
@@ -318,7 +362,7 @@ def build_frontends(program: Path, node_home: Path, notices: Path) -> None:
 
 def write_build_file(program: Path, version: str, commit: str, built: str) -> dict:
     build = {"version": version, "commit": commit, "built": built, "target": TARGET,
-             "path": BUILD_PATH, "env": BUILD_ENV}
+             "path": BUILD_PATH, "env": BUILD_ENV, "llama_gpu": LLAMA_GPU}
     (program / "yurios" / "_build.json").write_text(json.dumps(build, indent=2) + "\n",
                                                     encoding="utf-8")
     return build
@@ -358,6 +402,7 @@ def write_licenses(python: Path, program: Path, notices: Path, vc_dlls: list[str
     ]
     site = python.parent / "Lib" / "site-packages"
     args = [python, SRC / "scripts" / "notices.py", "--site", site,
+            "--site", python.parent.parent / LLAMA_GPU_DIR,
             "--npm", notices / "npm-engine.json", "--npm", notices / "npm-web.json",
             "--notices", program / "THIRD_PARTY_NOTICES.md", "--title", "YuriOS for Windows",
             "--out", program / "THIRD_PARTY_LICENSES.md"]
@@ -414,7 +459,7 @@ def compile_bytecode(python: Path, app: Path) -> None:
     read-only to the program, and a zip extracted by the updater sets new
     times, which would make timestamp-checked files stale on the first start."""
     run([python, "-W", "ignore", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode",
-         "unchecked-hash", app / "python" / "Lib", app / "program"],
+         "unchecked-hash", app / "python" / "Lib", app / LLAMA_GPU_DIR, app / "program"],
         stdout=subprocess.DEVNULL)
 
 
@@ -429,6 +474,14 @@ def smoke(python: Path, app: Path) -> None:
         run([app / "node" / "node.exe", "--version"])
         run([python, "-c", "import torch, llama_cpp, kokoro, faster_whisper, "
              "sentence_transformers, webview, pystray, yurios.world.main; print('imports ok')"],
+            cwd=scratch, env=env)
+        # Which llama.cpp a start takes, and that it loads: the build machine
+        # usually has no GPU, so this is the CPU one and the GPU build's probe
+        # says why (no NVIDIA card, or no Vulkan loader); on a card, the GPU one.
+        run([python, "-c", "from yurios.app.providers import llama_build as b; "
+             "folder = b.gpu_dir(); assert folder, 'no GPU build named by _build.json'; "
+             "print('gpu build', folder, '-', b.probe(folder) or 'starts here'); "
+             "print('chose', b.select()); import llama_cpp; print('loaded', llama_cpp.__file__)"],
             cwd=scratch, env=env)
         run([python, "-c", "import sys; assert sys.flags.isolated and sys.flags.safe_path, "
              "sys.flags; print('isolated')"], cwd=scratch, env=env)
@@ -503,8 +556,11 @@ def main(argv: list[str] | None = None) -> int:
     vc_dlls = vc_runtime(cache, python.parent, work)
     log("dependencies")
     install_dependencies(uv, python, cache)
+    log("the GPU llama.cpp")
+    gpu = install_gpu_llama(uv, python, app, cache)
     gone, size = prune_build_only(python.parent)
-    log(f"left out {gone} build-only files ({size // 2**20} MB)")
+    gpu_gone, gpu_size = prune_build_only(gpu, GPU_UNUSED_DIRS)
+    log(f"left out {gone + gpu_gone} build-only files ({(size + gpu_size) // 2**20} MB)")
 
     log("node and git")
     node_zip = fetch(cache, NODE_URL, NODE_SHA256)

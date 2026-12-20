@@ -1,4 +1,4 @@
-"""Which llama.cpp a packaged program loads: its GPU build or its CPU one (SPEC §45.6).
+"""Which llama.cpp a packaged program loads: its GPU build or its CPU one (SPEC §45.6, §45.9).
 
 `install.sh` picks a llama.cpp for the machine it runs on (SPEC §2.4). A packaged
 program is built once for every machine, so it carries both: the CPU wheel
@@ -95,9 +95,19 @@ def probe(folder: Path, *, timeout: float = PROBE_TIMEOUT_S) -> str:
     last = tail[-1].strip() if tail else ""
     if "libvulkan" in (done.stderr or ""):
         return "this system has no Vulkan loader (libvulkan1)"
+    if sys.platform == "win32" and not vulkan_loader():
+        # Windows names only the DLL it was opening, not the dependency it missed.
+        return "this system has no Vulkan loader (vulkan-1.dll, from the graphics driver)"
     if done.returncode < 0:
         return f"its Vulkan start crashed (signal {-done.returncode})"
     return f"it failed to load ({last or f'exit {done.returncode}'})"
+
+
+def vulkan_loader() -> bool:
+    """Whether Windows can find vulkan-1.dll, which every GPU driver installs
+    into System32 and nothing else does."""
+    import ctypes.util
+    return ctypes.util.find_library("vulkan-1") is not None
 
 
 def decide(folder: Path | None, *, inherited: str | None = None, card=...,

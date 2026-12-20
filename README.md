@@ -179,13 +179,13 @@ GPU offload when she loads (`GGUF_N_GPU_LAYERS=auto`), against the memory free a
   ```
 
 All three run it directly through llama.cpp inside YuriOS: nothing else to install. On Linux
-with an NVIDIA card the installer puts a prebuilt GPU (Vulkan) build of it in, so she runs on the
-card; on a Mac it is built with Metal. On Windows, or with an AMD GPU, use LM Studio instead
-(below); Ollama or any OpenAI-compatible server works too.
+or Windows with an NVIDIA card the installer puts a prebuilt GPU (Vulkan) build of it in, so she
+runs on the card; on a Mac it is built with Metal. With an AMD GPU, or on Windows through WSL, use
+LM Studio instead (below); Ollama or any OpenAI-compatible server works too.
 
 ### On LM Studio instead
 
-This is the recommended way on Windows and with an AMD GPU, and works anywhere you already run
+This is the recommended way with an AMD GPU and on Windows through WSL, and works anywhere you already run
 [LM Studio](https://lmstudio.ai): YuriOS uses it like any LM Studio model.
 
 1. **Download it.** In LM Studio's *Discover* tab search `Yuri-OS/YuriCore-9B-GGUF` and download

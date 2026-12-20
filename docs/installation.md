@@ -50,6 +50,8 @@ it found:
 | Your machine | Best way | Also works |
 |---|---|---|
 | Linux with an NVIDIA card | inside YuriOS: the installer puts in a GPU (Vulkan) build of llama.cpp | LM Studio, Ollama |
+| Windows (the installer) with an NVIDIA card | inside YuriOS: the installer carries a GPU (Vulkan) build of llama.cpp | LM Studio, Ollama |
+| Windows (the installer) with an AMD or Intel GPU | **LM Studio**, which uses any GPU | Ollama on the cards it supports |
 | Windows (WSL), any GPU | **LM Studio** on Windows: the installer offers to connect it | Ollama inside WSL on an NVIDIA card |
 | Linux with an AMD GPU: a Radeon, or a Ryzen AI Max (Strix Halo) | **LM Studio**, on its Vulkan or ROCm runtime | Ollama on the Radeon cards its ROCm build supports; llama.cpp's own `llama-server` |
 | Mac with Apple silicon | inside YuriOS: llama.cpp is built with Metal | LM Studio, Ollama |
@@ -499,8 +501,13 @@ If she can't start, a message says why.
 - **Start at sign-in:** `yurios autostart on` or `off`, or Settings → Apps → Startup. Switching it
   off in Settings is respected: `yurios autostart status` says so, and nothing switches it back on.
 - **Her desktop window:** included. It uses the WebView2 runtime that Windows already has.
-- **Her model** runs on the processor. Her GGUF model on a GPU is LM Studio's job on Windows: it
-  uses any GPU, AMD included, and the first page you open offers it.
+- **Your GPU:** with an NVIDIA card and its driver, her GGUF model runs on the card through
+  Vulkan, as in the [AppImage](#the-linux-appimage): the installer carries both builds of
+  llama.cpp and checks at each start which one works here, so there is nothing else to install.
+  Without an NVIDIA card, or if the GPU build doesn't start, she runs on the processor, and her
+  model readout (and `yurios status`) says why. LM Studio runs her model on any GPU, AMD
+  included, and the first page you open offers it. Her voice and memory run on the processor
+  either way.
 - **Updates:** House settings → Overview → Program → **Check for updates**, or `yurios update`, as
   on [Linux](#the-linux-appimage). The new version goes beside the old one, and the old one stays
   until the next update, so `yurios update rollback` can go back. While it installs, an update

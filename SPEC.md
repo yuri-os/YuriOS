@@ -663,7 +663,8 @@ hand included. Nothing may ask a user to build llama.cpp to use their card: the 
 before the version YuriCore needs, and a fresh machine has no toolchain. Under WSL the card is
 reached through a translation layer, so there the installer **MUST** recommend LM Studio on
 Windows as the way to run her model — the LM Studio question defaults to yes, and its closing
-paragraph names YuriCore to load in it — and keeps the CPU wheel for `gguf/`. On Linux with an
+paragraph names YuriCore to load in it — and keeps the CPU wheel for `gguf/`. (The native Windows
+installer, §45.9, carries the Vulkan build instead, as the AppImage does.) On Linux with an
 AMD GPU and no NVIDIA card — a Radeon, or the Radeon in a Ryzen APU such as Strix Halo — the Vulkan
 wheel is not reviewed, so the installer keeps the CPU wheel and **MUST** recommend LM Studio the
 same way, with each YuriCore quant's GPU memory need in place of a fit it cannot measure.
@@ -6630,8 +6631,16 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     the model cache copies files instead, which needs no warning. The Microsoft C++
     runtime that torch and llama.cpp need sits beside `python.exe`: an app-local copy taken out of
     Microsoft's redistributable, each DLL checked for Microsoft's signature. So nothing is
-    installed system-wide and no administrator is asked. llama.cpp is the CPU build. The
-    window is pywebview over the WebView2 runtime Windows ships, with no Qt. The license list is
+    installed system-wide and no administrator is asked. llama.cpp comes in both builds, as in
+    the AppImage (§45.6): the CPU wheel in the interpreter, and the same version's Windows
+    Vulkan wheel in `llama-vulkan\` beside it, checked against a hash `build.py` carries
+    (`LLAMA_VULKAN_WIN_SHA256`; a pin moves only with it, as with `install.sh`'s), which the
+    build file's `llama_gpu` names. Each start chooses the same way, with `nvidia-smi` for the
+    card. The Vulkan build needs only `vulkan-1.dll`, which every GPU driver installs; where it
+    is missing the probe **MUST** say so by name, since Windows names only the DLL it was
+    opening. The wheel's own copies of the DLLs for C programs, its headers and its link
+    libraries are left out. The window is pywebview over the WebView2 runtime Windows ships, with
+    no Qt. The license list is
     written as for the AppImage (§45.6), with the C++ runtime, MinGit, Node and Inno Setup as
     components. Modules are compiled ahead of time with unchecked hashes, because an update's
     unpacked files carry new timestamps. What only a compiler reads is left out

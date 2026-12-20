@@ -151,9 +151,8 @@ def test_her_window_icon_on_windows_is_an_ico_made_from_her_portrait(tmp_path, m
     assert window._window_icon(broken, tmp_path / "w2") == ""
 
 
-def test_the_windows_build_leaves_out_what_only_a_compiler_reads(tmp_path):
-    """Headers and link libraries are 10,000 files Defender scans on every
-    install and update; the DLLs and Python beside them all stay (SPEC §45.9)."""
+def windows_build():
+    """packaging/windows/build.py, which is a script rather than a module."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
@@ -161,7 +160,13 @@ def test_the_windows_build_leaves_out_what_only_a_compiler_reads(tmp_path):
     assert spec and spec.loader
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
+    return build
 
+
+def test_the_windows_build_leaves_out_what_only_a_compiler_reads(tmp_path):
+    """Headers and link libraries are 10,000 files Defender scans on every
+    install and update; the DLLs and Python beside them all stay (SPEC §45.9)."""
+    build = windows_build()
     python = tmp_path / "python"
     kept = ["python.exe", "python312.dll", "DLLs/_ssl.pyd", "Lib/os.py",
             "Lib/site-packages/torch/lib/torch_cpu.dll",
@@ -184,3 +189,44 @@ def test_the_windows_build_leaves_out_what_only_a_compiler_reads(tmp_path):
     assert not any((python / name).exists() for name in gone)
     assert not (python / "include").exists() and not (python / "libs").exists()
     assert not (python / "Lib/site-packages/torch/include").exists()
+
+
+def test_the_windows_build_carries_the_gpu_llama_cpp_where_the_program_looks(tmp_path):
+    """The Vulkan build sits beside python\\ and program\\, and the build file
+    names it the way `llama_build.gpu_dir` resolves it (SPEC §45.9, §45.6)."""
+    from yurios.app.providers import llama_build
+
+    build = windows_build()
+    app = tmp_path / "app-0.3.0"
+    program = app / "program"
+    (program / "yurios").mkdir(parents=True)
+    (app / build.LLAMA_GPU_DIR / "llama_cpp").mkdir(parents=True)
+    info = build.write_build_file(program, "0.3.0", "abc", "today")
+    assert llama_build.gpu_dir(info, program) == (app / build.LLAMA_GPU_DIR).resolve()
+
+
+def test_the_windows_gpu_llama_cpp_keeps_only_what_its_loader_reads(tmp_path):
+    """The wheel's top-level bin, include and lib are copies and build files for
+    C programs; `llama_cpp` loads its own lib folder's DLLs (SPEC §45.9)."""
+    build = windows_build()
+    gpu = tmp_path / "llama-vulkan"
+    kept = ["llama_cpp/__init__.py", "llama_cpp/lib/llama.dll",
+            "llama_cpp/lib/ggml-vulkan.dll", "llama_cpp_python-0.3.38.dist-info/METADATA"]
+    gone = ["bin/llama.dll", "bin/ggml-vulkan.dll", "include/llama.h",
+            "lib/llama.lib", "lib/cmake/llama/llama-config.cmake",
+            "llama_cpp/lib/llama.lib", "llama_cpp/lib/ggml-vulkan.lib"]
+    for name in kept + gone:
+        (gpu / name).parent.mkdir(parents=True, exist_ok=True)
+        (gpu / name).write_bytes(b"12345")
+    assert build.prune_build_only(gpu, build.GPU_UNUSED_DIRS) == (len(gone), 5 * len(gone))
+    assert all((gpu / name).is_file() for name in kept)
+    assert not any((gpu / name).exists() for name in gone)
+
+
+def test_the_pinned_llama_cpp_has_a_reviewed_windows_vulkan_wheel():
+    """Moving the pin without the Windows wheel's hash would fail the release
+    build; add it to LLAMA_VULKAN_WIN_SHA256 beside install.sh's (SPEC §45.9)."""
+    build = windows_build()
+    pin = build.constraint("llama-cpp-python")
+    assert len(build.LLAMA_VULKAN_WIN_SHA256.get(pin, "")) == 64, (
+        f"no reviewed Windows Vulkan wheel hash for llama-cpp-python {pin}")

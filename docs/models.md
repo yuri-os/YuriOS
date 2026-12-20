@@ -172,6 +172,9 @@ not have, so `./install.sh` takes a prebuilt wheel from its author's index inste
   YuriCore-9B Q8_0 runs with every layer on the card at about 5,000 tokens a second reading a
   prompt and 63 writing. If it won't install or load, the installer says so and takes the CPU
   wheel; a rerun tries again.
+- **Windows (the installer):** nothing to choose. It carries the CPU build and the Windows
+  Vulkan wheel, and each start takes the Vulkan one when there is an NVIDIA card and it loads,
+  as the Linux AppImage does. It needs only the Vulkan support every GPU driver installs.
 - **Windows (WSL):** the CPU wheel. Inside WSL the card is reached through a translation layer,
   so the installer recommends **LM Studio on Windows** as the way to run her model (it asks, and
   yes is the default), with YuriCore loaded in it.

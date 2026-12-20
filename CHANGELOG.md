@@ -28,7 +28,8 @@ Everything since 0.2.0. It becomes the next release's notes.
   command for any new terminal, and a tray icon with Help and Stop. Her desktop
   window uses the WebView2 that Windows ships. Updates and rollback work as on
   Linux. The uninstaller asks before it deletes her data, and the answer
-  defaults to no. Her model runs on the processor; LM Studio can run it on any
+  defaults to no. Like the AppImage, it uses an NVIDIA card through Vulkan when
+  one is there, and the CPU otherwise; LM Studio can run her model on any other
   GPU. The installer is not signed, so Windows SmartScreen warns the first time
   it runs.
 - **The program and her data are separate.** A packaged program keeps

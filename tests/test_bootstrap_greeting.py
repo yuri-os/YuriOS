@@ -154,3 +154,23 @@ async def test_a_restored_bootstrap_can_retire_a_second_time(
 
     assert not (seeded_vault / "soul" / "BOOTSTRAP.md").exists()
     assert "Hello again." in done.read_text(encoding="utf-8")
+
+
+def test_a_bootstrap_retired_while_the_soul_loads_means_she_has_met_you(seeded_vault,
+                                                                       monkeypatch):
+    """The first turn's post-turn retires BOOTSTRAP.md on a worker thread; a
+    greeting loading the soul at that moment found it present, then missing,
+    and failed with a 500 (seen as a flaky test_memory_gives_way). Gone between
+    the check and the read is the same answer as gone: no cold open."""
+    from yurios.app.core.soul import SoulLoader
+    from yurios.characters import soulfiles
+
+    real = soulfiles.SoulReader.resolve
+
+    def resolve(self, ref):
+        if "BOOTSTRAP.md" in ref:
+            (seeded_vault / "soul" / "BOOTSTRAP.md").unlink()    # the retirement lands here
+        return real(self, ref)
+
+    monkeypatch.setattr(soulfiles.SoulReader, "resolve", resolve)
+    assert SoulLoader(seeded_vault / "soul").load().bootstrap is None

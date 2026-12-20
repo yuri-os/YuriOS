@@ -186,7 +186,14 @@ class SoulLoader:
         # "has she met you yet?" flag (§5.4).
         bootstrap = None
         if (self.soul_dir / "BOOTSTRAP.md").exists():
-            bootstrap = mac(reader.resolve(str(fields["first_mes"])))
+            try:
+                bootstrap = mac(reader.resolve(str(fields["first_mes"])))
+            except FileNotFoundError:
+                # Retired between the check and the read: the first turn's
+                # post-turn moves it on a worker thread (§5.4), so a greeting
+                # loading the soul at that moment finds it gone. Gone is the
+                # answer: she has met you.
+                bootstrap = None
 
         lorebook = [LoreEntry(e.name, e.keys, mac(e.content), e.insertion_order)
                     for e in _build_lorebook(reader, str(fields["character_book"]))]

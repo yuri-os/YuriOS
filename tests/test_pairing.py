@@ -303,6 +303,21 @@ def test_a_localhost_link_is_for_this_machine_and_sends_the_phone_elsewhere(
     assert "`yurios pair`: its code opens https://device.example.ts.net" in out
 
 
+def test_the_pair_hint_names_the_command_as_this_terminal_can_run_it(
+        tmp_path, monkeypatch, capsys):
+    """Under an AppImage before the next login, `yurios` may find nothing — or
+    another install's launcher (SPEC §45.6)."""
+    from yurios import launcher
+
+    monkeypatch.setattr(launcher, "cli_name", lambda env=None: "~/.local/bin/yurios")
+    code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys,
+                                  url="http://localhost:8768",
+                                  origins=["https://device.example.ts.net"])
+    assert code == 0
+    assert "`~/.local/bin/yurios pair`: its code opens" in out
+    assert "`yurios pair`" not in out
+
+
 def test_a_localhost_link_on_a_walled_in_bind_says_how_a_phone_gets_in(
         tmp_path, monkeypatch, capsys):
     code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys,

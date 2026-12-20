@@ -3170,17 +3170,28 @@ arrives.
   and her row is the switch for her desktop window (§6.5): ticked while she is out, a click floats
   her or puts her away, greyed while she is not running unless she is out. On a machine that
   cannot open a window at all (§6.5: no pywebview, no graphical session) every row that would float
-  her **MUST** be greyed too, and one inert row beneath them **MUST** say why in the host's own
+  her **MUST** be greyed too, and one row beneath them **MUST** say why in the host's own
   words (`DesktopWindows.unavailable`), read at every refresh so an extra installed while the house
-  runs brings the switch back without a restart. A click **MUST NOT** fail into the daemon's log
+  runs brings the switch back without a restart. A click on that row opens the help page that
+  says what the window needs on each kind of install (§45.7). The reason **MUST** name the fix
+  that applies: the installer's `--desktop` for a checkout. A packaged build carries the window
+  (§45.6), so one without it says it has none and points at no installer. A click **MUST NOT** fail into the daemon's log
   alone: one that fails anyway, and a window that exits with an error status inside its first
   seconds (`WINDOW_START_GRACE_S` — the spawn succeeding says nothing about Qt's web engine coming
   up), **MUST** also be said as a desktop notification, `org.freedesktop.Notifications.Notify` on
   the tray's own bus. A window closed by hand exits 0 and is not an error. It **MUST NOT** list
   the names a second time for another action: a dbusmenu row is one target — GNOME's host draws a
   tick and an icon but makes neither a separate button — so her room is the switchboard's to
-  open, the row beneath. The last row closes the icon for the rest of this run, leaving the house
-  and anyone on the desktop running; the next start brings it back. It **MUST** read the host in-process
+  open, the row beneath. Then **Help** opens the help pages (§45.7), and **Stop YuriOS** stops the
+  house the way `yurios stop` does: SIGTERM to whoever holds the runtime lock
+  (`daemon.request_stop`), which is the supervisor, or the server itself in the foreground. It
+  says so in a notification first, because once the signal lands there is no house left to raise
+  one. A double-clicked AppImage has no terminal to type the command in. The last row closes the
+  icon for the rest of this run, leaving the house and anyone on the desktop running; the next
+  start brings it back. A row's dbusmenu id belongs to what the row does and **MUST NOT** be
+  given to another row while the process lives. The host clicks by the id it cached, and the
+  rows can move before the click arrives: with ids by position, a cached "Close the tray"
+  became "Stop YuriOS" once a character was added. It **MUST** read the host in-process
   (`CharacterHost.summary`), never over HTTP and never `/api/events` — an icon that sits in the
   corner for days would otherwise post `user_present` for all of them (§18.4.5). Reading a Python
   object cannot post a signal. Tray refreshes and switchboard listings **MUST** read Vault-backed
@@ -5179,7 +5190,10 @@ The terminal is a first-class client of the host, not a second implementation of
   answering, the CLI **MUST** say so in one sentence and tell the user to `yurios start`.
 - §36.2 **The terminal channel is `yurios chat`.** `python -m yurios.chat` remains an equivalent
   entry point (§10.5). A one-shot turn (`-m`) POSTs `/api/chat` with `channel: "cli"` and **MUST
-  NOT** attach `/api/events`.
+  NOT** attach `/api/events`. A turn and a greeting **MUST** wait for as long as the house takes
+  to answer, with only connecting time-limited: a reply on a processor can take minutes, and a
+  client that gave up at 180 s reported a failure for a turn the house went on to commit. A
+  failure it prints **MUST** name what failed, even when the exception carries no message.
 - §36.3 **Clone copies the whole companion.** `POST /api/characters/<id>/clone` duplicates the
   character directory (Vault, memory, journal, dreams, selfies, traces) under a new id. Export +
   import remains the identity-only duplicate. The copy is transactional: stage, rename, then the
@@ -6347,8 +6361,14 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
 - §45.6 **The Linux AppImage.** `packaging/appimage/build.sh` builds it from `git archive HEAD`,
   so only committed files can reach it; it writes the build file (§45.2) with that commit. The
   image carries a relocatable CPython 3.12 with every dependency installed into it (CPU torch,
-  the prebuilt CPU llama.cpp wheel, the `voice` and `llm` extras), the program with a prebuilt
-  `web/dist` and engine, Node ≥22.18 for her World (§40.13), and git with its own libraries.
+  the prebuilt CPU llama.cpp wheel, the `voice`, `llm` and `desktop` extras), the program with a
+  prebuilt `web/dist` and engine, Node ≥22.18 for her World (§40.13), and git with its own
+  libraries. Her desktop window (§6.5) needs X libraries that `install.sh --desktop` gets from
+  apt and a fresh desktop lacks (`xcb-cursor`, `xkbcommon-x11`, the xcb utilities). The image
+  carries them in `usr/lib/qt-host`, and the build adds that folder to the RUNPATH of each Qt
+  library that names one. They are found by what needs them however the window is started, and
+  the house **MUST NOT** set `LD_LIBRARY_PATH` for them, because that would reach the browser
+  it opens too.
   It **MUST NOT** run `npm`, a compiler or a package install at runtime, and **MUST NOT** need
   Python, Node or git on the machine. Kokoro's phonemiser uses the `espeakng-loader` wheel's
   library and data when no system espeak-ng works (§9.1), and its spaCy model
@@ -6391,5 +6411,33 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     `X-GNOME-Autostart-enabled=false`, a menu editor's `NoDisplay=true`), that choice **MUST**
     survive a refresh, and `status` reports such an entry as off. The first `open` from an AppImage
     adds the menu entry unless the person has turned it off before (`.yurios/desktop.json`).
+  - **The `yurios` command.** A double-clicked AppImage puts nothing on any terminal's PATH, so
+    the first `open` writes `~/.local/bin/yurios`, a `/bin/sh` script that runs the AppImage
+    with its arguments. The script carries a `# X-YuriOS-Entry=command` line. The house
+    **MUST NOT** overwrite or remove a file without that line, nor a symlink: a symlink there is
+    how `install.sh` links a checkout's venv. A command the person removed stays removed
+    (`.yurios/desktop.json`). The refresh that re-points the entries re-points the script too.
+    Distributions add `~/.local/bin` to the PATH at login, and only if it existed then. A
+    `yurios` the PATH does find may be another install's, such as a checkout's, whose commands
+    manage a different house. So the hints that the first session needs **MUST** name the
+    command as this terminal can run it (`launcher.cli_name`). Those hints are `start`'s
+    sign-in and pairing hints, `pair`, `settings`' restart line, `uninstall`'s refusal and the
+    chat client's "start it with". The name is `yurios` only when that name runs this
+    AppImage, either directly or through the script; otherwise it is the script's full path,
+    else the AppImage. The first `open` says the same in a notification once she is up,
+    because a launch that fails says only why it failed.
   - **Uninstalling.** `yurios uninstall` from a packaged program stops her and removes the two
-    entries. It **MUST NOT** delete the installation; it says where that is.
+    entries and the `yurios` command. It **MUST NOT** delete the installation; it says where
+    that is.
+- §45.7 **Help pages.** The house serves the `docs/` folder that shipped with the running
+  program at `/help/`, rendered to HTML (`world/host/help.py`). These are the pages of the
+  version she runs, and they read with no network, so an install with no checkout can still
+  read its own commands. The tray's Help row and the switchboard's Help button open them.
+  - A link between two docs pages **MUST** become a link between two help pages, keeping its
+    heading anchor. Anchors are written the way GitHub writes them, so a link that works in the
+    repository works here. A link that leaves `docs/` stays text: a packaged program doesn't
+    carry what it names.
+  - A page **MUST** escape raw HTML in its source, and a response **MUST** carry a policy that
+    runs no script.
+  - A name that isn't one page or one picture under `docs/` is `404`. A program shipped without
+    `docs/` says where the pages live.

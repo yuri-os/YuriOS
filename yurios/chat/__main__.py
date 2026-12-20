@@ -20,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from yurios import launcher
+
 SESSION_FILE = Path.home() / ".cache" / "yurios" / "cli-sessions.json"
 LEGACY_SESSION_FILE = Path.home() / ".cache" / "yurios" / "cli-session"
 DEFAULT_URL = "http://127.0.0.1:8768"
@@ -100,6 +102,20 @@ def response_detail(response: httpx.Response) -> str:
     except (ValueError, AttributeError):
         detail = response.text
     return str(detail).strip() or f"HTTP {response.status_code}"
+
+
+#: How long a turn or a greeting may take (SPEC §36.2): as long as she takes. Her reply is one
+#: model call that can run for minutes on a processor (a first turn reads a
+#: prompt of several thousand tokens), and a client that gives up first only
+#: says the turn failed while the house carries on and commits it. Connecting
+#: still has a limit: a house that isn't there should be said at once.
+TURN_TIMEOUT = httpx.Timeout(None, connect=10.0)
+
+
+def reason(exc: BaseException) -> str:
+    """What went wrong, never an empty string: some exceptions (httpx's
+    timeouts among them) carry no message, and "(turn failed: )" says nothing."""
+    return str(exc).strip() or type(exc).__name__
 
 
 def shorten(value: str, width: int = 48) -> str:
@@ -275,7 +291,7 @@ async def greet(client: httpx.AsyncClient, state: dict[str, Any], sessions: dict
     state["awaiting"] = True
     try:
         response = await client.post(endpoint(state, "greeting"), json={
-            "session_id": state["session_id"], "channel": "cli"}, timeout=180)
+            "session_id": state["session_id"], "channel": "cli"}, timeout=TURN_TIMEOUT)
         if response.status_code != 200:
             print(paint("warning", f"(greeting unavailable: {response_detail(response)})"))
             return
@@ -283,7 +299,7 @@ async def greet(client: httpx.AsyncClient, state: dict[str, Any], sessions: dict
         remember_session(state, sessions, data.get("session_id"))
         await deliver(state, data.get("message"))
     except httpx.HTTPError as exc:
-        print(paint("warning", f"(greeting unavailable: {exc})"))
+        print(paint("warning", f"(greeting unavailable: {reason(exc)})"))
     finally:
         state["awaiting"] = False
 
@@ -321,7 +337,7 @@ async def switch_character(client: httpx.AsyncClient, state: dict[str, Any], ses
     try:
         health = await check_character(client, character_id)
     except RuntimeError as exc:
-        print(paint("error", f"(cannot enter '{character_id}': {exc})"))
+        print(paint("error", f"(cannot enter '{character_id}': {reason(exc)})"))
         return listener
     state["switching"] = True
     listener.cancel()
@@ -341,7 +357,7 @@ async def handle_command(command: str, client: httpx.AsyncClient, state: dict[st
     try:
         words = shlex.split(command)
     except ValueError as exc:
-        print(paint("error", f"(invalid command: {exc})"))
+        print(paint("error", f"(invalid command: {reason(exc)})"))
         return True, listener
     verb = words[0].lower()
     if verb in ("/quit", "/exit"):
@@ -402,7 +418,7 @@ async def send_turn(client: httpx.AsyncClient, state: dict[str, Any],
     """One HTTP turn on the cli channel. Returns the committed assistant entry."""
     response = await client.post(endpoint(state, "chat"), json={
         "text": text, "session_id": state["session_id"], "channel": "cli"},
-                                 timeout=180)
+                                 timeout=TURN_TIMEOUT)
     if response.status_code != 200:
         raise RuntimeError(response_detail(response))
     data = response.json()
@@ -447,8 +463,10 @@ async def main(argv: list[str] | None = None) -> int:
                 state["character_id"] = character_id
                 state["name"] = health.get("character", character_id)
         except (RuntimeError, httpx.HTTPError, ValueError) as exc:
-            print(paint("error", f"No reachable YuriOS at {url}: {exc}"))
-            print("Start it with: yurios start")
+            print(paint("error", f"No reachable YuriOS at {url}: {reason(exc)}"))
+            # As this terminal can run it: under an AppImage, `yurios` may not
+            # be on its PATH yet, or may be another install's (SPEC §45.6).
+            print(f"Start it with: {launcher.cli_name()} start")
             return 1
 
         state["session_id"] = saved_session(sessions, state.get("character_id"), primary)
@@ -462,7 +480,7 @@ async def main(argv: list[str] | None = None) -> int:
             try:
                 entry = await send_turn(client, state, sessions, args.message)
             except (RuntimeError, httpx.HTTPError) as exc:
-                print(paint("error", f"(turn failed: {exc})"))
+                print(paint("error", f"(turn failed: {reason(exc)})"))
                 return 1
             if entry:
                 show(state, entry)
@@ -490,10 +508,10 @@ async def main(argv: list[str] | None = None) -> int:
                     try:
                         entry = await send_turn(client, state, sessions, text)
                     except httpx.HTTPError as exc:
-                        print(paint("error", f"(send failed: {exc})"))
+                        print(paint("error", f"(send failed: {reason(exc)})"))
                         continue
                     except RuntimeError as exc:
-                        print(paint("error", f"(turn failed: {exc})"))
+                        print(paint("error", f"(turn failed: {reason(exc)})"))
                         continue
                     await deliver(state, entry)
                 finally:

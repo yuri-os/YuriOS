@@ -43,6 +43,8 @@ import shutil
 import subprocess
 from urllib.parse import quote
 
+from yurios import daemon
+
 log = logging.getLogger("world.tray")
 
 WATCHER = "org.kde.StatusNotifierWatcher"
@@ -337,15 +339,26 @@ class TrayModel:
                                     or (character["running"] and not blocked),
                          "dot": ("waiting" if character["unread"] else state)})
         if rows and blocked:
-            rows.append({"label": _sentence(blocked), "enabled": False})
+            # The reason in the host's own words, and a click on it opens the
+            # help page that says what the window needs on each kind of install.
+            rows.append({"label": _sentence(blocked), "url": DESKTOP_HELP})
         if rows:
             rows.append({"separator": True})
         rows.append({"label": "Open the switchboard", "url": "/dashboard/"})
+        rows.append({"label": "Help", "url": "/help/"})
+        rows.append({"separator": True})
+        # The house itself, the way `yurios stop` ends it (SPEC §45.6): a
+        # double-clicked AppImage has no terminal to type that in.
+        rows.append({"label": "Stop YuriOS", "stop": True})
         # The icon's own way out, for this run: the house, and anyone out on the
         # desktop, carry on without it, and the next start brings it back.
         rows.append({"label": "Close the tray", "close": True})
         return rows
 
+
+#: Where the row saying why no window can open leads: the help page that says
+#: what the desktop window needs on each kind of install.
+DESKTOP_HELP = "/help/bodies#if-the-desktop-window-is-unavailable"
 
 #: The switchboard's words and colours for a state (web/shared/activity-state.js),
 #: so the tray and the tile say the same thing in the same colour: the ladder's
@@ -422,8 +435,19 @@ def _dot(kind: str) -> bytes:
 # it, and it must stay importable — and testable — on a machine with no desktop
 # and no D-Bus at all.
 
+def _row_key(row: dict) -> str:
+    """What a menu row does, as the key its dbusmenu id is kept under."""
+    for action in ("toggle", "url"):
+        if row.get(action):
+            return f"{action}:{row[action]}"
+    for action in ("stop", "close", "separator"):
+        if row.get(action):
+            return action
+    return f"label:{row.get('label', '')}"
+
+
 def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None,
-                      refresh=None):
+                      refresh=None, on_stop=None):
     from dbus_fast import PropertyAccess, Variant
     from dbus_fast.service import ServiceInterface, dbus_property, method, signal
 
@@ -538,10 +562,17 @@ def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None
     class DBusMenu(ServiceInterface):
         """com.canonical.dbusmenu — the right-click menu.
 
-        A tree, addressed by integer id, where 0 is the invisible root. The ids
-        are re-derived from the model on every rebuild — depth first, so a
-        submenu's rows follow it — and `revision` is bumped with them, which is
-        what tells a host its cached copy is stale.
+        A tree, addressed by integer id, where 0 is the invisible root, and
+        `revision` is bumped whenever the rows move, which is what tells a host
+        its cached copy is stale.
+
+        An id belongs to what a row *does*, not to where it sits, and is never
+        handed to anything else for the life of the process. A host clicks by
+        the id it cached, and the rows can move between its drawing the menu and
+        the click arriving — a character added, the reason row appearing. Ids by
+        position made the cached "Close the tray" the new "Stop YuriOS" one row
+        down. A row that has gone keeps its id unused, so a click on it does
+        nothing.
         """
 
         def __init__(self):
@@ -550,22 +581,34 @@ def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None
             self._rows: list[dict] = []
             self._items: dict[int, dict] = {}        # id → row
             self._children: dict[int, list[int]] = {0: []}
+            self._ids: dict[str, int] = {}           # what a row does → its id, for good
             self._served: int | None = None   # the revision the host last read
             self.rebuild()
+
+        def _id_for(self, key: str) -> int:
+            item_id = self._ids.get(key)
+            if item_id is None:
+                item_id = self._ids[key] = len(self._ids) + 1
+            return item_id
 
         def _index(self) -> None:
             self._items, self._children = {}, {0: []}
 
-            def walk(rows: list[dict], parent: int) -> None:
+            def walk(rows: list[dict], parent: int, scope: str) -> None:
+                seen: dict[str, int] = {}
                 for row in rows:
-                    item_id = len(self._items) + 1
+                    key = scope + _row_key(row)
+                    seen[key] = seen.get(key, 0) + 1
+                    if seen[key] > 1:                # a second separator, say
+                        key = f"{key}#{seen[key]}"
+                    item_id = self._id_for(key)
                     self._items[item_id] = row
                     self._children[parent].append(item_id)
                     if row.get("children"):
                         self._children[item_id] = []
-                        walk(row["children"], item_id)
+                        walk(row["children"], item_id, key + "/")
 
-            walk(self._rows, 0)
+            walk(self._rows, 0, "")
 
         def rebuild(self) -> bool:
             """Re-derive the rows. True when they actually moved.
@@ -643,6 +686,8 @@ def _build_interfaces(model: "TrayModel", on_open, on_toggle=None, on_close=None
                 on_toggle(row["toggle"], row["name"])
             elif row.get("close") and on_close is not None:
                 on_close()
+            elif row.get("stop") and on_stop is not None:
+                on_stop()
 
         @method()
         def EventGroup(self, events: "a(isvu)") -> "ai":          # noqa: N802
@@ -714,8 +759,12 @@ class Tray:
     def __init__(self, host, *, app_name: str = "YuriOS",
                  base_url: str = "http://127.0.0.1:8768",
                  poll_seconds: float = POLL_SECONDS, opener=None, windows=None,
-                 notifier=None, start_grace: float = WINDOW_START_GRACE_S):
+                 notifier=None, start_grace: float = WINDOW_START_GRACE_S,
+                 stopper=None):
         self.host = host
+        # How "Stop YuriOS" ends the house: `daemon.request_stop` by default,
+        # which tests replace rather than signal their own process.
+        self._stopper = stopper or daemon.request_stop
         # The host's `DesktopWindows` (SPEC §6.5): who is out on the desktop, and
         # the switch each name in the menu is. None leaves the names inert.
         self._windows = windows
@@ -865,6 +914,21 @@ class Tray:
     def _close(self) -> None:
         self._later(self._close_now())
 
+    def _stop_house(self) -> None:
+        self._later(self._stop_now())
+
+    async def _stop_now(self) -> None:
+        """Say it, then stop: once the signal lands there is no house left to
+        raise the notification from."""
+        log.info("tray: stop requested from its menu")
+        await self._say("YuriOS is stopping",
+                        "Open YuriOS again from your applications to start her.")
+        try:
+            await asyncio.to_thread(self._stopper)
+        except OSError as exc:
+            log.warning("tray could not stop the house: %s", exc)
+            await self._say("YuriOS could not stop", str(exc))
+
     async def _close_now(self) -> None:
         await self.stop()
         self._closed = True
@@ -891,7 +955,8 @@ class Tray:
 
         await self._refresh()
         self.item, self.menu = _build_interfaces(
-            self.model, self._open_path, self._toggle, self._close, self._refresh)
+            self.model, self._open_path, self._toggle, self._close, self._refresh,
+            self._stop_house)
         self.bus.export(ITEM_PATH, self.item)
         self.bus.export(MENU_PATH, self.menu)
         # The spec wants a well-known name of this shape; some hosts key their

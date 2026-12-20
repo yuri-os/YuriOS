@@ -243,8 +243,10 @@ llama-cpp-python==0.3.38
     # via yurios (pyproject.toml)
 loguru==0.7.3
     # via kokoro
-markdown-it-py==4.2.0
-    # via rich
+markdown-it-py==4.4.0
+    # via
+    #   yurios (pyproject.toml)
+    #   rich
 markupsafe==3.0.4
     # via jinja2
 mcp==1.30.0

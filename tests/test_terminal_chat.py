@@ -103,3 +103,35 @@ def test_model_changes_patch_only_the_selected_character_card():
     assert requests[0].method == "PATCH"
     assert requests[0].url.path == "/api/characters/mika/brain"
     assert json.loads(requests[0].content) == {"chat_model": "ollama/qwen3"}
+
+
+def test_a_turn_may_take_as_long_as_she_takes(monkeypatch):
+    """A first reply on a processor reads thousands of tokens and can run for
+    minutes; a client that gave up at 180 s said the turn failed while the house
+    finished and committed it. Only connecting is limited."""
+    monkeypatch.setattr(terminal, "save_sessions", lambda sessions: None)
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx.Response(200, json={"session_id": "s1", "message": {"id": "m1"}})
+
+    async def run() -> None:
+        async with httpx.AsyncClient(base_url="http://host",
+                                     transport=httpx.MockTransport(handler)) as client:
+            state = {"character_id": "yuri", "session_id": None}
+            await terminal.send_turn(client, state, {}, "hello")
+            await terminal.greet(client, {**state, "name": "Yuri", "printed": set()}, {})
+
+    monkeypatch.setattr(terminal, "deliver", lambda state, entry: asyncio.sleep(0))
+    asyncio.run(run())
+    assert len(seen) == 2
+    for timeout in seen:
+        assert timeout["read"] is None and timeout["write"] is None
+        assert timeout["connect"] == 10.0
+
+
+def test_a_failure_with_no_message_still_says_what_it_was():
+    assert terminal.reason(httpx.ReadTimeout("")) == "ReadTimeout"
+    assert terminal.reason(RuntimeError("  ")) == "RuntimeError"
+    assert terminal.reason(RuntimeError("model not ready")) == "model not ready"

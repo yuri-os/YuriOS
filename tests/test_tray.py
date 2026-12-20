@@ -90,12 +90,14 @@ def test_the_menu_lists_each_character_once_then_the_board_then_close():
     rows = model.menu()
     assert [r.get("label") for r in rows] == [
         "Yuri · 2 messages", "Adia · dormant", None,
-        "Open the switchboard", "Close the tray"]
+        "Open the switchboard", "Help", None, "Stop YuriOS", "Close the tray"]
     assert [r.get("toggle") for r in rows[:2]] == ["yuri", "adia"]
     assert [r["checked"] for r in rows[:2]] == [False, True]
     assert rows[2] == {"separator": True}
     assert rows[3]["url"] == "/dashboard/"
-    assert rows[4]["close"] is True
+    assert rows[4]["url"] == "/help/"
+    assert rows[6]["stop"] is True
+    assert rows[7]["close"] is True
     assert not any("children" in r for r in rows)
 
 
@@ -130,11 +132,11 @@ def test_someone_not_running_is_greyed_unless_she_is_out():
 def test_a_machine_that_cannot_open_a_window_greys_her_and_says_why_in_the_menu():
     """The click used to fail into the daemon's log (SPEC §18.4.7). The menu
     can see it coming, so it greys the switch and says why where the click was
-    — and one already out can still be put away."""
+    — a row that opens the help page — and one already out can still be put away."""
     model = TrayModel()
     house = _house({"id": "yuri", "name": "Yuri", "state": "idle"},
                    {"id": "sora", "name": "Sora", "state": "idle", "desktop": True})
-    reason = "the desktop window needs the [desktop] extra — rerun ./install.sh --desktop"
+    reason = "the desktop window isn't installed — ./install.sh --desktop adds it"
     assert model.update(house) is True
     assert model.update(house, window_blocked=reason) is True     # the menu moved
     assert model.update(house, window_blocked=reason) is False
@@ -142,10 +144,11 @@ def test_a_machine_that_cannot_open_a_window_greys_her_and_says_why_in_the_menu(
     rows = model.menu()
     assert [r.get("label") for r in rows] == [
         "Yuri · idle", "Sora · idle",
-        "The desktop window needs the [desktop] extra — rerun ./install.sh --desktop",
-        None, "Open the switchboard", "Close the tray"]
-    assert [r["enabled"] for r in rows[:3]] == [False, True, False]
-    assert not any(key in rows[2] for key in ("toggle", "url", "close"))
+        "The desktop window isn't installed — ./install.sh --desktop adds it",
+        None, "Open the switchboard", "Help", None, "Stop YuriOS", "Close the tray"]
+    assert [r.get("enabled", True) for r in rows[:3]] == [False, True, True]
+    assert rows[2]["url"] == "/help/bodies#if-the-desktop-window-is-unavailable"
+    assert not any(key in rows[2] for key in ("toggle", "close", "stop"))
 
     # Installed while the house runs: the next read offers her again.
     model.update(house)
@@ -156,10 +159,11 @@ def test_a_machine_that_cannot_open_a_window_greys_her_and_says_why_in_the_menu(
 def test_an_empty_house_does_not_explain_a_window_nobody_can_ask_for():
     model = TrayModel()
     model.update([], window_blocked="the house has no graphical session to open a window on")
-    assert [r.get("label") for r in model.menu()] == ["Open the switchboard", "Close the tray"]
+    assert [r.get("label") for r in model.menu()] == [
+        "Open the switchboard", "Help", None, "Stop YuriOS", "Close the tray"]
 
 
-def test_the_reason_row_is_served_greyed_and_a_click_on_it_does_nothing():
+def test_the_reason_row_is_served_as_a_link_to_the_help_that_explains_it():
     from yurios.world.tray import _build_interfaces
 
     model = TrayModel()
@@ -173,13 +177,14 @@ def test_the_reason_row_is_served_greyed_and_a_click_on_it_does_nothing():
     yuri, why = (child.value for child in children[:2])
     assert yuri[1]["enabled"].value is False
     assert why[1]["label"].value == "The house has no graphical session to open a window on"
-    assert why[1]["enabled"].value is False
+    assert why[1]["enabled"].value is True
     assert "toggle-type" not in why[1] and "icon-data" not in why[1]
 
     event = _as_the_host_calls_it(menu, "Event")
     for item in (yuri, why):
         event(item[0], "clicked", dbus_fast.Variant("s", ""), 0)
-    assert toggled == [] and opened == []
+    assert toggled == []
+    assert opened == ["/help/bodies#if-the-desktop-window-is-unavailable"]
 
 
 def test_the_rows_are_served_as_ticks_with_a_dot_and_a_click_toggles_her():
@@ -194,9 +199,11 @@ def test_the_rows_are_served_as_ticks_with_a_dot_and_a_click_toggles_her():
     opened: list[str] = []
     toggled: list[tuple[str, str]] = []
     closed: list[bool] = []
+    stopped: list[bool] = []
     _, menu = _build_interfaces(model, opened.append,
                                 lambda cid, name: toggled.append((cid, name)),
-                                lambda: closed.append(True))
+                                lambda: closed.append(True),
+                                on_stop=lambda: stopped.append(True))
     get_layout = _as_the_host_calls_it(menu, "GetLayout")
     event = _as_the_host_calls_it(menu, "Event")
 
@@ -218,9 +225,13 @@ def test_the_rows_are_served_as_ticks_with_a_dot_and_a_click_toggles_her():
     assert toggled == [("adia", "Adia"), ("yuri", "Yuri")]
     assert opened == []                              # a name is not a room any more
 
-    board, close = top[-2], top[-1]
+    board, help_row, stop, close = top[-5], top[-4], top[-2], top[-1]
     event(board[0], "clicked", click, 0)
-    assert opened == ["/dashboard/"]
+    event(help_row[0], "clicked", click, 0)
+    assert opened == ["/dashboard/", "/help/"]
+    assert stopped == []
+    event(stop[0], "clicked", click, 0)
+    assert stopped == [True] and closed == []
     event(close[0], "clicked", click, 0)
     assert closed == [True]
 
@@ -1000,3 +1011,107 @@ def test_the_cli_asks_the_daemon_about_the_tray_as_the_owner(monkeypatch, capsys
     cli._report_tray(SimpleNamespace(host="127.0.0.1", port=8768, owner_token=token))
     assert seen == [{"Authorization": f"Bearer {token}"}]
     assert "Her tray icon is up" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_stop_yurios_says_so_and_then_stops_the_house():
+    """A double-clicked AppImage has no terminal to type `yurios stop` in, so the
+    menu stops the house the same way (SPEC §18.4.7) — and says so first, since
+    once the signal lands there is no house left to raise a notification from."""
+    order: list[str] = []
+
+    async def said(summary, body):
+        order.append(f"said: {summary}")
+
+    tray = Tray(FakeHost(_house({"id": "yuri", "name": "Yuri", "state": "idle"})),
+                opener=lambda _: None, notifier=said,
+                stopper=lambda: order.append("stopped"))
+    tray._stop_house()
+    while tray._jobs:
+        await asyncio.gather(*list(tray._jobs))
+    assert order == ["said: YuriOS is stopping", "stopped"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_cannot_signal_says_why():
+    said_lines: list[tuple[str, str]] = []
+
+    async def said(summary, body):
+        said_lines.append((summary, body))
+
+    def refused():
+        raise PermissionError("Operation not permitted")
+
+    tray = Tray(FakeHost([]), opener=lambda _: None, notifier=said, stopper=refused)
+    tray._stop_house()
+    while tray._jobs:
+        await asyncio.gather(*list(tray._jobs))
+    assert said_lines[-1] == ("YuriOS could not stop", "Operation not permitted")
+
+
+def test_request_stop_signals_whoever_holds_the_house(tmp_path, monkeypatch):
+    """The supervisor when there is one — it stops the server and starts nothing
+    again — and the server itself when it runs in the foreground."""
+    from yurios import daemon
+
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(daemon.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    monkeypatch.setattr(daemon, "running_pid", lambda path: 4242)
+    assert daemon.request_stop(tmp_path) == 4242
+    monkeypatch.setattr(daemon, "running_pid", lambda path: None)
+    assert daemon.request_stop(tmp_path) == daemon.os.getpid()
+    assert sent == [(4242, daemon.signal.SIGTERM), (daemon.os.getpid(), daemon.signal.SIGTERM)]
+
+
+def test_a_click_the_host_cached_lands_on_the_same_action_after_the_rows_move():
+    """The host clicks by the id it drew the menu with. Ids by position made a
+    cached "Close the tray" the new "Stop YuriOS" once a character was added
+    between the drawing and the click."""
+    from yurios.world.tray import _build_interfaces
+
+    model = TrayModel()
+    model.update(_house({"id": "yuri", "name": "Yuri", "state": "idle"}))
+    stopped: list[bool] = []
+    closed: list[bool] = []
+    toggled: list[str] = []
+    _, menu = _build_interfaces(model, lambda path: None,
+                                lambda cid, name: toggled.append(cid),
+                                lambda: closed.append(True), None,
+                                lambda: stopped.append(True))
+    event = _as_the_host_calls_it(menu, "Event")
+    drawn = {row.get("label"): item_id for item_id, row in menu._items.items()}
+
+    model.update(_house({"id": "adia", "name": "Adia", "state": "idle"},
+                        {"id": "yuri", "name": "Yuri", "state": "idle",
+                         "unread": {"count": 2, "selfies": 0}}),
+                 window_blocked="the house has no graphical session to open a window on")
+    assert menu.rebuild()
+
+    click = dbus_fast.Variant("s", "")
+    event(drawn["Close the tray"], "clicked", click, 0)
+    assert closed == [True] and stopped == []
+    event(drawn["Stop YuriOS"], "clicked", click, 0)
+    assert stopped == [True]
+    assert menu._items[drawn["Yuri · idle"]]["label"] == "Yuri · 2 messages"
+
+
+def test_a_row_that_has_gone_keeps_its_id_and_a_click_on_it_does_nothing():
+    from yurios.world.tray import _build_interfaces
+
+    model = TrayModel()
+    model.update(_house({"id": "yuri", "name": "Yuri", "state": "idle"},
+                        {"id": "adia", "name": "Adia", "state": "idle"}))
+    toggled: list[str] = []
+    _, menu = _build_interfaces(model, lambda path: None,
+                                lambda cid, name: toggled.append(cid))
+    adia = next(i for i, row in menu._items.items() if row.get("toggle") == "adia")
+    model.update(_house({"id": "yuri", "name": "Yuri", "state": "idle"}))
+    assert menu.rebuild()
+    assert adia not in menu._items
+    _as_the_host_calls_it(menu, "Event")(adia, "clicked", dbus_fast.Variant("s", ""), 0)
+    assert toggled == []
+    # …and it is never handed to another row, however the menu grows.
+    model.update(_house({"id": "yuri", "name": "Yuri", "state": "idle"},
+                        {"id": "sora", "name": "Sora", "state": "idle"}))
+    menu.rebuild()
+    assert adia not in menu._items

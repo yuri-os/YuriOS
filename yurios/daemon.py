@@ -80,6 +80,17 @@ def install_root() -> Path:
     return paths.install_root()
 
 
+def request_stop(root: Path | None = None) -> int:
+    """Stop this installation's house from inside it, the way `yurios stop`
+    does: SIGTERM to whoever holds the runtime lock — the supervisor, which then
+    stops the server and does not start it again; or, for a server run in the
+    foreground, the server itself. Answers the pid signalled."""
+    root = install_root() if root is None else root
+    pid = running_pid(pid_path(root)) or os.getpid()
+    os.kill(pid, signal.SIGTERM)
+    return pid
+
+
 def runtime_dir(root: Path) -> Path:
     return root / ".yurios"
 

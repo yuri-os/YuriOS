@@ -736,10 +736,11 @@ def command_settings(args) -> int:
         return 1
     for key in written:
         print(f"{key} saved to {_env_path(root)}")
+    name = launcher.cli_name()          # as this terminal can run it (SPEC §45.6)
     if "OWNER_TOKEN" in written:
         print("The owner token changed: every open session is signed out. "
-              "`yurios pair` shows the new one as a QR code.")
-    print("Restart before she reads it: `yurios restart`.")
+              f"`{name} pair` shows the new one as a QR code.")
+    print(f"Restart before she reads it: `{name} restart`.")
     return 0
 
 
@@ -779,6 +780,7 @@ def command_pair(args) -> int:
     root = _root()
     cfg = _configured_cfg(root)
     rotate = bool(args.new) or not str(cfg.owner_token or "")
+    name = launcher.cli_name()          # as this terminal can run it (SPEC §45.6)
     described = _pair_over_api(cfg, rotate=rotate)
     if described is None:
         described = _pair_locally(cfg, root, rotate=rotate)
@@ -792,7 +794,7 @@ def command_pair(args) -> int:
     # the one her boundary is honouring, and the links were built from it.
     token = str(described.get("token") or "")
     if not token:
-        print("No owner token is configured. `yurios pair --new` makes one.",
+        print(f"No owner token is configured. `{name} pair --new` makes one.",
               file=sys.stderr)
         return 1
 
@@ -804,7 +806,7 @@ def command_pair(args) -> int:
         f"HOST={host} is loopback, so nothing off this machine can reach her. "
         "To reach her from a phone on your tailnet, publish her with "
         f"`tailscale serve --bg http://127.0.0.1:{port}`; for the LAN, set HOST=0.0.0.0 "
-        "and restart (`yurios settings HOST=0.0.0.0`).")
+        f"and restart (`{name} settings HOST=0.0.0.0`).")
 
     if args.url and pairing.only_this_machine(args.url):
         # This machine's own browser, not a phone (SPEC §11.1): no code, and the
@@ -816,13 +818,13 @@ def command_pair(args) -> int:
               "the token is exchanged for a cookie. A phone cannot open this "
               "address, so there is no code to scan.")
         if detected:
-            print(f"\nTo sign in a phone, run `yurios pair`: its code opens "
+            print(f"\nTo sign in a phone, run `{name} pair`: its code opens "
                   f"{detected[0]['origin']}.")
         elif walled_in:
-            print(f"\n{walled_in_why} Then `yurios pair` draws a code for a phone.")
+            print(f"\n{walled_in_why} Then `{name} pair` draws a code for a phone.")
         else:
             print("\nNo address on this machine looks reachable from a phone. Name the "
-                  "one it uses: `yurios pair --url http://your-host:port`.")
+                  f"one it uses: `{name} pair --url http://your-host:port`.")
         return 0
 
     links = detected
@@ -833,7 +835,7 @@ def command_pair(args) -> int:
         print(walled_in_why + (" Then scan this." if links else ""))
     if not links:
         print("No address on this machine looks reachable from a phone. "
-              "Pass the one to use: `yurios pair --url http://your-host:port`.",
+              f"Pass the one to use: `{name} pair --url http://your-host:port`.",
               file=sys.stderr)
         return 1
 
@@ -847,7 +849,7 @@ def command_pair(args) -> int:
         print("\nOther addresses this machine has, if that one is not the right "
               "network:")
         for other in links[1:]:
-            print(f"  {other['origin']}   (yurios pair --url {other['origin']})")
+            print(f"  {other['origin']}   ({name} pair --url {other['origin']})")
     return 0
 
 
@@ -1232,7 +1234,8 @@ def command_uninstall(args) -> int:
         return 1
     if not args.yes:
         if not sys.stdin.isatty():
-            print("Refusing unattended uninstall; rerun with `yurios uninstall --yes`.",
+            print(f"Refusing unattended uninstall; rerun with "
+                  f"`{launcher.cli_name()} uninstall --yes`.",
                   file=sys.stderr)
             return 2
         answer = input(f"Remove {launcher} and {venv_dir}? [y/N] ").strip().lower()
@@ -1265,10 +1268,12 @@ def _uninstall_packaged(args, root: Path) -> int:
     is left. Her data folder stays unless the person deletes it (SPEC §45.6)."""
     if not args.yes:
         if not sys.stdin.isatty():
-            print("Refusing unattended uninstall; rerun with `yurios uninstall --yes`.",
+            print(f"Refusing unattended uninstall; rerun with "
+                  f"`{launcher.cli_name()} uninstall --yes`.",
                   file=sys.stderr)
             return 2
-        answer = input("Stop YuriOS and remove its menu and login entries? [y/N] ")
+        answer = input("Stop YuriOS and remove its menu and login entries and its "
+                       "`yurios` command? [y/N] ")
         if answer.strip().lower() not in {"y", "yes"}:
             print("Uninstall cancelled.")
             return 0
@@ -1276,8 +1281,10 @@ def _uninstall_packaged(args, root: Path) -> int:
         return 1
     for kind in ("menu", "login"):
         launcher.remove_entry(kind)
+    command = launcher.remove_command()
     image = launcher.appimage()
-    print("Removed YuriOS's menu and login entries.")
+    print("Removed YuriOS's menu and login entries"
+          + (f" and the `yurios` command ({launcher.command_path()})." if command else "."))
     if image is not None:
         print(f"Delete {image} to remove the program.")
     print(f"Her data is still in {root}: delete that folder too only if you want "
@@ -1305,9 +1312,11 @@ def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command it
 def _open(root: Path) -> int:
     try:
         launcher.integrate(root)
+        command = launcher.integrate_command(root)
     except OSError as exc:
         # The menu entry is a convenience; it is no reason not to open her.
         print(f"Could not update YuriOS's desktop entries: {exc}", file=sys.stderr)
+        command = None
     failure = io.StringIO()
     with contextlib.redirect_stderr(_Tee(sys.stderr, failure)):
         code = command_start(argparse.Namespace(foreground=False))
@@ -1316,6 +1325,9 @@ def _open(root: Path) -> int:
         launcher.notify("YuriOS couldn't start", reason[0] if reason else
                         f"See {daemon.log_path(root)}")
         return code
+    if command is not None:
+        # After she is up, so a first launch that fails says one thing — why.
+        _announce_command(command)
     cfg = _configured_cfg(root)
     base = _base(cfg)
     if not launcher.open_url(launcher.signed_in_url(base, cfg.owner_token or "", "/")):
@@ -1323,6 +1335,20 @@ def _open(root: Path) -> int:
         launcher.notify("YuriOS is running", f"Open {base}/ in your browser.")
         return 1
     return 0
+
+
+def _announce_command(command: Path) -> None:
+    """Say once that `yurios` now works in a terminal — and, when this session's
+    PATH doesn't reach it yet, that a terminal finds it only after the next
+    login (Ubuntu's `~/.profile` adds `~/.local/bin` only if it existed at login)."""
+    if launcher.cli_name() == "yurios":
+        body = "Type `yurios` in a terminal for its commands: `yurios stop`, `yurios status`…"
+    else:
+        body = (f"Terminals find `yurios` from your next login. Until then, run "
+                f"{launcher.cli_name()} — `{launcher.cli_name()} stop`, "
+                f"`{launcher.cli_name()} status`…")
+    print(body)
+    launcher.notify("YuriOS's command is ready", body)
 
 
 class _Tee:
@@ -1495,9 +1521,12 @@ def command_start(args) -> int:
     print(f"YuriOS started and is ready (pid {_read_pid(pid_path) or proc.pid}).")
     _report_tray(cfg)
     if cfg.owner_token:
+        # The command as this terminal can run it: under an AppImage, `yurios`
+        # may not be on its PATH yet (SPEC §45.6).
+        name = launcher.cli_name()
         print("Open the dashboard from the tray, or run in a private terminal: "
-              f"yurios pair --url http://localhost:{cfg.port}")
-        print("To sign in a phone, run `yurios pair` for a code to scan.")
+              f"{name} pair --url http://localhost:{cfg.port}")
+        print(f"To sign in a phone, run `{name} pair` for a code to scan.")
     else:
         print(f"Open {_shown(cfg)}")
     return 0

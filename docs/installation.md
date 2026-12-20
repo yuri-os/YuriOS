@@ -256,8 +256,8 @@ is laid out the same way: the program is in `/opt/yurios` and the installation i
 ## The Linux AppImage
 
 The AppImage is the whole program in one file: Python, every library she needs, the web build,
-the world engine, Node and git. Nothing else needs to be installed, and it compiles and
-downloads no code when it runs. It needs Ubuntu 22.04, Debian 12 or newer (x86_64).
+the world engine, her desktop window, Node and git. Nothing else needs to be installed, and it
+compiles and downloads no code when it runs. It needs Ubuntu 22.04, Debian 12 or newer (x86_64).
 
 ```bash
 chmod +x YuriOS-0.2.0-x86_64.AppImage
@@ -269,18 +269,28 @@ applications menu, starts her and opens the house in your browser, already signe
 launches open the house again, starting her first if she isn't running. If she can't start, a
 desktop notification says why.
 
+- **The `yurios` command:** the first launch also writes `~/.local/bin/yurios`, which runs the
+  AppImage, so every [command](cli.md) works in a terminal as `yurios status`, `yurios stop` and
+  so on. Ubuntu adds `~/.local/bin` to a terminal's PATH only if the folder existed when you
+  logged in. If it's new, `yurios` works from your next login, and until then you can type
+  `~/.local/bin/yurios`. A `yurios` that is already there, such as a checkout's, is left alone.
+- **Stop and Help:** the tray icon's menu has **Stop YuriOS**, which does what `yurios stop`
+  does, and **Help**, which opens these pages from the house itself. That copy matches the
+  version you're running and works offline. The switchboard has a Help button too.
 - **Start at login:** `./YuriOS-….AppImage autostart on`. It starts her and opens nothing.
 - **The menu entry:** `./YuriOS-….AppImage desktop off` takes it away and later launches leave
   it away. `desktop on` puts it back.
-- **Moving or replacing the file:** the menu and login entries follow it the next time it runs.
-  Your data folder doesn't move.
-- **Any other command:** `./YuriOS-….AppImage status`, `… log -f`, `… stop`, and so on, as
-  in [the command line](cli.md).
-- **Uninstall:** `./YuriOS-….AppImage uninstall` stops her and removes the menu and login
-  entries. Then delete the AppImage. Her data folder stays until you delete it yourself.
+- **Moving or replacing the file:** the menu and login entries and the `yurios` command follow
+  it the next time it runs. Your data folder doesn't move.
+- **Any other command:** `yurios status`, `yurios log -f` and so on, as in
+  [the command line](cli.md). Without the command, use `./YuriOS-….AppImage status`.
+- **Her desktop window:** included. The tray's row for her floats her on the desktop, as
+  [Desktop mode](bodies.md#desktop-mode) describes.
+- **Uninstall:** `yurios uninstall` stops her and removes the menu and login entries and the
+  `yurios` command. Then delete the AppImage. Her data folder stays until you delete it yourself.
 
 What it does not include yet: the GPU build of llama.cpp (GGUF models run on the processor;
-LM Studio or Ollama can serve them on a GPU), the floating desktop window, and signing.
+LM Studio or Ollama can serve them on a GPU), and signing.
 Downloaded model weights go in `~/.local/share/YuriOS/models`.
 
 To build one from a checkout (Docker with buildx; about a 2 GB download):

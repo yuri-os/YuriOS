@@ -41,6 +41,7 @@ dependencies = [
     "mcp>=1.30,<2",           # patched schema resolver, keeping the FastMCP 1.x API
     "Pillow>=13,<14",         # patched image parsers, including PNG EXIF and GIF headers
     "python-multipart",       # bounded character-card uploads in the local dashboard
+    "markdown-it-py>=4,<5",   # the house's help pages (§45.7): docs/ rendered to HTML
     "pypdf>=6.21.4,<7",       # patched PDF reader; keep the current API major
     # Security floors also apply to ordinary, unpinned pip installs. These are
     # shared transitive dependencies, not optional proxy/caching features.

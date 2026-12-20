@@ -17,11 +17,14 @@ checkout never did:
 - **Desktop entries**: a menu entry, and an open-at-login entry that starts her
   without opening anything. Both are freedesktop `.desktop` files that name the
   AppImage by its path, and both are re-pointed when that file has moved.
+- **A `yurios` command** for a terminal: `~/.local/bin/yurios`, a two-line
+  script that runs the AppImage, re-pointed the same way.
 """
 from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -39,6 +42,8 @@ ICON_NAME = "yurios"
 ICON_SIZE = 256
 #: Remembers what the person chose about the menu entry, so a removed one stays removed.
 CHOICES = Path(".yurios") / "desktop.json"
+#: The line that marks a `yurios` command script as this module's own.
+COMMAND_KEY = f"# {ENTRY_KEY}=command"
 
 
 def version() -> str:
@@ -333,6 +338,16 @@ def refresh_entries(env: Mapping[str, str] | None = None) -> list[Path]:
         if updated != current:
             _write(path, updated)
             changed.append(path)
+    command = command_path(env)
+    if command_is_ours(command) and appimage(env) is not None:
+        wanted = command_text(self_command(env))
+        try:
+            current = command.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            current = wanted
+        if current != wanted:
+            _write_command(command, wanted)
+            changed.append(command)
     return changed
 
 
@@ -355,6 +370,91 @@ def _with_exec(text: str, wanted: str) -> str:
         return text                         # not an entry we can make sense of
     lines.insert(header + 1, wanted + "\n")
     return "".join(lines)
+
+
+# --- the terminal command -------------------------------------------------------
+
+def command_path(env: Mapping[str, str] | None = None) -> Path:
+    """`~/.local/bin/yurios`: the user's own bin, which Ubuntu, Debian and
+    Fedora put on the PATH by themselves (from the next login when the folder
+    is new)."""
+    env = os.environ if env is None else env
+    home = env.get("HOME")
+    base = Path(home) if home and Path(home).is_absolute() else Path.home()
+    return base / ".local" / "bin" / "yurios"
+
+
+def command_text(command: list[str]) -> str:
+    """The `yurios` script: run `command` with whatever arguments it was given."""
+    return ("#!/bin/sh\n"
+            f"{COMMAND_KEY}\n"
+            "# Written by YuriOS's AppImage, which re-points it when the AppImage moves;\n"
+            "# `yurios uninstall` removes it.\n"
+            "exec " + " ".join(shlex.quote(arg) for arg in command) + ' "$@"\n')
+
+
+def command_is_ours(path: Path) -> bool:
+    """Whether `path` is a command script this module wrote. A symlink never is:
+    that is how `install.sh` links a checkout's venv, and it is not ours to take."""
+    if path.is_symlink():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return COMMAND_KEY in text.splitlines()
+
+
+def _write_command(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.tmp")
+    temp.write_text(text, encoding="utf-8")
+    temp.chmod(0o755)
+    os.replace(temp, path)
+
+
+def install_command(env: Mapping[str, str] | None = None) -> Path:
+    """Write `~/.local/bin/yurios` for this AppImage. Refuses anyone else's file."""
+    path = command_path(env)
+    if (path.exists() or path.is_symlink()) and not command_is_ours(path):
+        raise FileExistsError(f"{path} exists and is not YuriOS's own command; left alone")
+    _write_command(path, command_text(self_command(env)))
+    return path
+
+
+def remove_command(env: Mapping[str, str] | None = None) -> bool:
+    """Remove our command script. False when there was none of ours."""
+    path = command_path(env)
+    if not command_is_ours(path):
+        return False
+    path.unlink(missing_ok=True)
+    return True
+
+
+def cli_name(env: Mapping[str, str] | None = None) -> str:
+    """How a person can run this program's CLI from a terminal *right now*, for
+    the hints it prints: `yurios` when that name runs *this* AppImage, else our
+    command's full path, else the AppImage itself. A terminal opened before the
+    command's folder existed won't find it until the next login — and a `yurios`
+    it does find may be a checkout's, whose commands manage a different house."""
+    env = os.environ if env is None else env
+    image = appimage(env)
+    if image is None:
+        return "yurios"
+    command = command_path(env)
+    found = shutil.which("yurios", path=env.get("PATH"))
+    if found:
+        target = Path(found).resolve()
+        if target == image.resolve() or (command_is_ours(command)
+                                         and target == command.resolve()):
+            return "yurios"
+    home = env.get("HOME") or str(Path.home())
+    if command_is_ours(command):
+        shown = str(command)
+        if home and shown.startswith(home.rstrip("/") + "/"):
+            return "~/" + shown[len(home.rstrip("/")) + 1:]
+        return shlex.quote(shown)
+    return shlex.quote(str(appimage(env)))
 
 
 def _choices(root: Path) -> dict:
@@ -388,4 +488,21 @@ def integrate(root: Path, env: Mapping[str, str] | None = None) -> Path | None:
             added = None
         remember(root, menu=added is not None)
     refresh_entries(env)
+    return added
+
+
+def integrate_command(root: Path, env: Mapping[str, str] | None = None) -> Path | None:
+    """On an AppImage's launch: add the `yurios` command the first time, unless
+    the person has removed it before or the name is someone else's. Answers the
+    command when this call added it."""
+    if appimage(env) is None or "command" in _choices(root):
+        return None
+    path = command_path(env)
+    if path.exists() or path.is_symlink():
+        return None                        # a checkout's link, or theirs: leave it
+    try:
+        added: Path | None = install_command(env)
+    except OSError:
+        added = None
+    remember(root, command=added is not None)
     return added

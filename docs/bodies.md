@@ -182,6 +182,23 @@ Leave `WINDOW_GUI` on auto if you can. WebKitGTK caps `requestAnimationFrame` at
 reference rig, which visibly judders her idle sway; QtWebEngine (Chromium) holds 60 and is
 crisper.
 
+### If the desktop window is unavailable
+
+When no window can open, the tray menu greys out the character rows and adds a line saying why.
+Clicking that line opens this section. The line will say one of these:
+
+- **"The desktop window isn't installed"**: a checkout installed without it. The window is
+  pywebview and Qt's web engine, about 800 MB, plus the system libraries Qt draws with. Run
+  `./install.sh --desktop` to add all of it, then click her row again. You don't need to restart.
+- **"This build of YuriOS has no desktop window"**: a packaged build that left it out. Nothing can
+  be added to a packaged build, so use a build that carries it. The Linux AppImage does.
+- **"The house has no graphical session to open a window on"**: she was started where there is no
+  screen, such as over SSH, from a service, or on a server. Start her from your desktop session,
+  for example from the applications menu, and the window can open.
+
+Her room in the browser works in every case. Open it from **Open the switchboard** in the same
+menu.
+
 ### WSL
 
 Under WSL the window has to be drawn by Windows, not by the VM — the launcher runs inside the VM,

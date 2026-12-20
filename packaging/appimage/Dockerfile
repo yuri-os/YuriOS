@@ -13,6 +13,8 @@
 #                    with every dependency installed into it — no venv, no PyInstaller
 #   opt/yurios/      the program: the committed tree, prebuilt web/dist and engine
 #   usr/bin/node     Node 22 for her World (SPEC §40.13)
+#   usr/lib/qt-host/ the X libraries Qt draws her desktop window with that a fresh
+#                    desktop install lacks (SPEC §6.5), found by Qt's own RUNPATH
 #   usr/libexec/git-core/git  git for her Vault, with its libraries beside it
 #   AppRun           the `yurios` command (packaging/appimage/AppRun)
 
@@ -92,7 +94,7 @@ RUN printf 'torch==%s+cpu\ntorchaudio==%s+cpu\n' "${TORCH_VERSION}" "${TORCHAUDI
       --index-url "${LLAMA_CPU_WHEELS}" \
       "llama-cpp-python==$(sed -n 's/^llama-cpp-python==//p' constraints.txt)" \
     && uv pip install --python "$PY" -c constraints.txt -c /tmp/torch-cpu.txt -r pyproject.toml \
-      --extra voice --extra llm \
+      --extra voice --extra llm --extra desktop \
     && "$PY" -c "import importlib.metadata as m, torch; assert torch.__version__ == '${TORCH_VERSION}+cpu' and torch.version.cuda is None, torch.__version__; gpu = sorted(d.metadata['Name'] for d in m.distributions() if d.metadata['Name'].startswith(('nvidia-', 'cuda-', 'triton'))); assert not gpu, gpu" \
     && rm /tmp/torch-cpu.txt \
     && curl -fsSL "${SPACY_MODEL_URL}" -o "/tmp/${SPACY_MODEL_URL##*/}" \
@@ -115,6 +117,49 @@ RUN mkdir -p /AppDir/usr/bin /AppDir/usr/libexec/git-core /AppDir/usr/lib/git \
     && mkdir -p /AppDir/usr/share/git-core \
     && cp -a /usr/share/git-core/templates /AppDir/usr/share/git-core/templates \
     && rm -rf /AppDir/usr/share/git-core/templates/hooks
+
+# Her desktop window (SPEC §6.5) is pywebview over Qt's web engine, installed
+# above with the [desktop] extra. Qt's X platform plugin and the web engine link
+# a handful of X libraries that `install.sh --desktop` gets from apt and a fresh
+# Ubuntu desktop doesn't have (26.04: xcb-cursor, xkbcommon-x11, the xcb utils).
+# They go in usr/lib/qt-host, and every Qt library that names one gets that
+# folder added to its RUNPATH — so they are found by the libraries that need
+# them, for any way the window is started, and LD_LIBRARY_PATH never changes
+# for the browser or anything else the house opens.
+ARG QT_HOST_PACKAGES="libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-util1 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbfile1"
+RUN apt-get update && apt-get install -y --no-install-recommends ${QT_HOST_PACKAGES} \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /AppDir/usr/lib/qt-host \
+    && for pkg in ${QT_HOST_PACKAGES}; do \
+         for lib in $(dpkg -L "$pkg" | grep -E '/lib[^/]+\.so\.[0-9]+$'); do \
+           cp -L "$lib" /AppDir/usr/lib/qt-host/ \
+           && patchelf --set-rpath '$ORIGIN' "/AppDir/usr/lib/qt-host/$(basename "$lib")"; \
+         done; \
+       done \
+    && "$PY" - <<'PY'
+import os, subprocess
+from pathlib import Path
+
+host = Path("/AppDir/usr/lib/qt-host")
+bundled = {lib.name for lib in host.iterdir()}
+qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PyQt6/Qt6"))
+patched = []
+for path in sorted(qt.rglob("*")):
+    if path.is_symlink() or not path.is_file():
+        continue
+    with path.open("rb") as handle:
+        if handle.read(4) != b"\x7fELF":
+            continue
+    needed = subprocess.run(["patchelf", "--print-needed", str(path)], capture_output=True,
+                            text=True).stdout.split()
+    if bundled & set(needed):
+        subprocess.run(["patchelf", "--add-rpath", "$ORIGIN/" + os.path.relpath(host, path.parent),
+                        str(path)], check=True)
+        patched.append(str(path.relative_to(qt)))
+assert any(name.endswith("libQt6XcbQpa.so.6") for name in patched), patched
+print("bundled:", sorted(bundled))
+print("pointed at them:", patched)
+PY
 
 COPY --from=frontend /usr/local/bin/node /AppDir/usr/bin/node
 
@@ -152,8 +197,30 @@ RUN chmod 755 /AppDir/AppRun \
 RUN /AppDir/AppRun --version \
     && /AppDir/usr/bin/git --version \
     && /AppDir/usr/bin/node --version \
-    && "$PY" -c "import torch, llama_cpp, kokoro, faster_whisper, sentence_transformers, yurios.world.main; print('imports ok')" \
-    && cd / && "$PY" -c "import spacy; assert spacy.util.is_package('en_core_web_sm'); from yurios.desktop.voice.backends.tts_kokoro import ensure_espeak; ensure_espeak(); from misaki import en, espeak; g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False)); print('phonemes', g2p('hello there')[0])"
+    && "$PY" -c "import torch, llama_cpp, kokoro, faster_whisper, sentence_transformers, webview, yurios.world.main; print('imports ok')" \
+    && "$PY" - <<'PY'
+# The window's X platform plugin finds every bundled library inside the image,
+# not on the builder (which has them installed too, and must not be what
+# answers). The rest of what Qt links is the desktop's own: GL, X11, fontconfig.
+# ldd prints a RUNPATH match as the path it tried, `../` and all, so each one is
+# resolved before it is compared.
+import os, subprocess
+from pathlib import Path
+
+qt = next(Path("/AppDir/usr/python/lib").glob("python3*/site-packages/PyQt6/Qt6"))
+bundled = {lib.name for lib in Path("/AppDir/usr/lib/qt-host").iterdir()}
+found = {}
+for line in subprocess.run(["ldd", str(qt / "plugins/platforms/libqxcb.so")],
+                           capture_output=True, text=True).stdout.splitlines():
+    name, _, rest = line.strip().partition(" => ")
+    if name in bundled:
+        found[name] = rest.split(" (")[0]
+found = {name: os.path.realpath(where) for name, where in found.items()}
+assert found and all(where.startswith("/AppDir/usr/lib/qt-host/") for where in found.values()), found
+print("xcb plugin resolves", len(found), "bundled libraries inside the image")
+PY
+# (A heredoc ends its RUN, so the phonemiser's check is a RUN of its own.)
+RUN cd / && "$PY" -c "import spacy; assert spacy.util.is_package('en_core_web_sm'); from yurios.desktop.voice.backends.tts_kokoro import ensure_espeak; ensure_espeak(); from misaki import en, espeak; g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False)); print('phonemes', g2p('hello there')[0])"
 
 RUN curl -fsSL "${APPIMAGETOOL_URL}" -o /usr/local/bin/appimagetool \
     && echo "${APPIMAGETOOL_SHA256}  /usr/local/bin/appimagetool" | sha256sum -c - \

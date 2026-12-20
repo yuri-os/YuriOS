@@ -10,9 +10,12 @@ without the owner token ever reaching the browser.
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import shutil
 import subprocess
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -36,9 +39,15 @@ def packaged(monkeypatch, tmp_path):
 
 @pytest.fixture
 def xdg(monkeypatch, tmp_path):
+    """The desktop's folders, and a home of its own: the `yurios` command goes
+    in `~/.local/bin`, and no test may write one into the real home."""
     data, config = tmp_path / "xdg-data", tmp_path / "xdg-config"
     monkeypatch.setenv("XDG_DATA_HOME", str(data))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
     return data, config
 
 
@@ -806,3 +815,129 @@ def test_uninstalling_a_packaged_program_keeps_her_data(packaged, xdg, monkeypat
     assert not launcher.menu_path().exists() and not launcher.login_path().exists()
     assert str(packaged) in out and str(root.resolve()) in out
     assert (root / "data").is_dir()
+
+
+# ---- the `yurios` command -------------------------------------------------------
+
+def test_the_first_double_click_puts_yurios_on_the_path_once(packaged, xdg, tmp_path):
+    """A double-clicked AppImage leaves no `yurios` in any terminal (SPEC §45.6):
+    the first open writes ~/.local/bin/yurios, which runs this file."""
+    root = tmp_path / "data"
+    command = launcher.integrate_command(root)
+    assert command == Path(os.environ["HOME"]) / ".local" / "bin" / "yurios"
+    assert os.access(command, os.X_OK)
+    text = command.read_text()
+    assert text.startswith("#!/bin/sh\n")
+    assert f"exec {packaged} \"$@\"" in text or f"exec '{packaged}' \"$@\"" in text
+    assert launcher.integrate_command(root) is None          # already there
+
+    # Removed on purpose: a later double-click must not put it back.
+    command.unlink()
+    assert launcher.integrate_command(root) is None
+    assert not command.exists()
+
+
+def test_the_command_runs_the_appimage_with_its_arguments(packaged, xdg, tmp_path):
+    """Run for real: the script hands every argument, spaces and all, to the file."""
+    image = tmp_path / "my apps" / "Yuri $1.AppImage"
+    image.parent.mkdir()
+    image.write_text("#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\n")
+    image.chmod(0o755)
+    command = launcher.command_path()
+    command.parent.mkdir(parents=True)
+    command.write_text(launcher.command_text([str(image)]))
+    command.chmod(0o755)
+    out = subprocess.run([str(command), "log", "-n", "two words"], capture_output=True,
+                         text=True, check=True).stdout
+    assert out.splitlines() == ["[log]", "[-n]", "[two words]"]
+
+
+def test_someone_elses_yurios_is_never_replaced(packaged, xdg, tmp_path):
+    """install.sh links a checkout's venv there; a person may keep their own."""
+    command = launcher.command_path()
+    command.parent.mkdir(parents=True)
+    venv = tmp_path / "checkout" / ".venv" / "bin" / "yurios"
+    venv.parent.mkdir(parents=True)
+    venv.write_text("#!/bin/sh\n")
+    command.symlink_to(venv)
+    assert launcher.integrate_command(tmp_path / "data") is None
+    assert command.is_symlink() and command.resolve() == venv
+    with pytest.raises(FileExistsError):
+        launcher.install_command()
+    assert launcher.remove_command() is False
+    assert launcher.refresh_entries() == []
+    assert command.resolve() == venv
+
+    command.unlink()
+    command.write_text("#!/bin/sh\necho mine\n")
+    assert launcher.integrate_command(tmp_path / "data2") is None
+    assert command.read_text() == "#!/bin/sh\necho mine\n"
+
+
+def test_the_command_follows_the_appimage_when_it_moves(packaged, xdg, monkeypatch, tmp_path):
+    command = launcher.install_command()
+    moved = tmp_path / "elsewhere" / "YuriOS.AppImage"
+    moved.parent.mkdir()
+    moved.write_bytes(b"\x7fELF")
+    monkeypatch.setenv("APPIMAGE", str(moved))
+    assert command in launcher.refresh_entries()
+    assert str(moved) in command.read_text()
+    assert launcher.refresh_entries() == []                  # nothing more to do
+
+
+def test_a_checkout_writes_no_command(xdg, tmp_path):
+    assert launcher.integrate_command(tmp_path) is None
+    assert not launcher.command_path().exists()
+
+
+def test_hints_name_a_command_this_terminal_can_run(packaged, xdg, monkeypatch, tmp_path):
+    """`yurios pair` printed to a terminal with no `yurios` was the AppImage's
+    first hint and its first dead end."""
+    home = os.environ["HOME"]
+    assert launcher.cli_name() == shlex.quote(str(packaged))       # nothing written yet
+    launcher.install_command()
+    # Written, but this terminal's PATH predates the folder: the full path.
+    assert launcher.cli_name() == "~/.local/bin/yurios"
+    # A terminal opened after the next login finds it by name.
+    monkeypatch.setenv("PATH", f"{home}/.local/bin:/usr/bin:/bin")
+    assert launcher.cli_name() == "yurios"
+
+
+def test_a_yurios_that_belongs_to_another_install_is_not_recommended(packaged, xdg,
+                                                                     monkeypatch, tmp_path):
+    """A checkout's launcher first on the PATH manages the checkout's house, so
+    `yurios stop` in a hint would stop the wrong one."""
+    checkout_bin = tmp_path / "checkout-bin"
+    checkout_bin.mkdir()
+    other = checkout_bin / "yurios"
+    other.write_text("#!/bin/sh\n")
+    other.chmod(0o755)
+    home = os.environ["HOME"]
+    monkeypatch.setenv("PATH", f"{checkout_bin}:{home}/.local/bin:/usr/bin:/bin")
+    assert launcher.cli_name() == shlex.quote(str(packaged))
+    launcher.install_command()
+    assert launcher.cli_name() == "~/.local/bin/yurios"
+    # The AppImage itself, linked in as `yurios`, is this program.
+    other.unlink()
+    other.symlink_to(packaged)
+    assert launcher.cli_name() == "yurios"
+
+
+def test_the_first_open_says_how_to_reach_the_command(packaged, xdg, monkeypatch, tmp_path,
+                                                      capsys):
+    said: list[tuple[str, str]] = []
+    monkeypatch.setattr(launcher, "notify", lambda summary, body="": said.append((summary, body)))
+    command = launcher.install_command()
+    cli._announce_command(command)
+    assert said and said[0][0] == "YuriOS's command is ready"
+    assert "next login" in said[0][1] and "~/.local/bin/yurios stop" in said[0][1]
+    assert "next login" in capsys.readouterr().out
+
+
+def test_uninstall_takes_the_command_back_too(packaged, xdg, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "_root", lambda: tmp_path / "data")
+    monkeypatch.setattr(cli, "command_stop", lambda args: 0)
+    command = launcher.install_command()
+    assert cli._uninstall_packaged(Namespace(yes=True), tmp_path / "data") == 0
+    assert not command.exists()
+    assert "the `yurios` command" in capsys.readouterr().out

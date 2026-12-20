@@ -25,6 +25,8 @@ import subprocess
 import sys
 from collections.abc import Callable
 
+from yurios import paths
+
 log = logging.getLogger("world.desktop_windows")
 
 #: How long a window gets to close itself before it is killed.
@@ -46,11 +48,14 @@ def unavailable() -> str | None:
     if os.environ.get("WSL_DISTRO_NAME"):
         return None
     if importlib.util.find_spec("webview") is None:
-        # The installer, not a bare `pip`: whichever pip is first on the PATH is
+        # A packaged build carries the window (SPEC §45.6), so one without it
+        # is a build that left it out, and nothing can be added to it. Elsewhere
+        # the installer, not a bare `pip`: whichever pip is first on the PATH is
         # rarely this install's venv, and the installer also brings the system
         # libraries Qt draws with.
-        return ("the desktop window needs the [desktop] extra (pywebview and Qt) "
-                "— rerun ./install.sh --desktop")
+        if paths.packaged():
+            return "this build of YuriOS has no desktop window"
+        return "the desktop window isn't installed — ./install.sh --desktop adds it"
     if sys.platform.startswith("linux") and not (
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return "the house has no graphical session to open a window on"

@@ -119,10 +119,21 @@ def test_a_machine_that_cannot_open_a_window_says_so_instead_of_spawning():
 def test_pywebview_missing_is_named(monkeypatch):
     monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
     monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    monkeypatch.setattr(desktop_windows.paths, "packaged", lambda: False)
     reason = desktop_windows.unavailable()
-    assert "[desktop]" in reason
+    assert "desktop window isn't installed" in reason
     # The installer, not a bare pip: the first pip on the PATH is seldom this venv's.
     assert "./install.sh --desktop" in reason and "pip install" not in reason
+
+
+def test_a_packaged_build_without_the_window_does_not_send_anyone_to_an_installer(monkeypatch):
+    """An AppImage has no install.sh beside it and nothing can be added to it
+    (SPEC §45.6): the window is in the build or it is not."""
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: None)
+    monkeypatch.setattr(desktop_windows.paths, "packaged", lambda: True)
+    reason = desktop_windows.unavailable()
+    assert reason == "this build of YuriOS has no desktop window"
 
 
 def test_the_reason_can_be_asked_before_anyone_clicks():

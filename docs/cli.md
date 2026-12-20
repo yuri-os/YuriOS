@@ -32,8 +32,10 @@ yurios autostart on                   # start her when you log in (off, status)
 yurios --version
 ```
 
-From the [AppImage](installation.md#the-linux-appimage) every one of these is
-`./YuriOS-<version>-x86_64.AppImage <command>`; with no command it runs `open`.
+From the [AppImage](installation.md#the-linux-appimage), its first launch writes
+`~/.local/bin/yurios`, so these work as written: from your next login when that folder is new, and
+as `~/.local/bin/yurios <command>` until then. `./YuriOS-<version>-x86_64.AppImage <command>` works
+too, and with no command it runs `open`.
 
 Every `.env` knob this build has is on `yurios settings` — the same table the
 House settings page renders (the [few the host sets itself](configuration.md#set-by-the-host-not-by-you) are hidden). A

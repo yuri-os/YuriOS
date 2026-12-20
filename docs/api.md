@@ -140,6 +140,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | Route | |
 |---|---|
 | `GET /settings/` | the house settings page |
+| `GET /help/` | the help pages: this `docs/` folder as shipped with the running program, rendered to HTML. `GET /help/{page}` is one page (`/help/cli` for `cli.md`), `GET /help/img/{file}` its pictures. Links between pages stay inside `/help/`, and a link that leaves `docs/` stays text. Raw HTML in a page is escaped, and the pages run no script. The tray's and the switchboard's Help open it (SPEC §45.7) |
 | `GET /characters/{id}/text/` | her text room — no WebGL ([Bodies](bodies.md#the-text-room--no-body)) |
 | `GET /characters/{id}/mind/` | her mind debug page ([below](#the-mind-debug-page)) |
 | `GET /worlds/{wid}/?resident={id}` | a World's page; a stopped World shows the **Start & Enter** gate |

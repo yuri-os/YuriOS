@@ -152,9 +152,10 @@ Rules:
     When unsure, answer false: this flag queues an edit to your own persona
     for the user to approve, and a wrong one asks them to approve what they
     never asked for. Default false.
-  - If the relationship has clearly thawed past first-meeting courtesy, include
-    one update to "Current relationship phase" as a single line starting with
-    early, mid, or late.
+  - If the two of them clearly know each other better than the current phase
+    line says, include one update to "Current relationship phase" as a single
+    line starting with early, mid, or late. Say where they are, not how she
+    should act.
   - If the user only asked a question or stated nothing durable about themselves,
     return {"ops": []}.
   - Ignore ephemeral chit-chat and roleplay stage directions. Never file fictional
@@ -816,19 +817,34 @@ def infer_phase(sections: dict[str, str], *, days_together: int = 0) -> str:
     return "early"
 
 
+#: What each phase line says after its word. Where the two of them are, never
+#: how she behaves: "careful courtesy" sat in every character's prompt on every
+#: turn and overruled a persona written warm from the first hour. How she is at
+#: each phase is her persona's to say; a card's own reveal (Yuri's fear) lives
+#: in its PERSONA.md, not here. The seed USER.md (`soul-src/`, the importer)
+#: and the stock-arc block carry the same lines, and a test holds them together.
+PHASE_LINES = {
+    "early": "new to each other; no shared history yet.",
+    "mid": "some shared history; she has a picture of them now.",
+    "late": "a long shared history; the things that matter most have been said "
+            "between them.",
+}
+#: The mid line when she knows their name.
+MID_NAMED = "she knows {name}'s name and the shape of their days."
+
+
 def _phase_line(phase: str, sections: dict[str, str]) -> str:
     if phase == "late":
         existing = (sections.get("Current relationship phase") or "").strip()
         if existing.lower().startswith("late"):
             return existing
-        return "late — the fear has been named, and the shared history holds it."
+        return f"late — {PHASE_LINES['late']}"
     if phase == "mid":
         name = _name_from(sections)
         if name:
-            return (f"mid — the formality has thawed; she knows {name}'s name "
-                    "and the shape of their days.")
-        return "mid — the formality has thawed; she has a picture of them now."
-    return "early — careful courtesy; the formality has not yet thawed."
+            return f"mid — {MID_NAMED.format(name=name)}"
+        return f"mid — {PHASE_LINES['mid']}"
+    return f"early — {PHASE_LINES['early']}"
 
 
 def _who_line(sections: dict[str, str]) -> str:

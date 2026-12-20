@@ -824,3 +824,26 @@ def test_quarantine_recovers_from_dict_seeded_file_and_importer_writes_list(tmp_
     vault = tmp_path / "imported-vault"
     _create_vault(vault, {"name": "Yuri"}, "Yuri")
     assert json.loads((vault / "state" / "quarantine.json").read_text(encoding="utf-8")) == []
+
+
+def test_every_place_a_phase_line_is_written_says_the_same_thing(tmp_path):
+    """The phase line says where the two of them are, never how she behaves.
+    "careful courtesy; the formality has not yet thawed" sat in every
+    character's prompt on every turn and overruled a persona written warm from
+    the first hour. Five places write these lines; they must agree, so one
+    reworded never leaves the others behind."""
+    from yurios import blocks
+    from yurios.characters import importer
+
+    early = f"early — {partner.PHASE_LINES['early']}"
+    assert partner._phase_line("early", {}) == early
+    assert partner._phase_line("mid", {}) == f"mid — {partner.PHASE_LINES['mid']}"
+    assert partner._phase_line("late", {}) == f"late — {partner.PHASE_LINES['late']}"
+    assert early in (SOUL_SRC / "USER.md").read_text(encoding="utf-8")
+    importer._write_partner_model(tmp_path)
+    assert early in (tmp_path / "USER.md").read_text(encoding="utf-8")
+    spec = blocks.parse_block(blocks.library_files("stock-arc")["BLOCK.md"], "stock-arc")
+    assert spec.state["stage"].lines == partner.PHASE_LINES
+    words = " ".join([*partner.PHASE_LINES.values(), partner.MID_NAMED]).lower()
+    for manner in ("courtesy", "formal", "thaw", "shy", "reserved", "fear"):
+        assert manner not in words, f"a phase line says how she acts: {manner!r}"

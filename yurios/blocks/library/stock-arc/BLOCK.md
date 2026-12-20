@@ -25,9 +25,9 @@ state:
     start: early
     approve: [late]
     lines:
-      early: careful courtesy; the formality has not yet thawed.
-      mid: the formality has thawed; she has a picture of them now.
-      late: the fear has been named, and the shared history holds it.
+      early: new to each other; no shared history yet.
+      mid: some shared history; she has a picture of them now.
+      late: a long shared history; the things that matter most have been said between them.
 gates:
   # `infer_phase`, ported: a name, or three things she knows, or a few days
   # and one — the same arithmetic, now a line you can read and change
@@ -42,10 +42,11 @@ You are keeping track of where {{char}} and {{user}} are with each other. You
 are not writing a reply. Read what happened since you last looked — ME is
 {{char}}, THEM is {{user}} — and the partner model above.
 
-- early: they are new to each other; courtesy, nothing assumed.
-- mid: the formality has thawed — she knows who they are and the shape of
-  their days.
-- late: the thing she is most afraid of has been said out loud between them,
-  and they stayed. Only claim this on a quote where it actually happened.
+- early: they are new to each other; nothing shared is assumed.
+- mid: she knows who they are and the shape of their days.
+- late: the things that matter most to her have been said out loud between
+  them, and they stayed. Only claim this on a quote where it actually happened.
+
+The stage says where they are, never how she behaves: that is her persona's.
 
 Move at most one step, and only on a quote from the journal that shows it.

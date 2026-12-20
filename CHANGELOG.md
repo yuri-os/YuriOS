@@ -52,6 +52,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Memory and ownership
 
+- The relationship phase in her prompt says where you two are, not how she
+  acts: a new character no longer reads "careful courtesy; the formality has
+  not yet thawed" on every turn against a persona written warm from the start.
 - A Memory page that shows where each memory came from, with Correct, Forget,
   Keep as fiction and Make temporary or lasting.
 - Backups list every file's checksum, and a changed file is refused on restore.

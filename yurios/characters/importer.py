@@ -423,7 +423,7 @@ phase: early
 
 ## Current relationship phase
 
-early — careful courtesy; the formality has not yet thawed.
+early — new to each other; no shared history yet.
 """,
     )
 

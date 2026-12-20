@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/firstrun.py`<br>`yurios/world/host/help.py`<br>*+17 more* | `tests/test_launcher.py`<br>`tests/test_desktop_windows.py`<br>`tests/test_help_pages.py`<br>*+3 more* |
 
-*1929 citation sites over 201 sections.*
+*1931 citation sites over 201 sections.*

@@ -51,7 +51,9 @@ svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-widt
 .topbar {
   height: 76px;
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr);
+  /* the brand and the actions take what they need and the fleet summary the
+     rest: equal outer columns let five buttons spill left over the summary */
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 24px;
   padding: 0 clamp(22px, 4vw, 68px);
@@ -73,7 +75,8 @@ svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-widt
 .brand-copy { display: grid; gap: 2px; }
 .brand-copy b { font-size: 14px; letter-spacing: .08em; }
 .brand-copy small { color: var(--dim); font: 9px/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
-.topbar-state { display: flex; align-items: center; gap: 9px; color: var(--soft); font: 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.topbar-state { display: flex; align-items: center; justify-self: center; gap: 9px; min-width: 0; max-width: 100%; color: var(--soft); font: 10px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.topbar-state #fleet-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pulse { width: 6px; height: 6px; background: var(--dim); border-radius: 50%; box-shadow: 0 0 0 4px rgb(105 115 109 / .1); }
 .pulse.live { background: var(--acid); box-shadow: 0 0 0 4px rgb(215 255 88 / .1), 0 0 15px var(--acid); }
 .topbar > .button { justify-self: end; }

@@ -88,8 +88,8 @@ svg{ width:1.1em; height:1.1em; fill:none; stroke:currentColor; stroke-width:1.7
 #scene .no-body{
   position:absolute; left:50%; top:38%; transform:translate(-50%,-50%);
   width:min(300px, calc(100% - 32px)); margin:0; padding:14px 16px;
-  background:var(--glass); border:1px solid var(--rule); border-radius:10px;
-  color:var(--soft); font:13px/1.5 var(--font-sans); text-align:center;
+  background:rgb(17 24 22 / .96); border:1px solid var(--rule); border-radius:10px;
+  color:var(--ink); font:13px/1.5 var(--font-sans); text-align:center;
   box-shadow:var(--shadow); pointer-events:none;
 }
 

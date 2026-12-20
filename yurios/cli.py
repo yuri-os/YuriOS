@@ -1282,6 +1282,7 @@ def _uninstall_packaged(args, root: Path) -> int:
     for kind in ("menu", "login"):
         launcher.remove_entry(kind)
     command = launcher.remove_command()
+    launcher.remove_thumbnails()
     launcher.forget(root)               # a reinstall is a first launch (SPEC §45.6)
     image = launcher.appimage()
     print("Removed YuriOS's menu and login entries"
@@ -1597,6 +1598,10 @@ def main(argv: list[str] | None = None) -> int:
         try:
             launcher.refresh_entries()
         except OSError:
+            pass
+        try:
+            launcher.write_thumbnails()     # her icon in the file manager
+        except (OSError, ValueError):
             pass
     parser = argparse.ArgumentParser(prog="yurios")
     parser.add_argument("--version", action="version", version=launcher.version_text())

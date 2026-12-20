@@ -6451,9 +6451,22 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     told a reinstall that the command and the menu entry had both been removed, and it wrote
     neither.
   - **Its icon.** The AppImage's icon (`.DirIcon`) and its menu entry's is Yuri's shipped
-    portrait (`characters/assets/default-portrait.png`), cropped square and written by
-    `launcher.write_icon`. The tray keeps its ◇ (§18.4.7), which shows how she is rather than
-    who. A program shipped without the portrait uses the ◇ for both.
+    portrait (`characters/assets/default-portrait.png`), framed as an app icon
+    (`launcher.app_icon`): her face and both ears on a rounded tile, inset as the desktop's own
+    icons are, with a hairline of light on its edge and a soft shadow under it. A plain square
+    crop of the portrait read as a photo dropped on the dock. The tray keeps its ◇ (§18.4.7),
+    which shows how she is rather than who. A program shipped without the portrait uses the ◇.
+    The menu entry **MUST** name its icon by path, not by theme name: a shell that looked the
+    name up while the file was missing (between an uninstall and a reinstall) kept it as
+    missing and drew a gear. The entry carries `StartupWMClass=yurios`, which claims her
+    window (§6.5) for it in the dock.
+  - **Its file.** A file manager draws an executable with a stock gear. Nothing reads the icon
+    inside an AppImage, and GNOME Files 50 ignores a custom-icon tag. File managers do draw a
+    file's cached thumbnail, so every launch **MUST** make sure the AppImage has current ones
+    (`launcher.write_thumbnails`). These follow the freedesktop thumbnail spec, the same way
+    `appimaged` gives AppImages their icons: one PNG per cache size, named for the MD5 of the
+    file's URI, carrying that URI and the file's mtime. A move or a newer download voids them,
+    and the next launch writes new ones. Uninstall removes them.
 - §45.7 **Help pages.** The house serves the `docs/` folder that shipped with the running
   program at `/help/`, rendered to HTML (`world/host/help.py`). These are the pages of the
   version she runs, and they read with no network, so an install with no checkout can still

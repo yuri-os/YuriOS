@@ -200,15 +200,21 @@ def exec_line(command: list[str]) -> str:
     return "Exec=" + " ".join(exec_quote(arg) for arg in command)
 
 
-def entry_text(command: list[str], *, kind: str) -> str:
-    """A `.desktop` file for `command`. kind: "menu" (opens her) or "login"."""
+def entry_text(command: list[str], *, kind: str, icon: str = ICON_NAME) -> str:
+    """A `.desktop` file for `command`. kind: "menu" (opens her) or "login".
+
+    The menu entry names its icon by path rather than by theme name: a shell
+    that looked `yurios` up while it was missing (an uninstall, then a
+    reinstall) keeps it as missing and draws a gear, where a path is read when
+    it is drawn. `StartupWMClass` claims her window, whose X11 class is
+    `yurios` (`world/window.py`), so the dock shows it as YuriOS."""
     lines = [
         "[Desktop Entry]",
         "Type=Application",
         "Name=YuriOS",
         "Comment=Your companion, running on this computer",
         exec_line(command),
-        f"Icon={ICON_NAME}",
+        f"Icon={icon}",
         "Terminal=false",
         "Categories=Utility;",
     ]
@@ -216,7 +222,7 @@ def entry_text(command: list[str], *, kind: str) -> str:
         # Starts her for the session; opens nothing (SPEC §45.6).
         lines += ["NoDisplay=true", "X-GNOME-Autostart-enabled=true"]
     else:
-        lines += ["StartupNotify=false"]
+        lines += ["StartupNotify=false", f"StartupWMClass={ICON_NAME}"]
     lines.append(f"{ENTRY_KEY}={kind}")
     return "\n".join(lines) + "\n"
 
@@ -270,38 +276,153 @@ def _write(path: Path, text: str) -> None:
     os.replace(temp, path)
 
 
-def write_icon(path: Path, size: int = ICON_SIZE) -> None:
-    """YuriOS's application icon as a PNG: Yuri's shipped portrait, the face her
-    house is known by — the AppImage's own icon and its menu entry's (SPEC
-    §45.6). The tray keeps its ◇, which says how she is rather than who. A
-    program shipped without the portrait gets the ◇ here too."""
+#: Her face and both ears, in the shipped 832-pixel portrait: the part of it
+#: that still reads as her at 32 pixels.
+ICON_FACE = (130, 20, 650, 540)
+
+#: The freedesktop thumbnail cache's folders and their sizes. File managers
+#: draw a cached thumbnail in place of a file's icon, and a GNOME Files that
+#: ignores custom icons (50 does) still draws these.
+THUMBNAIL_SIZES = (("normal", 128), ("large", 256), ("x-large", 512), ("xx-large", 1024))
+
+
+def app_icon(size: int = ICON_SIZE):
+    """YuriOS's application icon: Yuri's shipped portrait, framed as an app icon
+    (SPEC §45.6). Her face on a rounded tile, inset the way the desktop's own
+    icons are, with a hairline of light on the edge so it reads on a dark dock
+    and a soft shadow under it. A program shipped without the portrait gets the
+    tray's ◇. Returns an RGBA PIL image."""
     import io
 
-    from PIL import Image
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
     from yurios.characters.defaults import default_portrait_bytes
 
     portrait = default_portrait_bytes()
-    if portrait is not None:
-        with Image.open(io.BytesIO(portrait)) as source:
-            image = source.convert("RGB")
-        side = min(image.size)                       # centred square, then scaled
-        left, top = (image.width - side) // 2, (image.height - side) // 2
-        image = image.crop((left, top, left + side, top + side)).resize(
-            (size, size), Image.Resampling.LANCZOS)
-    else:
+    if portrait is None:
         from yurios.world.tray import _gem_argb
 
         argb = _gem_argb(size, glow=False)
         rgba = bytearray(len(argb))
         rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = (argb[1::4], argb[2::4],
                                                           argb[3::4], argb[0::4])
-        image = Image.frombytes("RGBA", (size, size), bytes(rgba))
+        return Image.frombytes("RGBA", (size, size), bytes(rgba))
+
+    with Image.open(io.BytesIO(portrait)) as source:
+        image = source.convert("RGB")
+    face = ICON_FACE if image.size == (832, 832) else _centre_square(image.size)
+    scale = 4 if size <= 256 else 2 if size <= 512 else 1   # draw large, shrink once
+    big = size * scale
+    margin = round(big * 0.07)
+    tile = big - 2 * margin
+    radius = round(tile * 0.22)
+    box = (margin, margin, margin + tile, margin + tile)
+
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(box, radius, fill=255)
+    art = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    art.paste(image.crop(face).resize((tile, tile), Image.Resampling.LANCZOS), (margin, margin))
+    art.putalpha(mask)
+
+    shadow = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    drop = round(big * 0.012)
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        (box[0], box[1] + drop, box[2], box[3] + drop), radius, fill=(0, 0, 0, 110))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(big * 0.018))
+
+    ring = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(ring).rounded_rectangle(box, radius, outline=255,
+                                           width=max(1, round(big * 0.008)))
+    highlight = Image.new("RGBA", (big, big), (255, 255, 255, 0))
+    highlight.putalpha(ImageChops.multiply(ring, mask).point(lambda v: v * 46 // 255))
+
+    out = Image.alpha_composite(Image.alpha_composite(shadow, art), highlight)
+    return out if scale == 1 else out.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _centre_square(size: tuple[int, int]) -> tuple[int, int, int, int]:
+    side = min(size)
+    left, top = (size[0] - side) // 2, (size[1] - side) // 2
+    return (left, top, left + side, top + side)
+
+
+def write_icon(path: Path, size: int = ICON_SIZE) -> None:
+    """The application icon as a PNG: the AppImage's `.DirIcon` and the menu
+    entry's (SPEC §45.6). The tray keeps its ◇, which says how she is."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.tmp")
-    image.save(temp, format="PNG")
+    app_icon(size).save(temp, format="PNG")
     temp.chmod(0o644)
     os.replace(temp, path)
+
+
+def _thumbnail_paths(image: Path, env: Mapping[str, str]) -> tuple[str, list[tuple[Path, int]]]:
+    import hashlib
+
+    uri = image.resolve().as_uri()
+    name = hashlib.md5(uri.encode("utf-8")).hexdigest() + ".png"
+    cache = Path(env.get("XDG_CACHE_HOME") or Path(env.get("HOME") or Path.home()) / ".cache")
+    return uri, [(cache / "thumbnails" / folder / name, size)
+                 for folder, size in THUMBNAIL_SIZES]
+
+
+def _thumbnail_current(path: Path, uri: str, mtime: int) -> bool:
+    from PIL import Image
+
+    try:
+        with Image.open(path) as png:
+            text = getattr(png, "text", {})
+            return text.get("Thumb::URI") == uri and text.get("Thumb::MTime") == str(mtime)
+    except (OSError, ValueError):
+        return False
+
+
+def write_thumbnails(env: Mapping[str, str] | None = None) -> bool:
+    """Give the AppImage file her icon in the file manager (SPEC §45.6).
+
+    A file manager draws an executable with a stock gear: nothing reads the
+    icon inside an AppImage, and GNOME Files 50 ignores a custom-icon tag. It
+    does draw a file's cached thumbnail — the freedesktop thumbnail spec,
+    which is how `appimaged` gives AppImages theirs: a PNG named for the MD5 of
+    the file's URI, carrying that URI and the file's mtime, and void when
+    either moves. So every launch checks them, and writes them when the
+    AppImage is new, moved or replaced. True when it wrote any."""
+    env = os.environ if env is None else env
+    image = appimage(env)
+    if image is None:
+        return False
+    try:
+        mtime = int(image.stat().st_mtime)
+    except OSError:
+        return False
+    uri, targets = _thumbnail_paths(image, env)
+    if all(_thumbnail_current(path, uri, mtime) for path, _ in targets):
+        return False
+    from PIL import Image, PngImagePlugin
+
+    master = app_icon(max(size for _, size in targets))
+    for path, size in targets:
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Thumb::URI", uri)
+        info.add_text("Thumb::MTime", str(mtime))
+        info.add_text("Software", "YuriOS")
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp = path.with_name(f".{path.name}.tmp")
+        master.resize((size, size), Image.Resampling.LANCZOS).save(temp, format="PNG",
+                                                                    pnginfo=info)
+        temp.chmod(0o600)
+        os.replace(temp, path)
+    return True
+
+
+def remove_thumbnails(env: Mapping[str, str] | None = None) -> None:
+    """Take the AppImage's thumbnails back, at uninstall."""
+    env = os.environ if env is None else env
+    image = appimage(env)
+    if image is None:
+        return
+    for path, _ in _thumbnail_paths(image, env)[1]:
+        path.unlink(missing_ok=True)
 
 
 def install_entry(kind: str, command: list[str],
@@ -310,7 +431,8 @@ def install_entry(kind: str, command: list[str],
     path = menu_path(env) if kind == "menu" else login_path(env)
     if (path.exists() or path.is_symlink()) and not ours(path):
         raise FileExistsError(f"{path} exists and is not YuriOS's own entry; left alone")
-    _write(path, entry_text(command, kind=kind))
+    icon = str(icon_path(env)) if kind == "menu" else ICON_NAME
+    _write(path, entry_text(command, kind=kind, icon=icon))
     if kind == "menu":
         write_icon(icon_path(env))
     return path

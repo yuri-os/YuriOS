@@ -34,6 +34,9 @@ def packaged(monkeypatch, tmp_path):
     image.parent.mkdir()
     image.write_bytes(b"\x7fELF")
     monkeypatch.setenv("APPIMAGE", str(image))
+    # Every AppImage launch writes its file-manager thumbnails: never into the
+    # real ~/.cache.
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
     return image
 
 
@@ -967,19 +970,79 @@ def test_a_command_the_person_removed_stays_removed(packaged, xdg, tmp_path):
     assert not command.exists()
 
 
-def test_the_app_icon_is_yuris_portrait(tmp_path):
-    """The AppImage's icon and its menu entry's is the face her house is known
-    by (SPEC §45.6); the tray keeps the ◇."""
-    import io
-
-    from yurios.characters.defaults import default_portrait_bytes
-
+def test_the_app_icon_is_yuris_portrait_framed_as_an_app_icon(tmp_path):
+    """The AppImage's icon and its menu entry's is her face (SPEC §45.6), on a
+    rounded tile inset like the desktop's own icons — not the portrait cropped
+    square, which read as a photo dropped on the dock. The tray keeps the ◇."""
     launcher.write_icon(tmp_path / "yurios.png")
-    with Image.open(io.BytesIO(default_portrait_bytes())) as source:
-        expected = source.convert("RGB").resize((256, 256), Image.Resampling.LANCZOS)
     with Image.open(tmp_path / "yurios.png") as png:
-        assert png.size == (256, 256) and png.mode == "RGB"
-        assert png.getpixel((128, 100)) == expected.getpixel((128, 100))
+        assert png.size == (256, 256) and png.mode == "RGBA"
+        assert png.getpixel((128, 128))[3] == 255                 # her face, solid
+        assert png.getpixel((2, 2))[3] == 0                       # the inset is clear
+        assert png.getpixel((24, 24))[3] < 255                    # the corner is rounded
+        r, g, b, _ = png.getpixel((128, 128))
+        assert not (r == g == b)                                  # a picture, not a mark
+
+
+def test_the_menu_entry_names_its_icon_by_path_and_claims_her_window(packaged, xdg):
+    menu = launcher.install_entry("menu", launcher.entry_command("menu"))
+    text = menu.read_text()
+    assert f"Icon={launcher.icon_path()}" in text
+    assert "StartupWMClass=yurios" in text
+    login = launcher.install_entry("login", launcher.entry_command("login"))
+    assert "StartupWMClass" not in login.read_text()
+
+
+def _thumbnail_text(path):
+    with Image.open(path) as png:
+        return dict(png.text), png.size
+
+
+def test_the_appimage_file_gets_her_icon_in_the_file_manager(packaged, xdg, tmp_path):
+    """GNOME Files draws an executable with a gear and ignores a custom-icon
+    tag, but draws a file's cached thumbnail (the freedesktop thumbnail spec)."""
+    import hashlib
+
+    assert launcher.write_thumbnails() is True
+    uri = packaged.resolve().as_uri()
+    name = hashlib.md5(uri.encode()).hexdigest() + ".png"
+    cache = tmp_path / "xdg-cache" / "thumbnails"
+    for folder, size in launcher.THUMBNAIL_SIZES:
+        text, dimensions = _thumbnail_text(cache / folder / name)
+        assert dimensions == (size, size)
+        assert text["Thumb::URI"] == uri
+        assert text["Thumb::MTime"] == str(int(packaged.stat().st_mtime))
+        assert (cache / folder / name).stat().st_mode & 0o777 == 0o600
+    assert launcher.write_thumbnails() is False                   # current: left alone
+
+
+def test_a_replaced_appimage_gets_fresh_thumbnails(packaged, xdg):
+    launcher.write_thumbnails()
+    stamp = packaged.stat().st_mtime + 60
+    os.utime(packaged, (stamp, stamp))                            # a newer download
+    assert launcher.write_thumbnails() is True
+
+
+def test_every_appimage_launch_refreshes_the_thumbnails(packaged, xdg, monkeypatch):
+    calls = []
+    monkeypatch.setattr(launcher, "write_thumbnails", lambda env=None: calls.append(1))
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    assert calls == [1]
+
+
+def test_uninstall_takes_the_thumbnails_back(packaged, xdg, monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "command_stop", lambda args: 0)
+    launcher.write_thumbnails()
+    assert cli._uninstall_packaged(Namespace(yes=True), tmp_path / "data") == 0
+    assert not list((tmp_path / "xdg-cache" / "thumbnails").rglob("*.png"))
+
+
+def test_no_thumbnails_outside_an_appimage(monkeypatch, tmp_path):
+    monkeypatch.delenv("APPIMAGE", raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    assert launcher.write_thumbnails() is False
+    assert not (tmp_path / "cache").exists()
 
 
 def test_without_the_portrait_the_app_icon_is_the_tray_mark(tmp_path, monkeypatch):

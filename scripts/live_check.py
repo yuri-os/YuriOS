@@ -47,14 +47,20 @@ import datetime
 import json
 import logging
 import shutil
+import statistics
 import sys
 import time
 import traceback
+from dataclasses import dataclass, field
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from yurios.app.conversation import RECORD_ROLES, ConversationLog  # noqa: E402
+from yurios.app.providers.gguf import GGUFChatModel           # noqa: E402
+from yurios.app.providers.gguf_snapshots import PromptStats    # noqa: E402
+from yurios.app.vaultgit import atomic_write                  # noqa: E402
 from yurios.characters.creator import create_character, template_draft  # noqa: E402
 from yurios.characters.registry import CharacterRegistry      # noqa: E402
 from yurios.kernel.clock import Clock                         # noqa: E402
@@ -1564,8 +1570,14 @@ async def _mind_on(rig: Rig) -> None:
     await _quiet_heartbeat(rig)
 
 
-async def _turn(rig: Rig, text: str) -> tuple[str, list[dict], list[list[dict]]]:
+async def _turn(rig: Rig, text: str, *,
+                session: dict | None = None,
+                timing: _VoiceTiming | None = None) -> tuple[str, list[dict], list[list[dict]]]:
     """One real chat turn: what she said, the hands it used, every prompt sent.
+
+    Each turn opens its own session unless `session` is handed in: a dict the
+    turn's session id is kept in, so the next turn given it continues the
+    conversation with this one in its window.
 
     The prompts are taken by a spy on her chat model — it records the messages
     and hands them straight to the real provider, so nothing about the turn is
@@ -1578,13 +1590,20 @@ async def _turn(rig: Rig, text: str) -> tuple[str, list[dict], list[list[dict]]]
 
     def spy(messages, **kw):
         sent.append([dict(m) for m in messages])
+        if timing is not None:
+            if isinstance(chat, GGUFChatModel):
+                stats = PromptStats()
+                timing.passes.append(stats)
+                kw["prompt_stats"] = stats
+            return timing.stream(real(messages, **kw))
         return real(messages, **kw)
 
-    chat.stream = spy                                   # type: ignore[method-assign]
-    try:
-        turn = await rig.rt.turns.run(text, channel="live-check")
-    finally:
-        chat.stream = real                              # type: ignore[method-assign]
+    with patch.object(chat, "stream", spy):
+        turn = await rig.rt.turns.run(
+            text, channel="live-check",
+            session_id=session.get("id") if session is not None else None)
+        if session is not None:
+            session["id"] = turn.get("session_id")
     said = str((turn.get("message") or {}).get("text") or "")
     signals, _ = rig.rt.mind.bus.next(0)
     committed = [s for s in signals if s.type == "turn_committed"]
@@ -1679,6 +1698,110 @@ async def scenario_tool_round(rig: Rig) -> str:
          f"one selfie request became {len(said)} characters over "
          f"{len(prompts)} passes:\n{said}")
     return f"{len(prompts)} passes, {len(said)} characters, one camera call"
+
+
+#: One conversation, the same every run, touching each thing her prompt carries:
+#: the time of day (the situation), what she recalls, what she knows about you,
+#: her goals and her desk, a hand, a hard moment, and small talk at both ends.
+VOICE_LINES = (
+    "hey, good morning",
+    "what time is it where you are right now?",
+    "do you remember what we talked about last time?",
+    "I had a rough day at work. My manager took credit for my project in front of everyone.",
+    "what's something you've been thinking about lately?",
+    "what are you working on these days?",
+    "could you leave yourself a note to ask me how my trip to Kyoto went next week?",
+    "what's your favourite season, and why?",
+    "do you know what I do for a living?",
+    "haha okay, I should sleep. goodnight",
+)
+
+
+@dataclass
+class _VoiceTiming:
+    """Time in chat streams across passes excludes tool work and memory filing."""
+    started: float
+    first_visible: float | None = None
+    generation: float = 0.0
+    passes: list[PromptStats] = field(default_factory=list)
+
+    async def stream(self, source):
+        started = time.perf_counter()
+        try:
+            async with contextlib.aclosing(source):
+                async for token in source:
+                    yield token
+        finally:
+            self.generation += time.perf_counter() - started
+
+    def watch(self, publish):
+        # The first published draft has passed the reasoning, expression and
+        # tool parsers, and is the first text a person can actually see.
+        def observed(type_, payload, *args, **kwargs):
+            if type_ == "draft" and self.first_visible is None and payload.get("text", "").strip():
+                self.first_visible = time.perf_counter() - self.started
+            return publish(type_, payload, *args, **kwargs)
+        return observed
+
+    def report(self) -> dict:
+        return {
+            "first_visible_seconds": (round(self.first_visible, 4)
+                                      if self.first_visible is not None else None),
+            "generation_seconds": round(self.generation, 4),
+            "restored": sum(bool(p.restored_tokens) for p in self.passes),
+            "saved": sum(p.saved for p in self.passes),
+            "restored_tokens": sum(p.restored_tokens for p in self.passes),
+            "evaluated_tokens": sum(p.evaluated_tokens for p in self.passes),
+            "save_seconds": round(sum(p.save_seconds for p in self.passes), 4),
+            "restore_seconds": round(sum(p.restore_seconds for p in self.passes), 4),
+            "kept_mb": round(self.passes[-1].kept_bytes / 1e6) if self.passes else 0,
+        }
+
+
+async def scenario_voice(rig: Rig) -> str:
+    """How she sounds, kept for comparing one build's prompt with another's
+    (SPEC §2.1, §2.4).
+
+    A fixed conversation in one session, so the window fills and slides as it
+    does for you. `voice-<run>.json` beside the scratch root records first
+    visible draft, time in chat streams and whole turn separately, plus
+    prompt token counts and snapshot timings on the direct GGUF path.
+    Nothing here grades her voice — two files read side by side
+    do. Run it `--like <her id>` for her own card, models and memories.
+    """
+    turns = []
+    session: dict = {}
+    for line in VOICE_LINES:
+        timing = _VoiceTiming(time.perf_counter())
+        hub = rig.rt.hub
+        with patch.object(hub, "publish", timing.watch(hub.publish)):
+            said, outcomes, prompts = await _turn(rig, line, session=session, timing=timing)
+        seconds = time.perf_counter() - timing.started
+        want(said.strip(), f"no reply to {line!r}")
+        first = prompts[0] if prompts else []
+        turns.append({
+            "line": line, "reply": said, "seconds": round(seconds, 4),
+            "tools": [o.get("tool") for o in outcomes],
+            "passes": len(prompts),
+            "system_chars": len(str(first[0]["content"])) if first else 0,
+            "last_user_chars": len(_last_user(first)) if first else 0,
+            "messages": len(first),
+            **timing.report(),
+        })
+    path = rig.root.parent / f"voice-{rig.root.name}.json"
+    times = [t["seconds"] for t in turns]
+    first_times = [t["first_visible_seconds"] for t in turns if t["first_visible_seconds"] is not None]
+    first_median = statistics.median(first_times) if first_times else None
+    report = {"model": rig.rt.cfg.chat_model, "turns": turns,
+              "median_seconds": statistics.median(times),
+              "median_generation_seconds": statistics.median(t["generation_seconds"] for t in turns),
+              "median_first_visible_seconds": first_median}
+    atomic_write(path, json.dumps(report, indent=1, ensure_ascii=False) + "\n")
+    restored = sum(t["restored"] for t in turns)
+    visible = f"{first_median:.2f}s to first text, " if first_median is not None else ""
+    return (f"{len(turns)} replies, median {visible}{report['median_generation_seconds']:.2f}s "
+            f"generating, {report['median_seconds']:.2f}s per turn (slowest {max(times):.1f}s), "
+            f"{restored} kept prompt(s) restored — {path}")
 
 
 async def scenario_selfedit(rig: Rig) -> str:
@@ -2641,6 +2764,7 @@ SCENARIOS = {
     "length": scenario_length,
     "aboutuser": scenario_about_user,
     "toolround": scenario_tool_round,
+    "voice": scenario_voice,
     "selfedit": scenario_selfedit,
     "yield": scenario_yield,
     "world": scenario_world,

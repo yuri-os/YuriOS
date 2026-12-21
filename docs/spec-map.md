@@ -12,12 +12,12 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>*+80 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+41 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/world/main.py`<br>`yurios/app/providers/openrouter.py`<br>*+82 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+43 more* |
 | **§3** — The body: the VRM stage | `yurios/desktop/voice/protocols.py`<br>`yurios/app/providers/openrouter.py`<br>`web/js/stage/EmoteController.js`<br>`yurios/desktop/config.py`<br>*+21 more* | `tests/test_doctor.py`<br>`tests/test_lmstudio_preload.py`<br>`tests/test_model_setup.py`<br>*+4 more* |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/desktop/routes/voice_ws.py`<br>`yurios/desktop/voice/turn.py`<br>*+11 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `yurios/desktop/voice/fillers.py`<br>`web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`scripts/seed_vault.py`<br>*+8 more* | `tests/test_bootstrap_greeting.py`<br>`tests/test_mind_goals.py`<br>`tests/test_studio_routes.py` |
 | **§6** — The sanctuary scene | `web/js/main.js`<br>`yurios/world/window.py`<br>`web/dashboard/dashboard.js`<br>`web/js/stage/VrmStage.js`<br>*+52 more* | `tests/test_bodies.py`<br>`tests/test_boot.py`<br>`tests/test_host.py`<br>*+10 more* |
-| **§7** — Tools via MCP: the hands | `yurios/world/main.py`<br>`yurios/world/brain.py`<br>`yurios/world/selfies.py`<br>`yurios/world/tools/server.py`<br>*+49 more* | `tests/test_mcp_contract.py`<br>`tests/test_tool_tags.py`<br>`tests/test_channels.py`<br>*+24 more* |
+| **§7** — Tools via MCP: the hands | `yurios/world/main.py`<br>`yurios/world/brain.py`<br>`yurios/world/selfies.py`<br>`yurios/world/tools/server.py`<br>*+48 more* | `tests/test_mcp_contract.py`<br>`tests/test_tool_tags.py`<br>`tests/test_channels.py`<br>*+24 more* |
 | **§8** — Ambient life is the mind's, not a scripted machine | `yurios/app/core/assemble.py`<br>`web/js/stage/GazeController.js`<br>`yurios/world/brain.py`<br>`yurios/world/main.py`<br>*+1 more* | `tests/test_mind_loop.py`<br>`tests/test_voice_ws_fork.py` |
 | **§9** — The voice loop | `web/js/voice.js`<br>`yurios/world/routes/voice_ws.py`<br>`yurios/desktop/voice/emotion.py`<br>`yurios/world/turns.py`<br>*+12 more* | `tests/test_events.py`<br>`tests/test_channels.py`<br>`tests/test_voice_ws_fork.py`<br>*+5 more* |
 | **§10** — Topology: one event bus + one audio socket | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`web/js/voice.js`<br>`web/tests/chat-reply-unbusy.test.js`<br>*+27 more* | `tests/test_channels.py`<br>`tests/test_draft_cadence.py`<br>`tests/test_events.py`<br>*+4 more* |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2001 citation sites over 204 sections.*
+*2015 citation sites over 204 sections.*

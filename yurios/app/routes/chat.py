@@ -353,10 +353,9 @@ async def chat(req: ChatRequest, request: Request):
     try:
         soul = state.soul_loader.load()                       # read every turn (§5)
         memories = await state.store.arecall(req.message, state.cfg.retrieval_k)
-        requests = {r["id"] for r in state.store.directives(req.session_id) if r["scope"] == "reply"}
         prompt = asm.assemble(
             soul,
-            user_md=state.store.prompt_profile(req.session_id),
+            user_md=state.store.prompt_profile(req.session_id, reply=False),
             summary=state.store.read_summary(),
             memories=memories,
             lore=soul.lorebook_hits(req.message),
@@ -367,6 +366,7 @@ async def chat(req: ChatRequest, request: Request):
             reply_length=state.cfg.reply_length,
             system_budget_tokens=state.cfg.system_budget_tokens,
             lorebook_budget_tokens=state.cfg.lorebook_budget_tokens)
+        prompt.add_reply_directives(state.store.directives(req.session_id))
         # step 5: the user message enters the transcript before the model speaks
         state.sessions.append_message(req.session_id, "user", req.message)
     except BaseException:
@@ -375,7 +375,7 @@ async def chat(req: ChatRequest, request: Request):
 
     tokens = state.chat.stream(
         prompt.messages, temperature=state.cfg.temperature,
-        max_tokens=state.cfg.max_reply_tokens)
+        max_tokens=state.cfg.max_reply_tokens, cache_points=prompt.cache_points)
     first_token: str | None = None
     initial_error: Exception | None = None
     try:
@@ -425,8 +425,8 @@ async def chat(req: ChatRequest, request: Request):
         state.sessions.append_message(req.session_id, "assistant", said,
                                       turn_id=turn_id)
         state.sessions.bump_turn(req.session_id)
-        if requests:
-            await asyncio.to_thread(state.store.consume, requests)
+        if prompt.directive_ids:
+            await asyncio.to_thread(state.store.consume, prompt.directive_ids)
 
         # step 9: schedule the post-turn pipeline; never blocks the stream
         record = Record(session_id=req.session_id, turn_index=turn_index,

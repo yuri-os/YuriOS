@@ -76,6 +76,10 @@ class Config(BaseSettings):
     # Gemma 4's mixed V-cache dimensions are impractical at a long context
     # without Flash Attention, especially when the model is fully offloaded.
     gguf_flash_attn: bool = True
+    # Memory for her model's kept prompt states (SPEC §2.4): the part of her
+    # prompt that comes back turn after turn is restored, not read again. A
+    # state of YuriCore at 5,000 tokens is about 200 MB. 0 = keep none.
+    gguf_prompt_snapshot_mb: int = 1024
     # The context window to run her in, in tokens. 0 = don't ask for one: the
     # provider serves whatever it defaults to (for LM Studio, the per-model
     # config its own UI would load with — often far smaller than the model can

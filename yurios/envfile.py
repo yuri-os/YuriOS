@@ -847,6 +847,7 @@ PAGES: list[dict] = [
              ("GGUF_N_GPU_LAYERS", "GPU layers"),
              ("GGUF_N_THREADS", "CPU threads"),
              ("GGUF_FLASH_ATTN", "Flash attention"),
+             ("GGUF_PROMPT_SNAPSHOT_MB", "Memory for kept prompts (MB)"),
          ]},
      ]},
     {"id": "memory", "title": "Memory", "icon": "memory",

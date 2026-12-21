@@ -393,14 +393,16 @@ class BrainAdapter:
         # cannot text like a person; the channel is on the correlate scope,
         # and a line composed under no scope at all (a reach-out for the
         # inbox) is read, not heard.
+        #
+        # Both are the same every turn of a room, so they sit with her card;
+        # her thinking, her desk and her pictures change now and then (§2.1).
         origin = correlate.current()
         if origin is not None and origin.channel == "voice":
-            prompt.messages[0]["content"] += f"\n\n## VOICE\n\n{SPOKEN_STYLE_DIRECTIVE}"
-        prompt.messages[0]["content"] += f"\n\n## EXPRESSION\n\n{EXPRESSION_DIRECTIVE}"
+            prompt.add(f"## VOICE\n\n{SPOKEN_STYLE_DIRECTIVE}", asm.STABLE)
+        prompt.add(f"## EXPRESSION\n\n{EXPRESSION_DIRECTIVE}", asm.STABLE)
         for block in (self._mind_block(), self._desk_block(),
                       await self._pictures_block()):
-            if block:
-                prompt.messages[0]["content"] += f"\n\n{block}"
+            prompt.add(block, asm.STANDING)
         return soul, prompt
 
     # -- the ReplyBrain seam ----------------------------------------------------
@@ -447,7 +449,8 @@ class BrainAdapter:
             else prompt.messages
         async for token in self.state.chat.stream(
                 messages, temperature=self.cfg.temperature,
-                max_tokens=self.cfg.max_reply_tokens, **spoken_params()):
+                max_tokens=self.cfg.max_reply_tokens,
+                cache_points=prompt.cache_points, **spoken_params()):
             yield token
 
     def _redo_window(self, session_id: str) -> list[dict]:
@@ -483,19 +486,13 @@ class BrainAdapter:
             leave_out=leave_out, owner_reply=not speaker or speaker.get("is_user", True),
             speaker=speaker)
         if not speaker or speaker.get("is_user", True):
-            pending = [row for row in self.state.store.directives(session_id)
-                       if row["scope"] == "reply"]
-            if pending:
-                prompt.messages[0]["content"] += "\n\n## This reply only\n" + "\n".join(
-                    row["text"] for row in pending)
-                prompt.directive_ids.update(row["id"] for row in pending)
+            prompt.add_reply_directives(self.state.store.directives(session_id))
         # A reply, not a greeting or a murmur: only a turn that persists can
         # mark what it told as heard, so only a turn carries the block.
         # Non-user peer turns do not report finished goals meant for the human user.
         is_user = not isinstance(speaker, dict) or bool(speaker.get("is_user", True))
         block, told = self._away_block(again=again) if is_user else ("", ())
-        if block:
-            prompt.messages[0]["content"] += f"\n\n{block}"
+        prompt.add(block, asm.REPLY)
         self._away[session_id] = told
         return soul, prompt, turn_index
 
@@ -771,13 +768,16 @@ class BrainAdapter:
         note = GREET_UNANSWERED_LONGING if waited >= GREET_LONGING_S else GREET_UNANSWERED_FRESH
         return note + " "
 
-    def _stream_unprompted(self, messages: list[dict]) -> AsyncIterator[str]:
+    def _stream_unprompted(self, messages: list[dict], *,
+                           cache_points: tuple[int, ...] = ()) -> AsyncIterator[str]:
         """The model call behind a line she says without being asked — a
         greeting here; self-talk, an announcement and a reach-out in the world
-        brain. Plain streaming; `ToolBrain` gives it her hands (SPEC §7.4)."""
+        brain. Plain streaming; `ToolBrain` gives it her hands (SPEC §7.4).
+        `cache_points` are the assembled prompt's (§2.4)."""
         return self.state.chat.stream(
             messages, temperature=self.cfg.temperature,
-            max_tokens=self.cfg.max_reply_tokens, **spoken_params())
+            max_tokens=self.cfg.max_reply_tokens, cache_points=cache_points,
+            **spoken_params())
 
     async def stream_greeting(self, session_id: str) -> AsyncIterator[str]:
         """Stream the continuity opener. The cue itself is NOT appended to the
@@ -814,7 +814,8 @@ class BrainAdapter:
         with correlate.scope(kind=correlate.GREETING, session_id=session_id):
             said: list[str] = []
             try:
-                async for token in self._stream_unprompted(prompt.messages):
+                async for token in self._stream_unprompted(
+                        prompt.messages, cache_points=prompt.cache_points):
                     said.append(token)
                     yield token
             finally:

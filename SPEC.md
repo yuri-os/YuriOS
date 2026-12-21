@@ -164,24 +164,53 @@ from `soul-src` and then lives in the Vault; `CONSTITUTION.md` is never edited b
 reactive body (Part II gates who may edit it, §23).
 
 **Prompt assembly** (`yurios/app/core/assemble.py`) composes the model input from the SOUL
-(static) + the Vault (current) + a small raw window. The system prompt, top to bottom:
+(static) + the Vault (current) + a small raw window. The numbers name the blocks; the system
+prompt is read in this order:
 
 ```
+— the same every turn —
 1. VOICE LAW              (CONSTITUTION#Voice law)
 2. PERSONA BACKBONE       (CONSTITUTION#Identity/#History + PERSONA#Appearance/#Manner + @personality)
 3. SCENARIO / PLACE       (SCENARIO#Scenario)
-4. LORE (if fired)        (matched WORLD.md entries, keyword-triggered)
+   … the room's own that is the same every turn: VOICE (heard), EXPRESSION, TOOLS (§7.4)
+10. EXAMPLE VOICE (if budget allows)
+— what changes now and then —
 5. WHO YOU ARE TO HER     (vault/soul/USER.md facts — not YAML, seed headings, or empty `_(…)_` slots)
 5a. <each block's label>  (enabled blocks' `inject` lines, rendered from state, capped by BLOCKS_INJECT_CHARS — §41.4)
 5b. WHAT YOU'RE WORKING ON (the open entries in vault/goals.md — §22.6)
 6. WHAT YOU'VE TALKED ABOUT (vault/memory/summary.md)
+   … the room's own that changes now and then: ON YOUR MIND, her desk and skills (§34), pictures (§35)
+— this message's own —
+4. LORE (if fired)        (matched WORLD.md entries, keyword-triggered)
 7. THINGS THAT MAY BE RELEVANT (recall(user_msg, k), each tagged with age)
 8. WHAT YOU'VE READ       (knowledge.search(user_msg, k), each with its citation — §20.2)
+   THE SITUATION RIGHT NOW (§2.5)
 9. THE HONESTY CONSTRAINT (§2.1, fixed text)
-10. EXAMPLE VOICE (if budget allows)
+— this reply only —
+   the room's: `## This reply only`, WHILE YOU WERE AWAY, a choice awaiting an answer
 ```
 
 followed by the last `RAW_WINDOW_TURNS` raw messages (default 6) and the new user message.
+
+The order is what a local model can keep (§2.4). Its context holds the prompt it last read, and a
+prompt that starts with those tokens is read from where they end; a hybrid model like YuriCore can
+only *extend* what it holds, so a prompt that differs anywhere is read whole from there. With
+retrieval and the situation in the middle of the system message, every turn diverged a fifth of
+the way in, and a second turn re-read 24 s of her card on an M4. So the system message **MUST**
+run from what never changes, to what changes now and then, to what this message brought, and a
+room that adds a block files it by the same rule (`AssembledPrompt.add(block, tier)`) rather than
+appending it to the end. Both the standalone chat route and the room **MUST** keep reply-only
+requests out of the standing profile and file them once under `## This reply only`.
+`AssembledPrompt.cache_points` — the end of the unchanging part and the
+end of the standing part, as character offsets into the system message — is passed to every chat
+call, so the provider can keep its context at those points (§2.4).
+
+What this message brought **MUST** stay in the system message, not be fused into the user's line
+after the history. That was tried and measured on the live rig (`live_check.py voice`, three runs
+a side): speed was unchanged, because nothing after the second point is kept either way, but asked
+whether she remembered what they talked about last time she said she didn't, every run — her
+recalled memories read as handed to her, not as hers. She answered "what I do for a living"
+about herself, and her replies ran a third longer.
 
 Block 5 **MUST** open with a fixed line (`USER_NOTE`) saying where it comes from: it is kept for
 her — the partner model files what the user says about themselves and how they want her to be
@@ -750,11 +779,34 @@ never locks her out of her own model.
 Direct GGUF inference **MUST** keep completion state in the native in-memory context and disable
 llama.cpp's optional completion cache, which can deserialize pickle from disk.
 
+**Her prompt is kept where it comes back** (`app/providers/gguf_snapshots.py`). One context serves
+her turns, her memory extraction, ticks and goal steps alike, and YuriCore's context can only be
+extended (§2.1), so the utility call between two turns cost the next turn her whole prompt. A chat
+call that carries `cache_points` (§2.1) therefore **MUST** have the context's state at those points
+kept — llama.cpp's per-sequence state (`llama_state_seq_get_data`), not `Llama.save_state`, which
+also copies the vocabulary-wide logits array and took 2 s a save on an M4 — and a later call whose
+prompt starts with a kept prefix restores the longest such one rather than reading it again. The
+states **MUST** stay in memory as the library's own bytes, under `GGUF_PROMPT_SNAPSHOT_MB`
+(least recently used first out, 0 keeps none), and **MUST NOT** be pickled or written to disk.
+The limit applies to live sequence buffers even during replacement. Evicted buffers **MUST**
+be released before allocating their replacement. A
+context that already holds a prefix of the prompt it can continue is continued, not restored. Whether
+a restore or a save is worth it is measured on the machine — the time a token takes to read against
+the time a byte takes to copy — because a fast card reads in 40 ms what a state takes 150 ms to copy.
+Measurements **MUST** account for completed GPU work. A queued prompt evaluation belongs to
+the prompt's time even when the next operation is a save. Save and restore costs are tracked
+separately once both have been observed.
+A utility call carries no points and keeps nothing. Snapshots **MUST NOT** fail a call: a state
+llama.cpp will not take back costs the kept states and the context, and the prompt is read whole. A
+restored context **MUST** produce the reply a fresh read would — the per-sequence state carries the
+memory, not the logits, so generation re-reads the prompt's last token rather than sampling from
+logits the restore did not bring back.
+
 ### §2.5 — The situation block: she knows when and where she is
 
 Every assembled prompt — reply, greeting, and ambient speech alike — **MUST** carry one
-appended `## THE SITUATION RIGHT NOW` block, rendered fresh per prompt from surfaces the host
-owns: the current date and time from the **injected clock** (`yurios/kernel/clock.py`, never
+`## THE SITUATION RIGHT NOW` block, filed with the blocks this message brought (§2.1), rendered
+fresh per prompt from surfaces the host owns: the current date and time from the **injected clock** (`yurios/kernel/clock.py`, never
 the wall clock), the room's sticky scene state (rain), and the timer board's pending
 timers with time remaining. An empty board **MUST** be stated as one, not omitted: the window
 keeps the turn that set a timer but never the proactive line that announced it landing, so
@@ -802,7 +854,7 @@ This block is the promised seam. In the reactive body it is a per-prompt renderi
 state; with the mind running, the same `## THE SITUATION RIGHT NOW` slot is filled by
 **`WorldModelStore.situation()`** (§19.2) — which still *contains* these host lines via the
 same `situation.py` renderer, now extended with presence, open threads, and expectations.
-The block's place in the prompt does not move; what fills it does. It is wired to the brain
+The block's place in the prompt (§2.1) does not move; what fills it does. It is wired to the brain
 via `ToolBrain.set_world`. Mindless, the brain **MUST** fall back to the bare host rendering.
 In this block `You` is her. The human is a third-person name (`Alex is here right
 now`, `Alex's local time`). `USER_NAME` defaults to `you` for `{{user}}` in the
@@ -1475,8 +1527,9 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **MUST NOT** be booked on it: the loop the ledger stops is a goal re-making one call every hour,
   and re-reading her own desk makes nothing — the step that reads is the cost, and it runs either
   way. They still count against `MIND_TOOL_CALLS_PER_DAY` (§26.4).
-- §7.4 **The in-stream call protocol.** A `## TOOLS` block appended to the system prompt
-  instructs the model: speak a short lead-in sentence first, then emit `[[tool_name {"arg":
+- §7.4 **The in-stream call protocol.** A `## TOOLS` block in the system prompt — filed with
+  the blocks that are the same every turn (§2.1), because the catalogue changes only when a
+  server does — instructs the model: speak a short lead-in sentence first, then emit `[[tool_name {"arg":
   value}]]`. The streaming parser (`yurios/world/tooltags.py`) **MUST** strip markers from
   speech, tolerate token-boundary splits, and drop unknown or oversized markers
   silently (a 12B local model *will* emit a broken one). Because the tools whose argument is
@@ -1550,7 +1603,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   never teaches her the other format.
   **Ambient and compose lines (`stream_ambient`, `MindLoop._compose`) MUST be tool-free by default.**
   Because ambient cues (such as `RESEARCH_TELL_CUE`) may carry untrusted external excerpts and run
-  outside Mind `Hands` guardrails (§26.3), `_stream_unprompted` **MUST NOT** append `## TOOLS` or
+  outside Mind `Hands` guardrails (§26.3), `_stream_unprompted` **MUST NOT** add `## TOOLS` or
   enter `_stream_with_tools` unless a trusted caller explicitly passes `allow_tools=True`. External
   tool outputs (`web_search`, `read_page`, `research`, third-party MCP tools) and handed documents
   **MUST** be wrapped in explicit untrusted-data delimiters, and autonomous `read_page` calls

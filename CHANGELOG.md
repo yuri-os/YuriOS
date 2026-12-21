@@ -70,6 +70,13 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Replies come in a length you can nudge.
 - Her reply unfolds as it arrives. A line that got no reply can be sent again
   or deleted.
+- **Her replies start sooner on her own model.** Her prompt now runs from what
+  never changes to what changes with each message (the memories it brought back,
+  what she read, the time and the room), and the built-in GGUF runner keeps the
+  part that does not change in memory. A turn after her memory work no longer
+  reads her whole character again: on an M4 Mac her next reply starts in about
+  7 seconds instead of 32. `GGUF_PROMPT_SNAPSHOT_MB` sets the memory it may use
+  (1024 by default, 0 turns it off).
 
 ### Memory and ownership
 

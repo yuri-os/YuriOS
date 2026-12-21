@@ -247,6 +247,7 @@ class ScriptedChat:
         import asyncio
         self.passes = list(passes)
         self.calls: list[list[dict]] = []
+        self.params: list[dict] = []          # each call's keyword arguments
         # fires when pass i starts streaming — lets a test time a barge-in
         self.pass_started = [asyncio.Event() for _ in passes]
 
@@ -254,6 +255,7 @@ class ScriptedChat:
         import asyncio
         i = len(self.calls)
         self.calls.append([dict(m) for m in messages])
+        self.params.append(dict(params))
         if i < len(self.pass_started):
             self.pass_started[i].set()
         tokens = self.passes[i] if i < len(self.passes) else []
@@ -373,9 +375,11 @@ class CannedChat:
     def __init__(self, line: str = "[tender] Hey — how did it go?"):
         self.line = line
         self.calls: list[list[dict]] = []
+        self.params: list[dict] = []          # each call's keyword arguments
 
     async def stream(self, messages, **params):
         self.calls.append([dict(m) for m in messages])
+        self.params.append(dict(params))
         for tok in self.line.split(" "):
             yield tok + " "
 

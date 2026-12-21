@@ -141,7 +141,8 @@ async def greeting(session_id: str, request: Request):
         try:
             async for token in state.chat.stream(
                     prompt.messages, temperature=state.cfg.temperature,
-                    max_tokens=state.cfg.max_reply_tokens):
+                    max_tokens=state.cfg.max_reply_tokens,
+                    cache_points=prompt.cache_points):
                 reply += token
                 yield sse({"token": token})
         except Exception:

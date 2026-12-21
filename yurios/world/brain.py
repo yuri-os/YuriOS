@@ -431,12 +431,13 @@ class ToolBrain(BrainAdapter):
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
                         lore, leave_out: tuple[str, ...] = (), owner_reply: bool = False,
                         speaker: dict | None = None) -> object:
-        """B2's assembly, then the present tense appended — so every prompt
-        (reply, greeting, ambient self-talk) knows when and where she is. With
-        the mind running, the block is the world model's live stage (presence,
-        threads, expectations included); mindless, it degrades to Build #4's
-        rendering of host state. The clock is the guard's injected one, never
-        the wall clock."""
+        """B2's assembly, then the present tense — so every prompt (reply,
+        greeting, ambient self-talk) knows when and where she is. With the mind
+        running, the block is the world model's live stage (presence, threads,
+        expectations included); mindless, it degrades to Build #4's rendering
+        of host state. The clock is the guard's injected one, never the wall
+        clock. It changes every turn, so it is filed with this message's own
+        blocks, after everything a kept prompt can reuse (§2.1, §2.5)."""
         soul, prompt = await super()._assemble(
             session_id, text, window=window,
             lore=lore, leave_out=leave_out, speaker=speaker, owner_reply=owner_reply)
@@ -448,8 +449,7 @@ class ToolBrain(BrainAdapter):
                 timers=self.timers, user_name=self.cfg.user_name,
                 place=read_place(self.cfg.vault_dir),
                 body=self.body_visible() if self.body_visible else True)
-        prompt.messages[0]["content"] += (
-            "\n\n## THE SITUATION RIGHT NOW\n\n" + situation)
+        prompt.add("## THE SITUATION RIGHT NOW\n\n" + situation, asm.CONTEXT)
         return soul, prompt
 
     # -- the ReplyBrain seam, re-streamed through the tool loop ----------------
@@ -486,17 +486,17 @@ class ToolBrain(BrainAdapter):
                    if self.goals is not None and (speaker or {}).get("is_user", True)
                    else [])
         if choices:
-            prompt.messages[0]["content"] += (
-                "\n\nThis answers a pending choice. Acknowledge it. The existing goal "
+            prompt.add(
+                "This answers a pending choice. Acknowledge it. The existing goal "
                 "will handle the work. Do not create a task or run any tools."
                 if len(choices) == 1 else
-                "\n\nThis could answer several pending questions. Leave them open. "
-                "Point to the choice buttons instead of guessing.")
+                "This could answer several pending questions. Leave them open. "
+                "Point to the choice buttons instead of guessing.", asm.REPLY)
         directive = "" if choices else self.directive()
         if directive and (not goal_status or goal_mutation):
-                                                   # the tools directive (§7.4); the
-                                                   # situation block rides _assemble (§2.5)
-            prompt.messages[0]["content"] += f"\n\n## TOOLS\n\n{directive}"
+            # the tools directive (§7.4), with her card: the same every turn
+            # (§2.1); the situation block rides _assemble (§2.5)
+            prompt.add(f"## TOOLS\n\n{directive}", asm.STABLE)
         # a picture you sent (§35) is marked, and your line admitted unless
         # this is a reply said again to it
         self._admit(
@@ -517,7 +517,8 @@ class ToolBrain(BrainAdapter):
             async for token in self._stream_with_tools(
                     messages, raw, outcomes, said=said, blocked_tools=blocked,
                     pending_choice=bool(choices),
-                    goal_about=text, prompt_id=self._pending[session_id].prompt_id):
+                    goal_about=text, prompt_id=self._pending[session_id].prompt_id,
+                    cache_points=prompt.cache_points):
                 yield token
         finally:
             self._raw[session_id] = "".join(raw)
@@ -561,6 +562,9 @@ class ToolBrain(BrainAdapter):
         stream_greeting (B2 §7): window=[], the cue never enters the transcript,
         never persisted, and strictly tool-free by default."""
         _soul, prompt = await self._assemble(session_id, cue, window=[], lore=[])
+        directive = self.directive() if allow_tools else ""
+        if directive:
+            prompt.add(f"## TOOLS\n\n{directive}", asm.STABLE)
         # Never persisted anywhere else, by design — which is exactly why the
         # prompt log has to see it, or half of what she says in a day is a line
         # in the journal with no reasoning behind it (SPEC §24.2). The caller's
@@ -572,7 +576,8 @@ class ToolBrain(BrainAdapter):
         said: list[str] = []
         try:
             async for token in self._stream_unprompted(
-                    prompt.messages, allow_tools=allow_tools, prompt_id=prompt_id):
+                    prompt.messages, allow_tools=allow_tools, prompt_id=prompt_id,
+                    cache_points=prompt.cache_points):
                 said.append(token)
                 yield token
         finally:
@@ -584,22 +589,27 @@ class ToolBrain(BrainAdapter):
 
     async def _stream_unprompted(self, messages: list[dict], *,
                                  prompt_id: str | None = None,
-                                 allow_tools: bool = False) -> AsyncIterator[str]:
+                                 allow_tools: bool = False,
+                                 cache_points: tuple[int, ...] = ()) -> AsyncIterator[str]:
         """A greeting, a murmur, an announcement or a reach-out.
 
         Tool-free by default (SPEC §7.4, §18.3): ambient and compose cues may
         carry untrusted external excerpts (such as `RESEARCH_TELL_CUE`) and run
-        outside Mind `Hands` guardrails, so `## TOOLS` and `_stream_with_tools`
-        are omitted unless a trusted caller explicitly passes `allow_tools=True`.
+        outside Mind `Hands` guardrails, so `_stream_with_tools` is used only
+        when a trusted caller explicitly passes `allow_tools=True` — the one
+        that has put `## TOOLS` in the prompt (`stream_ambient`).
         """
         if not allow_tools:
-            async for token in super()._stream_unprompted(messages):
+            async for token in super()._stream_unprompted(
+                    messages, cache_points=cache_points):
                 yield token
             return
         directive = self.directive()
-        if directive and messages:
+        if directive and messages and "## TOOLS\n" not in str(messages[0].get("content")):
+            # a caller that did not put them in the prompt itself
             messages[0]["content"] += f"\n\n## TOOLS\n\n{directive}"
-        async for token in self._stream_with_tools(messages, [], prompt_id=prompt_id):
+        async for token in self._stream_with_tools(
+                messages, [], prompt_id=prompt_id, cache_points=cache_points):
             yield token
 
     def _allow_native_markup(self) -> bool:
@@ -616,7 +626,8 @@ class ToolBrain(BrainAdapter):
                                   said: list[str] | None = None,
                                   blocked_tools: set[str] | None = None,
                                   pending_choice: bool = False,
-                                  goal_about: str = ""
+                                  goal_about: str = "",
+                                  cache_points: tuple[int, ...] = ()
                                   ) -> AsyncIterator[str]:
         messages = list(messages)
         blocked_tools = blocked_tools or set()
@@ -647,9 +658,12 @@ class ToolBrain(BrainAdapter):
             armed = self.runner is not None and calls_made < cap
             call: ToolCall | None = None
 
+            # Every pass keeps the same system message, so the same points
+            # (§2.4): a continuation starts where the first pass's prompt did.
             stream = self.state.chat.stream(
                 messages, temperature=self.cfg.temperature,
-                max_tokens=self.cfg.max_reply_tokens, **spoken_params())
+                max_tokens=self.cfg.max_reply_tokens,
+                cache_points=cache_points, **spoken_params())
             try:
                 async for token in stream:
                     raw.append(token)

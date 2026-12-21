@@ -111,7 +111,8 @@ async def test_a_line_she_says_unprompted_is_tool_free_by_default(cfg, guard, ti
     """HIGH-07: ambient/compose calls carry no tools by default so untrusted
     external excerpts (e.g. RESEARCH_TELL_CUE) cannot invoke conversational or
     MCP tools outside Mind Hands guardrails. Trusted callers may still opt in
-    explicitly with `allow_tools=True`."""
+    explicitly with `allow_tools=True` — `stream_ambient` files the directive
+    with the stable blocks (§2.1); a caller that did not gets it at the end."""
     chat = ScriptedChat([[f"One second. {LOOK}"]])
     runner = FakeToolRunner()
     tb = make_toolbrain(cfg, guard, timers, controller, chat, runner=runner)

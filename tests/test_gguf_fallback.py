@@ -1084,3 +1084,53 @@ async def test_gguf_chat_early_close_keeps_lock_until_worker_exits_and_passes_re
     assert loaded.lock.acquire(timeout=2)
     loaded.lock.release()
     assert seen["repeat_penalty"] == 1.0
+
+
+async def test_a_chat_call_plans_its_kept_prompt_and_a_utility_call_never_does(monkeypatch):
+    """The system message and the caller's points reach the context's
+    snapshots for the call's prompt (SPEC §2.4) — and are forgotten once the
+    call is made, so her memory extraction never keeps or restores a thing."""
+    plans = []
+
+    class Snapshots:
+        def plan(self, system, cuts=()):
+            plans.append((system, tuple(cuts)))
+
+    loaded = _Loaded()
+    loaded.llama.snapshots = Snapshots()
+    monkeypatch.setattr(gguf, "get_model", lambda *args: loaded)
+    cfg = Config(_env_file=None, chat_model="gguf/example/model-GGUF",
+                 utility_model="gguf/example/model-GGUF")
+    chat = gguf.GGUFChatModel(cfg.chat_model, cfg, temperature=0.8)
+    utility = gguf.GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=32, thinking=True)
+
+    messages = [{"role": "system", "content": "## VOICE LAW\n\nplain"},
+                {"role": "user", "content": "hi"}]
+    "".join([part async for part in chat.stream(messages, cache_points=(5, 20))])
+    assert plans[0] == ("## VOICE LAW\n\nplain", (5, 20))
+    assert plans[-1] == (None, ())                 # forgotten after the call
+    plans.clear()
+    await utility.complete([{"role": "user", "content": "extract"}])
+    assert not plans
+
+
+def test_a_context_keeps_prompts_only_where_the_hook_is_and_the_budget_allows(monkeypatch):
+    class Hooked:
+        prepares_prompts = True
+        _is_hybrid = True
+
+    monkeypatch.setattr(gguf.gguf_snapshots, "LlamaState", lambda llama: object())
+    monkeypatch.setattr(gguf.gguf_snapshots, "token_pieces", lambda llama: bytes)
+    monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(llama_state_seq_set_data=object()))
+    hooked = Hooked()
+    gguf._keep_prompts(hooked, 64 << 20)
+    assert hooked.snapshots.budget == 64 << 20
+
+    plain = SimpleNamespace()
+    gguf._keep_prompts(plain, 64 << 20)             # the library's own loop: no hook
+    assert not hasattr(plain, "snapshots")
+    off = Hooked()
+    gguf._keep_prompts(off, 0)                      # GGUF_PROMPT_SNAPSHOT_MB=0
+    assert not hasattr(off, "snapshots")
+    cfg = Config(_env_file=None, gguf_prompt_snapshot_mb=512)
+    assert gguf._snapshot_bytes(cfg) == 512 * 1024 * 1024

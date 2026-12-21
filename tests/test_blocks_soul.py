@@ -85,10 +85,12 @@ def test_block_5a_sits_after_who_you_are_and_the_overlay_is_in_the_backbone(tmp_
     soul = SoulLoader(vault / "soul", user_name="Sam").load()
     user_md = (vault / "soul" / "USER.md").read_text()
     system = turn(soul, user_md).system
+    # what never changes, then what changes now and then, then this message's
+    # own, then the honesty rule over all of it (§2.1)
     blocks_in_order = [h for h in (
-        "## VOICE LAW", "## PERSONA BACKBONE", "## SCENARIO", "## LORE",
+        "## VOICE LAW", "## PERSONA BACKBONE", "## SCENARIO", "## EXAMPLE VOICE",
         "## WHO YOU ARE TO HER", "## WHERE YOU TWO ARE", "## WHAT YOU'RE WORKING ON",
-        "## THE HONESTY CONSTRAINT", "## EXAMPLE VOICE") if h + "\n" in system]
+        "## LORE", "## THE HONESTY CONSTRAINT") if h + "\n" in system]
     positions = [system.index(h + "\n") for h in blocks_in_order]
     assert positions == sorted(positions)
     assert blocks_in_order.index("## WHERE YOU TWO ARE") == \
@@ -98,7 +100,7 @@ def test_block_5a_sits_after_who_you_are_and_the_overlay_is_in_the_backbone(tmp_
     assert "asked about her" in where
     backbone = system.split("## PERSONA BACKBONE", 1)[1].split("## SCENARIO", 1)[0]
     assert "She recognises Sam now" in backbone
-    assert asm.TEMPLATE_VERSION == "b1-assemble-v5"
+    assert asm.TEMPLATE_VERSION == "b1-assemble-v6"
 
 
 def test_the_mind_preamble_carries_the_same_stage(tmp_path):

@@ -21,6 +21,17 @@ def llama_class(module, tokenizer_type):
         return module.Llama
 
     class StreamingLlama(module.Llama):
+        #: `_create_completion` hands the prompt to `self.snapshots`, when set.
+        prepares_prompts = True
+        prompt_stats = None
+
+        def eval(self, tokens):
+            # Count the actual batches, including the suffix generate() reads
+            # and any retry from scratch after a failed restore.
+            super().eval(tokens)
+            if self.prompt_stats is not None:
+                self.prompt_stats.evaluated_tokens += len(tokens)
+
         def _create_completion(self, *args, **kw):
             prompt = kw.get("prompt")
             if (args or not isinstance(prompt, list) or not prompt
@@ -29,7 +40,15 @@ def llama_class(module, tokenizer_type):
                     or kw.get("logit_bias") or self.cache is not None
                     or not isinstance(self.tokenizer_, tokenizer_type)
                     or len(prompt) >= self.n_ctx()):
+                self.prompt_stats = None  # the native loop also evaluates completion tokens
                 return super()._create_completion(*args, **kw)
+            # Her kept prompt states (gguf_snapshots.py, SPEC §2.4): restored
+            # or kept here, on the prompt's own tokens, before generation.
+            snapshots = getattr(self, "snapshots", None)
+            if snapshots is not None:
+                snapshots.prepare(prompt)
+                if self.prompt_stats is not None:
+                    self.prompt_stats.kept_bytes = sum(k.size for k in snapshots.kept)
             return stream(self, module.llama_vocab_is_eog, **kw)
 
     return StreamingLlama
@@ -91,6 +110,8 @@ def stream(llama, is_eog, *, prompt, max_tokens, stop, seed, model, temperature,
     trim_space = False
     try:
         for count, token in enumerate(tokens, 1):
+            if count == 1:
+                llama.prompt_stats = None  # subsequent evals are generated tokens
             if is_eog(llama._model.vocab, token):
                 break
             piece = llama.tokenizer_.piece(token)

@@ -14,7 +14,12 @@ class ChatModel(Protocol):
         """Stream assistant tokens; the caller accumulates the full text.
 
         `thinking=False` in params asks for no reasoning pass on this call only,
-        over the model's own setting (a reply that will be heard, SPEC §2.4)."""
+        over the model's own setting (a reply that will be heard, SPEC §2.4).
+
+        `cache_points` are character offsets into the system message where the
+        prompt stops being the same as the turn before's (`AssembledPrompt.
+        cache_points`, SPEC §2.1): a provider that can keep an evaluated prompt
+        keeps it there (SPEC §2.4), and one that cannot ignores them."""
         ...
 
 

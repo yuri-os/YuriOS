@@ -35,7 +35,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
-from yurios.app.providers import gguf_audit, gguf_fit, gguf_room, gguf_stream, llama_build
+from yurios.app.providers import (gguf_audit, gguf_fit, gguf_room, gguf_snapshots,
+                                  gguf_stream, llama_build)
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
@@ -952,17 +953,37 @@ def _warm_up(llama, context_length: int) -> None:
 
 class _LoadedModel:
     def __init__(self, path: Path, *, context_length: int, gpu_layers: int, threads: int,
-                 flash_attn: bool):
+                 flash_attn: bool, snapshot_bytes: int = 0):
         self.options = _Options(context_length=context_length, gpu_layers=gpu_layers,
                                 threads=threads, flash_attn=flash_attn)
         self.context_length = context_length
         self.llama = _load_llama(path, self.options)
         if gpu_layers != 0:             # the CPU has nothing to build, and minutes to lose
             _warm_up(self.llama, context_length)
+        _keep_prompts(self.llama, snapshot_bytes)
         self.no_think_handler = _no_think_handler(self.llama)
         self.opens_think = _opens_think(self.llama)
         self.lock = threading.Lock()
         self.closed = False             # parked out from under a stale holder
+
+
+def _keep_prompts(llama, budget: int) -> None:
+    """Give her context its kept prompt states (SPEC §2.4) — where the
+    library is the one `gguf_stream` knows how to hook, and has the
+    per-sequence state calls they are made of."""
+    if budget <= 0 or not getattr(type(llama), "prepares_prompts", False):
+        return
+    try:
+        import llama_cpp
+        if not hasattr(llama_cpp, "llama_state_seq_set_data"):
+            return
+        llama.snapshots = gguf_snapshots.PromptSnapshots(llama, budget_bytes=budget)
+    except Exception:  # noqa: BLE001 — a turn reads her whole prompt, as it did
+        log.warning("GGUF: no kept prompt states for this model", exc_info=True)
+
+
+def _snapshot_bytes(cfg) -> int:
+    return max(0, int(getattr(cfg, "gguf_prompt_snapshot_mb", 0) or 0)) * 1024 * 1024
 
 
 def _context_length(cfg) -> int:
@@ -1101,7 +1122,8 @@ def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Opt
         try:
             loaded = _LoadedModel(path, context_length=options.context_length,
                                   gpu_layers=options.gpu_layers, threads=options.threads,
-                                  flash_attn=options.flash_attn)
+                                  flash_attn=options.flash_attn,
+                                  snapshot_bytes=_snapshot_bytes(cfg))
         except Exception:
             if recorded:
                 # A proven answer that no longer loads — most often a card with
@@ -1694,6 +1716,12 @@ class GGUFChatModel:
                         "max_tokens": max_tokens,
                         "repeat_penalty": params.get("repeat_penalty", 1.0),
                         "stream": True}
+                # Where her prompt comes back turn after turn (SPEC §2.1): the
+                # context starts from there, not from her first word (§2.4).
+                head = send_messages[0] if send_messages else {}
+                system = (head.get("content") if head.get("role") == "system"
+                          and isinstance(head.get("content"), str) else None)
+                cache_points = tuple(params.get("cache_points") or ())
                 tally = StreamTally(max_tokens, window_bound=max_tokens < asked)
                 loop = asyncio.get_running_loop()
                 queue: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
@@ -1708,7 +1736,13 @@ class GGUFChatModel:
             # closes, so a second turn can never race on the same llama_context.
             def _worker() -> None:
                 response = None
+                snapshots = getattr(loaded.llama, "snapshots", None)
+                stats = params.get("prompt_stats")
                 try:
+                    if stats is not None:
+                        loaded.llama.prompt_stats = stats
+                    if snapshots is not None:
+                        snapshots.plan(system, cache_points)
                     response = (handler(llama=loaded.llama, **args)
                                 if use_no_think
                                 else loaded.llama.create_chat_completion(**args))
@@ -1720,6 +1754,10 @@ class GGUFChatModel:
                     if not cancel.is_set():
                         _safe_put(loop, queue, ("error", exc))
                 finally:
+                    if stats is not None:
+                        loaded.llama.prompt_stats = None
+                    if snapshots is not None:
+                        snapshots.plan(None)     # a call that never reached it
                     close = getattr(response, "close", None)
                     if callable(close):
                         try:

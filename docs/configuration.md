@@ -124,6 +124,7 @@ The mirror of her camera: whether **you** can show **her** something. See
 | `GGUF_N_GPU_LAYERS` | `auto` | sized when the model loads, from the file's header and the card's free memory, then proven by the preflight; `-1` all layers, `0` CPU only, or a number |
 | `GGUF_N_THREADS` | `0` | let llama.cpp choose automatically |
 | `GGUF_FLASH_ATTN` | `true` | efficient KV cache; required for Gemma 4 at a long context |
+| `GGUF_PROMPT_SNAPSHOT_MB` | `1024` | Maximum live snapshot buffers per GGUF context in MiB, including during replacement (SPEC §2.4). Restoring a shared prefix saves reading it again after a tick or utility call. A YuriCore state at 5,000 tokens takes about 200 MiB. Set `0` to disable snapshots. |
 
 Full explanation: [Models & connections](models.md).
 

@@ -186,7 +186,12 @@ def _decide(store: FileMemoryStore, session: str, body: dict, *, preview: bool,
             reply = logbook.reply_to(mid) if mid and logbook else None
             pieces = [statement]
             if reply:
-                pieces.append(reply.get("raw") or reply["text"])
+                raw = reply.get("raw") or ""
+                text = reply.get("text") or ""
+                if raw:
+                    pieces.append(raw)
+                if text and text != raw:
+                    pieces.append(text)
             selected = {"text": statement, "origin": "chat",
                         "source": {"message": mid, "hashes": gov.hashes(*pieces)}}
         if action == "add":

@@ -81,7 +81,8 @@ def recent(rt, n: int) -> list[dict]:
         return []
     rows = rt.brain.state.store.prompt_history(rt.chatlog.said(60))
     return [dict(author="You" if r["role"] == "user" else rt.cfg.companion_name,
-                 text=r["text"][:4000], kind="import")
+                 text=r["text"][:4000], kind="import",
+                 **({"raw": r["raw"]} if r.get("raw") and r["raw"] != r["text"][:4000] else {}))
             for r in rows if r.get("text") and not r.get("unwound")
             and not r.get("proactive") and (r.get("speaker") or {}).get("is_user") is not False][-n:]
 

@@ -152,3 +152,32 @@ it('shows no panel when every row it had was a message already in the chat',asyn
   await new Promise(r=>setTimeout(r,0));
   expect(document.querySelector('.tg-return')).toBeNull();
 });
+
+it('keeps the Show button retryable when history read-back fails transiently',async()=>{
+  document.body.innerHTML = '<div class="style-strip"><button class="style-open"></button></div>'
+    + '<div id="messages"></div>';
+  window.YuriOSRuntime = {apiPath:p=>p,sessionKey:()=>'sid'};
+  const items = [{kind:'message',id:'m-old',title:'An older note'}];
+  vi.stubGlobal('fetch',vi.fn(async url=>Response.json(url.endsWith('/return') ? {items} : {items:[]})));
+  const older = Object.assign(document.createElement('div'),{className:'msg her'});
+  older.dataset.messageId = 'm-old';
+  older.scrollIntoView = vi.fn();
+  let calls = 0;
+  window.WorldChat = {reveal:vi.fn(async ()=>{
+    calls += 1;
+    if (calls === 1) throw new Error('history fetch failed');
+    return older;
+  })};
+  await import('../shared/together.js');
+  window.dispatchEvent(new Event('room-history'));
+  await vi.waitFor(()=>expect(document.querySelector('.tg-return .tg-row button')).toBeTruthy());
+  const btn = document.querySelector('.tg-return .tg-row button');
+  btn.click();
+  await vi.waitFor(()=>expect(btn.textContent).toBe('Try again'));
+  expect(btn.disabled).toBe(false);
+  expect(document.querySelector('.tg-return').textContent).not.toContain('No longer in the chat history.');
+  btn.click();
+  await vi.waitFor(()=>expect(older.scrollIntoView).toHaveBeenCalled());
+  expect(btn.textContent).toBe('Show');
+  delete window.WorldChat;
+});

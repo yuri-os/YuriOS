@@ -1942,47 +1942,56 @@
       paint(document.createElement('div'), m, m.role !== 'user'), anchor);
   }
 
+  let loadingEarlierPromise = null;
+
   async function loadEarlier() {
-    if (loadingEarlier || !oldestId || !earlierEl) return;
+    if (loadingEarlierPromise) return loadingEarlierPromise;
+    if (!oldestId || !earlierEl) return true;
     loadingEarlier = true;
     earlierEl.disabled = true;
     earlierEl.textContent = 'reading back…';
     const el = scroller();
     const fromBottom = el.scrollHeight - el.scrollTop;
-    try {
-      const resp = await getFresh('/api/history?limit=' + EARLIER_PAGE +
-                                  '&before=' + encodeURIComponent(oldestId));
-      if (!resp.ok) throw new Error(String(resp.status));
-      const data = await resp.json();
-      const older = data.messages || [];
-      // above the line the walk is anchored on — normally the top of the column,
-      // and after a restart just under the inbox rows the archive never held
-      const anchor = anchorNode() || earlierEl.nextSibling;
-      older.forEach((m) => addOlder(m, anchor));   // oldest first, so: in order
-      if (older.length && older[0].id) oldestId = older[0].id;
-      showEarlier(Boolean(data.has_more) && older.length > 0);
-      el.scrollTop = el.scrollHeight - fromBottom;
-    } catch {
-      // Nothing was prepended, so the only thing to repair is the label. Left
-      // pressable: the usual cause is a daemon that is restarting under you.
-      earlierEl.textContent = "couldn't reach further back — try again";
-      earlierEl.disabled = false;
-    } finally {
-      loadingEarlier = false;
-    }
+    loadingEarlierPromise = (async () => {
+      try {
+        const resp = await getFresh('/api/history?limit=' + EARLIER_PAGE +
+                                    '&before=' + encodeURIComponent(oldestId));
+        if (!resp.ok) throw new Error(String(resp.status));
+        const data = await resp.json();
+        const older = data.messages || [];
+        // above the line the walk is anchored on — normally the top of the column,
+        // and after a restart just under the inbox rows the archive never held
+        const anchor = anchorNode() || earlierEl.nextSibling;
+        older.forEach((m) => addOlder(m, anchor));   // oldest first, so: in order
+        if (older.length && older[0].id) oldestId = older[0].id;
+        showEarlier(Boolean(data.has_more) && older.length > 0);
+        el.scrollTop = el.scrollHeight - fromBottom;
+        return true;
+      } catch {
+        // Nothing was prepended, so the only thing to repair is the label. Left
+        // pressable: the usual cause is a daemon that is restarting under you.
+        earlierEl.textContent = "couldn't reach further back — try again";
+        earlierEl.disabled = false;
+        return false;
+      } finally {
+        loadingEarlier = false;
+        loadingEarlierPromise = null;
+      }
+    })();
+    return loadingEarlierPromise;
   }
 
   /** One committed line's bubble, reading back a page at a time until it is
-   *  drawn — or null once the archive ends without it. A page that fails, or
-   *  a walk already running from the button, leaves `oldestId` where it was,
-   *  and that stops the loop rather than spinning on it. */
+   *  drawn — or null once the archive ends without it. Throws on a transient
+   *  history fetch failure so callers keep the button retryable. */
   async function reveal(id) {
     const find = () => [...(messages?.children || [])]
       .find((el) => el.dataset?.messageId === id) || null;
     let node = find();
     while (!node && earlierEl && oldestId) {
       const before = oldestId;
-      await loadEarlier();
+      const ok = await loadEarlier();
+      if (!ok) throw new Error('history fetch failed');
       node = find();
       if (oldestId === before) break;
     }

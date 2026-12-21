@@ -387,7 +387,14 @@ const drawn = (messages,id) => [...messages.children].some(n=>n.dataset?.message
 async function reach(item, go) {
   go.disabled = true;
   go.textContent = 'Finding…';
-  const target = await window.WorldChat?.reveal?.(item.id);
+  let target;
+  try {
+    target = await window.WorldChat?.reveal?.(item.id);
+  } catch {
+    go.disabled = false;
+    go.textContent = 'Try again';
+    return;
+  }
   if (!target) {
     go.replaceWith(label('small','No longer in the chat history.'));
     return;

@@ -248,3 +248,47 @@ def test_together_threads_are_export_canaries(tmp_path):
         "id": "a" * 32, "history": [{"author": "You", "text": secret}]}))
     found = [c for c in harvest(tmp_path) if c.surface.startswith("vault/state/together/")]
     assert found and any(c.text in secret for c in found)
+
+
+async def test_tagged_fictional_exchanges_are_excluded_from_said_and_retroactive_together(room):
+    from yurios.mind import together as tg
+
+    client, rt = room
+    # Log a short exchange (< 4 words) and a long exchange, both with [emotion] tags in raw.
+    rt.chatlog.add({"id": "m1", "session_id": "s1", "role": "user", "text": "Yes, Captain!", "ts": 1.0}, window=True)
+    rt.chatlog.add({"id": "a1", "session_id": "s1", "role": "assistant", "text": "Aye aye!", "ts": 2.0}, window=True)
+    rt.chatlog.attach_raw("a1", "[playful] Aye aye!")
+    rt.chatlog.add({"id": "m2", "session_id": "s1", "role": "user",
+                    "text": "Tell me about the Martian flagship again", "ts": 3.0}, window=True)
+    rt.chatlog.add({"id": "a2", "session_id": "s1", "role": "assistant",
+                    "text": "Ahoy Your Majesty, welcome aboard the Martian flagship today!",
+                    "ts": 4.0}, window=True)
+    rt.chatlog.attach_raw(
+        "a2", "[playful] Ahoy Your Majesty, welcome aboard the Martian flagship today!")
+
+    # Import both exchanges into a Together activity BEFORE excluding them.
+    res_create = client.post(BASE, json={
+        "request_id": uuid4().hex, "recent": 4, "details": {"title": "Ship"}})
+    assert res_create.status_code == 200, res_create.text
+    row = res_create.json()
+
+    # Now exclude both exchanges as fiction via memory controls.
+    for msg_id, stmt in (("m1", "Yes, Captain!"),
+                         ("m2", "Tell me about the Martian flagship again")):
+        rev = client.get("/api/memory").json()["revision"]
+        res = client.post("/api/memory/apply", json={
+            "id": "", "action": "fiction", "statement": stmt, "message": msg_id,
+            "revision": rev, "retry": uuid4().hex,
+        })
+        assert res.status_code == 200, res.text
+
+    # 1. prompt_history(chatlog.said()) must drop the short tagged exchange too.
+    filtered = rt.brain.state.store.prompt_history(rt.chatlog.said(10))
+    assert not any("Captain" in r.get("text", "") or "Aye aye" in r.get("text", "") for r in filtered)
+
+    # 2. Retroactive Together prompt filtering must drop BOTH the short pair and the long tagged reply.
+    messages, _ = await tg.prompt(row, "continue", vault=rt.cfg.vault_dir, desk=None)
+    joined = "\n".join(m["content"] for m in messages)
+    assert "Captain" not in joined
+    assert "Aye aye" not in joined
+    assert "Martian flagship" not in joined

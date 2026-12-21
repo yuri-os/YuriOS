@@ -166,13 +166,15 @@ async def prompt(item: dict, text: str, *, vault: Path, desk: Workspace | None,
     data["choices"] = item["choices"]
     recent = item["history"][-16:]
     excluded = set()
+    forms = [[val for key in ("raw", "text") if (val := entry.get(key) or "")]
+             for entry in recent]
     for i, entry in enumerate(recent):
         if entry.get("kind") != "import":
             continue
-        if policy.blocked(entry["text"]):
+        if any(policy.blocked(t) for t in forms[i]):
             excluded.add(i)
-        if i and policy.paired(recent[i-1]["text"], entry["text"]):
-            excluded.update([i-1, i])
+        if i and any(policy.paired(a, b) for a in forms[i - 1] for b in forms[i]):
+            excluded.update([i - 1, i])
     history = [f"{e['author']}: {e['text']}" for i, e in enumerate(recent) if i not in excluded]
     data["recent"] = "\n".join(history)[-5200:]
     sources = {}

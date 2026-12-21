@@ -803,9 +803,12 @@ class FileMemoryStore:
 
         keep = [allowed(row) for row in rows]
         # A short message is excluded only beside the other half of its exchange.
-        said = [row.get("content") or row.get("text") or "" for row in rows]
+        # Check content, raw, and display text so chatlog.said() rows (which hold
+        # raw + text, no content) match exclusions hashed from tagged raw replies.
+        forms = [[val for key in ("content", "raw", "text")
+                  if (val := row.get(key) or "")] for row in rows]
         for i in range(len(rows) - 1):
-            if policy.paired(said[i], said[i + 1]):
+            if any(policy.paired(a, b) for a in forms[i] for b in forms[i + 1]):
                 keep[i] = keep[i + 1] = False
         return [row for row, ok in zip(rows, keep) if ok]
 

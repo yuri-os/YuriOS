@@ -397,3 +397,56 @@ def test_a_cut_is_found_by_its_bytes_through_multibyte_text(text):
     [position] = snaps.positions(tokens, body, (cut,))
     rendered = b"".join(piece(t) for t in tokens[:position])
     assert rendered.endswith(body[:cut].encode("utf-8"))
+
+
+class RefusingRewindContext(RewindingContext):
+    """A context that claims to rewind, then refuses partial truncation."""
+
+    def kv_cache_seq_rm(self, seq, p0, p1):
+        return False
+
+
+def test_swa_model_is_not_treated_as_rewindable_and_restores_snapshots(monkeypatch):
+    import llama_cpp
+
+    clock = Clock()
+    ctx = RefusingRewindContext(clock, M4[0])
+    ctx._model = type("M", (), {"model": object()})()
+    monkeypatch.setattr(llama_cpp, "llama_model_n_swa", lambda _m: 1024)
+    state = State(ctx, M4[1])
+    snaps = PromptSnapshots(ctx, budget_bytes=1 << 30, state=state,
+                            pieces=piece, clock=clock)
+    assert not snaps.rewinds
+    text, cuts = system()
+    turn(ctx, snaps, text, cuts, "hi")
+    ctx.read = 0
+    # Unchanged standing on next turn: restores STANDING snapshot instead of assuming rewind
+    second = turn(ctx, snaps, text, cuts, "next question")
+    assert state.loads == 1
+    assert ctx.read == len(second) - where(second, text, cuts[1])
+    assert ctx.memory == second
+    # Changed standing: restores STABLE snapshot without wiping kept states
+    ctx.read = 0
+    changed, changed_cuts = system(STANDING.replace("bass", "drums"))
+    third = turn(ctx, snaps, changed, changed_cuts, "again")
+    assert state.loads == 2
+    assert ctx.read == len(third) - where(third, changed, changed_cuts[0])
+    assert ctx.memory == third and len(snaps.kept) >= 2
+
+
+def test_refused_kv_cache_seq_rm_resets_and_restores_snapshot_without_corruption():
+    clock = Clock()
+    ctx = RefusingRewindContext(clock, M4[0])
+    state = State(ctx, M4[1])
+    snaps = PromptSnapshots(ctx, budget_bytes=1 << 30, state=state,
+                            pieces=piece, clock=clock)
+    assert snaps.rewinds
+    text, cuts = system()
+    turn(ctx, snaps, text, cuts, "hi")
+    ctx.read = 0
+    changed, changed_cuts = system(STANDING.replace("bass", "drums"))
+    tokens = turn(ctx, snaps, changed, changed_cuts, "hi")
+    assert ctx.memory == tokens
+    assert state.loads == 1
+    assert ctx.read == len(tokens) - where(tokens, changed, changed_cuts[0])
+    assert len(snaps.kept) >= 2

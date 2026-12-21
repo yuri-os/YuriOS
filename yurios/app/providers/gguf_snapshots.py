@@ -132,10 +132,10 @@ class PromptSnapshots:
         self._piece = pieces if pieces is not None else token_pieces(llama)
         self._clock = clock
         self.kept: list[_Kept] = []
-        #: Can this context be cut back to a shorter prefix? A hybrid or
-        #: recurrent model's cannot, which is the whole reason for this module.
-        self.rewinds = not (getattr(llama, "_is_recurrent", False)
-                            or getattr(llama, "_is_hybrid", False))
+        #: Can this context be cut back to a shorter prefix? Recurrent, hybrid,
+        #: and Sliding-Window Attention (SWA) models cannot safely rewind past
+        #: evicted state, which is the whole reason for this module.
+        self.rewinds = _can_rewind(llama)
         self.token_seconds: float | None = None    # reading a prompt, per token
         self.save_per_byte: float | None = None
         self.restore_per_byte: float | None = None
@@ -194,8 +194,16 @@ class PromptSnapshots:
             if restored:
                 log.debug("GGUF prompt: %d of %d tokens restored", restored, len(tokens))
             return
-        if not restored:
-            self._cut(held)
+        if not restored and not self._cut(held):
+            # Partial truncation was refused and the context was reset: try the
+            # best kept snapshot from 0 rather than evaluating from scratch.
+            held = 0
+            best = self._best(tokens)
+            if best is not None and self._restore_pays(best, len(best.tokens)):
+                self._restore(best)
+                held = restored = len(best.tokens)
+            del best
+            wanted = [p for p in points if p > held and not self._has(tokens, p)]
         read = 0
         for point in wanted:
             start = llama.n_tokens
@@ -282,16 +290,20 @@ class PromptSnapshots:
         cost = size * self.save_per_byte + max(0, size - below) * rate
         return gain * self.token_seconds > SAVE_MARGIN * cost
 
-    def _cut(self, held: int) -> None:
-        """Leave the context holding exactly the prompt's first `held` tokens."""
+    def _cut(self, held: int) -> bool:
+        """Leave the context holding the prompt's first `held` tokens.
+
+        Returns True when `held` tokens remain in the context, or False if
+        partial truncation was refused and the context had to be reset."""
         llama = self.llama
         if held >= llama.n_tokens:
-            return
+            return True
         if self.rewinds and held > 0:
-            llama._ctx.kv_cache_seq_rm(-1, held, -1)
-            llama.n_tokens = held
-        else:
-            llama.reset()
+            if llama._ctx.kv_cache_seq_rm(-1, held, -1):
+                llama.n_tokens = held
+                return True
+        llama.reset()
+        return llama.n_tokens == held
 
     def _eval(self, part: list[int]) -> None:
         if not part:
@@ -363,6 +375,22 @@ class PromptSnapshots:
     def _tick(self) -> int:
         self._uses += 1
         return self._uses
+
+
+def _can_rewind(llama) -> bool:
+    """Whether the context's KV cache can be cut back to any shorter prefix."""
+    if (getattr(llama, "_is_recurrent", False)
+            or getattr(llama, "_is_hybrid", False)
+            or getattr(llama, "_is_swa", False)):
+        return False
+    model = getattr(getattr(llama, "_model", None), "model", None)
+    if model is not None:
+        with contextlib.suppress(Exception):
+            import llama_cpp
+            n_swa = getattr(llama_cpp, "llama_model_n_swa", None)
+            if n_swa is not None and int(n_swa(model)) > 0:
+                return False
+    return True
 
 
 def _blend(old: float | None, new: float) -> float:

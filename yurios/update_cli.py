@@ -93,9 +93,19 @@ def _fetch() -> update.Offer | None:
         return None
 
 
+_ROLLBACK_KEYS = ("from_layout", "snapshot", "old", "kept", "kind")
+
+
+def _kept_rollback(root: Path) -> dict:
+    """Preserve rollback metadata from the last update across pre-swap state writes."""
+    prev = update.read_state(root) or {}
+    return {k: prev[k] for k in _ROLLBACK_KEYS if k in prev}
+
+
 def _say_failed(root: Path, why: str, **known) -> None:
     """A failed install, where the switchboard reads it (state.json)."""
-    update.write_state(root, {**known, "phase": "failed", "error": why, "pid": os.getpid()})
+    update.write_state(root, {**_kept_rollback(root), **known,
+                              "phase": "failed", "error": why, "pid": os.getpid()})
 
 
 def _describe(found: update.Offer) -> None:
@@ -131,32 +141,39 @@ def _install(args) -> int:
     root = _root()
     # Held from the first state written to the last, so a second install (a
     # double press, the CLI beside the panel) neither overwrites this one's
-    # state nor downloads into the same file.
+    # state nor downloads into the same file. Notify only after releasing the
+    # lock so a desktop dialog never blocks subsequent update/rollback actions.
+    outcome: tuple[str, str] | None = None
     with update.update_lock(root) as mine:
         if not mine:
             print("Another update is already running.", file=sys.stderr)
             return 1
-        return _install_locked(args, root)
+        rc, outcome = _install_locked(args, root)
+    if outcome is not None:
+        launcher.notify(*outcome)
+    return rc
 
 
-def _install_locked(args, root: Path) -> int:
-    update.write_state(root, {"phase": "checking", "pid": os.getpid()})
+def _install_locked(args, root: Path) -> tuple[int, tuple[str, str] | None]:
+    kept = _kept_rollback(root)
+    update.write_state(root, {**kept, "phase": "checking", "pid": os.getpid()})
     found = _fetch()
     if found is None:
         _say_failed(root, "Couldn't check for updates; see the log.")
-        return 1
+        return 1, None
     _describe(found)
     known = {"to_version": found.release.version, "from_version": found.current}
     if found.verdict != "newer" or found.artifact is None:
-        update.write_state(root, {**known, "phase": "done", "note": "Nothing newer to install."})
-        return 0
+        update.write_state(root, {**kept, **known, "phase": "done",
+                                  "note": "Nothing newer to install."})
+        return 0, None
     program = update.running_program()
     if program is None:
         why = ("This program can't replace itself here: it isn't running from its AppImage "
                "file, the macOS app or the Windows installer's folder.")
         print(why, file=sys.stderr)
         _say_failed(root, why, **known)
-        return 1
+        return 1, None
     need = update.room_needed(root, found.artifact, unpacked=program.is_dir())
     if update.free_bytes(root) < need:
         what = ("the download, the new version and a copy of her data" if program.is_dir()
@@ -165,14 +182,14 @@ def _install_locked(args, root: Path) -> int:
                f"{what}, and {_human(update.free_bytes(root))} is free.")
         print(why, file=sys.stderr)
         _say_failed(root, why, **known)
-        return 1
+        return 1, None
     ok = _confirm(f"Install YuriOS {found.release.version}? Her house stops while it "
                   f"installs, and a copy of her data is kept first.", args, "install")
     if not ok:
-        update.write_state(root, {**known, "phase": "failed", "error": "Cancelled."})
+        update.write_state(root, {**kept, **known, "phase": "failed", "error": "Cancelled."})
         if ok is False:
             print("Update cancelled.")
-        return 0 if ok is False else 2
+        return (0 if ok is False else 2), None
 
     # A terminal redraws one line; a log (the switchboard's update.log) gets a
     # line per tenth, not a carriage-return smear of every chunk.
@@ -187,7 +204,7 @@ def _install_locked(args, root: Path) -> int:
         elif pct // 10 > said[0]:
             said[0] = pct // 10
             print(line, flush=True)
-        update.write_state(root, {**known, "phase": "downloading", "done": done,
+        update.write_state(root, {**kept, **known, "phase": "downloading", "done": done,
                                   "total": total, "pid": os.getpid()})
 
     try:
@@ -196,26 +213,30 @@ def _install_locked(args, root: Path) -> int:
     except update.UpdateError as exc:
         print(f"\n{exc}", file=sys.stderr)
         _say_failed(root, str(exc), **known)
-        return 1
+        return 1, None
     print(("\n" if live else "") + "  the download matches the release's checksum")
     return _apply_locked(root, staged, found.release.version)
 
 
 def _apply(staged: Path, version: str) -> int:
     root = _root()
+    outcome: tuple[str, str] | None = None
     with update.update_lock(root) as mine:
         if not mine:
             print("Another update is already running.", file=sys.stderr)
             return 1
-        return _apply_locked(root, staged, version)
+        rc, outcome = _apply_locked(root, staged, version)
+    if outcome is not None:
+        launcher.notify(*outcome)
+    return rc
 
 
-def _apply_locked(root: Path, staged: Path, version: str) -> int:
+def _apply_locked(root: Path, staged: Path, version: str) -> tuple[int, tuple[str, str] | None]:
     program = update.running_program()
     if program is None:
         print("Not running from an AppImage, the macOS app or the Windows installer's "
               "folder.", file=sys.stderr)
-        return 1
+        return 1, None
     kind = (update.BundleApply if program.suffix == ".app"
             else update.FolderApply if program.is_dir() else update.Apply)
     job = kind(root=root, old=program, staged=staged, version=version,
@@ -223,14 +244,15 @@ def _apply_locked(root: Path, staged: Path, version: str) -> int:
                from_layout=datalayout.read(root)["layout"],
                log=lambda phase: print(f"  {_PHASES.get(phase, phase)}"))
     state = job.go()
-    launcher.notify(*_outcome(state))
-    print(_sentence(*_outcome(state)))
-    return 0 if state.get("phase") == "done" else 1
+    outcome = _outcome(state)
+    print(_sentence(*outcome))
+    return (0 if state.get("phase") == "done" else 1), outcome
 
 
 _PHASES = {"trying": "trying the new version", "stopping": "stopping her house",
            "snapshot": "copying her data", "swapping": "putting the new version in place",
            "starting": "starting the new version", "done": "done",
+           "rolling-back": "going back to the previous version",
            "rolled-back": "went back to the previous version", "failed": "nothing changed"}
 
 
@@ -300,10 +322,14 @@ def _rollback(args) -> int:
         if not mine:
             print("An update is running; wait for it to finish.", file=sys.stderr)
             return 1
+        prev = update.read_state(root) or {}
+        update.write_state(root, {**prev, "phase": "rolling-back", "error": "",
+                                  "pid": os.getpid()})
         try:
             result = update.rollback(root, program, restore_data=args.restore_data,
                                      log=print)
-        except update.UpdateError as exc:
+        except (update.UpdateError, OSError) as exc:
+            _say_failed(root, str(exc))
             print(exc, file=sys.stderr)
             return 1
     print(f"Back on YuriOS {update.version_of(result['to']) or result['to']}; its program "

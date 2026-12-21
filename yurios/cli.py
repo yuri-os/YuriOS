@@ -1217,19 +1217,19 @@ def command_uninstall(args) -> int:
         return _uninstall_packaged(args, root)
     venv_dir = Path(sys.prefix).resolve()
     expected_venv = (root / ".venv").resolve()
-    launcher = Path.home() / ".local" / "bin" / "yurios"
+    link = Path.home() / ".local" / "bin" / "yurios"
     expected_launcher = (venv_dir / "bin" / "yurios").resolve()
 
     if venv_dir != expected_venv:
         print("Refusing to uninstall: yurios is not running from this project's .venv.",
               file=sys.stderr)
         return 1
-    if launcher.is_symlink() and launcher.resolve() != expected_launcher:
-        print(f"Refusing to remove {launcher}: it is not this YuriOS launcher's symlink.",
+    if link.is_symlink() and link.resolve() != expected_launcher:
+        print(f"Refusing to remove {link}: it is not this YuriOS launcher's symlink.",
               file=sys.stderr)
         return 1
-    if launcher.exists() and not launcher.is_symlink():
-        print(f"Refusing to remove {launcher}: it is not this YuriOS launcher's symlink.",
+    if link.exists() and not link.is_symlink():
+        print(f"Refusing to remove {link}: it is not this YuriOS launcher's symlink.",
               file=sys.stderr)
         return 1
     if not args.yes:
@@ -1238,7 +1238,7 @@ def command_uninstall(args) -> int:
                   f"`{launcher.cli_name()} uninstall --yes`.",
                   file=sys.stderr)
             return 2
-        answer = input(f"Remove {launcher} and {venv_dir}? [y/N] ").strip().lower()
+        answer = input(f"Remove {link} and {venv_dir}? [y/N] ").strip().lower()
         if answer not in {"y", "yes"}:
             print("Uninstall cancelled.")
             return 0
@@ -1247,7 +1247,7 @@ def command_uninstall(args) -> int:
     if not _wait_for_shutdown(_configured_cfg(root)):
         print("YuriOS is still serving requests; refusing to uninstall.", file=sys.stderr)
         return 1
-    launcher.unlink(missing_ok=True)
+    link.unlink(missing_ok=True)
     for extra in _extra_launchers(expected_launcher):
         extra.unlink(missing_ok=True)
     print("Removed the YuriOS launcher. Removing the virtual environment.")
@@ -1678,7 +1678,15 @@ def command_start(args) -> int:
     failure = _wait_for_ready(cfg, proc=proc)
     if failure:
         if proc.poll() is None:
-            proc.terminate()
+            # Signal a graceful stop so the supervisor shuts down its child
+            # server too: raw Popen.terminate() on Windows is TerminateProcess,
+            # which leaves python -m yurios.world orphaned on the port.
+            try:
+                processes.request_stop(proc.pid)
+                proc.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                if proc.poll() is None:
+                    proc.terminate()
         print(f"YuriOS failed to start: {failure}. See {log_path}", file=sys.stderr)
         summary = daemon.exit_summary(daemon.last_exit(root))
         if summary:
@@ -1772,8 +1780,19 @@ def _finish_cut_off_update(root: Path) -> None:
                 print(said, file=sys.stderr)
 
 
+def _is_staging_path(path: Path) -> bool:
+    """Whether *path* is an update candidate being preflighted, not an installed program."""
+    parts = [p.lower() for p in path.parts]
+    if any(parts[i:i + 2] == ["updates", "downloads"] for i in range(len(parts) - 1)):
+        return True
+    return path.name.startswith(".YuriOS-")
+
+
 def main(argv: list[str] | None = None) -> int:
-    if launcher.launch_path() is not None:
+    launch = launcher.launch_path()
+    allow_refresh = (os.environ.get("YURIOS_NO_REFRESH") != "1"
+                     and launch is not None and not _is_staging_path(launch))
+    if allow_refresh:
         # Every launch from an AppImage or the macOS app, whatever the command —
         # before parsing, since `--version` and `--help` exit inside it. The
         # login entry naming where the program used to be would start nothing
@@ -1784,7 +1803,7 @@ def main(argv: list[str] | None = None) -> int:
             launcher.refresh_entries()
         except OSError:
             pass
-    if launcher.appimage() is not None:
+    if allow_refresh and launcher.appimage() is not None:
         try:
             launcher.write_thumbnails()     # her icon in the file manager
         except (OSError, ValueError):

@@ -192,8 +192,8 @@ def set_app_id() -> None:
 MESSAGE_TIMEOUT_MS = 120_000
 
 
-def message(summary: str, body: str = "") -> None:
-    """A message box, for a launch with no terminal to print to. Never raises."""
+def _message_box(summary: str, body: str = "") -> None:
+    """Show the blocking Windows message box (invoked in a detached helper)."""
     if sys.platform != "win32":
         return
     try:
@@ -208,6 +208,25 @@ def message(summary: str, body: str = "") -> None:
         else:                                  # pragma: no cover - every Windows has it
             user32.MessageBoxW(None, text, "YuriOS", flags)
     except (OSError, AttributeError):
+        pass
+
+
+def message(summary: str, body: str = "") -> None:
+    """A message box, for a launch with no terminal to print to. Closes by
+    itself after two minutes, and the caller does not wait for it. Never raises."""
+    if sys.platform != "win32":
+        return
+    from yurios import proc
+
+    try:
+        proc.spawn_detached(
+            [sys.executable, "-c",
+             "import sys; from yurios import winsetup; "
+             "winsetup._message_box(sys.argv[1], sys.argv[2])",
+             summary, body],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+    except OSError:
         pass
 
 

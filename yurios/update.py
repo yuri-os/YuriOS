@@ -526,6 +526,38 @@ def _run(argv: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
                           stdin=subprocess.DEVNULL, check=False)
 
 
+def _run_checked(run: Runner, argv: list[str],
+                 timeout: float) -> tuple[subprocess.CompletedProcess[str] | None, str]:
+    """Run *argv* via *run*, turning OSError / TimeoutExpired into an error line."""
+    try:
+        done = run(argv, timeout)
+    except subprocess.TimeoutExpired:
+        return None, f"timed out after {int(timeout)}s"
+    except OSError as exc:
+        return None, str(exc)
+    if done.returncode != 0:
+        return done, _last_line(done)
+    return done, ""
+
+
+def _restore_if_upgraded(root: Path, state: dict[str, Any]) -> None:
+    """Restore the pre-update data snapshot when rolling back past a layout bump."""
+    from_layout = state.get("from_layout")
+    snap = state.get("snapshot")
+    if from_layout is None or not snap:
+        return
+    snap_path = Path(snap)
+    if not snap_path.is_file():
+        return
+    try:
+        now_layout = datalayout.read(root)["layout"]
+    except ValueError:
+        return
+    if now_layout != int(from_layout):
+        aside = restore(root, snap_path)
+        state["set_aside"] = str(aside)
+
+
 @dataclass
 class Apply:
     """One apply, as `state.json` records it."""
@@ -575,10 +607,11 @@ class Apply:
         was_running = (self.is_running or (lambda: running(self.root)))()
         self.state["was_running"] = was_running
         if was_running:
-            stopped = self.run([*program_argv(self.old), "stop"], 120)
-            if stopped.returncode != 0:
+            stopped, err = _run_checked(self.run, [*program_argv(self.old), "stop"], 120)
+            if stopped is None or err:
+                self._abandon()
                 self.phase("failed", error="She couldn't be stopped, so nothing was changed: "
-                           + _last_line(stopped))
+                           + err, finished=_now())
                 return self.state
         # 3. her data, as it is now
         self.phase("snapshot")
@@ -588,7 +621,7 @@ class Apply:
             # Nothing has changed yet: give her back as she was.
             self._abandon()
             if was_running:
-                self.run([*program_argv(self.old), "start"], START_TIMEOUT_S)
+                _run_checked(self.run, [*program_argv(self.old), "start"], START_TIMEOUT_S)
             self.phase("failed", error=f"Her data couldn't be copied first, so nothing was "
                                        f"changed: {exc}", finished=_now())
             return self.state
@@ -598,15 +631,16 @@ class Apply:
         self._swap()
         # 5. the new program starts her (its layout steps run, its entries take over)
         self.phase("starting")
-        started = self.run([*program_argv(self.new), "start"], START_TIMEOUT_S)
-        if started.returncode == 0:
+        started, start_err = _run_checked(
+            self.run, [*program_argv(self.new), "start"], START_TIMEOUT_S)
+        if started is not None and not start_err:
             if not was_running:
-                self.run([*program_argv(self.new), "stop"], 120)
+                _run_checked(self.run, [*program_argv(self.new), "stop"], 120)
             self.phase("done", finished=_now())
             self.staged.unlink(missing_ok=True)
             self._settle()
             return self.state
-        self._fail("The new version didn't start: " + _last_line(started))
+        self._fail("The new version didn't start: " + start_err)
         return self._roll_back()
 
     # The steps that depend on what a program is. Here, an AppImage file.
@@ -638,10 +672,17 @@ class Apply:
         _unretire(self.root)
 
     def _try(self, program: Path) -> str:
+        prev = os.environ.get("YURIOS_NO_REFRESH")
+        os.environ["YURIOS_NO_REFRESH"] = "1"
         try:
             done = self.run([*program_argv(program), "--version"], TRY_TIMEOUT_S)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return str(exc)
+        finally:
+            if prev is None:
+                os.environ.pop("YURIOS_NO_REFRESH", None)
+            else:
+                os.environ["YURIOS_NO_REFRESH"] = prev
         if done.returncode != 0:
             return _last_line(done)
         if self.version not in (done.stdout or ""):
@@ -649,16 +690,13 @@ class Apply:
         return ""
 
     def _roll_back(self) -> dict[str, Any]:
-        self.run([*program_argv(self.new), "stop"], 120)
-        layout = datalayout.read(self.root)["layout"]
-        if layout != self.from_layout and self.state.get("snapshot"):
-            aside = restore(self.root, Path(self.state["snapshot"]))
-            self.state["set_aside"] = str(aside)
+        _run_checked(self.run, [*program_argv(self.new), "stop"], 120)
+        _restore_if_upgraded(self.root, self.state)
         self._unswap()
         if self.state.get("was_running"):
-            self.run([*program_argv(self.old), "start"], START_TIMEOUT_S)
+            _run_checked(self.run, [*program_argv(self.old), "start"], START_TIMEOUT_S)
         else:
-            self.run([*program_argv(self.old), "--version"], TRY_TIMEOUT_S)  # re-points the entries
+            _run_checked(self.run, [*program_argv(self.old), "--version"], TRY_TIMEOUT_S)  # re-points the entries
         self.phase("rolled-back", finished=_now())
         return self.state
 
@@ -850,11 +888,15 @@ def unpack(archive: Path, target: Path) -> None:
     prefix = target.name + "/"
     part = target.with_name(f".{target.name}.part")
     shutil.rmtree(part, ignore_errors=True)
-    with zipfile.ZipFile(archive) as bundle:
-        names = bundle.namelist()
-        if not names or any(not name.startswith(prefix) for name in names):
-            raise UpdateError(f"The download isn't a {target.name} program folder.")
-        bundle.extractall(part)
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            names = bundle.namelist()
+            if not names or any(not name.startswith(prefix) for name in names):
+                raise UpdateError(f"The download isn't a {target.name} program folder.")
+            bundle.extractall(part)
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
     shutil.rmtree(target, ignore_errors=True)       # a try left behind by one cut off
     os.replace(part / target.name, target)
     shutil.rmtree(part, ignore_errors=True)
@@ -951,6 +993,7 @@ def recover(root: Path, running: Path | None) -> str:
         state.update(phase="done", note="The update was interrupted after the new version "
                                         "was in place; it was finished on the next start.")
     else:
+        _restore_if_upgraded(root, state)
         if old != new and not old.exists() and kept.exists():
             _move(kept, old)
         if old != new and old.exists():
@@ -984,6 +1027,7 @@ def _recover_folders(root: Path, state: dict[str, Any], running: Path | None) ->
         state.update(phase="done", note="The update was interrupted after the new version "
                                         "was in place; it was finished on the next start.")
     else:
+        _restore_if_upgraded(root, state)
         if old.is_dir() and not winsetup.same(winsetup.current(base), old):
             winsetup.point_current(base, old)
         if not winsetup.same(new, old) and not winsetup.same(new, running):
@@ -1020,6 +1064,7 @@ def _recover_bundle(root: Path, state: dict[str, Any], running: Path | None) -> 
         state.update(phase="done", note="The update was interrupted after the new version "
                                         "was in place; it was finished on the next start.")
     else:
+        _restore_if_upgraded(root, state)
         if in_place == to:                          # in place, but not what came back up
             if not unpacked.is_dir() and kept.is_dir():
                 _move(kept, unpacked)
@@ -1058,14 +1103,18 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
             f"her data from before the update, which undoes what she has done since. Run "
             f"`yurios update rollback --restore-data` to do that; the data it replaces is "
             f"set aside, not deleted.")
-    was_running = (is_running or (lambda: running(root)))()
-    if was_running:
-        run([*program_argv(current), "stop"], 120)
-    result: dict[str, Any] = {"from": current.name, "to": program.name}
+    snap: Path | None = None
     if restore_data:
         snap = Path(state["snapshot"]) if state.get("snapshot") else latest_snapshot(root)
         if snap is None or not snap.is_file():
             raise UpdateError("There is no snapshot of her data to restore.")
+    was_running = (is_running or (lambda: running(root)))()
+    if was_running:
+        stopped, err = _run_checked(run, [*program_argv(current), "stop"], 120)
+        if stopped is None or err:
+            raise UpdateError(f"She couldn't be stopped, so nothing was changed: {err}")
+    result: dict[str, Any] = {"from": current.name, "to": program.name}
+    if restore_data and snap is not None:
         result["set_aside"] = str(restore(root, snap))
         log(f"restored her data from {snap.name}")
     if current.suffix == ".app":
@@ -1085,8 +1134,17 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
         target_path = current.parent / program.name
         _move(program, target_path)
         _move(current, updates_dir(root) / "programs" / current.name)
-    run([*program_argv(target_path), "start" if was_running else "--version"],
-        START_TIMEOUT_S if was_running else TRY_TIMEOUT_S)
+    started, start_err = _run_checked(
+        run,
+        [*program_argv(target_path), "start" if was_running else "--version"],
+        START_TIMEOUT_S if was_running else TRY_TIMEOUT_S,
+    )
+    if started is None or start_err:
+        err_msg = f"The previous version was put back, but didn't start: {start_err}"
+        write_state(root, {**state, "phase": "failed", "rolled_back_to": program.name,
+                           "rolled_back_to_version": version_of(program.name),
+                           "error": err_msg, "finished": _now()})
+        raise UpdateError(err_msg)
     write_state(root, {**state, "phase": "rolled-back", "rolled_back_to": program.name,
                        "rolled_back_to_version": version_of(program.name),
                        "error": "", "finished": _now()})

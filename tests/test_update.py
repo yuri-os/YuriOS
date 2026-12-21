@@ -822,3 +822,202 @@ def test_a_mac_app_is_run_by_its_entry_point_and_names_its_version():
     app = Path("/Applications/YuriOS.app")
     assert update.program_argv(app) == ["/Applications/YuriOS.app/Contents/MacOS/YuriOS"]
     assert update.version_of("YuriOS-0.2.0-macos-arm64.app") == "0.2.0"
+
+
+def test_timeout_during_start_triggers_rollback_instead_of_escaping(tmp_path):
+    """Finding 8: TimeoutExpired during new start must roll back cleanly."""
+    def runner(argv, timeout):
+        cmd = argv[-1]
+        if cmd == "--version":
+            return subprocess.CompletedProcess(argv, 0, "YuriOS 0.3.0\n", "")
+        if cmd == "start" and "0.3.0" in argv[0]:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    root, old, job = setup_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "rolled-back"
+    assert "timed out" in state["error"]
+    assert old.is_file() and not job.new.exists()
+
+
+def test_recover_restores_data_snapshot_after_layout_upgrade(tmp_path):
+    """Finding 9: crash recovery rollback must restore snapshot when layout advanced."""
+    root, old, job = setup_apply(tmp_path, Programs())
+    (root / "data").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "note.txt").write_text("before", encoding="utf-8")
+    (root / datalayout.RECORD).write_text(json.dumps({"layout": 1, "applied": []}))
+    snap = update.snapshot(root, "0.2.0-to-0.3.0")
+    # Simulate new version advancing data layout and modifying data before crash.
+    (root / "data" / "note.txt").write_text("upgraded", encoding="utf-8")
+    (root / datalayout.RECORD).write_text(json.dumps({"layout": 2, "applied": []}))
+    new = job.new
+    new.write_bytes(b"new")
+    kept = job.kept
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    old.replace(kept)
+    update.write_state(root, {
+        "phase": "starting", "kind": "file", "from_layout": 1,
+        "snapshot": str(snap), "old": str(old), "new": str(new), "kept": str(kept),
+        "to_version": "0.3.0", "pid": 1,
+    })
+    update.recover(root, None)
+    assert update.read_state(root)["phase"] == "rolled-back"
+    assert datalayout.read(root)["layout"] == 1
+    assert (root / "data" / "note.txt").read_text(encoding="utf-8") == "before"
+
+
+def test_try_suppresses_desktop_entry_refresh_and_staging_paths_skip_refresh(tmp_path, monkeypatch):
+    """Finding 10: preflight --version must not rewrite desktop/LaunchAgent entries."""
+    import os
+
+    from yurios import cli, launcher
+
+    seen_env = []
+
+    def runner(argv, timeout):
+        seen_env.append(os.environ.get("YURIOS_NO_REFRESH"))
+        return subprocess.CompletedProcess(argv, 0, "YuriOS 0.3.0\n", "")
+
+    root, old, job = setup_apply(tmp_path, runner, running=False)
+    assert job._try(job.staged) == ""
+    assert seen_env == ["1"]
+    assert "YURIOS_NO_REFRESH" not in os.environ
+
+    refreshed = []
+    monkeypatch.setattr(launcher, "launch_path",
+                        lambda: tmp_path / ".yurios" / "updates" / "downloads" / "YuriOS-0.3.0.AppImage")
+    monkeypatch.setattr(launcher, "refresh_entries", lambda: refreshed.append(True))
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    assert refreshed == []
+
+
+def test_rollback_checks_snapshot_before_stopping_and_checks_stop_start_errors(tmp_path):
+    """Finding 11: rollback validates snapshot first and respects stop/start failures."""
+    root, old, _job = setup_apply(tmp_path, Programs())
+    kept = update.updates_dir(root) / "programs" / "YuriOS-0.1.0-x86_64.AppImage"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(b"old")
+    calls = []
+
+    def stop_fails(argv, timeout):
+        calls.append(argv[-1])
+        return subprocess.CompletedProcess(argv, 1, "", "refused to stop")
+
+    # Missing snapshot must fail BEFORE calling stop
+    with pytest.raises(update.UpdateError, match="no snapshot"):
+        update.rollback(root, old, restore_data=True, run=stop_fails, is_running=lambda: True)
+    assert calls == []
+
+    # Stop failure must raise without swapping programs
+    with pytest.raises(update.UpdateError, match="couldn't be stopped"):
+        update.rollback(root, old, restore_data=False, run=stop_fails, is_running=lambda: True)
+    assert old.is_file() and kept.is_file()
+
+    # Start failure must raise and write phase="failed"
+    def start_fails(argv, timeout):
+        return subprocess.CompletedProcess(argv, 1 if argv[-1] == "start" else 0, "", "crash")
+
+    with pytest.raises(update.UpdateError, match="didn't start"):
+        update.rollback(root, old, restore_data=False, run=start_fails, is_running=lambda: True)
+    assert update.read_state(root)["phase"] == "failed"
+
+
+def test_failed_stop_abandons_unpacked_folder_and_install_preserves_rollback_metadata(tmp_path, monkeypatch):
+    """Findings 12, 16, 17: failed stop cleans staged folder; no-op install keeps rollback metadata; notify runs unlocked."""
+    from types import SimpleNamespace
+
+    from yurios import launcher, update_cli
+
+    def stop_refused(argv, timeout):
+        cmd = argv[3]
+        if cmd == "--version":
+            return subprocess.CompletedProcess(argv, 0, "YuriOS 0.3.0\n", "")
+        if cmd == "stop":
+            return subprocess.CompletedProcess(argv, 1, "", "still busy")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    # Finding 16: failed stop abandons unpacked folder so previous_program isn't poisoned
+    root, _base, old, job = setup_folder_apply(tmp_path, stop_refused)
+    state = job.go()
+    assert state["phase"] == "failed"
+    assert not job.new.exists()
+    assert update.previous_program(root, old) is None
+
+    # Finding 17: no-op install preserves from_layout / snapshot / old in state.json
+    update.write_state(root, {
+        "phase": "done", "from_layout": 2, "snapshot": "/tmp/snap.tar", "old": str(old),
+    })
+    monkeypatch.setattr(update_cli, "_root", lambda: root)
+    monkeypatch.setattr(update_cli, "_fetch", lambda: update.Offer(
+        verdict="current", current="0.3.0",
+        release=update.Release(version="0.3.0", date="2026-12-21", notes="", layout=2, artifacts={}),
+        artifact=None,
+    ))
+    assert update_cli._install(SimpleNamespace(yes=True)) == 0
+    after = update.read_state(root)
+    assert after["from_layout"] == 2
+    assert after["snapshot"] == "/tmp/snap.tar"
+    assert after["old"] == str(old)
+
+    # Finding 12: _apply releases update_lock BEFORE calling launcher.notify()
+    lock_held_during_notify = []
+    monkeypatch.setattr(update, "running_program", lambda: old)
+    monkeypatch.setattr(update, "FolderApply", lambda **kw: SimpleNamespace(
+        go=lambda: {"phase": "done", "to_version": "0.4.0"}))
+    def check_unlocked(title, body):
+        with update.update_lock(root) as mine:
+            lock_held_during_notify.append(not mine)
+    monkeypatch.setattr(launcher, "notify", check_unlocked)
+    assert update_cli._apply(tmp_path / "staged.zip", "0.4.0") == 0
+    assert lock_held_during_notify == [False]
+
+
+def test_unattended_source_uninstall_and_failed_start_graceful_stop(tmp_path, monkeypatch, capsys):
+    """Findings 1 & 18: unattended uninstall doesn't shadow launcher; failed start uses request_stop."""
+    import io
+    import sys
+    from types import SimpleNamespace
+
+    from yurios import cli, daemon, paths, proc as processes
+
+    # Finding 18: unattended uninstall returns 2 cleanly without AttributeError
+    fake_venv = tmp_path / ".venv"
+    (fake_venv / "bin").mkdir(parents=True)
+    monkeypatch.setattr(cli, "_root", lambda: tmp_path)
+    monkeypatch.setattr(paths, "packaged", lambda: False)
+    monkeypatch.setattr(sys, "prefix", str(fake_venv))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    rc = cli.command_uninstall(SimpleNamespace(yes=False))
+    assert rc == 2
+    assert "uninstall --yes" in capsys.readouterr().err
+
+    # Finding 1: failed start signals graceful stop via processes.request_stop before terminate
+    events = []
+    class _FakeProc:
+        pid = 4242
+        def poll(self):
+            return None
+        def wait(self, timeout=None):
+            events.append(("wait", timeout))
+            return 0
+        def terminate(self):
+            events.append(("terminate",))
+
+    from yurios.world.config import Config
+    monkeypatch.setattr(cli, "_configured_cfg", lambda r: Config(
+        port=8768, host="127.0.0.1", owner_token="", data_dir=tmp_path / "data", _env_file=None))
+    monkeypatch.setattr(cli, "_pid_path", lambda r: tmp_path / "yurios.pid")
+    monkeypatch.setattr(cli, "_read_pid", lambda p: None)
+    monkeypatch.setattr(daemon, "unlocked_pid", lambda p: None)
+    monkeypatch.setattr(daemon, "log_path", lambda r: tmp_path / "yurios.log")
+    monkeypatch.setattr(daemon, "last_exit", lambda r: None)
+    monkeypatch.setattr(cli, "_finish_cut_off_update", lambda r: None)
+    monkeypatch.setattr(cli, "_wait_for_ready", lambda cfg, proc=None: "timed out")
+    monkeypatch.setattr(processes, "spawn_detached", lambda *a, **kw: _FakeProc())
+    monkeypatch.setattr(processes, "request_stop", lambda pid: events.append(("request_stop", pid)))
+    assert cli.command_start(SimpleNamespace(foreground=False)) == 1
+    assert ("request_stop", 4242) in events
+    assert ("terminate",) not in events

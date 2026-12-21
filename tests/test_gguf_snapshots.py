@@ -7,7 +7,9 @@ prompt read again, or a reply from a corrupt state."""
 from __future__ import annotations
 
 import logging
+import sys
 import weakref
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -407,12 +409,10 @@ class RefusingRewindContext(RewindingContext):
 
 
 def test_swa_model_is_not_treated_as_rewindable_and_restores_snapshots(monkeypatch):
-    import llama_cpp
-
     clock = Clock()
     ctx = RefusingRewindContext(clock, M4[0])
-    ctx._model = type("M", (), {"model": object()})()
-    monkeypatch.setattr(llama_cpp, "llama_model_n_swa", lambda _m: 1024)
+    ctx._model = SimpleNamespace(model=object())
+    monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(llama_model_n_swa=lambda _m: 1024))
     state = State(ctx, M4[1])
     snaps = PromptSnapshots(ctx, budget_bytes=1 << 30, state=state,
                             pieces=piece, clock=clock)

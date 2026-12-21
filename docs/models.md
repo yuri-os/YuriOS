@@ -175,6 +175,9 @@ not have, so `./install.sh` takes a prebuilt wheel from its author's index inste
 - **Windows (the installer):** nothing to choose. It carries the CPU build and the Windows
   Vulkan wheel, and each start takes the Vulkan one when there is an NVIDIA card and it loads,
   as the Linux AppImage does. It needs only the Vulkan support every GPU driver installs.
+- **Mac (the app):** nothing to choose. It carries the **Metal** wheel, checked against a hash
+  its build carries, and every Apple silicon Mac has Metal, so her model runs on the Mac's GPU.
+  The GPU shares the Mac's memory, so on a 16 GB Mac take YuriCore's Q4_K_M.
 - **Windows (WSL):** the CPU wheel. Inside WSL the card is reached through a translation layer,
   so the installer recommends **LM Studio on Windows** as the way to run her model (it asks, and
   yes is the default), with YuriCore loaded in it.

@@ -32,7 +32,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 
-from yurios import pairing, paths
+from yurios import macsetup, pairing, paths
 
 #: Written into every entry this module writes: how it knows a file is its own.
 ENTRY_KEY = "X-YuriOS-Entry"
@@ -70,6 +70,17 @@ def appimage(env: Mapping[str, str] | None = None) -> Path | None:
     return path if path.is_absolute() and path.is_file() else None
 
 
+def launch_path(env: Mapping[str, str] | None = None) -> Path | None:
+    """What runs this program from outside it: the AppImage file, or the macOS
+    app's entry point (SPEC §45.10). None for a checkout, and for the Windows
+    install, whose entries go through its installer's `current` (§45.9)."""
+    image = appimage(env)
+    if image is not None:
+        return image
+    app = macsetup.app_bundle()
+    return macsetup.executable(app) if app is not None else None
+
+
 def console_python(executable: str | None = None) -> str:
     """This Python, as a console program. A Windows launch from the Start menu
     runs `pythonw.exe`, which has no console; a house run on it would give every
@@ -83,18 +94,19 @@ def console_python(executable: str | None = None) -> str:
 
 
 def self_command(env: Mapping[str, str] | None = None) -> list[str]:
-    """argv that runs this program's CLI from outside it: the AppImage, or this Python."""
-    image = appimage(env)
-    if image is not None:
-        return [str(image)]
+    """argv that runs this program's CLI from outside it: the AppImage or the
+    app's entry point, or this Python."""
+    entry = launch_path(env)
+    if entry is not None:
+        return [str(entry)]
     return [console_python(), "-m", "yurios"]
 
 
 def supervisor_command(root: Path, env: Mapping[str, str] | None = None) -> list[str]:
     """argv for a detached supervisor of the installation at `root`."""
-    image = appimage(env)
-    if image is not None:
-        return [str(image), "daemon", "--root", str(root)]
+    entry = launch_path(env)
+    if entry is not None:
+        return [str(entry), "daemon", "--root", str(root)]
     return [console_python(), "-m", "yurios.daemon", "--root", str(root)]
 
 
@@ -180,6 +192,9 @@ def notify(summary: str, body: str = "") -> None:
         from yurios import winsetup
 
         winsetup.message(summary, body)
+        return
+    if sys.platform == "darwin":
+        macsetup.message(summary, body)       # a dialog, as on Windows (SPEC §45.10)
         return
     sender = shutil.which("notify-send")
     if sender is None:
@@ -319,12 +334,14 @@ ICON_FACE = (130, 20, 650, 540)
 THUMBNAIL_SIZES = (("normal", 128), ("large", 256), ("x-large", 512), ("xx-large", 1024))
 
 
-def app_icon(size: int = ICON_SIZE):
+def app_icon(size: int = ICON_SIZE, inset: float = 0.07):
     """YuriOS's application icon: Yuri's shipped portrait, framed as an app icon
     (SPEC §45.6). Her face on a rounded tile, inset the way the desktop's own
     icons are, with a hairline of light on the edge so it reads on a dark dock
-    and a soft shadow under it. A program shipped without the portrait gets the
-    tray's ◇. Returns an RGBA PIL image."""
+    and a soft shadow under it. *inset* is the share of the canvas left on each
+    side: GNOME's icons sit at about 7%, macOS's grid at 100/1024 (§45.10). A
+    program shipped without the portrait gets the tray's ◇. Returns an RGBA PIL
+    image."""
     import io
 
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -346,7 +363,7 @@ def app_icon(size: int = ICON_SIZE):
     face = ICON_FACE if image.size == (832, 832) else _centre_square(image.size)
     scale = 4 if size <= 256 else 2 if size <= 512 else 1   # draw large, shrink once
     big = size * scale
-    margin = round(big * 0.07)
+    margin = round(big * inset)
     tile = big - 2 * margin
     radius = round(tile * 0.22)
     box = (margin, margin, margin + tile, margin + tile)
@@ -530,8 +547,11 @@ def refresh_entries(env: Mapping[str, str] | None = None) -> list[Path]:
         if updated != current:
             _write(path, updated)
             changed.append(path)
+    app = macsetup.app_bundle()
+    if app is not None and macsetup.refresh(app, env):
+        changed.append(macsetup.agent_path(env))
     command = command_path(env)
-    if command_is_ours(command) and appimage(env) is not None:
+    if command_is_ours(command) and launch_path(env) is not None:
         wanted = command_text(self_command(env))
         try:
             current = command.read_text(encoding="utf-8")
@@ -580,7 +600,7 @@ def command_text(command: list[str]) -> str:
     """The `yurios` script: run `command` with whatever arguments it was given."""
     return ("#!/bin/sh\n"
             f"{COMMAND_KEY}\n"
-            "# Written by YuriOS's AppImage, which re-points it when the AppImage moves;\n"
+            "# Written by YuriOS, which re-points it when the program moves;\n"
             "# `yurios uninstall` removes it.\n"
             "exec " + " ".join(shlex.quote(arg) for arg in command) + ' "$@"\n')
 
@@ -625,14 +645,15 @@ def remove_command(env: Mapping[str, str] | None = None) -> bool:
 
 def cli_name(env: Mapping[str, str] | None = None) -> str:
     """How a person can run this program's CLI from a terminal *right now*, for
-    the hints it prints: `yurios` when that name runs *this* AppImage, else our
-    command's full path, else the AppImage itself. A terminal opened before the
+    the hints it prints: `yurios` when that name runs *this* AppImage (or macOS
+    app), else our command's full path, else the AppImage or the app's entry
+    point itself. A terminal opened before the
     command's folder existed won't find it until the next login — and a `yurios`
     it does find may be a checkout's, whose commands manage a different house."""
     env = os.environ if env is None else env
     if sys.platform == "win32":
         return _windows_cli_name(env)
-    image = appimage(env)
+    image = launch_path(env)
     if image is None:
         return "yurios"
     command = command_path(env)
@@ -648,7 +669,7 @@ def cli_name(env: Mapping[str, str] | None = None) -> str:
         if home and shown.startswith(home.rstrip("/") + "/"):
             return "~/" + shown[len(home.rstrip("/")) + 1:]
         return shlex.quote(shown)
-    return shlex.quote(str(appimage(env)))
+    return shlex.quote(str(image))
 
 
 def _windows_cli_name(env: Mapping[str, str]) -> str:
@@ -703,8 +724,11 @@ def forget(root: Path) -> None:
 def integrate(root: Path, env: Mapping[str, str] | None = None) -> Path | None:
     """On an AppImage's launch: add the menu entry the first time, unless the
     person has removed it before, and re-point the entries that exist. Answers
-    the menu entry when this call added it."""
+    the menu entry when this call added it. The macOS app is its own menu
+    entry (SPEC §45.10): its launch only re-points the rest."""
     if appimage(env) is None:
+        if launch_path(env) is not None:
+            refresh_entries(env)
         return None
     added = None
     if "menu" not in _choices(root) and not menu_path(env).exists():
@@ -721,7 +745,7 @@ def integrate_command(root: Path, env: Mapping[str, str] | None = None) -> Path 
     """On an AppImage's launch: add the `yurios` command the first time, unless
     the person has removed it before or the name is someone else's. Answers the
     command when this call added it."""
-    if appimage(env) is None or "command" in _choices(root):
+    if launch_path(env) is None or "command" in _choices(root):
         return None
     path = command_path(env)
     if path.exists() or path.is_symlink():

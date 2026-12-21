@@ -33,12 +33,14 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -49,7 +51,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from yurios import datalayout, paths, proc, release_keys, winsetup
+from yurios import datalayout, macsetup, paths, proc, release_keys, winsetup
 
 FEED_ENV = "YURIOS_UPDATE_FEED"
 FEED_URL = "https://github.com/yuri-os/YuriOS/releases/latest/download/yurios-release.json"
@@ -488,8 +490,11 @@ Runner = Callable[[list[str], float], "subprocess.CompletedProcess[str]"]
 
 
 def program_argv(program: Path) -> list[str]:
-    """How to run a program's CLI: an AppImage is run itself; a Windows version
-    folder (SPEC §45.9) by its own interpreter."""
+    """How to run a program's CLI: an AppImage is run itself; a macOS app by its
+    entry point (SPEC §45.10); a Windows version folder (§45.9) by its own
+    interpreter."""
+    if program.suffix == ".app":
+        return [str(macsetup.executable(program))]
     if program.is_dir():
         return [str(program / "python" / "python.exe"), "-m", "yurios"]
     return [str(program)]
@@ -497,12 +502,16 @@ def program_argv(program: Path) -> list[str]:
 
 def running_program() -> Path | None:
     """The program this process runs from, as an update sees it: the AppImage
-    file, or the Windows install's version folder. None: it can't update itself."""
+    file, the macOS app, or the Windows install's version folder. None: it
+    can't update itself."""
     from yurios import launcher
 
     image = launcher.appimage()
     if image is not None:
         return image
+    app = macsetup.app_bundle()
+    if app is not None:
+        return app
     if winsetup.install_dir() is not None:
         return paths.PROGRAM_DIR.parent
     return None
@@ -710,6 +719,131 @@ class FolderApply(Apply):
             shutil.rmtree(self.new, ignore_errors=True)
 
 
+@dataclass
+class BundleApply(Apply):
+    """The macOS app's apply (SPEC §45.10). The program is one bundle,
+    `YuriOS.app`, which Launchpad, the Dock, the login item and the `yurios`
+    command all know by its path, so the new app takes that same path. It is
+    unpacked beside the old one as a hidden `.YuriOS-<version>.app` and tried
+    there; the swap exchanges the two in one atomic rename, so at every moment
+    one whole app is where everything looks for it, and the old one is kept
+    under the updates folder, named for its version, as the rollback.
+
+    A running app can be moved on macOS: what is running keeps its files."""
+
+    kind = "bundle"
+
+    @property
+    def new(self) -> Path:
+        return self.old                          # where the new app runs, once in place
+
+    @property
+    def unpacked(self) -> Path:
+        return self.old.parent / f".YuriOS-{self.version}.app"
+
+    @property
+    def kept(self) -> Path:
+        return kept_app(self.root, self.from_version)
+
+    def _stage(self) -> str:
+        try:
+            unpack_app(self.staged, self.unpacked)
+        except (OSError, tarfile.TarError, UpdateError) as exc:
+            shutil.rmtree(self.unpacked, ignore_errors=True)
+            return f"it couldn't be unpacked ({exc})"
+        tried = self._try(self.unpacked)
+        if tried:
+            shutil.rmtree(self.unpacked, ignore_errors=True)
+        return tried
+
+    def _abandon(self) -> None:
+        shutil.rmtree(self.unpacked, ignore_errors=True)
+
+    def _swap(self) -> None:
+        self.kept.parent.mkdir(parents=True, exist_ok=True)
+        for older in self.kept.parent.iterdir():          # only the one before this…
+            _move(older, _retiring(self.root) / older.name)  # …once this one has started
+        exchange(self.old, self.unpacked)
+        _move(self.unpacked, self.kept)
+
+    def _unswap(self) -> None:
+        if self.kept.is_dir():
+            shutil.rmtree(self.unpacked, ignore_errors=True)
+            _move(self.kept, self.unpacked)
+            exchange(self.old, self.unpacked)              # the kept app back in place
+            shutil.rmtree(self.unpacked, ignore_errors=True)
+        _unretire(self.root)
+
+
+def kept_app(root: Path, version: str) -> Path:
+    """Where an update keeps the app it replaced: named for its version
+    (`version_of` reads it), like a release file."""
+    return updates_dir(root) / "programs" / f"YuriOS-{version}-{macsetup.TARGET}.app"
+
+
+def app_version(app: Path) -> str | None:
+    """The version of the macOS app at *app*, from its build file."""
+    info = paths.build_info(app / "Contents" / "Resources" / "program" / "yurios"
+                            / "_build.json")
+    value = info.get("version") if info else None
+    return str(value) if value else None
+
+
+#: renamex_np's (macOS) and renameat2's (Linux) flag for exchanging two paths.
+_RENAME_SWAP = 2
+_AT_FDCWD = -100
+
+
+def exchange(a: Path, b: Path) -> None:
+    """Swap what is at *a* and *b* in one atomic step, where the system can
+    (`renamex_np` with RENAME_SWAP on macOS); otherwise in three renames."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == "darwin":
+            done = libc.renamex_np(os.fsencode(a), os.fsencode(b), ctypes.c_uint(_RENAME_SWAP))
+        else:
+            done = libc.renameat2(_AT_FDCWD, os.fsencode(a), _AT_FDCWD, os.fsencode(b),
+                                  ctypes.c_uint(_RENAME_SWAP))
+        if done == 0:
+            return
+    except (OSError, AttributeError):
+        pass
+    middle = a.with_name(f".{a.name}.swap")
+    os.replace(a, middle)
+    os.replace(b, a)
+    os.replace(middle, b)
+
+
+def unpack_app(archive: Path, target: Path) -> None:
+    """A macOS release archive, which holds one app (`YuriOS.app/…`), as
+    *target* — whole, or not at all. Its links stay inside it (tar's `data`
+    filter), and it carries no quarantine: Gatekeeper asked once, at install."""
+    name = macsetup.APP_NAME
+    part = target.with_name(f".{target.name}.part")
+    shutil.rmtree(part, ignore_errors=True)
+    try:
+        with tarfile.open(archive, "r:*") as bundle:
+            members = bundle.getmembers()
+            if not members or any(m.name != name and not m.name.startswith(name + "/")
+                                  for m in members):
+                raise UpdateError(f"The download isn't a {name}.")
+            bundle.extractall(part, members=members, filter="data")
+        # The `data` filter makes every folder 0700, ignoring the archive's
+        # mode: in a shared Applications that would hide the app from every
+        # other account. Each gets its archived mode back, capped at 0755.
+        for member in members:
+            if member.isdir():
+                os.chmod(part / member.name, (member.mode & 0o755) | 0o700)
+        if not macsetup.executable(part / name).is_file():
+            raise UpdateError(f"The download's {name} has no entry point.")
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)        # nothing half-made beside her app
+        raise
+    shutil.rmtree(target, ignore_errors=True)       # a try left behind by one cut off
+    os.replace(part / name, target)
+    shutil.rmtree(part, ignore_errors=True)
+
+
 def unpack(archive: Path, target: Path) -> None:
     """A Windows release zip, which holds one folder named like *target*
     (`app-<version>/…`), as *target* — whole, or not at all."""
@@ -767,6 +901,19 @@ def _place(source: Path, target: Path) -> None:
 
 def _move(source: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
+    if source.is_dir() and not source.is_symlink():
+        # A macOS app. One of the same version kept before is the same program.
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        try:
+            os.replace(source, target)
+        except OSError:                      # another filesystem
+            part = target.with_name(f".{target.name}.part")
+            shutil.rmtree(part, ignore_errors=True)
+            shutil.copytree(source, part, symlinks=True)
+            os.replace(part, target)
+            shutil.rmtree(source)
+        return
     try:
         os.replace(source, target)
     except OSError:                          # another filesystem
@@ -789,6 +936,8 @@ def recover(root: Path, running: Path | None) -> str:
         return str(state["error"])
     if state.get("kind") == "folders":
         return _recover_folders(root, state, running)
+    if state.get("kind") == "bundle":
+        return _recover_bundle(root, state, running)
     old, new, kept = Path(state["old"]), Path(state["new"]), Path(state["kept"])
     if phase in ("trying", "stopping", "snapshot"):
         for part in (updates_dir(root) / "snapshots").glob("*.part"):
@@ -846,6 +995,45 @@ def _recover_folders(root: Path, state: dict[str, Any], running: Path | None) ->
     return str(state.get("error") or state.get("note") or "")
 
 
+def _recover_bundle(root: Path, state: dict[str, Any], running: Path | None) -> str:
+    """`recover` for the macOS app: one whole app ends up at its path, the new
+    one only if that is what came back up. The swap is one atomic exchange, so
+    whichever app is at the path is whole; the other is beside it, hidden, or
+    already kept."""
+    old, kept = Path(state["old"]), Path(state["kept"])
+    to = str(state.get("to_version") or "")
+    unpacked = old.parent / f".YuriOS-{to}.app"
+    phase = state.get("phase")
+    in_place = app_version(old)
+    if phase in ("trying", "stopping", "snapshot"):
+        for part in (updates_dir(root) / "snapshots").glob("*.part"):
+            part.unlink(missing_ok=True)
+        if in_place != to:
+            shutil.rmtree(unpacked, ignore_errors=True)
+        shutil.rmtree(unpacked.with_name(f".{unpacked.name}.part"), ignore_errors=True)
+        state.update(phase="failed", error="The update was interrupted before the program "
+                                           "changed; nothing was changed.")
+    elif in_place == to and running is not None and running == old:
+        if unpacked.is_dir():                       # cut off between exchange and keep
+            _move(unpacked, kept)
+        shutil.rmtree(_retiring(root), ignore_errors=True)
+        state.update(phase="done", note="The update was interrupted after the new version "
+                                        "was in place; it was finished on the next start.")
+    else:
+        if in_place == to:                          # in place, but not what came back up
+            if not unpacked.is_dir() and kept.is_dir():
+                _move(kept, unpacked)
+            if unpacked.is_dir():
+                exchange(old, unpacked)
+        shutil.rmtree(unpacked, ignore_errors=True)
+        _unretire(root)
+        state.update(phase="rolled-back", error="The update was interrupted; the previous "
+                                                "version was kept.")
+    state["finished"] = _now()
+    write_state(root, state)
+    return str(state.get("error") or state.get("note") or "")
+
+
 def running(root: Path) -> bool:
     """Whether her house is up: the supervisor's lock, the one answer (AGENTS.md)."""
     from yurios import daemon
@@ -880,7 +1068,16 @@ def rollback(root: Path, current: Path, *, restore_data: bool = False, run: Runn
             raise UpdateError("There is no snapshot of her data to restore.")
         result["set_aside"] = str(restore(root, snap))
         log(f"restored her data from {snap.name}")
-    if current.is_dir():
+    if current.suffix == ".app":
+        # The macOS app (SPEC §45.10): the previous app takes the app's path in
+        # one exchange, and the current one is kept in its place.
+        target_path = current
+        staging = current.parent / f".{program.name}"
+        shutil.rmtree(staging, ignore_errors=True)
+        _move(program, staging)
+        exchange(current, staging)
+        _move(staging, kept_app(root, app_version(staging) or paths.program_version()))
+    elif current.is_dir():
         # The Windows install: both folders stay; `current` changes (SPEC §45.9).
         target_path = program
         winsetup.point_current(current.parent, program)
@@ -912,7 +1109,7 @@ def previous_program(root: Path, current: Path | None) -> Path | None:
     """The program a rollback would go back to, or None. For an AppImage, the
     one kept by the last update; for the Windows install, the folder the last
     update came from if it is still there, else the newest other version."""
-    if current is not None and current.is_dir():
+    if current is not None and current.is_dir() and current.suffix != ".app":
         others = [p for p in winsetup.versions(current.parent)
                   if not winsetup.same(p, current)]
         recorded = (read_state(root) or {}).get("old")

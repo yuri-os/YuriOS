@@ -325,6 +325,65 @@ packaging/appimage/build.sh             # → dist/YuriOS-<version>-x86_64.AppIm
 It builds the last commit, from committed files only. Your `.env`, `data/` and models never go
 into it.
 
+## The macOS app
+
+`YuriOS.app` is the whole program in one app: Python, every library she needs, the web build,
+the world engine, Node and git. Nothing else needs to be installed, Xcode's tools included. It
+needs a Mac with Apple silicon (M1 or later) and macOS 14 or newer. There is no Intel build.
+
+1. Open `YuriOS-0.2.0-macos-arm64.dmg` and drag **YuriOS** onto **Applications**.
+2. Open YuriOS from Applications (or Launchpad, or Spotlight).
+3. The first time, macOS says it could not verify YuriOS and won't open it, because the app
+   isn't signed with an Apple certificate. Choose **Done**, then open **System Settings →
+   Privacy & Security**. Near the bottom it says YuriOS was blocked: choose **Open Anyway**,
+   confirm with your password, and choose **Open Anyway** again. macOS asks only this once,
+   and updates don't ask again.
+
+The first launch makes her data folder (`~/Library/Application Support/YuriOS`), starts her and
+opens the house in your browser, already signed in. Later launches open the house again,
+starting her first if she isn't running. The app has no Dock icon of its own: it opens the
+house and leaves. If she can't start, a dialog says why. Opened straight from the disk image,
+or from Downloads, it says to move it to Applications first, and starts nothing.
+
+- **Her model runs on the GPU.** Every Apple silicon Mac has Metal, and the app's llama.cpp is
+  built with it, so YuriCore runs on the Mac's GPU with nothing to set up. On a 16 GB Mac
+  choose YuriCore's Q4_K_M: the GPU and the rest of the Mac share that memory. Her voice and
+  memory run on the processor.
+- **The `yurios` command:** the first launch writes `~/.local/bin/yurios`, which runs the app.
+  macOS puts that folder on no terminal's PATH, so either type `~/.local/bin/yurios status`
+  or add the folder to your PATH yourself (for example,
+  `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`). A `yurios` that is already
+  there, such as a checkout's, is left alone. Without it,
+  `/Applications/YuriOS.app/Contents/MacOS/YuriOS status` works too.
+- **Start at login:** `yurios autostart on` adds a login item that starts her and opens
+  nothing. macOS shows it under System Settings → General → Login Items, and switching it off
+  there keeps it off. `yurios autostart off` removes it.
+- **Moving the app:** the login item and the `yurios` command follow it the next time it
+  runs. Your data folder doesn't move.
+- **Updates:** as on [Linux](#the-linux-appimage): House settings → Overview → Program, or
+  `yurios update`. The new app takes the old one's place in Applications in one step, and the
+  old one is kept for `yurios update rollback`.
+- **Uninstall:** `yurios uninstall` stops her and removes the login item and the `yurios`
+  command. Then move YuriOS from Applications to the Bin. Her data folder stays until you
+  delete it yourself.
+- **Not yet on the Mac:** the tray icon. Stop her with `yurios stop`, and open the help pages
+  at `/help/` in the house.
+- **Licenses:** `/help/licenses` lists every component the app carries, with its license, and
+  the same list sits beside the download as `YuriOS-<version>-macos-arm64.licenses.md`.
+
+Check a download against its `.sha256` file. Downloaded model weights go in
+`~/Library/Application Support/YuriOS/models`.
+
+To build it, on an Apple silicon Mac with Xcode's command line tools (about a 2 GB download):
+
+```bash
+packaging/macos/build.sh                # → dist/YuriOS-<version>-macos-arm64.dmg, .tar.gz, .sha256
+YURIOS_MACOS_BUILDER=you@mac packaging/macos/build.sh   # the same, from another machine over SSH
+```
+
+It builds the last commit, from committed files only. Your `.env`, `data/` and models never go
+into it.
+
 ## Docker
 
 An optional alternative to the script, for a machine you would rather not install Python, Node and

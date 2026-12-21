@@ -32,7 +32,7 @@ yurios autostart on                   # start her when you log in (off, status)
 yurios --version
 ```
 
-A packaged YuriOS (the AppImage) updates itself when you ask, and never otherwise:
+A packaged YuriOS (the AppImage, the Windows installer's program or the macOS app) updates itself when you ask, and never otherwise:
 
 ```bash
 yurios update                         # is a newer version out? its size and what's new
@@ -49,6 +49,12 @@ From the [AppImage](installation.md#the-linux-appimage), its first launch writes
 `~/.local/bin/yurios`, so these work as written: from your next login when that folder is new, and
 as `~/.local/bin/yurios <command>` until then. `./YuriOS-<version>-x86_64.AppImage <command>` works
 too, and with no command it runs `open`.
+
+The [macOS app](installation.md#the-macos-app) writes the same `~/.local/bin/yurios`, but macOS
+puts that folder on no PATH: type `~/.local/bin/yurios <command>`, or add the folder to your PATH.
+`/Applications/YuriOS.app/Contents/MacOS/YuriOS <command>` works too. There, `yurios autostart`
+is a login item (System Settings → General → Login Items), and `yurios desktop` points at the
+app itself, which Launchpad and Spotlight already find.
 
 Every `.env` knob this build has is on `yurios settings` — the same table the
 House settings page renders (the [few the host sets itself](configuration.md#set-by-the-host-not-by-you) are hidden). A

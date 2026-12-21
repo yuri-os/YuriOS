@@ -22,7 +22,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             is_configured, normalize_model, provider_connection,
                             provider_model, save_model_choice, update_env,
                             validate_model)
-from yurios import envfile, launcher, pairing, paths, private_state, qr
+from yurios import envfile, launcher, macsetup, pairing, paths, private_state, qr
 from yurios import proc as processes
 from yurios.security import generate_owner_token, is_loopback
 from yurios.world.config import Config
@@ -1269,6 +1269,9 @@ def _uninstall_packaged(args, root: Path) -> int:
     if sys.platform == "win32":
         # The installer's uninstaller asks, and says what it removes (SPEC §45.9).
         return _uninstall_windows(root)
+    app = macsetup.app_bundle()
+    if app is not None:
+        return _uninstall_mac(args, root, app)
     if not args.yes:
         if not sys.stdin.isatty():
             print(f"Refusing unattended uninstall; rerun with "
@@ -1292,6 +1295,33 @@ def _uninstall_packaged(args, root: Path) -> int:
           + (f" and the `yurios` command ({launcher.command_path()})." if command else "."))
     if image is not None:
         print(f"Delete {image} to remove the program.")
+    print(f"Her data is still in {root}: delete that folder too only if you want "
+          "every character, memory and setting gone.")
+    return 0
+
+
+def _uninstall_mac(args, root: Path, app: Path) -> int:
+    """macOS (SPEC §45.10): stop her, take back the login entry and the
+    `yurios` command, and say what is left. The app is the person's to move to
+    the Bin, which a running program can't do for itself."""
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print(f"Refusing unattended uninstall; rerun with "
+                  f"`{launcher.cli_name()} uninstall --yes`.", file=sys.stderr)
+            return 2
+        answer = input("Stop YuriOS and remove its login item and its `yurios` command? "
+                       "[y/N] ")
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("Uninstall cancelled.")
+            return 0
+    if command_stop(args):
+        return 1
+    macsetup.login_off()
+    command = launcher.remove_command()
+    launcher.forget(root)               # a reinstall is a first launch (SPEC §45.6)
+    print("Removed YuriOS's login item"
+          + (f" and the `yurios` command ({launcher.command_path()})." if command else "."))
+    print(f"Move {app} to the Bin to remove the program.")
     print(f"Her data is still in {root}: delete that folder too only if you want "
           "every character, memory and setting gone.")
     return 0
@@ -1333,6 +1363,14 @@ def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command it
 
 
 def _open(root: Path) -> int:
+    app = macsetup.app_bundle()
+    misplaced = macsetup.misplaced(app) if app is not None else ""
+    if misplaced:
+        # Before any entry is written: one naming the disk image would start
+        # nothing once it is ejected (SPEC §45.10).
+        print(misplaced, file=sys.stderr)
+        launcher.notify("YuriOS can't start from here", misplaced)
+        return 1
     try:
         launcher.integrate(root)
         command = launcher.integrate_command(root)
@@ -1368,6 +1406,11 @@ def _announce_command(command: Path) -> None:
     has nothing to report about a terminal nobody has opened."""
     if launcher.cli_name() == "yurios":
         body = "Type `yurios` in a terminal for its commands: `yurios stop`, `yurios status`…"
+    elif sys.platform == "darwin":
+        # macOS puts no ~/.local/bin on anyone's PATH, at login or ever (§45.10).
+        body = (f"For its commands in a terminal, run {launcher.cli_name()} — "
+                f"`{launcher.cli_name()} stop`, `{launcher.cli_name()} status`… — or add "
+                f"{command.parent} to your PATH to type just `yurios`.")
     else:
         body = (f"Terminals find `yurios` from your next login. Until then, run "
                 f"{launcher.cli_name()} — `{launcher.cli_name()} stop`, "
@@ -1401,6 +1444,8 @@ def _entry_command(args, kind: str, noun: str) -> int:
     """`yurios desktop` (the menu entry) and `yurios autostart` (open at login)."""
     if sys.platform == "win32":
         return _windows_entry_command(args, kind, noun)
+    if sys.platform == "darwin":
+        return _mac_entry_command(args, kind, noun)
     if not sys.platform.startswith("linux"):
         print(f"The {noun} is a Linux desktop entry; this system has none.", file=sys.stderr)
         return 1
@@ -1484,6 +1529,50 @@ def _windows_entry_command(args, kind: str, noun: str) -> int:
     return 0
 
 
+def _mac_entry_command(args, kind: str, noun: str) -> int:
+    """The same two switches on macOS (SPEC §45.10). The login entry is a
+    LaunchAgent; the menu entry is the app itself, in Applications."""
+    app = macsetup.app_bundle()
+    if app is None:
+        print(f"The {noun} belongs to the YuriOS app; this copy of YuriOS isn't one.",
+              file=sys.stderr)
+        return 1
+    if kind == "menu":
+        if args.action == "status":
+            print(f"{noun}: the YuriOS app ({app}), which Launchpad and Spotlight find")
+            return 0
+        print("The app is its own entry: Launchpad and Spotlight find it wherever it is. "
+              "Remove it from the Dock with Options → Remove from Dock.", file=sys.stderr)
+        return 1
+    path = macsetup.agent_path()
+    action = args.action
+    if action == "status":
+        state = macsetup.login_state()
+        if state == "switched-off":
+            print(f"{noun}: off — turned off in System Settings → General → Login Items; "
+                  "turn it back on there")
+        elif state == "foreign":
+            print(f"{noun}: {path} exists but is not YuriOS's own login item")
+        else:
+            print(f"{noun}: {state}" + (f" ({path})" if state == "on" else ""))
+        return 0
+    if action == "on":
+        try:
+            state = macsetup.login_on(app)
+        except OSError as exc:
+            print(f"Could not write the {noun}: {exc}", file=sys.stderr)
+            return 1
+        if state == "switched-off":
+            print(f"{noun}: still off — it was turned off in System Settings → General → "
+                  "Login Items, which is where to turn it back on")
+        else:
+            print(f"{noun}: on ({path})")
+        return 0
+    removed = macsetup.login_off()
+    print(f"{noun}: off" + ("" if removed else " (there was none of YuriOS's)"))
+    return 0
+
+
 def command_desktop(args) -> int:
     return _entry_command(args, "menu", "menu entry")
 
@@ -1526,6 +1615,12 @@ def _start_search_instance(root: Path) -> None:
 
 def command_start(args) -> int:
     root = _root()
+    app = macsetup.app_bundle()
+    misplaced = macsetup.misplaced(app) if app is not None else ""
+    if misplaced:
+        # Her house would go when the disk image is ejected (SPEC §45.10).
+        print(misplaced, file=sys.stderr)
+        return 1
     private_state.tighten(root)
     pid_path = _pid_path(root)
     running = _read_pid(pid_path)
@@ -1597,7 +1692,10 @@ def command_start(args) -> int:
         # The command as this terminal can run it: under an AppImage, `yurios`
         # may not be on its PATH yet (SPEC §45.6).
         name = launcher.cli_name()
-        print("Open the dashboard from the tray, or run in a private terminal: "
+        # The Mac has no tray yet; the app itself opens her signed in (§45.10).
+        where = ("Open YuriOS from Applications" if macsetup.app_bundle() is not None
+                 else "Open the dashboard from the tray")
+        print(f"{where}, or run in a private terminal: "
               f"{name} pair --url http://localhost:{cfg.port}")
         print(f"To sign in a phone, run `{name} pair` for a code to scan.")
     else:
@@ -1675,16 +1773,18 @@ def _finish_cut_off_update(root: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if launcher.appimage() is not None:
-        # Every launch from an AppImage, whatever the command — before parsing,
-        # since `--version` and `--help` exit inside it. The login entry naming
-        # where the file used to be would start nothing at the next login, and
-        # the person who moved it may only ever run `status` from the new place
-        # (SPEC §45.6). Only `Exec=` changes: the rest is the desktop's.
+    if launcher.launch_path() is not None:
+        # Every launch from an AppImage or the macOS app, whatever the command —
+        # before parsing, since `--version` and `--help` exit inside it. The
+        # login entry naming where the program used to be would start nothing
+        # at the next login, and the person who moved it may only ever run
+        # `status` from the new place (SPEC §45.6, §45.10). Only the program
+        # changes: the rest is the desktop's.
         try:
             launcher.refresh_entries()
         except OSError:
             pass
+    if launcher.appimage() is not None:
         try:
             launcher.write_thumbnails()     # her icon in the file manager
         except (OSError, ValueError):

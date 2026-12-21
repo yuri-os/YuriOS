@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import platform
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,16 +68,20 @@ def yuricore_model(quant: str) -> str:
     return f"gguf/{YURICORE_REPO}:{quant}"
 
 
-def yuricore_choices(card: Any = ...) -> list[dict[str, Any]]:
+def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict[str, Any]]:
     """Both YuriCore quants for this machine, the recommended one first.
 
     Q8_0 is recommended when it fits wholly on the card with the house beside
     it; otherwise Q4_K_M, which still runs (partly offloaded, or on the CPU)
     where Q8_0 would not fit. *card* is a `gguf_fit.GPU`, None for no GPU;
-    left out, the machine is asked."""
+    left out, the machine is asked. *apple* is whether this is an Apple
+    silicon Mac, where llama.cpp runs on the GPU through Metal; left out, the
+    machine is asked."""
     from yurios.app.providers import gguf_fit
     if card is ...:
         card = gguf_fit.gpu()
+    if apple is None:
+        apple = sys.platform == "darwin" and platform.machine() == "arm64"
     need = {q.quant: gguf_fit.need(yuricore_shape(q.quant), q.size, YURICORE_CONTEXT)
             for q in YURICORE_QUANTS}
     room = (card.total - _HOUSE_ON_CARD) if card else 0
@@ -83,6 +89,11 @@ def yuricore_choices(card: Any = ...) -> list[dict[str, Any]]:
     where = f"{card.name} ({card.total / (1 << 30):.0f} GB)" if card else ""
 
     def why(quant: str) -> str:
+        if not card and apple:
+            # Metal, on memory the GPU shares with the whole Mac (SPEC §45.10).
+            return ("runs on your Mac's GPU, and leaves its shared memory room for the rest"
+                    if quant == "Q4_K_M" else
+                    "runs on your Mac's GPU too, but takes much more of its shared memory")
         if not card:
             return ("no NVIDIA GPU found — the smaller file is the faster one on the CPU "
                     "or Apple silicon" if quant == "Q4_K_M" else

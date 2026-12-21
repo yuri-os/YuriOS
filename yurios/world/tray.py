@@ -962,6 +962,10 @@ class Tray:
         raises: no desktop, no dbus-fast and no watcher are all ordinary."""
         if sys.platform == "win32":
             return await self._start_windows()
+        if sys.platform == "darwin":
+            # A menu bar item wants the process's main thread, which is the
+            # server's (SPEC §45.10).
+            return "off · not on macOS yet"
         if not _session_bus_available():
             return "off · no session bus"
         try:

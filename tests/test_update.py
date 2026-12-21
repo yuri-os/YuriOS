@@ -643,3 +643,182 @@ def test_room_counts_only_what_is_left_to_download_and_what_a_windows_zip_unpack
     assert update.room_needed(root, artifact) == base + 600
     (downloads / artifact.name).write_bytes(b"x" * 1000)
     assert update.room_needed(root, artifact, unpacked=True) == base + 2500
+
+
+# ---- the macOS app (SPEC §45.10) ------------------------------------------------
+# An "app" is a folder with an entry point and a build file naming its version;
+# the fake runner answers for whichever app an entry point is inside.
+
+class Apps:
+    """Answers `<app>/Contents/MacOS/YuriOS <command>` by the app's own version."""
+
+    def __init__(self, *, new_version="0.3.0", new_starts=True):
+        self.calls: list[tuple[str, str, str]] = []
+        self.new_version, self.new_starts = new_version, new_starts
+
+    def __call__(self, argv, timeout):
+        app, command = Path(argv[0]).parents[2], argv[1]
+        assert Path(argv[0]).relative_to(app).as_posix() == "Contents/MacOS/YuriOS"
+        version = update.app_version(app)
+        self.calls.append((app.name, version, command))
+        if command == "--version":
+            said = self.new_version if version == "0.3.0" else version
+            return subprocess.CompletedProcess(argv, 0, f"YuriOS {said}\n", "")
+        if command == "start" and version == "0.3.0" and not self.new_starts:
+            return subprocess.CompletedProcess(argv, 1, "", "she did not come up")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+def make_app(folder: Path, version: str) -> Path:
+    from yurios import macsetup
+
+    program = folder / "Contents" / "Resources" / "program" / "yurios"
+    program.mkdir(parents=True)
+    (program / "_build.json").write_text(json.dumps({"version": version,
+                                                     "target": "macos-arm64"}))
+    entry = macsetup.executable(folder)
+    entry.parent.mkdir(parents=True)
+    entry.write_text(version)
+    entry.chmod(0o755)
+    (folder / "Contents" / "Resources" / "python" / "bin").mkdir(parents=True)
+    (folder / "Contents" / "Resources" / "python" / "bin" / "python3").symlink_to("python3.12")
+    return folder
+
+
+def release_tar(path: Path, version="0.3.0", *, extra: dict | None = None,
+                link: str | None = None) -> Path:
+    import io
+    import tarfile
+
+    import shutil
+
+    shutil.rmtree(path.parent / f"built-{version}", ignore_errors=True)
+    built = make_app(path.parent / f"built-{version}" / "YuriOS.app", version)
+    with tarfile.open(path, "w:gz") as archive:
+        archive.add(built, arcname="YuriOS.app")
+        for name, text in (extra or {}).items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        if link:
+            info = tarfile.TarInfo("YuriOS.app/Contents/escape")
+            info.type, info.linkname = tarfile.SYMTYPE, link
+            archive.addfile(info)
+    return path
+
+
+def setup_bundle_apply(tmp_path, runner, running=True):
+    root = house(tmp_path / "home")
+    old = make_app(tmp_path / "Applications" / "YuriOS.app", "0.2.0")
+    staged = release_tar(update.updates_dir(root) / "downloads"
+                         / "YuriOS-0.3.0-macos-arm64.tar.gz")
+    job = update.BundleApply(root=root, old=old, staged=staged, version="0.3.0",
+                             from_version="0.2.0", from_layout=1, run=runner,
+                             is_running=lambda: running)
+    return root, old, job
+
+
+def test_a_mac_update_puts_the_new_app_at_the_apps_own_path_and_keeps_the_old(tmp_path):
+    runner = Apps()
+    root, old, job = setup_bundle_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "done" and state["kind"] == "bundle"
+    assert update.app_version(old) == "0.3.0"                       # same path, new app
+    assert (old / "Contents/Resources/python/bin/python3").readlink() == Path("python3.12")
+    assert {(p.stat().st_mode & 0o777) for p in [old, *old.rglob("*")] if p.is_dir()} == {0o755}
+    kept = update.updates_dir(root) / "programs" / "YuriOS-0.2.0-macos-arm64.app"
+    assert update.app_version(kept) == "0.2.0"
+    assert not (old.parent / ".YuriOS-0.3.0.app").exists()
+    assert not job.staged.exists() and Path(state["snapshot"]).is_file()
+    assert runner.calls == [(".YuriOS-0.3.0.app", "0.3.0", "--version"),
+                            ("YuriOS.app", "0.2.0", "stop"), ("YuriOS.app", "0.3.0", "start")]
+    assert update.previous_program(root, old) == kept
+
+
+def test_a_mac_app_that_does_not_answer_is_deleted_and_nothing_changes(tmp_path):
+    root, old, job = setup_bundle_apply(tmp_path, Apps(new_version="0.2.9"))
+    state = job.go()
+    assert state["phase"] == "failed" and "nothing was changed" in state["error"]
+    assert update.app_version(old) == "0.2.0"
+    assert sorted(p.name for p in old.parent.iterdir()) == ["YuriOS.app"]
+
+
+def test_a_mac_app_that_does_not_start_is_undone(tmp_path):
+    runner = Apps(new_starts=False)
+    root, old, job = setup_bundle_apply(tmp_path, runner)
+    state = job.go()
+    assert state["phase"] == "rolled-back" and "did not come up" in state["error"]
+    assert update.app_version(old) == "0.2.0"
+    assert sorted(p.name for p in old.parent.iterdir()) == ["YuriOS.app"]
+    assert not any((update.updates_dir(root) / "programs").iterdir())
+    assert runner.calls[-1] == ("YuriOS.app", "0.2.0", "start")
+
+
+@pytest.mark.parametrize("extra, link", [({"elsewhere.txt": "x"}, None),
+                                         ({"YuriOS.app/../../outside.txt": "x"}, None),
+                                         (None, "/etc/passwd"),
+                                         (None, "../../../outside")])
+def test_an_archive_that_is_not_one_app_or_reaches_outside_it_is_refused(tmp_path, extra, link):
+    root, old, job = setup_bundle_apply(tmp_path, Apps())
+    release_tar(job.staged, extra=extra, link=link)
+    state = job.go()
+    assert state["phase"] == "failed" and "unpacked" in state["error"]
+    assert update.app_version(old) == "0.2.0"
+    assert sorted(p.name for p in old.parent.iterdir()) == ["YuriOS.app"]
+    assert not (tmp_path / "outside.txt").exists()
+
+
+@pytest.mark.parametrize("phase, swapped, kept, running_new, version_after, outcome", [
+    ("snapshot", False, False, False, "0.2.0", "failed"),
+    ("swapping", True, False, False, "0.2.0", "rolled-back"),   # exchanged, old relaunched
+    ("swapping", True, False, True, "0.3.0", "done"),           # exchanged, new came up
+    ("starting", True, True, True, "0.3.0", "done"),
+    ("starting", True, True, False, "0.2.0", "rolled-back"),
+])
+def test_a_cut_off_mac_update_is_finished_or_undone(tmp_path, phase, swapped, kept,
+                                                    running_new, version_after, outcome):
+    root, old, job = setup_bundle_apply(tmp_path, Apps())
+    update.unpack_app(job.staged, job.unpacked)
+    if swapped:
+        update.exchange(old, job.unpacked)
+    if kept:
+        update._move(job.unpacked, job.kept)
+    update.write_state(root, {"phase": phase, "kind": "bundle", "old": str(old),
+                              "new": str(old), "kept": str(job.kept), "to_version": "0.3.0",
+                              "pid": 1})
+    # What came back up: the app at its path (the new one, if it was exchanged in),
+    # or something else (None), which finishes nothing.
+    update.recover(root, old if running_new else None)
+    assert update.read_state(root)["phase"] == outcome
+    assert update.app_version(old) == version_after
+    assert not job.unpacked.exists()
+    if outcome == "done":
+        assert update.app_version(job.kept) == "0.2.0"
+
+
+def test_a_mac_rollback_exchanges_the_kept_app_back_and_keeps_the_newer(tmp_path):
+    runner = Apps()
+    root, old, job = setup_bundle_apply(tmp_path, runner)
+    assert job.go()["phase"] == "done"
+    result = update.rollback(root, old, run=runner, is_running=lambda: True)
+    assert update.app_version(old) == "0.2.0" and result["program"] == str(old)
+    newer = update.updates_dir(root) / "programs" / "YuriOS-0.3.0-macos-arm64.app"
+    assert update.app_version(newer) == "0.3.0"
+    assert not (update.updates_dir(root) / "programs" / "YuriOS-0.2.0-macos-arm64.app").exists()
+    assert runner.calls[-1] == ("YuriOS.app", "0.2.0", "start")
+    assert update.previous_program(root, old) == newer          # and forward again
+
+
+def test_exchange_swaps_two_folders(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    (a / "one").mkdir(parents=True)
+    (b / "two").mkdir(parents=True)
+    update.exchange(a, b)
+    assert (a / "two").is_dir() and (b / "one").is_dir()
+
+
+def test_a_mac_app_is_run_by_its_entry_point_and_names_its_version():
+    app = Path("/Applications/YuriOS.app")
+    assert update.program_argv(app) == ["/Applications/YuriOS.app/Contents/MacOS/YuriOS"]
+    assert update.version_of("YuriOS-0.2.0-macos-arm64.app") == "0.2.0"

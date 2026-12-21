@@ -32,6 +32,14 @@ Everything since 0.2.0. It becomes the next release's notes.
   one is there, and the CPU otherwise; LM Studio can run her model on any other
   GPU. The installer is not signed, so Windows SmartScreen warns the first time
   it runs.
+- **A macOS app.** `YuriOS-<version>-macos-arm64.dmg` holds `YuriOS.app`, for
+  Apple silicon Macs on macOS 14 or newer: drag it to Applications, and it needs
+  no Python, Node, git or Xcode tools on the Mac. Her model runs on the Mac's GPU
+  through Metal. It adds a `yurios` command and an optional login item, and
+  updates and rollback work as on Linux. `yurios uninstall` removes its login
+  item and command and keeps her data. The app is not signed with an Apple
+  certificate, so macOS asks once, in Privacy & Security, before its first open.
+  There is no tray on the Mac yet.
 - **The program and her data are separate.** A packaged program keeps
   everything of hers in the platform's data folder, never beside the program
   and never in the folder you ran it from (SPEC §45).

@@ -153,7 +153,7 @@ def _install_locked(args, root: Path) -> int:
     program = update.running_program()
     if program is None:
         why = ("This program can't replace itself here: it isn't running from its AppImage "
-               "file or from the Windows installer's folder.")
+               "file, the macOS app or the Windows installer's folder.")
         print(why, file=sys.stderr)
         _say_failed(root, why, **known)
         return 1
@@ -213,10 +213,11 @@ def _apply(staged: Path, version: str) -> int:
 def _apply_locked(root: Path, staged: Path, version: str) -> int:
     program = update.running_program()
     if program is None:
-        print("Not running from an AppImage or the Windows installer's folder.",
-              file=sys.stderr)
+        print("Not running from an AppImage, the macOS app or the Windows installer's "
+              "folder.", file=sys.stderr)
         return 1
-    kind = update.FolderApply if program.is_dir() else update.Apply
+    kind = (update.BundleApply if program.suffix == ".app"
+            else update.FolderApply if program.is_dir() else update.Apply)
     job = kind(root=root, old=program, staged=staged, version=version,
                from_version=paths.program_version(),
                from_layout=datalayout.read(root)["layout"],
@@ -286,8 +287,8 @@ def _rollback(args) -> int:
     root = _root()
     program = update.running_program()
     if program is None:
-        print("Not running from an AppImage or the Windows installer's folder.",
-              file=sys.stderr)
+        print("Not running from an AppImage, the macOS app or the Windows installer's "
+              "folder.", file=sys.stderr)
         return 1
     what = ("go back to the previous version and restore her data from before the update "
             "(what she did since is set aside)" if args.restore_data

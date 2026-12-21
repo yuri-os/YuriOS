@@ -6689,3 +6689,71 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     (`update._recover_folders`) leaves `current` pointing at one whole version, the new one only
     if that is what came back up. Rollback re-points `current` at the version the last update
     came from, else the newest other, and keeps both folders.
+- §45.10 **macOS.** The macOS build is one app for Apple Silicon, `YuriOS.app`, which the person
+  drags from its disk image into Applications. There is no installer and no administrator.
+  - **The app** is built on an Apple Silicon Mac by `packaging/macos/build.py` (run by
+    `build.sh`, on the Mac or over SSH from another machine) from `git archive HEAD`. Every
+    download is pinned by SHA-256, the pins it shares with the AppImage are read from the
+    AppImage's Dockerfile, and the helpers it shares with the Windows build are that build's
+    own. `Contents/Resources` holds `python/` (a relocatable CPython 3.12 with every dependency
+    installed into it, like the AppImage's; it finds the program through a `.pth` file),
+    `program/`, `git/` (built from its pinned source, relocatable, with no remote helpers, like
+    the AppImage's git), `node/` and the icon. macOS's own `git` is a stub that asks to install
+    Xcode's tools, so the app **MUST** carry its own. The build file's `path` puts `git/bin`
+    and `node/bin` first on `PATH`.
+  - **The entry point**, `Contents/MacOS/YuriOS`, is a compiled program rather than a script,
+    so its signature lives in the file. It runs the bundle's `python3 -m yurios` with its
+    arguments, or `open` with none, and exports `PYTHONSAFEPATH`, `PYTHONNOUSERSITE` and
+    `PYTHONDONTWRITEBYTECODE` (unsetting `PYTHONHOME` and `PYTHONPATH`), so every Python the
+    house starts inherits them. Modules are compiled ahead of time with unchecked hashes.
+    Nothing at runtime **MAY** write inside the bundle: a changed file breaks its seal, and a
+    quarantined app whose seal is broken is "damaged", with no way to open it.
+  - **llama.cpp** is the pinned version's Metal build, checked against a hash `build.py`
+    carries (`LLAMA_METAL_MAC_SHA256`; a pin moves only with it, as with the Windows build's).
+    Every Apple Silicon Mac has Metal, so there is one build and no probe: the build file names
+    no `llama_gpu`. torch is PyPI's macOS build, which has no CUDA in it. The window is
+    pywebview over macOS's own WebKit, with no Qt.
+  - **Signing.** There is no Apple certificate. The app carries an ad-hoc signature over the
+    whole bundle, because Apple Silicon runs no code without one. So Gatekeeper refuses the
+    first open of a downloaded copy until the person allows it, once, under System Settings →
+    Privacy & Security → Open Anyway. The download page says so. `LSMinimumSystemVersion` is
+    the newest `minos` of any library inside, and git is built for that same version.
+  - **Where it runs from.** `open` and `start` **MUST** refuse, saying why, to run from a
+    read-only volume (the disk image) or from App Translocation's copy (an app opened where it
+    was downloaded). Either one vanishes, and her house would go with it. `open` **MUST**
+    refuse before it writes any entry, since an entry naming the image would start nothing.
+  - **Launching** is the AppImage's `yurios open` (§45.6), through the entry point
+    (`launcher.launch_path`): the detached supervisor is started through it too. The app is
+    `LSUIElement`, so it opens the house in the browser and takes no place in the Dock. A
+    launch that fails says why in a dialog showing her icon, which closes by itself after two
+    minutes. The update's outcome is said the same way. The Info.plist carries the line macOS
+    shows when she first asks for the microphone.
+  - **Entries.** The app is its own menu entry: Launchpad and Spotlight find it, and
+    `yurios desktop` points there. `yurios autostart on|off` writes or removes a LaunchAgent,
+    `~/Library/LaunchAgents/io.github.yuri-os.yurios.plist` (the bundle identifier is its
+    label). It runs the entry point's `start` at login, opens nothing, and sets
+    `AbandonProcessGroup` so launchd leaves the supervisor running. It **MUST NOT** overwrite
+    or remove a plist that isn't its own (one with that label that runs an app's `start`). An
+    agent switched off under System Settings → General → Login Items is off: launchd reports
+    its label as disabled, `status` says so, and `on` leaves that choice alone. Every launch
+    re-points the agent at the app's current path, changing only the program it runs. The
+    `yurios` command is `~/.local/bin/yurios`, as for the AppImage. macOS puts that folder on
+    no one's `PATH`, so the hints name the command by its path (`launcher.cli_name`), and
+    nothing edits the person's shell files.
+  - **Its icon** is her app icon (`launcher.app_icon`) on Apple's grid (an 824-point tile on
+    a 1024-point canvas), as an `.icns` at every size.
+  - **Uninstalling.** `yurios uninstall` stops her, removes the LaunchAgent and the `yurios`
+    command, forgets the launch choices (§45.6) and says where her data stays. Moving the app
+    to the Bin is the person's step, since a running program can't do it for itself.
+  - **Updates** (§45.8) download `YuriOS-<version>-macos-arm64.tar.gz`, which holds
+    `YuriOS.app`. Launchpad, the Dock, the login item and the command all know the app by its
+    path, so the new app takes that same path (`update.BundleApply`). It is unpacked beside
+    the old one as `.YuriOS-<version>.app` (whole, through a part folder, only if every member
+    is inside the app, and with its links kept inside it) and tried there. The swap exchanges
+    the two paths in one atomic rename (`renamex_np` with `RENAME_SWAP`), and the old app is
+    then kept as `.yurios/updates/programs/YuriOS-<version>-macos-arm64.app`. What the house
+    downloads carries no quarantine, so Gatekeeper asks only once. Recovery after a cut-off
+    apply (`update._recover_bundle`) leaves one whole app at the path, the new one only if
+    that is what came back up. Rollback exchanges the kept app back the same way, and keeps
+    the current one in its place.
+  - **Not yet on macOS:** the tray. The boot panel says so.

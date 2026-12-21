@@ -296,7 +296,7 @@ def test_a_pinned_number_is_never_second_guessed(tmp_path, monkeypatch):
     (None, "Q4_K_M", "no NVIDIA GPU found"),
 ])
 def test_the_recommended_quant_is_the_one_the_card_holds(card, first, why):
-    choices = models.yuricore_choices(card)
+    choices = models.yuricore_choices(card, apple=False)
     assert [c["quant"] for c in choices][0] == first
     assert [c["recommended"] for c in choices] == [True, False]
     assert choices[0]["hardware"].startswith(why)
@@ -361,3 +361,12 @@ def test_an_amd_gpu_is_found_by_its_pci_vendor(tmp_path):
     assert gguf_fit.amd_gpu(_drm(tmp_path / "b", "0x10de", "0x1002"))    # beside an NVIDIA
     assert not gguf_fit.amd_gpu(_drm(tmp_path / "c", "0x8086"))          # Intel graphics
     assert not gguf_fit.amd_gpu(tmp_path / "none")                       # no sysfs at all
+
+
+def test_on_an_apple_silicon_mac_yuricore_runs_on_its_gpu_and_the_smaller_file_leaves_room():
+    """Metal has no NVIDIA card to measure, and shares the Mac's memory: Q4_K_M,
+    said as the GPU it runs on, never as a GPU missing (SPEC §45.10)."""
+    choices = models.yuricore_choices(None, apple=True)
+    assert choices[0]["quant"] == "Q4_K_M" and choices[0]["recommended"]
+    assert all("NVIDIA" not in c["hardware"] for c in choices)
+    assert "Mac's GPU" in choices[0]["hardware"]

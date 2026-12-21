@@ -70,6 +70,10 @@ class LaneCancelled(Exception):
     """The owner set this queued job aside before it started."""
 
 
+class LaneDeferred(Exception):
+    """A queued waiter left the queue early because a newer event woke its mind."""
+
+
 @dataclass(eq=False)
 class Job:
     id: str
@@ -82,6 +86,7 @@ class Job:
     queued_at: float
     clock: Clock = field(repr=False)
     future: asyncio.Future[None] = field(repr=False)
+    ready: Callable[[], bool] | None = field(default=None, repr=False)
     started_at: float | None = None
 
     def waiting(self) -> bool:
@@ -150,19 +155,22 @@ class BackgroundLane:
 
     @asynccontextmanager
     async def slot(self, *, character: str, name: str, key: str, what: str,
-                   rank: int, clock: Clock) -> AsyncIterator[Job]:
+                   rank: int, clock: Clock,
+                   ready: Callable[[], bool] | None = None,
+                   interrupt: asyncio.Event | None = None) -> AsyncIterator[Job]:
         """Wait for a slot, hold it for the body, give it back however it ends.
 
-        Raises `LaneHeld` without queueing when the lane is held, and
-        `LaneCancelled` if the owner sets the job aside while it waits. A
-        cancelled waiter (her mind stopped) leaves the queue as it goes."""
+        Raises `LaneHeld` without queueing when the lane is held,
+        `LaneCancelled` if the owner sets the job aside while it waits, and
+        `LaneDeferred` if *interrupt* fires while waiting. A cancelled waiter
+        (her mind stopped) leaves the queue as it goes."""
         reason = self.held()
         if reason:
             raise LaneHeld(reason)
         seq = next(self._seq)
         job = Job(id=f"bg{seq}", character=character, name=name or character,
                   key=key, what=what, rank=rank, seq=seq, queued_at=clock.now(), clock=clock,
-                  future=asyncio.get_running_loop().create_future())
+                  future=asyncio.get_running_loop().create_future(), ready=ready)
         self._queued.append(job)
         self._dispatch()
         if job.waiting():
@@ -170,6 +178,19 @@ class BackgroundLane:
                      self._behind(job) or "waiting for a slot")
         self._publish()
         try:
+            if job.waiting() and interrupt is not None:
+                if interrupt.is_set():
+                    raise LaneDeferred("woken by a newer event")
+                wake_task: asyncio.Future[Any] = asyncio.create_task(interrupt.wait())
+                waiters: set[asyncio.Future[Any]] = {job.future, wake_task}
+                try:
+                    await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    if not wake_task.done():
+                        wake_task.cancel()
+                    await asyncio.gather(wake_task, return_exceptions=True)
+                if not job.future.done():
+                    raise LaneDeferred("woken by a newer event")
             await job.future
             yield job
         finally:
@@ -179,6 +200,12 @@ class BackgroundLane:
                 self._forget(job)
                 self._dispatch()
                 self._publish()
+
+    def poke(self) -> None:
+        """Re-check queued jobs whose readiness may have changed (e.g. chat ended)."""
+        if self._queued and self._free():
+            self._dispatch()
+            self._publish()
 
     def cancel(self, job_id: str) -> bool:
         """Set a queued job aside. A running one is not stopped: False."""
@@ -225,7 +252,11 @@ class BackgroundLane:
         # server's) can never be awaited again: drop it rather than wake it.
         self._queued = [job for job in self._queued if job.waiting()]
         while self._queued and self._free():
-            job = min(self._queued, key=self._order)
+            eligible = [job for job in self._queued
+                        if job.ready is None or job.ready()]
+            if not eligible:
+                break
+            job = min(eligible, key=self._order)
             self._queued.remove(job)
             job.started_at = job.clock.now()
             self._running.append(job)

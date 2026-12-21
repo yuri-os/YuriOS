@@ -58,7 +58,7 @@ from .hands import (Hands, build_guard, stands_down_while_talking,
 from .journal import Journal
 from .knowledge import KnowledgeStore
 from .lane import (MAINTENANCE, OWN, REQUESTED, BackgroundLane, LaneCancelled,
-                   LaneHeld)
+                   LaneDeferred, LaneHeld)
 from .promptlog import PromptLog
 from . import (acts, blockwork, goalwork, handed, handwork, housekeeping,
                muse, prompts, questions)
@@ -515,6 +515,11 @@ class MindLoop:
             self._user_turns_in_flight = max(0, self._user_turns_in_flight - 1)
         self._last_turn_end = self.clock.now()
         self.bus.wake.set()
+        if self.lane is not None:
+            self.lane.poke()
+        for other in self._neighbours():
+            if other.lane is not None and other.lane is not self.lane:
+                other.lane.poke()
 
     def tool_called(self, line: dict, *, talking: bool) -> None:
         """One audit line from either guard — a document she has now read
@@ -578,6 +583,9 @@ class MindLoop:
                 self.wakeups.pop(goal_id, None)
                 self.bus.post("wakeup", {"goal": goal_id}, source="mind")
 
+        # Clear before draining so `bus.wake` tracks only events arriving after
+        # SENSE — used to interrupt a background-lane wait immediately.
+        self.bus.wake.clear()
         batch, new_offset = self.bus.next(self.offset)
         surprise = 0.0
         if batch:
@@ -897,15 +905,25 @@ class MindLoop:
                 self.considered, self.last_mused = considered, mused
                 acted = {"what": self._describe(chosen),
                          "result": f"yielded: {WAITS_FOR_CHAT}"}
-            except (LaneHeld, LaneCancelled) as e:
+            except (LaneHeld, LaneCancelled, LaneDeferred) as e:
                 # Not started, so not attempted (SPEC §44): like a yield, the
                 # goal's history does not record it and its cooldown does not
                 # start. A held lane lets the next tick choose again; a job you
-                # set aside stays out of DECIDE until it comes back.
-                waited = True
-                self.considered, self.last_mused = considered, mused
-                verb = "held" if isinstance(e, LaneHeld) else "set aside"
-                acted = {"what": self._describe(chosen), "result": f"{verb}: {e}"}
+                # set aside stays out of DECIDE until it comes back; a deferred
+                # waiter yields its queue spot so the next tick handles the new
+                # event without freezing behind another character's slot.
+                if isinstance(e, LaneDeferred) and stands_down_while_talking(self.cfg) and self.chat_has_model():
+                    yielded = True
+                    self.considered, self.last_mused = considered, mused
+                    acted = {"what": self._describe(chosen),
+                             "result": f"yielded: {WAITS_FOR_CHAT}"}
+                else:
+                    waited = True
+                    self.considered, self.last_mused = considered, mused
+                    verb = ("held" if isinstance(e, LaneHeld)
+                            else "set aside" if isinstance(e, LaneCancelled)
+                            else "deferred")
+                    acted = {"what": self._describe(chosen), "result": f"{verb}: {e}"}
             except ModelNotReady as e:
                 # her weights are still on their way (SPEC §2.4): a wait with a
                 # progress line, said once a tick — not a traceback every tick.
@@ -1045,11 +1063,18 @@ class MindLoop:
         """`_act`, behind a lane slot when the act is her own thinking."""
         if self.lane is None or not self._uses_lane(chosen):
             return await self._act(chosen, offer)
+        def can_run() -> bool:
+            return not (stands_down_while_talking(self.cfg) and self.chat_has_model())
+        if not can_run():
+            raise prompts.YieldedToChat()
         async with self.lane.slot(
                 character=self._lane_character(),
                 name=str(getattr(self.cfg, "companion_name", "") or ""),
                 key=self._lane_key(chosen), what=self._describe(chosen),
-                rank=self._lane_rank(chosen), clock=self.clock):
+                rank=self._lane_rank(chosen), clock=self.clock,
+                ready=can_run, interrupt=self.bus.wake):
+            if not can_run():
+                raise prompts.YieldedToChat()
             return await self._act(chosen, offer)
 
     #: The impulses that are her own thinking, and so wait while you talk
@@ -1437,7 +1462,7 @@ class MindLoop:
                 await self.tick()
             except Exception:  # noqa: BLE001 — the heartbeat must never stop
                 log.exception("tick failed")
-            self.bus.wake.clear()
+                self.bus.wake.clear()
             delay = self.cadence()
             self.next_tick_at = self.clock.now() + delay
             await self.clock.sleep(delay, wake=self.bus.wake)

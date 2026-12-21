@@ -266,6 +266,61 @@ async def test_a_dated_reach_out_still_needs_a_slot_to_prepare(cfg, seeded_vault
     assert line["score_to_act"] == 0 and "waits: disk low" in line["why"]
 
 
+async def test_queued_character_does_not_start_or_burn_fairness_while_chat_has_local_model(cfg, seeded_vault):
+    from yurios.mind.loop import _gate_loops
+    from yurios.world.vram import ParkGate
+
+    lane = BackgroundLane(slots=1)
+    cfg.utility_model = "lm_studio/local"
+    cfg.companion_name = "Mia"
+    rig_b, goal_b = _goal_rig(cfg, seeded_vault, lane)
+    # Give Ada a neighbour gate shared with Mia so Ada's turn pauses Mia
+    rig_a = make_mind(cfg, seeded_vault)
+    rig_a.mind.lane = lane
+    gate = ParkGate()
+    rig_a.mind.park_gate = gate
+    rig_b.mind.park_gate = gate
+    _gate_loops.setdefault(gate, set()).update({rig_a.mind, rig_b.mind})
+
+    try:
+        other = VirtualClock(start=rig_b.clock.now())
+        async with _job(lane, other, "yuri"):
+            tick = asyncio.create_task(rig_b.mind.tick())
+            await _until(lambda: lane.snapshot()["queued"])
+            assert lane.snapshot()["queued"][0]["character"] == "Mia"
+            # User starts chatting with Ada while Mia is queued behind Yuri
+            rig_a.mind.turn_started()
+        await _settle()
+        # Yuri released the slot, but Mia must NOT have been granted it or burned _served
+        assert not tick.done()
+        assert lane.snapshot()["running"] == []
+        assert "Mia" not in lane._served
+        # Chat ends -> lane.poke() wakes Mia and runs her goal
+        rig_a.mind.turn_ended()
+        trace = await tick
+        assert trace["acted"].get("goal") == goal_b.id
+        assert "Mia" in lane._served
+    finally:
+        _gate_loops.pop(gate, None)
+
+
+async def test_queued_mind_leaves_lane_immediately_when_a_new_signal_arrives(cfg, seeded_vault):
+    lane = BackgroundLane(slots=1)
+    rig, goal = _goal_rig(cfg, seeded_vault, lane)
+    other = VirtualClock(start=rig.clock.now())
+    async with _job(lane, other, "mia"):
+        tick = asyncio.create_task(rig.mind.tick())
+        await _until(lambda: lane.snapshot()["queued"])
+        # A new signal arrives while waiting behind Mia's long slot
+        rig.mind.bus.post("world_event", {"summary": "doorbell"}, source="host")
+        trace = await asyncio.wait_for(tick, timeout=2.0)
+        assert trace["acted"]["result"].startswith("deferred")
+        assert lane.snapshot()["queued"] == []
+        assert rig.mind.goals.get(goal.id).steps == 0
+        # The signal that woke her is still unread for the next tick
+        assert rig.mind.bus.wake.is_set()
+
+
 # --- the switchboard's routes --------------------------------------------------------
 
 @pytest.fixture

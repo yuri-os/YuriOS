@@ -464,6 +464,8 @@ class Runtime:
     def _publish_timers(self) -> None:
         """Keep every room's pending-countdown view current (SPEC §7.5, §10)."""
         self.hub.publish("timers", self.timers.snapshot(), sticky="timers")
+        if not self.timers.due.empty() and self.mind is not None:
+            self.mind.bus.wake.set()
 
     @property
     def effective_present(self) -> bool:

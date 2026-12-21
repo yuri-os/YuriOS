@@ -87,6 +87,7 @@ class ConnectionProfiles:
     def __init__(self, data_root: Path):
         self.path = Path(data_root).resolve() / "connections.json"
         self._profiles: dict[str, ConnectionProfile] = {}
+        self._key_origins: dict[str, str] = {}
         if self.path.is_file():
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if raw.get("schema_version") != 1:
@@ -95,6 +96,36 @@ class ConnectionProfiles:
             if len({profile.name for profile in profiles}) != len(profiles):
                 raise ValueError("duplicate connection profile name")
             self._profiles = {profile.name: profile for profile in profiles}
+            origins = raw.get("key_origins")
+            if isinstance(origins, dict):
+                self._key_origins = {
+                    str(k): str(v) for k, v in origins.items()
+                    if isinstance(k, str) and isinstance(v, str) and k and v
+                }
+            for profile in profiles:
+                if profile.api_key_env and profile.endpoint:
+                    self._key_origins.setdefault(profile.api_key_env, profile.endpoint)
+
+    def _payload(self) -> dict:
+        data: dict = {"schema_version": 1,
+                      "profiles": [asdict(item) for item in self.list()]}
+        if self._key_origins:
+            data["key_origins"] = dict(sorted(self._key_origins.items()))
+        return data
+
+    def key_origin(self, key_env: str) -> str:
+        """The endpoint origin a secret env var is bound to, if any (HIGH-09)."""
+        return self._key_origins.get(key_env, "")
+
+    def forget_key_origin(self, key_env: str) -> None:
+        if key_env not in self._key_origins:
+            return
+        previous = self._key_origins.pop(key_env)
+        try:
+            atomic_write_json(self.path, self._payload())
+        except Exception:
+            self._key_origins[key_env] = previous
+            raise
 
     def list(self) -> list[ConnectionProfile]:
         return [self._profiles[key] for key in sorted(self._profiles)]
@@ -102,24 +133,27 @@ class ConnectionProfiles:
     def get(self, name: str) -> ConnectionProfile | None:
         return self._profiles.get(name)
 
-    def upsert(self, profile: ConnectionProfile) -> None:
+    def upsert(self, profile: ConnectionProfile, *, rebind_key: bool = False) -> None:
         previous = self._profiles.get(profile.name)
+        previous_origins = dict(self._key_origins)
         self._profiles[profile.name] = profile
+        if profile.api_key_env and profile.endpoint:
+            if rebind_key or profile.api_key_env not in self._key_origins:
+                self._key_origins[profile.api_key_env] = profile.endpoint
         try:
-            atomic_write_json(self.path, {"schema_version": 1,
-                              "profiles": [asdict(item) for item in self.list()]})
+            atomic_write_json(self.path, self._payload())
         except Exception:
             if previous is None:
                 del self._profiles[profile.name]
             else:
                 self._profiles[profile.name] = previous
+            self._key_origins = previous_origins
             raise
 
     def remove(self, name: str) -> None:
         previous = self._profiles.pop(name)
         try:
-            atomic_write_json(self.path, {"schema_version": 1,
-                              "profiles": [asdict(item) for item in self.list()]})
+            atomic_write_json(self.path, self._payload())
         except Exception:
             self._profiles[name] = previous
             raise

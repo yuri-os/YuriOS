@@ -712,8 +712,10 @@ def issue_session_cookie(response, boundary: OwnerBoundary, *, https: bool):
 
 def _auth_rate_key(request: Request) -> str:
     peer = request.client.host if request.client else "unknown"
-    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
-    if forwarded and is_loopback(peer):
+    configured_host = str(getattr(request.app.state, "owner_configured_host", "") or "")
+    configured_local = not configured_host or is_loopback(configured_host)
+    forwarded = request.headers.get("x-forwarded-for", "").rsplit(",", 1)[-1].strip()
+    if forwarded and is_loopback(peer) and configured_local:
         return f"fwd:{forwarded}"
     return peer
 

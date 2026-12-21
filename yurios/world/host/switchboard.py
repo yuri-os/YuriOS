@@ -136,9 +136,10 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                        "wins over .env — the saved key is not the one in use")
         return key_env, warning
 
-    async def _save_profile(profile: ConnectionProfile) -> dict[str, list[str]]:
+    async def _save_profile(profile: ConnectionProfile, *,
+                            rebind_key: bool = False) -> dict[str, list[str]]:
         """Upsert, then move every running character on it onto it (§31.4)."""
-        host.connections.upsert(profile)
+        host.connections.upsert(profile, rebind_key=rebind_key)
         applied: dict[str, list[str]] = {}
         for record in registry:
             if record.connection.profile == profile.name and host.runtime(record.id) is not None:
@@ -151,6 +152,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         """Prevent repointing an existing secret env var at a different origin (HIGH-09)."""
         if not key_env or not endpoint:
             return
+        bound = host.connections.key_origin(key_env)
+        if bound and not same_provider_origin(bound, endpoint):
+            raise HTTPException(
+                400,
+                f"{key_env} is already bound to another endpoint origin — "
+                "enter api_key for this endpoint instead",
+            )
         if (existing is not None and existing.api_key_env == key_env
                 and existing.endpoint
                 and not same_provider_origin(existing.endpoint, endpoint)):
@@ -208,7 +216,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         warning = ""
         if api_key:
             _, warning = await _store_key(profile_name, api_key)
-        applied = await _save_profile(profile)
+        applied = await _save_profile(profile, rebind_key=bool(api_key))
         env = _env_values(base, None)
         return {"profile": _profile_row(profile, env), "applied": applied,
                 "warning": warning}
@@ -252,7 +260,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             raise HTTPException(400, str(exc)) from exc
         if api_key:
             _, warning = await _store_key(name, api_key)
-        applied = await _save_profile(profile)
+        applied = await _save_profile(profile, rebind_key=bool(api_key))
         result: dict = {"profile": _profile_row(profile, _env_values(base, None)),
                         "applied": applied, "warning": warning}
         provider = str(body.get("provider") or "").strip()
@@ -279,6 +287,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                                      f"{key_env} — point {'it' if len(users) == 1 else 'them'} "
                                      "at another key first")
         removed = await asyncio.to_thread(remove_env, env_file_path(base), [key_env])
+        host.connections.forget_key_origin(key_env)
         applied: dict[str, list[str]] = {}
         row = None
         mine = host.connections.get(profile) if profile else None

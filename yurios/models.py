@@ -328,12 +328,14 @@ def provider_connection(cfg, provider: str, *, base_url: str = "",
     if key_env:
         if api_key is not None:
             key = api_key
+            connection[key_env] = key
         elif origin_changed:
             key = ""
+            connection[key_env] = ""
         else:
             key = str(getattr(cfg, key_attr, "") or "")
-        if key:
-            connection[key_env] = key
+            if key:
+                connection[key_env] = key
         update[key_attr] = key
     return connection, cfg.model_copy(update=update)
 

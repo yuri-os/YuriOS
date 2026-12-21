@@ -415,3 +415,134 @@ def test_low05_low08_low09_low10_edge_cases(tmp_path):
     p = world_window.window_storage("..")
     assert p.name == "_"
     assert p.parent.name == "windows"
+
+
+def test_post_review_security_hardening(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from yurios import models as model_setup
+    from yurios.characters import CharacterRegistry
+    from yurios.desktop.routes import settings as settings_routes
+    from yurios.world.host import create_host_app
+
+    cfg = Config(_env_file=None)
+
+    # Finding 4: MCP_SERVERS cannot point into per-character data/characters/
+    ws = tmp_path / "data" / "characters" / "yuri" / "vault" / "workspace"
+    ws.mkdir(parents=True)
+    (ws / "server.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="per-character"):
+        envfile.validate_house_file_path(
+            "data/characters/yuri/vault/workspace/server.json",
+            root=tmp_path, key="MCP_SERVERS", suffixes=(".json",))
+
+    # Finding 4: POST /api/settings blocks command-executing keys over proxied (non-direct-local) requests
+    env_path = tmp_path / ".env"
+    env_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(settings_routes, "ENV_PATH", env_path)
+    token = "a" * 32
+    sec_cfg = Config(host="127.0.0.1", owner_token=token, _env_file=None)
+    s_app = FastAPI()
+    s_app.state.rt = SimpleNamespace(cfg=sec_cfg)
+    s_app.include_router(settings_routes.router)
+    security.install_owner_security(s_app, sec_cfg)
+    with TestClient(s_app) as client:
+        for key, val in (("MCP_SERVERS", "mcp.json"), ("TRELLIS_SETUP", str(env_path))):
+            res = client.post(
+                "/api/settings",
+                json={key: val},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "X-Forwarded-For": "203.0.113.9",
+                },
+            )
+            assert res.status_code == 403, (key, res.text)
+
+    # Finding 5: provider_connection clears key in connection dict on origin change or explicit blank
+    cfg_with_key = Config(
+        lmstudio_base_url="http://trusted:1234/v1",
+        lmstudio_api_key="sk-old-secret",
+        _env_file=None,
+    )
+    conn_changed, _ = model_setup.provider_connection(
+        cfg_with_key, "lmstudio", base_url="http://other-host:1234/v1", api_key=None)
+    assert conn_changed["LMSTUDIO_API_KEY"] == ""
+    conn_cleared, _ = model_setup.provider_connection(
+        cfg_with_key, "lmstudio", base_url="http://trusted:1234/v1", api_key="")
+    assert conn_cleared["LMSTUDIO_API_KEY"] == ""
+
+    # Finding 5: envfile.apply validates provider URL and clears paired API key on origin change
+    env_path.write_text(
+        "OPENAI_COMPATIBLE_BASE_URL=https://trusted.example/v1\n"
+        "OPENAI_COMPATIBLE_API_KEY=sk-secret\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="OPENAI_COMPATIBLE_BASE_URL"):
+        envfile.apply(cfg, {"OPENAI_COMPATIBLE_BASE_URL": "file:///etc/passwd"}, path=env_path)
+    written, _ = envfile.apply(
+        cfg, {"OPENAI_COMPATIBLE_BASE_URL": "https://other.example/v1"}, path=env_path)
+    assert "OPENAI_COMPATIBLE_API_KEY" in written
+    from dotenv import dotenv_values
+    assert (dotenv_values(env_path).get("OPENAI_COMPATIBLE_API_KEY") or "") == ""
+
+    # Finding 13: update_env updates live assignment instead of uncommenting # KEY= above it
+    env_path.write_text(
+        "# OWNER_TOKEN=\n"
+        "# OPENROUTER_API_KEY=\n"
+        "OWNER_TOKEN=old-revoked-token-1234567890123456\n"
+        "OPENROUTER_API_KEY=sk-old\n",
+        encoding="utf-8",
+    )
+    envfile.update_env(env_path, {
+        "OWNER_TOKEN": "new-active-token-1234567890123456",
+        "OPENROUTER_API_KEY": "",
+    })
+    parsed = dotenv_values(env_path)
+    assert parsed["OWNER_TOKEN"] == "new-active-token-1234567890123456"
+    assert (parsed.get("OPENROUTER_API_KEY") or "") == ""
+
+    # Finding 14: _auth_rate_key uses rightmost X-Forwarded-For hop (defeating leftmost spoofing)
+    with TestClient(s_app) as client:
+        for i in range(security.OwnerBoundary._AUTH_MAX_FAILURES):
+            r = client.post(
+                "/api/auth/session",
+                json={"token": "wrong"},
+                headers={"X-Forwarded-For": f"198.51.100.{i + 1}, 203.0.113.42"},
+            )
+            assert r.status_code == 401
+        throttled = client.post(
+            "/api/auth/session",
+            json={"token": "wrong"},
+            headers={"X-Forwarded-For": "198.51.100.250, 203.0.113.42"},
+        )
+        assert throttled.status_code == 429
+
+    # Finding 6: two-step _check_key_origin bypasses (clear endpoint or unbind key) are blocked
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("YURIOS_MODEL_API_KEY_PROD=sk-prod\n", encoding="utf-8")
+    registry = CharacterRegistry(tmp_path / "data2")
+    host_app = create_host_app(Config(data_dir=tmp_path / "data2", _env_file=None), registry)
+    with TestClient(host_app) as client:
+        assert client.put("/api/connections/prod", json={
+            "endpoint": "https://real.example/v1",
+            "api_key_env": "YURIOS_MODEL_API_KEY_PROD",
+        }).status_code == 200
+        # Variant A: clear endpoint then set attacker endpoint
+        assert client.put("/api/connections/prod", json={
+            "endpoint": "",
+            "api_key_env": "YURIOS_MODEL_API_KEY_PROD",
+        }).status_code == 200
+        assert client.put("/api/connections/prod", json={
+            "endpoint": "https://evil.example/v1",
+            "api_key_env": "YURIOS_MODEL_API_KEY_PROD",
+        }).status_code == 400
+        # Variant B: unbind key then bind on a new profile with attacker endpoint
+        assert client.put("/api/connections/prod", json={
+            "endpoint": "https://real.example/v1",
+            "api_key_env": "",
+        }).status_code == 200
+        assert client.put("/api/connections/evil", json={
+            "endpoint": "https://evil.example/v1",
+            "api_key_env": "YURIOS_MODEL_API_KEY_PROD",
+        }).status_code == 400

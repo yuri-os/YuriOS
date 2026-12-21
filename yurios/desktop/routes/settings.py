@@ -269,11 +269,18 @@ async def get_settings(request: Request):
 
 @router.post("/api/settings")
 async def post_settings(request: Request):
-    from yurios.security import require_json
+    from yurios.security import is_direct_local, require_json
 
     _require_local(request)
     require_json(request)
     payload = await request.json()
+    if isinstance(payload, dict):
+        restricted = [k for k in payload if k in envfile.DIRECT_LOCAL_ONLY_KEYS]
+        if restricted and not is_direct_local(request):
+            raise HTTPException(
+                status_code=403,
+                detail=f"{', '.join(restricted)} can only be changed from a direct local connection",
+            )
     cfg = _config(request)
     key_cfg = _key_config(request, cfg)
     try:

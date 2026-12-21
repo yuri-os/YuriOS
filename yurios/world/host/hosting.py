@@ -794,6 +794,7 @@ class CharacterHost:
                 # registry-derived effective paths and backend overrides.
                 app.state.house_config = self.base
                 app.state.owner_boundary = self.owner_boundary
+                app.state.owner_configured_host = self.base.host
                 # Her room's model picker browses a provider through her
                 # profile, not through the config of the model she is on now.
                 app.state.list_models = (

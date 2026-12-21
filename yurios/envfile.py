@@ -46,6 +46,7 @@ from typing import Any, Iterable, Mapping
 from yurios import daemon
 from yurios.private_state import write_settings
 from yurios.app.config import REPLY_LENGTHS
+from yurios.models import same_provider_origin, validate_provider_url
 from yurios.security import MIN_TOKEN_LENGTH, is_loopback
 
 from yurios.desktop.avatar_models import MODELS
@@ -562,6 +563,23 @@ def _check_single_line(key: str, text: str) -> None:
         raise ValueError(f"{key} must be a single line without control characters")
 
 
+#: Keys that directly choose an executable or command config spawned on the host.
+#: Changing these over the HTTP settings API requires a direct local connection
+#: (`is_direct_local`), matching `/api/house/mcp-servers*`.
+DIRECT_LOCAL_ONLY_KEYS = frozenset({
+    "MCP_SERVERS",
+    "TRELLIS_PYTHON",
+    "TRELLIS_SETUP",
+    "YURIOS_NODE_BIN",
+})
+
+_PROVIDER_URL_KEYS: tuple[tuple[str, str, str | None], ...] = (
+    ("LMSTUDIO_BASE_URL", "lmstudio_base_url", "LMSTUDIO_API_KEY"),
+    ("OLLAMA_BASE_URL", "ollama_base_url", None),
+    ("OPENAI_COMPATIBLE_BASE_URL", "openai_compatible_base_url", "OPENAI_COMPATIBLE_API_KEY"),
+)
+
+
 def validate_house_file_path(raw: str, *, root: Path, key: str,
                              suffixes: tuple[str, ...]) -> Path:
     """Resolve a `.env`-named house file inside `root` (no traversal, symlinks, or dotfiles)."""
@@ -586,6 +604,9 @@ def validate_house_file_path(raw: str, *, root: Path, key: str,
         rel = resolved.relative_to(base)
     if any(part.startswith(".") for part in rel.parts):
         raise ValueError(f"{key} cannot point at a hidden file or directory")
+    if (key == "MCP_SERVERS" and len(rel.parts) >= 2
+            and rel.parts[0].lower() == "data" and rel.parts[1].lower() == "characters"):
+        raise ValueError(f"{key} cannot point inside per-character data directories")
     if resolved.suffix.lower() not in suffixes:
         allowed = ", ".join(suffixes)
         raise ValueError(f"{key} must end with {allowed}")
@@ -669,6 +690,11 @@ def check(cfg: Any, updates: Mapping[str, str], *, root: Path | None = None) -> 
                     or any(ch.isspace() for ch in raw_comfy)):
                 raise ValueError(
                     "COMFYUI_URL must be an http:// or https:// URL without credentials")
+    for url_key, _attr, _key_env in _PROVIDER_URL_KEYS:
+        if url_key in updates:
+            raw_url = _unquote(str(updates[url_key])).strip()
+            if raw_url:
+                validate_provider_url(raw_url, label=url_key)
     for exe_key in ("YURIOS_NODE_BIN", "TRELLIS_PYTHON", "TRELLIS_SETUP"):
         if exe_key in updates:
             raw_exe = _unquote(str(updates[exe_key])).strip()
@@ -680,23 +706,52 @@ def check(cfg: Any, updates: Mapping[str, str], *, root: Path | None = None) -> 
 
 
 def update_env(path: Path, updates: Mapping[str, str]) -> list[str]:
-    """Upsert KEY=value lines, uncommenting a matching `# KEY=` and preserving the
-    rest of the file (comments, order, blank lines). Returns the keys written."""
+    """Upsert KEY=value lines, updating live assignments first (so a commented
+    template `# KEY=` above a live `KEY=` never leaves the stale value last)
+    and preserving the rest of the file. Returns the keys written."""
     for key, val in updates.items():
         _check_single_line(str(key), str(val))
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     remaining = dict(updates)
 
-    def matches(line: str, key: str) -> bool:
+    def live_key(line: str) -> str | None:
         stripped = line.lstrip()
-        body = stripped[1:].lstrip() if stripped.startswith("#") else stripped
-        return body.split("=", 1)[0].strip() == key if "=" in body else False
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            return None
+        return stripped.split("=", 1)[0].strip()
 
+    def commented_key(line: str) -> str | None:
+        stripped = line.lstrip()
+        if not stripped.startswith("#"):
+            return None
+        body = stripped[1:].lstrip()
+        return body.split("=", 1)[0].strip() if "=" in body else None
+
+    # First pass: update the last live occurrence of each key and drop earlier
+    # duplicate live lines so python-dotenv's last-line-wins never sees a stale value.
+    last_live: dict[str, int] = {}
     for i, line in enumerate(lines):
-        for key in list(remaining):
-            if matches(line, key):
-                lines[i] = f"{key}={remaining.pop(key)}"
-                break
+        found = live_key(line)
+        if found is not None and found in remaining:
+            last_live[found] = i
+    if last_live:
+        deduped: list[str] = []
+        for i, line in enumerate(lines):
+            found = live_key(line)
+            if found is not None and found in last_live:
+                if i == last_live[found]:
+                    deduped.append(f"{found}={remaining.pop(found)}")
+                continue
+            deduped.append(line)
+        lines = deduped
+
+    # Second pass: uncomment `# KEY=` only when no live assignment existed.
+    if remaining:
+        for i, line in enumerate(lines):
+            found = commented_key(line)
+            if found is not None and found in remaining:
+                lines[i] = f"{found}={remaining.pop(found)}"
+
     # any keys with no line at all -> append under a header
     if remaining:
         if lines and lines[-1].strip():
@@ -783,6 +838,19 @@ def apply(cfg: Any, payload: Mapping[str, object], *,
         updates[key] = format_value(field, raw)
     target_path = path or ENV_PATH
     check(cfg, updates, root=target_path.parent)
+    # HIGH-09: changing a provider's base URL origin without supplying a new
+    # API key clears the paired saved key so it is never sent to another server.
+    if any(k in updates for k, _, p in _PROVIDER_URL_KEYS if p and p not in updates):
+        from dotenv import dotenv_values
+        stored = {k: str(v or "") for k, v in dotenv_values(target_path).items()} if target_path.exists() else {}
+        for url_key, attr, paired_key in _PROVIDER_URL_KEYS:
+            if not paired_key or url_key not in updates or paired_key in updates:
+                continue
+            new_url = _unquote(str(updates[url_key])).strip()
+            old_url = str(stored.get(url_key) or getattr(cfg, attr, "") or "").strip()
+            if new_url and (not old_url or not same_provider_origin(new_url, old_url)):
+                if stored.get(paired_key):
+                    updates[paired_key] = ""
     written = update_env(target_path, updates) if updates else []
     return written, ignored
 

@@ -411,13 +411,15 @@ class GoalStore:
             state = fields.get("state", "").strip()
             if not state:
                 state = {"x": "done", "~": "abandoned"}.get(m.group("done"), "pending")
+            provenance = fields.get("from", "user").strip()
             goals.append(Goal(
-                id=m.group("id"), text=m.group("text").strip(),
+                id=m.group("id"),
+                text=_plain_text(m.group("text").strip(), provenance),
                 kind=fields.get("kind", "task").strip(),
                 priority=float(fields.get("priority", 0.5)),
                 due=fields.get("due", "").strip() or None,
                 commitment=fields.get("commit", "single-minded").strip(),
-                provenance=fields.get("from", "user").strip(),
+                provenance=provenance,
                 state=state, created=fields.get("created", "").strip(),
                 meta=_parse_meta(fields.get("meta", ""))))
         return goals
@@ -670,6 +672,23 @@ def filed_by() -> dict | None:
     if origin is None:
         return None
     return {k: v for k, v in origin.stamp().items() if v is not None}
+
+
+#: A plan object where a goal's words should be, and the follow-up quoting it.
+_PLAN_AS_TEXT = re.compile(
+    r'\{\s*"objective"\s*:\s*"((?:[^"\\]|\\.)+)"[^”]*')
+
+
+def _plain_text(text: str, provenance: str) -> str:
+    """The objective alone, for a goal filed with its whole plan as its text.
+
+    Builds before 24 Dec could file a night's goal as raw JSON (§22.1b), and a
+    vault keeps what they wrote: the title shows on the return card, the goals
+    page and in her prompts. Healed on read, so the next save writes it right.
+    """
+    if not provenance.startswith(("strategy:", "followup:")):
+        return text
+    return _PLAN_AS_TEXT.sub(lambda m: m.group(1).replace('\\"', '"'), text)
 
 
 def _parse_meta(raw: str) -> dict:

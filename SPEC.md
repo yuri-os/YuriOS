@@ -3797,7 +3797,10 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   `NOTES.md` that would have replaced the whole file with its cover note.
   The stock-take's answer is read from the object it opens with, whatever follows it; one that
   opens as an object and still cannot be read **MUST** be reported as unreadable — never as a
-  night that chose nothing — and its raw text **MUST NOT** become her strategy note.
+  night that chose nothing — and its raw text **MUST NOT** become her strategy note. A reply that
+  writes the stock-take as prose and then `next:` with the plan object after it is read as that
+  plan, and an object that is incomplete or cut short files nothing: a goal's text **MUST** be her
+  objective, never raw JSON. A goal an older build filed that way is read back as its objective.
   The cap bounds how many she may hold, **not how many times she may hold the same one**, so she
   **MUST NOT** file a goal she is already carrying under another wording — measured against every
   open goal, whatever filed it, because where the first copy came from does not change that she has

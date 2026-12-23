@@ -59,7 +59,8 @@ Everything since 0.2.0. It becomes the next release's notes.
   listening. Each can be set for the next reply, the session, until a time, or
   for good.
 - "Pick up where you left off" after time away, without repeating what's
-  already in the chat.
+  already in the chat. A goal she set herself overnight no longer shows there as
+  raw JSON, and one already saved that way reads properly.
 - **Together:** shared activities such as a story you write with her. Pause,
   resume, finish, and export to Markdown.
 - She can ask you one missing detail for a goal, and carry on with the same goal

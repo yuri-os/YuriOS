@@ -440,3 +440,56 @@ async def test_strategy_context_labels_the_dream_maintenance_goal(tmp_path, cfg)
     prompt = ctx.strategy_context("2026-07-06", list(goals.open_goals()))
     assert "the night owns this" in prompt
     assert "THE NIGHT ALREADY DOES THIS" in prompt
+
+
+# ------------------------------------------- prose, then `next:` and an object
+
+PLAN_ITEM = {"objective": "read back notes/me.md and fix what rings false",
+             "why": "honesty about what I felt, not what I wanted to seem to",
+             "evidence": "I wrote it at 00:22", "success": "it reads true to me",
+             "first_action": "read notes/me.md", "capability": "read_note"}
+
+
+@pytest.mark.parametrize("shape", [
+    "next: {plan}", "**next:** {plan}", "next:\n```json\n{plan}\n```"])
+async def test_a_plan_object_after_a_prose_next_is_read_as_the_plan(
+        tmp_path, cfg, shape):
+    """GLM, 22 Dec: prose, then `next: {"objective": …}`. The old format's
+    reader took the line as an objective, and the return card showed the raw
+    JSON, cut at 240 characters, as the title of what she had been doing."""
+    for plan in (json.dumps(PLAN_ITEM), json.dumps(PLAN_ITEM, indent=2)):
+        answer = "I keep circling one page.\n\n" + shape.format(plan=plan)
+        root = tmp_path / str(len(answer))
+        runner, _clock, goals = _rig(root, cfg, answer=answer)
+        await _stocktake(runner)
+        goal, = goals.open_goals()
+        assert goal.text == PLAN_ITEM["objective"]
+        assert goal.meta["first_action"] == "read notes/me.md"
+        note = (root / "vault" / "workspace" / "strategy" / "2026-07-06.md").read_text()
+        assert "I keep circling one page." in note and "{" not in note
+
+
+@pytest.mark.parametrize("tail", [
+    json.dumps(PLAN_ITEM)[:200],                             # cut short
+    json.dumps({"objective": "read it back"}),               # incomplete
+    "null", "None."])
+async def test_a_prose_next_that_names_no_whole_plan_files_nothing(tmp_path, cfg, tail):
+    runner, _clock, goals = _rig(tmp_path, cfg, answer=f"I looked.\n\nnext: {tail}")
+    out, _ctx = await _stocktake(runner)
+    assert goals.open_goals() == []
+    assert out.result == "reviewed 0 goal(s)"
+
+
+def test_a_goal_already_filed_as_json_reads_back_as_its_objective(tmp_path, cfg):
+    _runner, _clock, goals = _rig(tmp_path, cfg)
+    raw = json.dumps(PLAN_ITEM, ensure_ascii=False)[:150]
+    parent = goals.add(raw, provenance="strategy:2026-07-05")
+    goals.add(f"tell them what came of “{raw}” — it's in notes/me.md",
+              provenance=f"followup:{parent.id}")
+    typed = goals.add('look at {"objective": "x"} in the log', provenance="user:chat")
+    said = PLAN_ITEM["objective"]
+    assert [g.text for g in goals.all()] == [
+        said, f"tell them what came of “{said}” — it's in notes/me.md", typed.text]
+    assert "{" in typed.text                    # what the user typed is theirs
+    goals.set_state(parent.id, "done")
+    assert '"objective": "read back' not in goals.vault.read("goals.md")

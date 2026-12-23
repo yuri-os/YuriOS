@@ -374,7 +374,7 @@ STRATEGY_SYSTEM = (
 
 #: Pulls the machine-read tail off the end of a strategy note. Anchored to a
 #: line start and tolerant of the bullet or bold a model reaches for unasked.
-NEXT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?next(?:\*\*)?\s*:\s*(.+?)\s*$",
+NEXT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?next(?:\*\*)?\s*:(?:\*\*)?\s*(.+?)\s*$",
                      re.IGNORECASE | re.MULTILINE)
 
 STRATEGY_OUTPUT = """\
@@ -431,31 +431,27 @@ def parse_strategy_decision(raw: str) -> StrategyDecision:
             return StrategyDecision(reflection="", next=None, unreadable=True)
     if isinstance(value, dict) and set(value) == {"reflection", "next"}:
         reflection = str(value["reflection"] or "").strip()[:2000]
-        item = value["next"]
-        if item is None:
-            return StrategyDecision(reflection=reflection, next=None)
-        fields = {"objective", "why", "evidence", "success", "first_action",
-                  "capability"}
-        if isinstance(item, dict) and set(item) == fields:
-            cleaned = {key: " ".join(str(item[key] or "").split())
-                       for key in fields}
-            objective = cleaned["objective"][:240]
-            if (objective and "|" not in objective
-                    and all(cleaned[key] for key in fields - {"objective"})):
-                return StrategyDecision(
-                    reflection=reflection,
-                    next=StrategyCandidate(
-                        objective=objective,
-                        why=cleaned["why"][:400],
-                        evidence=cleaned["evidence"][:400],
-                        success=cleaned["success"][:400],
-                        first_action=cleaned["first_action"][:400],
-                        capability=cleaned["capability"][:120]))
-        return StrategyDecision(reflection=reflection, next=None)
+        return StrategyDecision(reflection=reflection,
+                                next=_candidate(value["next"]))
 
     hit = NEXT_RE.search(text)
-    reflection = NEXT_RE.sub("", text).strip()[:2000]
-    legacy = " ".join(hit.group(1).split())[:240] if hit else ""
+    if hit is None:
+        return StrategyDecision(reflection=text[:2000], next=None)
+    plan = re.sub(r"^```(?:json)?\s*", "", text[hit.start(1):], flags=re.I)
+    if plan.startswith("{"):
+        # Half of each shape: prose, then `next:` and the whole plan object
+        # after it. Read as the old format it filed the raw JSON, cut at 240
+        # characters, as the goal's text (GLM, 22 Dec). The object is the
+        # plan, or nothing is.
+        try:
+            item, _end = json.JSONDecoder().raw_decode(plan)
+        except json.JSONDecodeError:
+            item = None
+        return StrategyDecision(reflection=text[:hit.start()].strip()[:2000],
+                                next=_candidate(item))
+    legacy = " ".join(hit.group(1).split())[:240]
+    if legacy.strip(" .*`\"'").lower() in {"null", "none", "nothing", "n/a"}:
+        legacy = ""                     # nothing to start, not a goal named "null"
     # The old format named an objective and nothing else, so the rest stays
     # empty: goal work hands these fields to her as her own plan (§22.4), and
     # filler written here would read to her as evidence she had.
@@ -463,7 +459,26 @@ def parse_strategy_decision(raw: str) -> StrategyDecision:
         objective=legacy, why="", evidence="", success="",
         first_action="", capability="unspecified")
                  if legacy and "|" not in legacy else None)
-    return StrategyDecision(reflection=reflection, next=next_goal)
+    return StrategyDecision(reflection=NEXT_RE.sub("", text).strip()[:2000],
+                            next=next_goal)
+
+
+def _candidate(item: object) -> StrategyCandidate | None:
+    """The plan object she named, or None when it is not a complete one."""
+    fields = {"objective", "why", "evidence", "success", "first_action",
+              "capability"}
+    if not isinstance(item, dict) or set(item) != fields:
+        return None
+    cleaned = {key: " ".join(str(item[key] or "").split()) for key in fields}
+    if not all(cleaned.values()) or "|" in cleaned["objective"][:240]:
+        return None
+    return StrategyCandidate(
+        objective=cleaned["objective"][:240],
+        why=cleaned["why"][:400],
+        evidence=cleaned["evidence"][:400],
+        success=cleaned["success"][:400],
+        first_action=cleaned["first_action"][:400],
+        capability=cleaned["capability"][:120])
 
 
 class StrategyJob(DreamJob):

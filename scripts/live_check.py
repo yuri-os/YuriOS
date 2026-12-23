@@ -1210,6 +1210,18 @@ async def scenario_goal_hands(rig: Rig) -> str:
     # dropped), so none is left over to answer the next scenario's opening call.
     original = rig.scripted_utility(*[f'use read_note {{"path": "notes/walk-{i}.md"}}'
                                       for i in range(walks)])
+    scripted = rig.rt.mind._utility
+    # Her desk hands have a rate of their own (`TOOL_RATE_MIND_DESK`, 4 a
+    # minute), below the cap. A scripted reply takes no time at all, so the reads
+    # past the fourth would be refused for their speed and say nothing about the
+    # cap. A real model takes seconds over each one; give these that long.
+    pause = 60 / rig.mind.cfg.tool_rate_mind_desk
+
+    async def unhurried(messages, **kw) -> str:
+        rig.later(pause)
+        return await scripted(messages, **kw)
+
+    rig.rt.mind._utility = unhurried               # type: ignore[method-assign]
     try:
         traces = await rig.tick_until(
             lambda t: (t.get("acted") or {}).get("goal") == forced.id)
@@ -1218,8 +1230,11 @@ async def scenario_goal_hands(rig: Rig) -> str:
     tick = traces[-1]["tick_id"]
     ran = [x for x in lines_since(skip) if x.get("tick_id") == tick
            and x.get("tool") == "read_note"]
-    want(len(ran) == cap and all(x["verdict"] == "ok" for x in ran),
-         f"{walks} scripted reaches ran {len(ran)} times, not {cap}: {ran!r}")
+    want(len(ran) == cap,
+         f"{walks} scripted reaches got {len(ran)} hands, not {cap}: {ran!r}")
+    refused = [x["verdict"] for x in ran if x["verdict"] != "ok"]
+    want(not refused, f"{len(refused)} of {cap} scripted reads were refused, so the "
+                      f"cap was not what stopped them: {refused!r}")
     rig.mind.goals.set_state(forced.id, "abandoned")
     return f"{real}; scripted: {walks} reaches asked, {len(ran)} ran"
 

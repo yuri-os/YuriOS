@@ -32,7 +32,7 @@ from yurios.app.providers.admission import (
 )
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.sampling import sampling_params, utility_sampling
-from yurios.app.providers.usage import (StreamTally, chunk_prompt_tokens,
+from yurios.app.providers.usage import (SPEND, StreamTally, chunk_prompt_tokens,
                                         chunk_text)
 
 log = logging.getLogger("app.providers")
@@ -149,6 +149,21 @@ def _schema_refused(answer: str, meta: dict, call: dict) -> bool:
     return (not answer.strip()
             and fmt.get("type") == "json_schema"
             and meta.get("finish_reason") == "stop")
+
+
+def _was_billed(exc: BaseException) -> bool:
+    """Could a request that ended this way have cost something (SPEC §17.3)?
+
+    A server that answered 4xx turned it away, and one never reached did no
+    work. A timeout, a 5xx or a cancel can all come after the prompt was read,
+    and the ledger would rather count a call that was free than miss one that
+    was not. By class name for the connection: `Timeout` is a subclass of it.
+    """
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and 400 <= status < 500 and status != 408:
+        return False
+    return type(exc).__name__ != "APIConnectionError"
+
 
 def _format_refused(exc: Exception, call: dict) -> bool:
     """Did the route reject the call *for* its response format?
@@ -269,30 +284,38 @@ class LiteLLMChatModel:
                 if callable(room):
                     max_tokens = room(max_tokens)
             tally = StreamTally(max_tokens, window_bound=max_tokens < asked)
-            response = await litellm.acompletion(
-                model=self.model,
-                messages=messages,
-                api_key=_litellm_api_key(self.model, self.api_key),
-                api_base=self.api_base,
-                temperature=params.get("temperature", self.temperature),
-                max_tokens=max_tokens,
-                stream=True,
-                **_headers(self.model),
-                **_ask_for_usage(self.model, self.meter),
-                **extra,
-            )
-            async for chunk in response:
-                # usage rides a final choice-less chunk when the server volunteers it
-                # at all; providers/usage.py holds both hazards and the reasoning
-                if self.meter is not None:
+            spend = SPEND.get()               # read here: a close runs elsewhere
+            billed = True
+            try:
+                response = await litellm.acompletion(
+                    model=self.model,
+                    messages=messages,
+                    api_key=_litellm_api_key(self.model, self.api_key),
+                    api_base=self.api_base,
+                    temperature=params.get("temperature", self.temperature),
+                    max_tokens=max_tokens,
+                    stream=True,
+                    **_headers(self.model),
+                    **_ask_for_usage(self.model, self.meter),
+                    **extra,
+                )
+                async for chunk in response:
+                    # usage rides a final choice-less chunk when the server volunteers it
+                    # at all; providers/usage.py holds both hazards and the reasoning
                     prompt_tokens = chunk_prompt_tokens(chunk)
-                    if prompt_tokens:
+                    if prompt_tokens and self.meter is not None:
                         self.meter.note_usage(prompt_tokens)
-                text = chunk_text(chunk)
-                tally.note(chunk, text)
-                if text:
-                    yield text
-            tally.settle()                    # why, if that was nothing (usage.py)
+                    text = chunk_text(chunk)
+                    tally.note(chunk, text)
+                    if text:
+                        yield text
+                tally.settle()                # why, if that was nothing (usage.py)
+            except Exception as exc:
+                billed = tally.started or _was_billed(exc)
+                raise
+            finally:
+                if spend is not None and billed:
+                    tally.charge(spend, messages)
 
 
 class LiteLLMUtilityModel:
@@ -484,11 +507,25 @@ class LiteLLMUtilityModel:
 
     async def _complete(self, call: dict) -> tuple[str, dict]:
         """One completion, unpacked. Its own method so a retry is the same call."""
-        response = await litellm.acompletion(**call)
-        choice = response.choices[0]
+        spend = SPEND.get()
+        try:
+            response = await litellm.acompletion(**call)
+        except BaseException as exc:          # a cancel among them (§17.4)
+            if spend is not None and _was_billed(exc):
+                spend.note(call["messages"])
+            raise
+        choices = getattr(response, "choices", None) or []
+        message = choices[0].message if choices else None
         usage = getattr(response, "usage", None)
         details = getattr(usage, "completion_tokens_details", None)
-        thought = getattr(choice.message, "reasoning_content", "") or ""
+        thought = getattr(message, "reasoning_content", "") or ""
+        if spend is not None:
+            spend.note(call["messages"],
+                       (getattr(message, "content", "") or "")
+                       + (thought if isinstance(thought, str) else ""),
+                       prompt_tokens=getattr(usage, "prompt_tokens", 0),
+                       completion_tokens=getattr(usage, "completion_tokens", 0))
+        choice = response.choices[0]
         return (choice.message.content or "", {
             "reasoning_chars": len(thought) if isinstance(thought, str) else 0,
             "finish_reason": getattr(choice, "finish_reason", "") or "",

@@ -2894,10 +2894,23 @@ as a design driver: an always-on mind is affordable only because it is almost al
   and resume across restarts.
 - §17.2 **The preempt overrides everything:** a user turn pulls the loop to ENGAGED from any state.
   Nothing else moves up the ladder.
-- §17.3 **The budget governor** holds estimated tokens spent today against a daily cap
-  (`MIND_DAILY_TOKENS`), debited by every utility call and every line the mind composes; at
-  pressure ≥ 1.0 REGULATE **MUST** shed IDLE to DORMANT (goal work stops). It **MUST NOT** gate
-  conversation — a governor that silences her when the user speaks has failed at its one job. The
+- §17.3 **The budget governor** holds tokens spent today against a daily cap
+  (`MIND_DAILY_TOKENS`), debited by every utility call the mind makes and every line it composes.
+  Pressure ≥ 1.0 is a stop, not a hint. Her own thinking (§17.4's list) **MUST** be refused
+  immediately before each model call, on the tick and in work started by hand (§21.3, a block's
+  run button); APPRAISE **MUST** score it 0.0 with the reason in the trace; and REGULATE **MUST**
+  shed IDLE and DREAM to DORMANT and **MUST NOT** enter DREAM. A refused call is given up, not
+  failed: no backoff, no attempt counted, nothing in the goal's history. It **MUST NOT** gate
+  conversation — a governor that silences her when the user speaks has failed at its one job — nor
+  a message she owes: a timer, a finished reading, a reach-out Gate 2 lets through (§18.2). A dated
+  reach-out that comes due on a spent day **MUST** go without its preparing step (§18.2c). A
+  reading already given out runs on under its own bounds (§7.7).
+  Each request **MUST** be debited as it ends, in the server's own token counts where it gave them
+  and ~4 characters a token where it did not: every request a provider makes inside one call (a
+  format or schema retried, §2.4), and one that timed out, broke or was cancelled after it was
+  sent. A request the server turned away with a 4xx, or that never reached it, is not. A retry
+  made below the provider, inside its HTTP client, is not seen. One call can carry the day past
+  the cap; the next is not made. The
   ledger (`state/budget.json`) rolls at local midnight on the injected clock and is rendered by the
   dashboard. The governor holds the ledger in memory and saves it through the state writer
   (§15.4): a debit follows every model call, on the event loop. The user **MAY** zero the current day's ledger by hand (`POST /api/mind/budget/reset`,
@@ -3724,6 +3737,10 @@ Dreams section.
 - It runs **inline**, unlike §24.3's self-edit decision — a decision belongs to the loop's next
   tick, a test you are watching has to answer you — and **MUST NOT** move the activity ladder. A
   night you asked for is not evidence she drifted into one.
+- It spends her day like any other night (§17.3). With the day's tokens spent it **MUST** answer
+  409 and make no call, and one that runs out part-way stops there, keeping what it finished. A
+  second request while one is running for her **MUST** be refused (409), not queued: each one that
+  waited its turn was another paid night.
 
 ## §22 — Goals and intentions
 

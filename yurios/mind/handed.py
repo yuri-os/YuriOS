@@ -40,7 +40,7 @@ from .goalwork import takeaway
 from .hands import FILE_GOAL, Hands, Offer
 from .muse import REVIEW
 from .policy import ENGAGED, IDLE, Appraisal
-from .prompts import YieldedToChat
+from .prompts import Withheld
 from .signals import Signal
 from .util import iso_of
 
@@ -133,7 +133,7 @@ def appraise(loop) -> Appraisal | None:
     if (not loop.cfg.mind_inbox_wake
             and loop.activity.state not in (ENGAGED, IDLE)):
         return None                       # noticed already; decided when back
-    if loop.budget.pressure() >= 1.0:
+    if loop.budget.spent():
         return None
     first = queue[0]
     more = len(queue) - 1
@@ -265,8 +265,9 @@ async def consider(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
                 # A later round keeps the document, which is what she is
                 # deciding about, and not her situation (§22.4).
                 anchor=document(path, text), desk=desk)
-    except YieldedToChat:
-        # Not read: she put it down for you (§17.4), and sits with it later.
+    except Withheld:
+        # Not read: she put it down for you (§17.4), or the day's tokens ran
+        # out over it (§17.3), and sits with it later.
         item.clear()
         item.update(unread)
         raise

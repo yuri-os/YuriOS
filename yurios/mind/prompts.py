@@ -27,8 +27,11 @@ from contextvars import ContextVar
 from yurios.app.memory import governance, policy as gov
 from yurios.app.core.assemble import soul_preamble
 from yurios.app.core.untrusted import reading_rules
+from yurios.app.providers.usage import spending
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
+
+from .withheld import BudgetSpent, Withheld as Withheld, YieldedToChat
 
 log = logging.getLogger("mind.prompts")
 
@@ -38,19 +41,6 @@ log = logging.getLogger("mind.prompts")
 FOLLOWUP: ContextVar[bool] = ContextVar("mind_compact_followup", default=False)
 # A hand round reads this in the same task as its ask, before dispatching it.
 PROMPT_ID: ContextVar[str | None] = ContextVar("mind_prompt_id", default=None)
-
-
-class YieldedToChat(BaseException):
-    """A model call of her own thinking, given up for a conversation (SPEC §17.4).
-
-    The tick catches it around ACT, and it is the only place that catches it.
-    It is a `BaseException`, the way cancellation is, so the `except Exception`
-    on its way up does not read it as a failure. A failed promise review is
-    retried on a backoff. A failed night job is retried tomorrow. A failed goal
-    step goes into the goal's history. None of that happened here: she did not
-    fail, you started talking. A caller that changed something before its call
-    and must put it back catches this, puts it back and raises it again.
-    """
 
 
 def goal_history(goal) -> str:
@@ -206,9 +196,17 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
     # that is waiting for the park.
     await loop.park_gate.wait(timeout_s=PATIENT_WAIT_S)
     async with loop.park_gate.hold():
-        call = utility.complete(messages, **params)
-        text = await (_yielding(loop, call) if yields else call)
-    loop.budget.debit("".join(m.get("content", "") for m in messages), text)
+        if loop.governed() and loop.budget.spent():
+            raise BudgetSpent               # the last thing before the call
+        # Debited request by request, as each one ends (providers/usage.py): a
+        # retry inside the provider is a second bill, and so is a call that
+        # timed out or was given up half way.
+        with spending(loop.budget.debit_tokens) as spend:
+            call = utility.complete(messages, **params)
+            text = await (_yielding(loop, call) if yields else call)
+        if not spend.calls:                 # a provider that reports nothing
+            loop.budget.debit("".join(str(m.get("content") or "")
+                                      for m in messages), text)
     origin = correlate.current()
     prompt_id = loop.prompt_log.record(
         kind=(origin.kind if origin and origin.kind != correlate.TICK

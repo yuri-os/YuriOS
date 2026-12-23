@@ -40,7 +40,7 @@ from .interests import suggestion
 from .topics import murmur_subject
 from .hands import FILE_GOAL, is_outside, strip_native_calls, telling_text
 from .policy import DREAM, next_open, quiet_hour, score_interrupt
-from .prompts import YieldedToChat, goal_history
+from .prompts import Withheld, goal_history
 from .signals import Signal, failure_of
 from .util import day_of, dt_of, iso_of, ts_of_iso
 from .workspace import desk_words
@@ -380,8 +380,9 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
                 messages, soul=False, thinking=True, reasoning_effort="low",
                 response_format=PROMISE_REVIEW_RESPONSE_FORMAT)
         decision = parse_promise_review(raw, candidate_count=len(candidates))
-    except (YieldedToChat, ModelNotReady):
-        # Given up for a conversation, not failed (§17.4) — or her model is
+    except (Withheld, ModelNotReady):
+        # Given up for a conversation (§17.4) or a spent day (§17.3), not
+        # failed — or her model is
         # still loading, which is a wait, not a fault (§2.4): back where it
         # was, with no attempt counted and no backoff. The tick logs the wait.
         loop.promise_reviews.insert(index, review)
@@ -467,7 +468,7 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         cue = ANNOUNCE_CUE.format(label=t.get("label", "your timer"),
                                   user=loop.cfg.user_name)
     with correlate.scope(kind=correlate.AMBIENT):
-        spoken = await loop.speak(cue)
+        spoken = await loop.say_aloud(cue)
     if spoken:
         loop._pending_announce.pop(0)
         _complete_timer_promises(loop, t)
@@ -499,7 +500,7 @@ async def _tell_research(loop, item: dict) -> tuple[dict, dict, list[str]]:
     cue = research_tell_cue(item, loop.cfg.user_name)
     topic = str(item.get("task") or "the reading").removeprefix("reading up on ")
     with correlate.scope(kind=correlate.AMBIENT):
-        spoken = await loop.speak(cue)
+        spoken = await loop.say_aloud(cue)
     unheard = False
     if not spoken:
         text = await loop._compose(cue)
@@ -601,7 +602,7 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
     token = murmur_subject.set(focus["id"] if focus else "")
     try:
         with correlate.scope(kind=correlate.AMBIENT):
-            delivered = await loop.speak(cue, origin="murmur")
+            delivered = await loop.say_aloud(cue, origin="murmur")
     finally:
         murmur_subject.reset(token)
     _schedule_next_self_talk(loop)
@@ -1157,7 +1158,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # entry, which this function never gets to touch.
         loop.post_message("assistant", "", proactive=True, unheard=True, **shot)
     with correlate.scope(kind=correlate.COMPOSE):
-        spoken = await loop.speak(cue, origin="reach_out")
+        spoken = await loop.say_aloud(cue, origin="reach_out")
     text = ""
     if not spoken:
         # `speak` said no: there is no page to say it through, so this is the

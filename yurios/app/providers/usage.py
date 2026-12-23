@@ -17,7 +17,9 @@ gets at this logic here rather than through the provider that uses it.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Callable, Iterator
 
 from .thoughts import CURRENT
 
@@ -47,6 +49,59 @@ def chunk_prompt_tokens(chunk) -> int:
         return max(0, int(tokens))
     except (TypeError, ValueError):
         return 0
+
+
+# ---- what a call cost (SPEC §17.3) -------------------------------------------
+#
+# The mind's day is budgeted in tokens, and only the provider knows what a call
+# came to: one `complete` can be three requests (a format refused, a schema that
+# got nothing, a thought asked for again), each one billed, and a request that
+# timed out or was cancelled mid-answer was billed too. So the provider reports
+# each request as it ends, to whoever set out to pay for it.
+
+class Spend:
+    """One payer's meter. Debits as it is told, never at the end: a call given
+    up half way has still cost what it cost."""
+
+    def __init__(self, debit: Callable[[int], None]):
+        self._debit = debit
+        self.calls = 0
+
+    def note(self, messages: list[dict], text: str = "", *,
+             prompt_tokens: int = 0, completion_tokens: int = 0) -> None:
+        """One request, in the server's own counts where it gave them and
+        ~4 characters a token where it did not."""
+        self.calls += 1
+        self._debit((_int(prompt_tokens) or _estimate(messages))
+                    + (_int(completion_tokens) or round(len(text) / 4)))
+
+
+#: Who pays for the model calls this task makes, or None: a conversation's are
+#: nobody's day (§17.3). Tasks started inside it inherit it.
+SPEND: ContextVar[Spend | None] = ContextVar("model_spend", default=None)
+
+
+@contextmanager
+def spending(debit: Callable[[int], None]) -> Iterator[Spend]:
+    """Every request made inside is reported to `debit`."""
+    spend = Spend(debit)
+    token = SPEND.set(spend)
+    try:
+        yield spend
+    finally:
+        SPEND.reset(token)
+
+
+def _estimate(messages: list[dict]) -> int:
+    chars = 0
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, str):
+            chars += len(content)
+        elif isinstance(content, list):       # a picture's parts: the words only
+            chars += sum(len(p.get("text") or "") for p in content
+                         if isinstance(p, dict))
+    return round(chars / 4)
 
 
 # ---- a stream that said nothing (SPEC §10.5) ---------------------------------
@@ -111,6 +166,10 @@ class StreamTally:
         self.window_bound = window_bound
         self.split = False
         self.spoke = False
+        #: A chunk came: the request was accepted, however it ended.
+        self.started = False
+        self.text_chars = 0
+        self.prompt_tokens = 0
         self.finish_reason = ""
         self.reasoning_chars = 0
         self.reasoning_tokens = 0
@@ -118,8 +177,10 @@ class StreamTally:
         self.refusal = ""
 
     def note(self, chunk, text: str) -> None:
+        self.started = True
         if text:
             self.spoke = True
+            self.text_chars += len(text)
         choices = _field(chunk, "choices") or []
         if choices:
             choice = choices[0]
@@ -139,11 +200,19 @@ class StreamTally:
                 self.refusal += refusal
         usage = _field(chunk, "usage")
         if usage is not None:
+            self.prompt_tokens = _int(_field(usage, "prompt_tokens")) \
+                or self.prompt_tokens
             self.completion_tokens = _int(_field(usage, "completion_tokens")) \
                 or self.completion_tokens
             self.reasoning_tokens = _int(_field(
                 _field(usage, "completion_tokens_details"), "reasoning_tokens")) \
                 or self.reasoning_tokens
+
+    def charge(self, spend: Spend, messages: list[dict]) -> None:
+        """What this stream cost, to whoever is paying (SPEC §17.3)."""
+        written = round((self.text_chars + self.reasoning_chars) / 4)
+        spend.note(messages, prompt_tokens=self.prompt_tokens,
+                   completion_tokens=self.completion_tokens or written)
 
     def reason(self) -> str:
         """Why it said nothing, as a person would want it said; "" if it spoke."""

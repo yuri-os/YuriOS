@@ -24,7 +24,7 @@ from yurios.app.providers.gguf import ModelNotReady
 from yurios.blocks.report import describe, panel_rows
 from yurios.blocks.spec import BlockError
 from yurios.mind.blockwork import Replaced
-from yurios.mind.prompts import YieldedToChat
+from yurios.mind.prompts import BudgetSpent, YieldedToChat
 
 from .. import blockfiles
 
@@ -164,6 +164,8 @@ async def run(name: str, request: Request, body: RunRequest | None = None) -> di
     except YieldedToChat:
         raise HTTPException(409, "she's talking — a block run waits for the "
                                  "conversation (§17.4)") from None
+    except BudgetSpent as e:
+        raise HTTPException(409, f"{e} — reset it, or wait for midnight") from None
     except ModelNotReady as e:     # still loading (§2.4): try again when she's up
         raise HTTPException(503, str(e)) from None
     if not body.dry_run and not out.failed and not out.stale:

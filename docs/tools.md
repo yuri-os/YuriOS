@@ -167,7 +167,7 @@ engine fails to answer, her search says which engines and why, rather than "noth
 > hundreds of calls, over half an hour, from one sentence you said in passing. On a local model
 > that is fan noise. On a metered API it is a bill, and nothing in the loop stops to ask you first.
 >
-> `MIND_DAILY_TOKENS` is a governor, not a spend cap: it is an estimate, it never gates
+> `MIND_DAILY_TOKENS` is not a spend cap: it stops her own thinking for the day, it never gates
 > conversation, it does not abort a read already in flight, and it does not stand between a tool
 > call and the run it starts. `RESEARCH_MAX_CALLS` limits the estimated model calls admitted to
 > each run before a page is read. Pages that do not fit are held unread on the shelf for you to

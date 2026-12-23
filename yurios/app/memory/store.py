@@ -533,7 +533,7 @@ class FileMemoryStore:
     def filing_path(self) -> Path:
         return self.vault / "state" / "partner_filing.json"
 
-    async def _filing(self, bullets: list[str]) -> dict[str, str]:
+    async def _filing(self, bullets: list[str], utility) -> dict[str, str]:
         """`classify_bullets`, cached on the exact bullets it was asked about.
 
         The cache is keyed per bullet, so a night that added one line pays for
@@ -557,7 +557,7 @@ class FileMemoryStore:
                 cached = {}     # a corrupt cache is a cold cache, never a crash
         fresh = [b for b in bullets if b not in cached]
         if fresh:
-            cached.update(await partner.classify_bullets(self.utility, fresh))
+            cached.update(await partner.classify_bullets(utility, fresh))
         keep = {b: cached[b] for b in bullets if b in cached}
         if fresh or keep != cached:   # also drops labels for bullets now gone
             vaultgit.atomic_write(self.filing_path, json.dumps(
@@ -582,7 +582,7 @@ class FileMemoryStore:
                 total += 1
         return total
 
-    async def evolve_partner(self, *, days_together: int = 0) -> bool:
+    async def evolve_partner(self, *, days_together: int = 0, utility=None) -> bool:
         """DREAM rewrite of USER.md (§2.1, §21, §40.9): one bullet per topic, phase
         from evidence, Who filled if it was still an empty slot. Returns True
         when the file changed.
@@ -590,7 +590,10 @@ class FileMemoryStore:
         Async because the filing pass is a model call — one, off the hot path,
         which is what a DREAM is for. With no utility model the bullets stay in
         the sections they are in and the rest of the compact still runs.
+        `utility` is the caller's own model, for a night that answers to the
+        mind's daily tokens (§17.3); the store's otherwise.
         """
+        utility = utility or self.utility
         current = self._active_profile()
         if not current.strip():
             return False
@@ -602,12 +605,12 @@ class FileMemoryStore:
         # Re-asking the model where they go would buy the same answer for the
         # price of a call, so the filing is cached against the bullets it read
         # and only the rest of the compact (phase, Who, collapse) runs.
-        classified = await self._filing(bullets)
+        classified = await self._filing(bullets, utility)
         # The model call yields to edits and forget(). Merge against the file
         # as it stands now, and only reuse labels for unchanged bullets.
         changed, delta = await asyncio.to_thread(self._compact, days_together, classified)
         if delta is not None and self._eligible_delta(delta, gov.Policy(self.vault)):
-            restated = await self._restated(delta.lines)
+            restated = await self._restated(delta.lines, utility)
             # The lock is a thread lock a memory decision holds across a git
             # commit: never wait for it on the event loop (§2.4).
             await asyncio.to_thread(self._write_delta, delta, restated)
@@ -644,21 +647,21 @@ class FileMemoryStore:
                 self.on_change()
             return changed, delta
 
-    async def _restated(self, lines: list[str]) -> dict[str, str]:
+    async def _restated(self, lines: list[str], utility) -> dict[str, str]:
         """`restate_learned`, cached on the lines already restated in the
         pending delta — a night that learned one new direction pays for one
         line. A failed call restates nothing: those lines wait for the next
         night rather than reaching PERSONA.md in a note-taker's words."""
         known = partner.restated_lines(partner.read_persona_delta(self.vault) or {})
         fresh = [line for line in lines if line not in known]
-        if fresh and self.utility is not None:
+        if fresh and utility is not None:
             persona_path = self.vault / "soul" / "PERSONA.md"
             try:
                 persona = persona_path.read_text(encoding="utf-8")
             except OSError:
                 persona = ""
             try:
-                known.update(await partner.restate_learned(self.utility, fresh, persona))
+                known.update(await partner.restate_learned(utility, fresh, persona))
             except Exception:
                 log.exception("restating the learned lines failed — they wait "
                               "for the next night")

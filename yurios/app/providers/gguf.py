@@ -42,7 +42,7 @@ from yurios.app.providers.admission import (
 )
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.sampling import sampling_params, utility_sampling
-from yurios.app.providers.usage import StreamTally
+from yurios.app.providers.usage import SPEND, StreamTally
 from yurios.kernel.heap import trim_heap
 
 
@@ -1774,6 +1774,7 @@ class GGUFChatModel:
                 loaded.lock.release()
                 raise
 
+            spend = SPEND.get()               # read here: a close runs elsewhere
             try:
                 if not use_no_think and getattr(loaded, "opens_think", False):
                     # the prompt opened her reasoning block; the reader
@@ -1794,6 +1795,8 @@ class GGUFChatModel:
                 tally.settle()                # why, if that was nothing (usage.py)
             finally:
                 cancel.set()
+                if spend is not None:
+                    tally.charge(spend, send_messages)
 
 
 class GGUFUtilityModel:
@@ -1927,9 +1930,16 @@ class GGUFUtilityModel:
             except BaseException:
                 loaded.lock.release()
                 raise
+            spend = SPEND.get()
             try:
                 content, meta = await asyncio.shield(worker)
+                if spend is not None:
+                    spend.note(send_messages, content,
+                               prompt_tokens=meta.get("prompt_tokens", 0),
+                               completion_tokens=meta.get("completion_tokens", 0))
             except BaseException:
+                if spend is not None:
+                    spend.note(send_messages)
                 cancel.set()
                 worker.add_done_callback(lambda f: None if f.cancelled() else f.exception())
                 raise

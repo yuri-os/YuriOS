@@ -99,6 +99,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Timers are promises that survive a restart.
 - DREAM jobs are priced by the prompt they send, and the night's report finishes
   on time.
+- `MIND_DAILY_TOKENS` now stops her own thinking for the day once it is spent,
+  nights included, and counts reasoning, retries and timed-out calls. If she goes
+  quiet earlier than before on a local model, raise it.
 
 ### Worlds
 

@@ -27,7 +27,7 @@ a section are folded into it.
 | **§14** — Extends to → superseded by §28 | — | — |
 | **§15** — The cognitive tick loop | `yurios/mind/loop.py`<br>`yurios/mind/acts.py`<br>`yurios/world/main.py`<br>`yurios/world/routes/voice_ws.py`<br>*+12 more* | `tests/test_mind_loop.py`<br>`tests/test_topics.py`<br>`tests/test_config.py`<br>*+5 more* |
 | **§16** — The signal bus (inbound) | `yurios/mind/signals.py`<br>`yurios/mind/loop.py`<br>`yurios/world/main.py`<br>`scripts/live_check.py`<br>*+5 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_loop.py`<br>`tests/test_signal_bus.py`<br>*+1 more* |
-| **§17** — Activity states and the budget governor | `yurios/mind/policy.py`<br>`yurios/mind/budget.py`<br>`yurios/mind/prompts.py`<br>`yurios/mind/loop.py`<br>*+5 more* | `tests/test_mind_yields_to_chat.py`<br>`tests/test_dreamjobs.py`<br>`tests/test_host_debug.py`<br>*+2 more* |
+| **§17** — Activity states and the budget governor | `yurios/mind/policy.py`<br>`yurios/mind/loop.py`<br>`yurios/mind/budget.py`<br>`yurios/mind/withheld.py`<br>*+8 more* | `tests/test_mind_yields_to_chat.py`<br>`tests/test_daily_tokens.py`<br>`tests/test_dreamjobs.py`<br>*+3 more* |
 | **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/acts.py`<br>`yurios/mind/goals.py`<br>*+27 more* | `tests/test_tray.py`<br>`tests/test_host.py`<br>`tests/test_inbox.py`<br>*+9 more* |
 | **§19** — The world model (the present tense) | `yurios/mind/world.py`<br>`yurios/world/brain.py`<br>`yurios/world/situation.py` | `tests/test_world_model.py` |
 | **§20** — The knowledge layer (drop-folder RAG) | `yurios/mind/knowledge.py`<br>`yurios/mind/documents.py`<br>`web/js/files.js`<br>`yurios/ctl/documents.py`<br>*+2 more* | `tests/test_mind_routes.py`<br>`tests/test_cli_documents.py`<br>`tests/test_knowledge.py`<br>*+1 more* |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2020 citation sites over 204 sections.*
+*2029 citation sites over 204 sections.*

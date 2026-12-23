@@ -34,11 +34,13 @@ import asyncio
 import logging
 import random
 import weakref
-from typing import Any, Awaitable, Callable
+from contextlib import contextmanager
+from typing import Any, Awaitable, Callable, Iterator
 
 from yurios import blocks as blocks_pkg
 from yurios.app.conversation import drawn
 from yurios.app.providers.gguf import ModelNotReady
+from yurios.app.providers.usage import spending
 from yurios.kernel import correlate
 from yurios.world.avatar.controller import VrmController
 from yurios.world.brain_protocol import AutonomousBrain
@@ -77,6 +79,10 @@ from .world import UpdateResult, WorldModelStore
 
 log = logging.getLogger("mind.loop")
 
+
+class DreamInProgress(RuntimeError):
+    """A night is already being run by hand for her (SPEC §21.3)."""
+
 #: Live MindLoops grouped by their shared GPU/model gate (`ParkGate`), so a
 #: conversation on one character yields background local-model calls running
 #: for her neighbours on the same card without leaking across isolated gates.
@@ -86,6 +92,9 @@ _gate_loops: weakref.WeakKeyDictionary[ParkGate, weakref.WeakSet[MindLoop]] = (
 
 #: Why her own thinking stands down, as the trace and the panel read it (§17.4).
 WAITS_FOR_CHAT = "she is mid-conversation — her own thinking waits until it is over"
+
+#: …and the other reason (§17.3).
+WAITS_FOR_TOKENS = "the day's tokens are spent — her own thinking waits for midnight"
 
 SUSPEND_GAP_S = 2 * 3600.0
 
@@ -329,6 +338,9 @@ class MindLoop:
         # Her own model call in flight on the tick's task, and whether a user
         # turn asked for it back (SPEC §17.4, mind/prompts.py `_yielding`).
         self._tick_task: asyncio.Task | None = None
+        # Work of hers somebody started from a button, off the tick (§17.3).
+        self._by_hand: set[asyncio.Task | None] = set()
+        self._dreaming_by_hand = False
         self._model_call: asyncio.Future | None = None
         self._model_yielded = False
         # Schedule-fallback driver notification (SPEC §40.8): invoked when the
@@ -437,11 +449,13 @@ class MindLoop:
         """One line in her own voice, without the voice pipeline — used when a
         reach-out finds no page open to speak through (SPEC §18.3)."""
         out: list[str] = []
-        with correlate.scope(kind=correlate.COMPOSE):
+        with (correlate.scope(kind=correlate.COMPOSE),
+              spending(self.budget.debit_tokens) as spend):
             async for tok in self.brain.stream_ambient(self._brain_session(), cue):
                 out.append(tok)
         text = "".join(out).strip()
-        self.budget.debit(cue, text)
+        if not spend.calls:                 # a provider that reports nothing
+            self.budget.debit(cue, text)
         # A compose call carries no tools, and DeepSeek answers a cue it
         # wants a hand for in its own call markup — which is not a line she
         # can say. Nothing is better than that (acts.py posts only a line).
@@ -449,6 +463,14 @@ class MindLoop:
         # …and drawn the way the column draws a reply: this line lands as chat
         # text, and a `[tender]` it kept was shown as a word (SPEC §18.3).
         return drawn(text)
+
+    async def say_aloud(self, cue: str, *, origin: str | None = None) -> bool:
+        """`speak`, on her own day's tokens like any line she composes (§17.3)."""
+        with spending(self.budget.debit_tokens) as spend:
+            spoken = await self.speak(cue, origin=origin)
+        if spoken and not spend.calls:
+            self.budget.debit(cue)
+        return spoken
 
     # ---- notifications from the voice route (same surface the idle machine had)
 
@@ -485,6 +507,24 @@ class MindLoop:
         return (self._tick_task is not None
                 and asyncio.current_task() is self._tick_task
                 and stands_down_while_talking(self.cfg))
+
+    def governed(self) -> bool:
+        """Whether a model call made here stops when the day's tokens are spent
+        (SPEC §17.3): the tick's own, and work of hers started from a button.
+        Not a reading already given out, whose bounds are its own (§7.7), and
+        never a conversation's."""
+        task = asyncio.current_task()
+        return task is not None and (task is self._tick_task or task in self._by_hand)
+
+    @contextmanager
+    def by_hand(self) -> Iterator[None]:
+        """This task is running work of hers because somebody pressed a button."""
+        task = asyncio.current_task()
+        self._by_hand.add(task)
+        try:
+            yield
+        finally:
+            self._by_hand.discard(task)
 
     def chat_has_model(self) -> bool:
         """You are talking to her: ENGAGED, or a turn on its way (including on
@@ -811,7 +851,8 @@ class MindLoop:
                     a.score = max(self.cfg.mind_act_threshold, a.score - .15 * heat)
                     a.why += "; set aside" if aside else f"; recent subject ({heat:.2f})"
             if offer and (g.kind != "reach_out"
-                          or goalwork.needs_preparing(self, g)):
+                          or (goalwork.needs_preparing(self, g)
+                              and not self._goes_as_it_is(g))):
                 # Same goal, same score — the difference is only whether the
                 # step she takes may be a reach as well as a thought (principle
                 # 7: a tool call is a step of an open goal, never free-floating).
@@ -837,6 +878,7 @@ class MindLoop:
                 and self.activity.state == DREAM and self.dreams.due()):
             appraisals.append(Appraisal("dream", "dream", 0.6, "DREAM backlog"))
         if (not quiet and self.activity.state == IDLE and not self._engaged_now()
+                and not self.budget.spent()
                 and self.world.snapshot().get("user_present")
                 and now >= self._next_self_talk):
             appraisals.append(Appraisal(
@@ -865,6 +907,14 @@ class MindLoop:
             appraisals = [Appraisal(a.subject, a.kind, 0.0,
                                     f"{a.why} — waits: {WAITS_FOR_CHAT}", blocked=True)
                           if self._thinks(a) else a for a in appraisals]
+
+        if self.budget.spent():
+            # Refused at the model's door as well (mind/prompts.py). Said here
+            # so that the trace has the reason, and nothing is started in order
+            # to be given up (§17.3).
+            appraisals = [Appraisal(a.subject, a.kind, 0.0,
+                                    f"{a.why} — waits: {WAITS_FOR_TOKENS}", blocked=True)
+                          if not a.blocked and self._spends(a) else a for a in appraisals]
 
         if self.lane is not None:
             appraisals = self._lane_filter(appraisals, now)
@@ -896,15 +946,15 @@ class MindLoop:
             try:
                 acted, interrupt, act_notes = await self._act_in_lane(chosen, offer)
                 reflect_notes.extend(act_notes)
-            except prompts.YieldedToChat:
-                # Given up for you, not failed (§17.4). The goal's history does
+            except prompts.Withheld as e:
+                # Given up for you (§17.4), or out of tokens (§17.3), not failed. The goal's history does
                 # not record it and its cooldown does not start, so the step
-                # comes back as soon as the conversation is over. Anything her
+                # comes back once the conversation, or the day, is over. Anything her
                 # hands did before the yield happened, and stays done.
                 yielded = True
                 self.considered, self.last_mused = considered, mused
-                acted = {"what": self._describe(chosen),
-                         "result": f"yielded: {WAITS_FOR_CHAT}"}
+                why = WAITS_FOR_TOKENS if isinstance(e, prompts.BudgetSpent) else WAITS_FOR_CHAT
+                acted = {"what": self._describe(chosen), "result": f"yielded: {why}"}
             except (LaneHeld, LaneCancelled, LaneDeferred) as e:
                 # Not started, so not attempted (SPEC §44): like a yield, the
                 # goal's history does not record it and its cooldown does not
@@ -1024,7 +1074,21 @@ class MindLoop:
         """A tool step or dated preparation still needs a slot before Gate 2."""
         goal = a.subject
         return (a.kind == "goal" and isinstance(goal, Goal) and goal.kind == "reach_out"
-                and not (goal.dated and goalwork.needs_preparing(self, goal)))
+                and (self._goes_as_it_is(goal)
+                     or not (goal.dated and goalwork.needs_preparing(self, goal))))
+
+    def _goes_as_it_is(self, goal: Goal) -> bool:
+        """A dated message that has come due on a spent day is sent without the
+        step that gets it ready (SPEC §17.3): late is worse than plain."""
+        return goal.dated and self.budget.spent() and goal.is_due(self.clock, 0)
+
+    def _spends(self, a: Appraisal) -> bool:
+        """Whether acting on this is thinking that a spent day refuses. A message
+        she owes is not (one composed line, under Gate 2's own daily cap), nor
+        is a shelf read without a model."""
+        if a.subject == "ingest" and self.knowledge.utility is None:
+            return False
+        return self._uses_lane(a)
 
     def _uses_lane(self, a: Appraisal) -> bool:
         return self._thinks(a) and not self._delivers_reach_out(a)
@@ -1208,8 +1272,19 @@ class MindLoop:
         one, and a DREAM state written by a button would be a lie the timeline
         then shows you forever.
         """
-        with correlate.scope(kind=correlate.DREAM, tick_id=self._tick_id):
-            report = await self.dreams.run(**kw)
+        # One at a time, refused rather than queued: every request that waited
+        # its turn on the night's lock was another paid night (§21.3).
+        if self._dreaming_by_hand:
+            raise DreamInProgress("a night is already being run by hand for her")
+        if self.dreams.utility is not None and self.budget.spent():
+            raise prompts.BudgetSpent
+        self._dreaming_by_hand = True
+        try:
+            with self.by_hand(), correlate.scope(kind=correlate.DREAM,
+                                                 tick_id=self._tick_id):
+                report = await self.dreams.run(**kw)
+        finally:
+            self._dreaming_by_hand = False
         if report.dry_run:
             return report          # a rehearsal leaves no journal and no commit
         for note in report.notes:

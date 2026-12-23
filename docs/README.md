@@ -22,9 +22,10 @@ What stands between you and that:
 
 - **`SEARCH_BACKEND=off` is the default.** Until you turn it on, the three web hands are not
   advertised to her at all — she can't call what she can't see.
-- **`MIND_DAILY_TOKENS` is a governor, not a cap.** At pressure ≥ 1.0 she sheds to DORMANT and
-  goal work stops, but it is an *estimate* of spend, it never gates conversation, it does not
-  abort a read already in flight, and it does not stand between a tool call and the run it starts.
+- **`MIND_DAILY_TOKENS` stops her own thinking, not your spending.** Once the day's tokens are
+  gone, her goals, free time and nights make no more model calls until midnight. It counts tokens
+  rather than money, it never gates conversation, it does not abort a read already in flight, and
+  it does not stand between a tool call and the run it starts.
 - **The inner-life tab is the meter.** Every run, the document being read right now, its passage
   and model-call counts, and a stop button that keeps what she has already read.
 - **`RESEARCH_MAX_CALLS=100`** caps estimated model calls admitted to one run; pages that do

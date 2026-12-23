@@ -1,14 +1,17 @@
 """The budget governor (SPEC §17.3) — what makes always-on affordable.
 
 An always-on loop with an unmetered model is a space heater. The governor
-holds one number — estimated tokens spent today against a daily cap — and
-REGULATE reads its pressure: at 1.0 the IDLE state sheds to DORMANT (goal work
-stops; conversation is never blocked — a governor that silences her when you
-speak has failed at its one job). The ledger is a file the dashboard renders;
-the day rolls at local midnight on the injected clock.
+holds one number — tokens spent today against a daily cap — and at 1.0 her own
+thinking stops: `prompts.utility` refuses the next call before it is made,
+APPRAISE does not start work that would need one, and the ladder sheds IDLE and
+DREAM to DORMANT. Conversation is never blocked — a governor that silences her
+when you speak has failed at its one job — and neither is a message she already
+owes you. The ledger is a file the dashboard renders; the day rolls at local
+midnight on the injected clock.
 
-Estimates, not billing: chars/4 in both directions is accurate enough to stop
-a runaway loop, which is the actual threat model.
+Not a bill. Each request is debited in the server's own token counts where it
+gave them and chars/4 where it did not, and one call can carry the day past the
+cap: it stops the next call, not the one in flight.
 """
 from __future__ import annotations
 
@@ -46,8 +49,8 @@ class BudgetGovernor:
         self.file.save(st)
 
     def debit_tokens(self, tokens: int) -> None:
-        """Debit a size already counted — a conversation turn she took on her own,
-        such as an answer to another resident (SPEC §40.9), whose prompt the
+        """Debit a size already counted — one request as its provider reported
+        it (providers/usage.py), or a conversation turn she took on her own, such as an answer to another resident (SPEC §40.9), whose prompt the
         context meter measured rather than one this side holds as text."""
         st = self._state()
         st["spent_tokens"] += max(0, int(tokens))
@@ -69,8 +72,12 @@ class BudgetGovernor:
         return self.snapshot()
 
     def pressure(self) -> float:
-        """0.0 = fresh day, ≥1.0 = the cap is spent (REGULATE sheds IDLE)."""
+        """0.0 = fresh day, ≥1.0 = the cap is spent (`spent`)."""
         return self._state()["spent_tokens"] / self.daily_tokens
+
+    def spent(self) -> bool:
+        """The day's tokens are gone: no more of her own thinking today."""
+        return self.pressure() >= 1.0
 
     def snapshot(self) -> dict:
         st = self._state()

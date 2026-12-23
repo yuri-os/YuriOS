@@ -470,7 +470,7 @@ Set `X-Room-Session` for session-specific conversation controls.
 | `GET /api/mind/research/page?url=` | a page she read, found on her shelf by its address — what a `read_page` chip opens; `404` for one read without being kept |
 | `POST /api/mind/research` | multipart `file` — put a `.md`/`.txt`/`.pdf` document on her shelf for SENSE to read (a PDF goes on as the `.md` of its text); answers with its shelf name and the model calls the read will cost, commits, publishes `shelf`. `415` unreadable, `409` a `web-`/`research-` name, `413` too big (5 MB text, 50 MB PDF), `503` no mind |
 | `GET /api/mind/dream` | tonight's roster, builtins and files folded together |
-| `POST /api/mind/dream/run` | manually run DREAM; `day` must be canonical `YYYY-MM-DD`, and `budget` is typed then clamped to `1..MIND_DREAM_TICK_TOKENS` |
+| `POST /api/mind/dream/run` | manually run DREAM; `day` must be canonical `YYYY-MM-DD`, and `budget` is typed then clamped to `1..MIND_DREAM_TICK_TOKENS`. 409 while one is already running, or once the day's tokens are spent (SPEC §17.3) |
 | `GET /api/mind/dream/jobs` | every job file on disk, parsed, plus the kinds and builtin names this build knows |
 | `GET /api/mind/dream/jobs/{name}` | one job file, raw |
 | `PUT /api/mind/dream/jobs/{name}` | `{"text": "<the whole file>"}` — validated, committed, and the running roster rebuilt |

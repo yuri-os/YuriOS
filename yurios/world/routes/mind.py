@@ -29,6 +29,8 @@ from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
                                   DreamRunner, load_job_files,
                                   validate_job_file)
 from yurios.mind.journal import canonical_day
+from yurios.mind.loop import DreamInProgress
+from yurios.mind.prompts import BudgetSpent
 from yurios.mind.documents import (MAX_UPLOAD_BYTES, DocumentRefused, read_document,
                                    shelf_document)
 from yurios.mind.selfedit import SoulShapeError
@@ -598,6 +600,10 @@ async def dream_run(request: Request, body: DreamRunRequest | None = None) -> di
         report = await mind.dream_now(**kw)
     except KeyError as e:
         raise HTTPException(404, str(e)) from None
+    except DreamInProgress as e:
+        raise HTTPException(409, str(e)) from None
+    except BudgetSpent as e:       # refused, or stopped part-way with what it kept
+        raise HTTPException(409, f"{e} — reset it, or wait for midnight") from None
     except ModelNotReady as e:     # still loading (§2.4): try again when she's up
         raise HTTPException(503, str(e)) from None
     return report.as_dict()

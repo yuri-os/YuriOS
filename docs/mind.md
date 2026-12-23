@@ -96,15 +96,23 @@ stale reactions, and never thirty good-mornings.
 MIND_DAILY_TOKENS=300000
 ```
 
-Estimated tokens spent today are held against a daily cap, debited by every utility call and every
-line the mind composes. At pressure ≥ 1.0, REGULATE sheds IDLE to DORMANT and goal work stops.
+Tokens spent today are held against a daily cap, debited by every utility call she makes and every
+line the mind composes. Once they are spent, her own thinking stops until midnight: goals, free
+time, the night, blocks, the shelf. The next model call is refused before it is made, including
+the next one in a step already under way. **Run now** on the Dreams page is refused too. Zero the
+ledger (the spend tile on the debug page) or raise the cap to carry on.
 
 It **never** gates conversation. A governor that silences her when you speak has failed at its one
-job. The ledger rolls at local midnight and is rendered in the inner-life tab.
+job. What she owes you still arrives as well: timers, reminders, and the messages her daily
+interrupt limit allows. The ledger rolls at local midnight and is rendered in the inner-life tab.
 
-**It is a governor, not a spend cap**, and the difference matters if she is on a metered API. The
-number is an *estimate* of tokens, not a bill; pressure changes what the loop chooses to do next
-rather than stopping work already under way, so it will not abort a long read in flight; and it
+Requests are counted in the server's own token numbers when it reports them, so a reasoning
+model's thinking counts, and so do retries, timeouts and calls cut short. On a free local model
+the cap only paces her; raise it if she goes quiet earlier in the day than you like.
+
+**It is still not a spend cap**, and the difference matters if she is on a metered API. It counts
+tokens, not money. Your own turns are not in it, nor is what she files after them. One call can
+run past the cap before the next is refused. It will not abort a long read in flight, and it
 does not stand between a tool call and the run it starts — a `research` call you provoked in
 conversation goes ahead at any pressure. A separate `RESEARCH_MAX_CALLS` ceiling checks each
 fetched page's estimated model calls before reading starts; pages that do not fit wait unread on

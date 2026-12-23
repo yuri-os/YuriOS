@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -314,7 +315,7 @@ class BlockEngine:
 
     async def run(self, block: Block, *, lane: str = "day",
                   dry_run: bool = False) -> BlockRun:
-        """One run. Raises `prompts.YieldedToChat` through (§17.4), and
+        """One run. Raises `prompts.Withheld` through (§17.3, §17.4), and
         `ModelNotReady` (§2.4): her model still loading is a wait, not a failed
         run — no backoff, no `block` event, no traceback; the tick logs it as
         one. Every other failure is caught, reported, and leaves no trace."""
@@ -332,11 +333,12 @@ class BlockEngine:
             return out
         self._running.add(spec.name)
         try:
-            with correlate.scope(kind=correlate.BLOCK):
+            by_hand = loop.by_hand() if lane == "manual" else nullcontext()
+            with by_hand, correlate.scope(kind=correlate.BLOCK):
                 await self._run(block, spec, out)
             if not dry_run:
                 self.succeeded(spec.name)
-        except (prompts.YieldedToChat, ModelNotReady):
+        except (prompts.Withheld, ModelNotReady):
             raise
         except Exception as e:  # noqa: BLE001 — a failed run leaves no trace
             log.warning("block %s failed: %s", spec.name, e, exc_info=True)

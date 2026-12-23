@@ -39,6 +39,7 @@ from yurios.app.providers.gguf import ModelNotReady
 from .util import day_of, read_json, utc_iso_of, write_json
 from .journal import is_canonical_day
 from .vaultio import MindVault
+from .withheld import Withheld
 
 log = logging.getLogger("mind.dream")
 
@@ -86,6 +87,13 @@ def keep_fact(text: str) -> bool:
         return False
     low = fact.lower()
     return not any(p in low for p in _BOOKKEEPING)
+
+
+class _Metered:
+    """The mind's utility call, in the shape the memory store asks for."""
+
+    def __init__(self, call: UtilityCall):
+        self.complete = call
 
 
 class ConsolidationReport:
@@ -192,7 +200,14 @@ class DreamConsolidator:
             progress["consolidated_days"] = done_days
             write_json(self.progress_path, progress)
             self.vault.mark_dirty()
-        await self._evolve_partner(report)
+        try:
+            await self._evolve_partner(report)
+        except Withheld:
+            # The days above are folded and marked. What was not reached keeps
+            # its own place in the backlog (`partner_backlog`), so a night that
+            # did some work still says so.
+            if not report.days_processed:
+                raise
         return report
 
     def _file(self, day, text, facts, vecs) -> int | None:
@@ -233,10 +248,13 @@ class DreamConsolidator:
             days = int(user_days())
         else:
             days = sum(1 for _ in self.episodic.glob("*.md"))
-        if days > 0 and await evolve(days_together=days):
+        # Its model calls are hers, made at night: the mind's meter, not the
+        # store's own line to the same model (§17.3).
+        kw = {"utility": _Metered(self.utility)} if self.utility is not None else {}
+        if days > 0 and await evolve(days_together=days, **kw):
             report.user_md_rewritten = True
         elif days == 0 and getattr(self.store, "partner_evolution_pending", lambda: False)():
-            if await evolve(days_together=0):
+            if await evolve(days_together=0, **kw):
                 report.user_md_rewritten = True
         progress = read_json(self.progress_path, {}) or {}
         progress["partner_evolved_on"] = day_of(self.clock.now())

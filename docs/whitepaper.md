@@ -374,8 +374,8 @@ An always-on mind is affordable only because it is almost always nearly asleep. 
 govern the tick cadence — **ENGAGED** (talking; short ticks), **IDLE** (recently around; goal
 work), **DORMANT** (long quiet; resting), and **DREAM** (nightly consolidation; chunked ticks).
 Every transition except the user preempt is a slow drift *down* the cost ladder on configured
-timeouts; only a user turn moves *up*. A **budget governor** debits estimated tokens against a
-daily cap and, under pressure, sheds IDLE goal-work down to DORMANT — but it *must not* gate
+timeouts; only a user turn moves *up*. A **budget governor** debits tokens against a
+daily cap and, once they are spent, refuses her own further thinking — but it *must not* gate
 conversation, since a governor that silences the companion when the user speaks has failed at
 its one job. State and ledger persist across restarts.
 

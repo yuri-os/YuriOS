@@ -84,12 +84,14 @@ class ActivityController:
             self.state, reason = IDLE, "engaged_timeout"
         if self.state == IDLE and since_msg > self.cfg.mind_idle_timeout_s:
             self.state, reason = DORMANT, "idle_timeout"
-        if self.state == DORMANT and dream_backlog and self._in_dream_window(now):
+        spent = budget_pressure >= 1.0
+        if (self.state == DORMANT and dream_backlog and not spent
+                and self._in_dream_window(now)):
             self.state, reason = DREAM, "dream_window"
         if self.state == DREAM and not dream_backlog:
             self.state, reason = DORMANT, "dream_done"
         # budget pressure sheds the expensive states (SPEC §17.3 → REGULATE)
-        if budget_pressure >= 1.0 and self.state == IDLE:
+        if spent and self.state in (IDLE, DREAM):
             self.state, reason = DORMANT, "budget_pressure"
         self._persist(reason=reason)
         return self.state

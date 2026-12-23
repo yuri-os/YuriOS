@@ -760,8 +760,8 @@ def build_server(*, max_minutes: float | None = None,
         @mcp.tool()
         def delete_note(path: str) -> dict:
             """Throw away one of your notes. `path` is the one to remove — only
-            files you wrote, only one at a time. Every version is still in your
-            Vault's history, so this is tidying rather than destroying."""
+            files you wrote, only one at a time. It is gone for good: your desk
+            is not kept in your Vault's history, so nothing can bring it back."""
             try:
                 gone = workspace.delete(path)
             except OutsideTheDesk as e:

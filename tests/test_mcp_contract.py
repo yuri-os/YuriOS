@@ -453,6 +453,15 @@ async def test_the_desk_hands_appear_only_when_a_vault_is_wired(tmp_path):
                         "deduplicate_note_sections"}
 
 
+async def test_deleting_a_note_is_not_described_as_undoable(tmp_path):
+    """The desk is gitignored (SPEC §34.1): told every version was in her Vault's
+    history, she could throw away the only copy thinking it was tidying."""
+    async with create_connected_server_and_client_session(
+            desk_server(tmp_path)._mcp_server) as s:
+        delete = next(t for t in (await s.list_tools()).tools if t.name == "delete_note")
+    assert "gone for good" in delete.description
+
+
 async def test_a_note_round_trips_through_the_tools(tmp_path):
     async with create_connected_server_and_client_session(
             desk_server(tmp_path)._mcp_server) as s:

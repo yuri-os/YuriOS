@@ -44,7 +44,7 @@ a section are folded into it.
 | **§31** — Connections and per-character bindings | `yurios/world/host/hosting.py`<br>`yurios/world/main.py`<br>`yurios/world/host/switchboard.py`<br>`web/dashboard/dashboard.js`<br>*+18 more* | `tests/test_host.py`<br>`tests/conftest.py`<br>`tests/test_character_overrides.py`<br>*+6 more* |
 | **§32** — The switchboard | `yurios/world/host/hosting.py`<br>`yurios/world/host/pages.py`<br>`web/dashboard/dashboard.js`<br>`web/dashboard/model.js`<br>*+2 more* | `tests/test_host.py`<br>`tests/test_raw_assets.py` |
 | **§33** — The 0.1 → 0.2 migration | `yurios/migrate.py` | — |
-| **§34** — Her desk and her skills | `yurios/mind/workspace.py`<br>`yurios/world/tools/server.py`<br>`yurios/desktop/brain.py`<br>`web/js/mind.js`<br>*+7 more* | `tests/test_workspace.py`<br>`tests/test_handed.py`<br>`tests/test_mcp_contract.py`<br>*+1 more* |
+| **§34** — Her desk and her skills | `yurios/mind/workspace.py`<br>`yurios/world/tools/server.py`<br>`yurios/desktop/brain.py`<br>`web/js/mind.js`<br>*+7 more* | `tests/test_mcp_contract.py`<br>`tests/test_workspace.py`<br>`tests/test_handed.py`<br>*+1 more* |
 | **§35** — Pictures you send her | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`yurios/world/routes/chat.py`<br>`web/js/chat.js`<br>*+11 more* | `tests/test_channels.py`<br>`tests/test_context_meter.py`<br>`tests/test_integration.py`<br>*+1 more* |
 | **§36** — Command-line control | `yurios/world/host/house.py`<br>`scripts/export_corpus.py`<br>`web/settings/support.js`<br>`web/tests/settings-support.test.js`<br>*+8 more* | `tests/test_cli_camera.py`<br>`tests/test_cli_characters.py`<br>`tests/test_house_settings.py`<br>*+1 more* |
 | **§37** — Rating her replies | `yurios/app/corpus.py`<br>`yurios/world/main.py`<br>`web/js/chat.js`<br>`scripts/export_corpus.py`<br>*+4 more* | `tests/test_ratings.py` |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2039 citation sites over 205 sections.*
+*2040 citation sites over 206 sections.*

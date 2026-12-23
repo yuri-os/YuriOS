@@ -111,7 +111,7 @@ HANDS: dict[str, Hand] = {
         "cheap", "replace a passage inside one of her notes",
         '{"path": "notes/x.md", "old_text": "...", "new_text": "..."}'),
     "delete_note": Hand(
-        "cheap", "throw one of her own notes away",
+        "cheap", "throw one of her own notes away, for good",
         '{"path": "notes/x.md"}'),
     # `start_line` is in the example because nothing else here can say it: a
     # step sees this line, never the tool's description. Shown only `path`,

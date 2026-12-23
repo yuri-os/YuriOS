@@ -66,7 +66,7 @@ SPECS = [
                               "start_line": {"type": "integer"},
                               "end_line": {"type": "integer"}},
                 "required": ["path", "new_text"]}),
-    ToolSpec("delete_note", "Throw away one of your notes.",
+    ToolSpec("delete_note", "Throw away one of your notes, for good.",
              {"properties": {"path": {"type": "string"}}, "required": ["path"]}),
     ToolSpec("read_skill", "Open one of your skills and get the instructions.",
              {"properties": {"name": {"type": "string"}}, "required": ["name"]}),

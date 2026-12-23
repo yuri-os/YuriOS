@@ -106,17 +106,19 @@ guard and what it does and doesn't stop.
 
 ## Install
 
-Supports Linux, macOS, and Windows through WSL.
+Supports Linux, macOS, and Windows. From a checkout, Windows runs her through WSL.
 
 ```bash
 cd YuriOS
 ./install.sh
 ```
 
-**On Windows**, double-click `install.bat` in the cloned folder, or run `.\install.bat` in
-PowerShell. YuriOS runs inside WSL. If WSL isn't installed, the script says so and offers to
-install it, which takes one UAC approval and one restart. It then reopens by itself, sets up
-Ubuntu, copies YuriOS into it (`~/YuriOS`, where it runs much faster than on `C:`) and runs
+**On Windows**, there is also a native installer that needs no WSL. It isn't available to download
+yet; [Installation → The installer](docs/installation.md#the-installer) describes it. Until then,
+install from a checkout: double-click `install.bat` in the cloned folder, or run `.\install.bat` in
+PowerShell. From a checkout, YuriOS runs inside WSL. If WSL isn't installed, the script says so and
+offers to install it, which takes one UAC approval and one restart. It then reopens by itself, sets
+up Ubuntu, copies YuriOS into it (`~/YuriOS`, where it runs much faster than on `C:`) and runs
 `./install.sh` there. See [Installation → Windows](docs/installation.md#windows). On Windows,
 [LM Studio](https://lmstudio.ai) is the recommended way to run her model: it uses your GPU, while a
 model loaded inside WSL runs on the processor. The installer offers it, and

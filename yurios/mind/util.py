@@ -15,7 +15,7 @@ import os
 import re
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from yurios.app.vaultgit import atomic_write  # the Vault write discipline
 # The mind's state files are written off the event loop (§15.4).
@@ -89,6 +89,13 @@ def read_json(path: Path, default: Any = None) -> Any:
 
 def write_json(path: Path, obj: Any) -> None:
     atomic_write(path, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def write_jsonl(path: Path, rows: Iterable[dict]) -> None:
+    """Replace a whole JSONL file in one atomic write: one fsync however many
+    rows, and a crash leaves the old file rather than part of the new one."""
+    atomic_write(path, "".join(
+        json.dumps(row, ensure_ascii=False, default=str) + "\n" for row in rows))
 
 
 def jsonl_append(path: Path, obj: dict, *, max_bytes: int | None = None,

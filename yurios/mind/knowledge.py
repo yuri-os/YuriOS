@@ -36,7 +36,7 @@ from typing import Awaitable, Callable
 from yurios.app.core.untrusted import frame_untrusted
 from yurios.kernel.clock import Clock
 
-from .util import iso_of, jsonl_append, jsonl_read, new_id, read_json, write_json
+from .util import iso_of, jsonl_read, new_id, read_json, write_json, write_jsonl
 from .vaultio import MindVault
 
 log = logging.getLogger("mind.knowledge")
@@ -614,9 +614,10 @@ class KnowledgeStore:
         return sum(1 for r in self._rows() if r["doc"] == doc)
 
     def _rewrite_index(self, rows: list[dict]) -> None:
-        self.index_path.unlink(missing_ok=True)
-        for r in rows:
-            jsonl_append(self.index_path, r)
+        """Replace the index in one atomic write (SPEC §20.2). Dropping the old
+        file and appending row by row synced the disk once per chunk, and a
+        crash partway lost documents `ingested.json` still called read."""
+        write_jsonl(self.index_path, rows)
         self._cache = None
 
     def _rows(self) -> list[dict]:
@@ -778,9 +779,8 @@ class KnowledgeStore:
 
     async def asearch(self, query: str, k: int = 3) -> list[Chunk]:
         """`search` for the event loop (SPEC §2.4): the query's vector comes
-        from a worker, the scoring stays here. Only the embed moves because
-        `_rewrite_index` rebuilds the file in place, and a scan from another
-        thread could read it half-written."""
+        from a worker, the scoring stays here, beside the parsed rows it
+        reads (`_rows`), which are cached without a lock."""
         if not getattr(self.embedder, "ready", True) or not self._rows():
             return []
         qv = (await asyncio.to_thread(self.embedder.embed, [query]))[0]

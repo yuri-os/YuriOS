@@ -3411,7 +3411,9 @@ turn** — separate files, separate indexes, separate `inspect()`.
   source evidence outside it.
   `search()` **MUST NOT** re-parse the index per turn (cache on the index file's own size+mtime, so
   a fresh ingest is picked up without a signal). `forget(selector)` drops a doc off the shelf and
-  out of the index. The index (`knowledge/index/`) is derived, gitignored, rebuildable. Retrieval
+  out of the index. The index (`knowledge/index/`) is derived, gitignored, rebuildable. A rewrite
+  of it **MUST** be one atomic replace, never a write per chunk: a crash partway leaves the old
+  index whole, and the disk is synced once however large her library is. Retrieval
   **MUST** exclude raw `web-` source documents, including chunks indexed before this rule;
   source files remain on the shelf for verification. A completed `kind: research` job **MUST**
   attempt to publish one cited, stable `research-<job>.md` topic page to this store, replacing its

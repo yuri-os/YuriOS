@@ -6,6 +6,8 @@ pollute what she remembers about *you*.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from yurios.mind.documents import DocumentRefused, shelf_document
@@ -102,6 +104,43 @@ async def test_research_source_archive_keeps_file_without_embedding(store):
     assert store.inspect(name)
     await store.archive_source(name, DOC)
     assert store.inspect(name) == []
+
+
+def _rows(n: int, doc: str = "tea.md") -> list[dict]:
+    return [{"id": f"k-{i}", "doc": doc, "span": f"chars {i}-{i + 1}",
+             "text": f"Tea note {i} \u2014 \u7389\u9732", "context": "",
+             "embedding": [1.0, 0.0]} for i in range(n)]
+
+
+def test_index_rewrite_syncs_the_disk_once_however_many_chunks(store, monkeypatch):
+    """SPEC §20.2: it was one fsync per chunk, so every document she read cost
+    a sync for every chunk of every document before it."""
+    synced = []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(fd) or real(fd))
+    rows = _rows(50)
+    store._rewrite_index(rows)
+    assert len(synced) == 1
+    assert store._rows() == rows
+
+    store._rewrite_index([])                 # the last document forgotten
+    assert store._rows() == [] and store.inspect() == []
+
+
+def test_a_failed_index_rewrite_keeps_the_old_index(store, monkeypatch):
+    """SPEC §20.2: the old index was deleted before the new one was written, so
+    dying in between lost documents that `ingested.json` still called read."""
+    old = _rows(3)
+    store._rewrite_index(old)
+    before = sorted(p.name for p in store.index_path.parent.iterdir())
+
+    def full(fd):
+        raise OSError("no space left on device")
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError):
+        store._rewrite_index(_rows(5, "coffee.md"))
+    assert store._rows() == old
+    assert sorted(p.name for p in store.index_path.parent.iterdir()) == before
 
 
 async def test_ingesting_a_source_archives_it_instead(store):

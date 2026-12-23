@@ -30,7 +30,7 @@ a section are folded into it.
 | **§17** — Activity states and the budget governor | `yurios/mind/policy.py`<br>`yurios/mind/loop.py`<br>`yurios/mind/budget.py`<br>`yurios/mind/withheld.py`<br>*+8 more* | `tests/test_mind_yields_to_chat.py`<br>`tests/test_daily_tokens.py`<br>`tests/test_dreamjobs.py`<br>*+3 more* |
 | **§18** — The salience and interrupt model | `yurios/mind/acts.py`<br>`yurios/mind/policy.py`<br>`scripts/live_check.py`<br>`yurios/mind/goals.py`<br>*+27 more* | `tests/test_tray.py`<br>`tests/test_host.py`<br>`tests/test_inbox.py`<br>*+9 more* |
 | **§19** — The world model (the present tense) | `yurios/mind/world.py`<br>`yurios/world/brain.py`<br>`yurios/world/situation.py` | `tests/test_world_model.py` |
-| **§20** — The knowledge layer (drop-folder RAG) | `yurios/mind/knowledge.py`<br>`yurios/mind/documents.py`<br>`web/js/files.js`<br>`yurios/ctl/documents.py`<br>*+2 more* | `tests/test_mind_routes.py`<br>`tests/test_cli_documents.py`<br>`tests/test_knowledge.py`<br>*+1 more* |
+| **§20** — The knowledge layer (drop-folder RAG) | `yurios/mind/knowledge.py`<br>`yurios/mind/documents.py`<br>`web/js/files.js`<br>`yurios/ctl/documents.py`<br>*+2 more* | `tests/test_knowledge.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_documents.py`<br>*+1 more* |
 | **§21** — DREAM consolidation | `yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
 | **§22** — Goals and intentions | `yurios/mind/goals.py`<br>`yurios/mind/handwork.py`<br>`yurios/mind/goalwork.py`<br>`scripts/live_check.py`<br>*+13 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_hands.py`<br>`tests/test_mind_routes.py`<br>*+7 more* |
 | **§23** — The SOUL split and gated self-edits | `yurios/mind/workspace.py`<br>`scripts/live_check.py`<br>`web/js/files.js`<br>`web/tests/mind-stale-edit.test.js`<br>*+3 more* | `tests/test_selfedit.py`<br>`tests/test_mcp_contract.py`<br>`tests/test_mind_goals.py`<br>*+1 more* |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2035 citation sites over 205 sections.*
+*2038 citation sites over 205 sections.*

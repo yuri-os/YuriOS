@@ -22,7 +22,11 @@ bot-framework dependency for two HTTP calls:
     there — but nothing leaves for the chat while it's off.
 
 Single-user discipline (the companion is one-on-one, SPEC §1): messages from
-any chat but `TELEGRAM_CHAT_ID` are dropped. With the id unset the channel
+any chat but `TELEGRAM_CHAT_ID` are dropped, and that chat has to be a private
+one. A private chat's id *is* the person's, so naming the chat names who may
+speak; a group's id names a room, where everyone in it would share her hands and
+read what she remembers about you. So a group is never paired, answered or
+written to, and a group id refuses to start. With the id unset the channel
 starts in **pairing mode**: it replies to the first message with the chat id
 to put in `.env` and processes nothing — binding her to a stranger's DM by
 accident is the failure this refuses.
@@ -53,6 +57,12 @@ RETRY_BACKOFF_S = 3.0        # after a network error; polling is idempotent
 MAX_MESSAGE_CHARS = 4096     # Telegram's hard sendMessage cap
 
 
+def _is_private_id(chat_id: str) -> bool:
+    """Whether a chat id can be one person's: groups and channels are negative
+    numbers, or an `@name`."""
+    return chat_id.isascii() and chat_id.isdigit()
+
+
 def _bubbles(text: str) -> list[str]:
     """Blank-line-separated paragraphs, empties dropped: one message each."""
     return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
@@ -68,7 +78,7 @@ class TelegramChannel(Channel):
                  api_base: str = API_BASE,
                  transport: httpx.AsyncBaseTransport | None = None):
         self.token = token
-        self.chat_id = str(chat_id or "")
+        self.chat_id = str(chat_id or "").strip()
         self.selfie_dir = selfie_dir
         # which variable pairing mode should name. With more than one character
         # in the house each has her own bot, so the answer is hers —
@@ -97,6 +107,10 @@ class TelegramChannel(Channel):
         return (self.name, self.token)
 
     async def start(self, rt) -> str:
+        if self.chat_id and not _is_private_id(self.chat_id):
+            raise ValueError(
+                f"{self.chat_id_env} is a group or channel, not a private chat. "
+                "Clear it, restart, and message the bot directly")
         self.rt = rt
         self._client = httpx.AsyncClient(
             base_url=f"{self.api_base}/bot{self.token}",
@@ -162,6 +176,10 @@ class TelegramChannel(Channel):
         msg = update.get("message") or {}
         chat_id = str(msg.get("chat", {}).get("id", ""))
         if not chat_id:
+            return
+        if msg["chat"].get("type") != "private":     # a room, not a person
+            log.warning("telegram: ignoring a message from a group; message the "
+                        "bot in a private chat")
             return
         if not self.chat_id:                 # pairing mode: introduce, bind nothing
             log.warning("telegram: message from chat %s but %s is unset — set "

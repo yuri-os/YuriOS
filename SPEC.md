@@ -2278,7 +2278,11 @@ down host — `/api/health` and the boot board say which):
   A one-shot turn (`yurios chat <id> -m …`) **MUST NOT** attach the event stream.
 - **Telegram** — `yurios/world/channels/telegram.py`, raw Bot API long-polling. One configured
   chat only (`TELEGRAM_CHAT_ID`; unset = pairing mode: the bot answers with the id to configure and
-  processes nothing). Telegram is *reachable, not present*: it posts no presence signals; selfies
+  processes nothing). That chat **MUST** be a private one, whose id is the person's own: a group's id
+  names a room, and everyone in it would reach her hands and read what she remembers. A message from
+  a chat that is not `private` **MUST NOT** become a turn, be answered, or be offered an id to pair
+  with, and a configured id that is not a private chat's **MUST** fail the channel's start with the
+  reason, so nothing is sent there either. Telegram is *reachable, not present*: it posts no presence signals; selfies
   are sent as the file itself. A channel is on when its credentials are set — no separate enable
   flag. Telegram-originated turns always answer in Telegram. Every other origin is filtered by
   `TELEGRAM_SEND_NON_TELEGRAM`, which **MUST default false** and is exposed in settings; browser

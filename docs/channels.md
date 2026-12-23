@@ -64,6 +64,10 @@ With `TELEGRAM_CHAT_ID` unset she's in **pairing mode**: the bot answers with th
 and processes nothing else. Once it's set she binds to exactly one chat, and strangers are
 ignored.
 
+It has to be a **private chat** with the bot. She doesn't talk in groups: everyone in one could use
+her tools and read what she remembers about you. Messages from a group are ignored, and a group's id
+in `TELEGRAM_CHAT_ID` stops the channel from starting, with the reason in `/api/health`.
+
 Telegram is *reachable, not present*: it posts no presence signals, so a message there doesn't
 make her think you're in the room. Selfies are sent as the file itself. A reply with blank
 lines arrives as one message per paragraph, the way she'd send it from a phone.

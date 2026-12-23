@@ -480,7 +480,7 @@ def tg(transport, chat_id="42", **kw) -> TelegramChannel:
 
 
 def update(chat_id=42, text="hello", **extra) -> dict:
-    msg: dict = {"chat": {"id": chat_id}}
+    msg: dict = {"chat": {"id": chat_id, "type": "private"}, "from": {"id": chat_id}}
     if text is not None:
         msg["text"] = text
     msg.update(extra)
@@ -523,6 +523,32 @@ async def test_telegram_strangers_are_ignored_and_unset_id_pairs():
     assert "TELEGRAM_CHAT_ID=99" in pairing["text"]
     await ch._client.aclose()
     await ch2._client.aclose()
+
+
+async def test_telegram_a_group_is_never_her_chat():
+    """Everyone in a group would share her hands and read what she remembers
+    (SPEC §10.5): no turn for anyone in it, no reply, and no id to pair with."""
+    group = {"id": -100200, "type": "supergroup"}
+    for chat_id in ("-100200", "42", ""):        # configured, not configured, pairing
+        tr = ScriptedTelegram()
+        ch = tg(tr, chat_id=chat_id)
+        for sender in (42, 99):
+            await ch._handle_update(update(chat=group, **{"from": {"id": sender}}))
+        assert ch.rt.turns.calls == [] and tr.calls == []
+        await ch._client.aclose()
+
+
+@pytest.mark.parametrize("chat_id", ["-100200", "@my_channel"])
+async def test_telegram_will_not_start_on_a_group_id(chat_id):
+    """Outbound goes to the configured id too, so refusing inbound is not enough."""
+    tr = ScriptedTelegram()
+    ch = tg(tr, chat_id=chat_id, chat_id_env="TELEGRAM_CHAT_ID_MIA")
+    manager = ChannelManager([ch])
+    detail, ok = await manager.start_all(ch.rt)
+    assert not ok and "failed" in detail
+    assert "TELEGRAM_CHAT_ID_MIA is a group or channel" in detail
+    assert tr.calls == []
+    await ch._client.aclose()
 
 
 async def test_pairing_names_this_characters_own_variable():

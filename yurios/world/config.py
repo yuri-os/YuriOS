@@ -408,7 +408,7 @@ class Config(VoiceConfig):
     # The web page and the CLI need nothing here (they ride /api/events +
     # /api/chat on this origin); these knobs are for the outside mediums.
     telegram_bot_token: str = ""                # @BotFather token; empty = channel off
-    telegram_chat_id: str = ""                  # the ONE chat she talks in; unset =
+    telegram_chat_id: str = ""                  # the ONE private chat she talks in; unset =
                                                 #   pairing mode (the bot tells you the id)
     # Telegram-originated turns always receive their reply there. This opt-in
     # controls whether replies from web/voice/CLI/API chats are copied there too.

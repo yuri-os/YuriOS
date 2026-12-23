@@ -317,6 +317,8 @@ autonomous half off and leaves the reactive companion intact.
 
 - **Nothing happens** — she's in pairing mode. Message the bot; it replies with the
   `TELEGRAM_CHAT_ID` to set. Then restart.
+- **`is a group or channel, not a private chat`** — she only talks in a private chat. Clear `TELEGRAM_CHAT_ID`, restart,
+  message the bot directly, and set the id it replies with.
 - **`Conflict: terminated by other getUpdates request`** — two runtimes on one token. Give each
   companion her own bot (`TELEGRAM_BOT_TOKEN_<ID>`), or name the owner with `TELEGRAM_CHARACTER`.
 - **`held by <her>`** — healthy, not failed: the shared unsuffixed bot went to whoever started

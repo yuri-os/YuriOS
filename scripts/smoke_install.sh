@@ -100,6 +100,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Expanded below as ${X[@]+…}: macOS's bash 3.2 calls an empty array unbound.
 PY_ARGS=()
 if [ -n "$PYTHON_SPEC" ]; then
     PY_ARGS=(--python "$PYTHON_SPEC")
@@ -111,14 +112,14 @@ fi
 # build/ scratch directory inside the checkout — gitignored, and the same one every
 # other build here uses.) The build log is kept and only printed if it failed.
 log "Building the wheel"
-uv build --wheel --out-dir "$WORK/dist" "${PY_ARGS[@]}" "$ROOT_DIR" >"$WORK/build.log" 2>&1 \
+uv build --wheel --out-dir "$WORK/dist" ${PY_ARGS[@]+"${PY_ARGS[@]}"} "$ROOT_DIR" >"$WORK/build.log" 2>&1 \
     || { cat "$WORK/build.log" >&2; fail "the wheel would not build"; }
 WHEEL="$(find "$WORK/dist" -name '*.whl' | head -1)"
 [ -n "$WHEEL" ] || fail "no wheel came out of the build"
 printf '    %s\n' "$(basename "$WHEEL")"
 
 log "Making a throwaway venv"
-uv venv "${PY_ARGS[@]}" "$WORK/venv" >/dev/null 2>&1 || fail "could not create the venv"
+uv venv ${PY_ARGS[@]+"${PY_ARGS[@]}"} "$WORK/venv" >/dev/null 2>&1 || fail "could not create the venv"
 VENV_PY="$WORK/venv/bin/python"
 [ -x "$VENV_PY" ] || VENV_PY="$WORK/venv/Scripts/python.exe"   # Git Bash on Windows
 [ -x "$VENV_PY" ] || fail "the venv has no python in it"
@@ -207,19 +208,19 @@ else
         # If the pins exist, resolve WITH them: a constraints file that no longer
         # admits a solution is worse than none, because it fails quietly — install.sh
         # simply stops using it.
-        uv pip compile --quiet "${PY_ARGS[@]}" -c "$ROOT_DIR/constraints.txt" \
+        uv pip compile --quiet ${PY_ARGS[@]+"${PY_ARGS[@]}"} -c "$ROOT_DIR/constraints.txt" \
             -o "$WORK/resolved.txt" "$ROOT_DIR/pyproject.toml" \
             || fail "the base dependencies do not resolve against constraints.txt — regenerate it: ./scripts/pin_deps.sh"
         printf '    base dependencies resolve, and constraints.txt still admits them\n'
     else
-        uv pip compile --quiet "${PY_ARGS[@]}" \
+        uv pip compile --quiet ${PY_ARGS[@]+"${PY_ARGS[@]}"} \
             -o "$WORK/resolved.txt" "$ROOT_DIR/pyproject.toml" \
             || fail "the base dependencies do not resolve"
         printf '    base dependencies resolve\n'
     fi
     # What a default ./install.sh actually resolves to, and where the caps earn their
     # keep (numba/numpy, litellm's ceiling, mcp's).
-    uv pip compile --quiet "${PY_ARGS[@]}" \
+    uv pip compile --quiet ${PY_ARGS[@]+"${PY_ARGS[@]}"} \
         --extra test --extra llm --extra voice --extra forge-local \
         -o "$WORK/resolved-default.txt" "$ROOT_DIR/pyproject.toml" \
         || fail "the default install's extras do not resolve: [test,llm,voice,forge-local]"
@@ -241,7 +242,7 @@ if [ "$FULL" = true ] && [ "$OFFLINE" = false ]; then
     if [ -f "$ROOT_DIR/constraints.txt" ]; then
         PIN_ARGS=(--constraints "$ROOT_DIR/constraints.txt")
     fi
-    VIRTUAL_ENV="$WORK/venv" uv pip install --quiet "${PIN_ARGS[@]}" "$WHEEL" \
+    VIRTUAL_ENV="$WORK/venv" uv pip install --quiet ${PIN_ARGS[@]+"${PIN_ARGS[@]}"} "$WHEEL" \
         || fail "the dependencies would not install"
 
     log "Driving the console script"

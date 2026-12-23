@@ -41,6 +41,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 # Named packages: start from the current pins — uv takes an existing output file
 # as its preferences — and let only those packages move.
+# Expanded below as ${X[@]+…}: macOS's bash 3.2 calls an empty array unbound.
 UPGRADE=()
 if (($#)); then
     cp "$OUT" "$TMP/full.txt"
@@ -66,7 +67,7 @@ fi
 printf '==> Resolving\n'
 uv pip compile --universal --quiet --prerelease disallow --python-version 3.11 \
     --extra test --extra llm --extra voice --extra forge-local \
-    "${UPGRADE[@]}" -o "$TMP/full.txt" "$ROOT_DIR/pyproject.toml"
+    ${UPGRADE[@]+"${UPGRADE[@]}"} -o "$TMP/full.txt" "$ROOT_DIR/pyproject.toml"
 
 # Torch is left OUT, and so is everything that exists only because torch is there.
 # pyproject says why at length: the default PyPI wheel is the CUDA one (4.5 GB), the

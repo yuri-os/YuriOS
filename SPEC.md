@@ -1850,7 +1850,11 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   chosen for needing no key *and* no third party: the record of
   what she searched for is a file on the user's own machine. The instance's JSON format is disabled
   in stock SearXNG, and the resulting 403 **MUST** be reported as that rather than as an HTTP error,
-  because a bare 403 sends the reader to authentication.
+  because a bare 403 sends the reader to authentication. The instance is a container. When
+  `install.sh` is asked for web search and cannot set it up, its closing message **MUST** say that
+  and why, never only how to ask again; on a Mac with no container runtime it offers to install
+  one (Colima, through Homebrew), which `yurios start` then starts with her. A rerun **MUST NOT**
+  turn off web search that `.env` already has on unless `--no-web-search` says so.
 
   The search **MUST** send `SEARCH_LANGUAGE=auto` unless the user set a language: SearXNG then
   resolves it from the request's locale and falls back to all regions. A language code has its

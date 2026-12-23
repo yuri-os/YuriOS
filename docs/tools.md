@@ -189,14 +189,20 @@ file with the JSON format enabled, starts the container, and flips `SEARCH_BACKE
 ./install.sh --web-search      # or answer y when it asks
 ```
 
-It needs Docker. If Docker isn't usable the installer says so and carries on with web search
-off — an optional capability never costs you the rest of the install.
+It needs Docker. On a Mac that has none, saying yes also gets you an offer to install it: Colima
+and the `docker` command, through Homebrew. Colima is a small Linux VM that takes 2 GB of memory
+while it runs; if you'd rather use Docker Desktop or OrbStack, say no, install and open it, and run
+the command above. Anywhere else, installing Docker is yours to do first.
+
+If Docker isn't usable the installer carries on with web search off — an optional capability never
+costs you the rest of the install — and its last lines say that it is off and why. Once web search
+is on, running the installer again leaves it on; `--no-web-search` turns it off.
 
 After that the container is looked after for you:
 
 | | |
 |---|---|
-| `yurios start` | brings `yurios-searxng` up alongside her if it's stopped |
+| `yurios start` | brings `yurios-searxng` up alongside her if it's stopped, starting Colima first if that's what it runs in |
 | `yurios doctor` | says whether she can actually search *right now* |
 | `data/searxng/settings.yml` | yours to edit — engines, safesearch, languages |
 

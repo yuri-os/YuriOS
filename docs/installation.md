@@ -151,8 +151,8 @@ all other local data. Re-run `./install.sh` later to recreate the virtual enviro
 | `--gpu-voice` | Adds qwen3_tts, the designed voice — needs a CUDA GPU (and selects the GPU torch build) |
 | `--cpu-torch` | The CPU-only torch + torchaudio wheels (~750 MB) |
 | `--cuda-torch` | PyPI's matched CUDA torch + torchaudio pair (~4.5 GB) |
-| `--web-search` | Gives her the web (`web_search`, `read_page`, `research`): pulls, configures and starts a SearXNG container, then points `.env` at it. Needs Docker |
-| `--no-web-search` | Leaves web search off — the default for unattended runs |
+| `--web-search` | Gives her the web (`web_search`, `read_page`, `research`): pulls, configures and starts a SearXNG container, then points `.env` at it. Needs Docker, which it offers to install on a Mac |
+| `--no-web-search` | Turns web search off, or leaves it off. A first unattended run does that by default; a rerun keeps web search that is already on |
 | `--lmstudio-bridge` | WSL only: connects WSL to LM Studio running on Windows (see [WSL](#wsl)). Asked when a terminal is attached, yes by default (LM Studio is the recommended way to run her model on Windows) |
 | `--no-lmstudio-bridge` | Never offers it |
 | `--desktop` | The desktop window: her in a frameless, transparent window of her own, opened from the tray or her switchboard tile (pywebview + Qt, ~700 MB). Asked when a terminal is attached on a machine with a screen, yes by default; a rerun keeps it once installed |
@@ -173,8 +173,10 @@ With a terminal attached it also **asks whether she should be able to search the
 front what that needs (Docker, a ~500 MB SearXNG image, a service on port 8080) and whether Docker
 is actually usable on this machine. Say yes and it does the whole setup; say no and she simply has
 no web hands. Piped or unattended runs leave it off — standing up a service for somebody who isn't
-there to see it is not a reasonable default. If Docker turns out to be unusable, the installer says
-so and continues with web search off rather than failing over an optional capability. See
+there to see it is not a reasonable default. On a Mac with no Docker it offers to
+install that too (Colima, through Homebrew). If Docker turns out to be unusable, the installer
+continues with web search off rather than failing over an optional capability, and its last lines
+say so and why. A rerun doesn't ask again once web search is on. See
 [Tools](tools.md#web_search-read_page-and-research).
 
 On a machine with a screen it also **asks whether to install her desktop window** — the frameless,

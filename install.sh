@@ -65,6 +65,9 @@ TRAY_EXPLICIT=false
 # stay on; only an actual "no" turns TRAY_ENABLED off in .env.
 TRAY_DECLINED=false
 WEB_SEARCH_READY=false
+WEB_SEARCH_PROBLEM=""        # why it is off although it was asked for
+WEB_SEARCH_URL=""            # the instance .env already names, on a rerun
+INSTALL_COLIMA=false
 SEARXNG_PORT=8080
 # WSL only: bridge WSL to an LM Studio server on Windows. That can mean a UAC
 # prompt and a Windows portproxy + firewall rule, so it is only done for an
@@ -112,8 +115,10 @@ Options:
                  fast local selfies and GPU voice. Needs an NVIDIA GPU
   --web-search   Give her the web: web_search / read_page / research, backed by
                  a SearXNG container this script pulls, configures and starts.
-                 Needs Docker. Everything she reads is shelved as knowledge
-  --no-web-search  Leave web search off (the default for unattended runs)
+                 Needs Docker, which it offers to install on a Mac. Everything
+                 she reads is shelved as knowledge
+  --no-web-search  Turn web search off, or leave it off (what a first unattended
+                 run does; a rerun keeps web search that is already on)
   --tray         Install the GNOME tray host (a shell extension, needs sudo
                  and a logout). Off unless asked for; on a desktop that
                  already hosts a tray this is unnecessary and never offered
@@ -439,6 +444,39 @@ select_torch_build() {
     log "torch build: $TORCH_CHOICE"
 }
 
+has_container_runtime() {
+    command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1
+}
+
+can_install_docker() {
+    # On a Mac, Homebrew has all of it and it needs no sudo and no account. On
+    # Linux it is a root daemon and a group membership: the user's to set up.
+    [ "$PLATFORM" = "macos" ] && [ "$SKIP_SYSTEM" = false ] && command -v brew >/dev/null 2>&1
+}
+
+select_docker() {
+    # Web search was asked for, by the question or by --web-search, on a Mac with
+    # no Docker. Offered here, up front, because the setup itself runs last: said
+    # only there, "Docker is not usable" scrolls past in the middle of an install
+    # that then ends by telling you to run the command you just ran.
+    [ "$WEB_SEARCH" = true ] || return 0
+    has_container_runtime && return 0
+    can_install_docker && [ -t 0 ] || return 0
+    printf '\n==> Install Docker for her search instance?\n' >&2
+    printf '    Web search runs in a container, and this Mac has nothing to run one.\n' >&2
+    printf '    Homebrew can install Colima and the docker command: free, no account,\n' >&2
+    printf '    no window. It runs a small Linux VM that takes 2 GB of memory while\n' >&2
+    printf '    it is on. If you would rather use Docker Desktop or OrbStack, say no,\n' >&2
+    printf '    install and open it, then run ./install.sh --web-search\n' >&2
+    local answer=""
+    read -r -p "    Install Colima and docker? [Y/n]: " answer || true
+    case "$answer" in
+        n|N|no|NO|No) INSTALL_COLIMA=false ;;
+        *) INSTALL_COLIMA=true ;;
+    esac
+    log "install Docker (Colima): $INSTALL_COLIMA"
+}
+
 select_web_search() {
     # Ask whether she should be able to search the web. Unlike the torch
     # question this one has a real cost on the other side of "yes" — a container
@@ -447,14 +485,23 @@ select_web_search() {
     # halfway through. No terminal, no flag: it stays off. Standing up a service
     # for somebody who isn't there to see it is not a reasonable default.
     [ "$WEB_SEARCH_EXPLICIT" = false ] || return 0
+    # A rerun over a house that already searches keeps it, and doesn't ask: the
+    # answer is in .env, and Enter at a [y/N] would have switched it off.
+    if grep -q '^SEARCH_BACKEND=searxng' .env 2>/dev/null; then
+        WEB_SEARCH=keep
+        WEB_SEARCH_URL="$(sed -n 's/^SEARXNG_URL=//p' .env | tail -1)"
+        log "web search: already on, keeping it (--no-web-search turns it off)"
+        return 0
+    fi
     if [ ! -t 0 ]; then
         WEB_SEARCH=false
         return 0
     fi
 
     local docker_note="Docker is installed"
-    if ! command -v docker >/dev/null 2>&1 && ! command -v podman >/dev/null 2>&1; then
+    if ! has_container_runtime; then
         docker_note="Docker is NOT installed — you'd need to install it first"
+        can_install_docker && docker_note="Docker is not installed — say yes and this script offers to install it"
     elif ! docker info >/dev/null 2>&1 && ! podman info >/dev/null 2>&1; then
         docker_note="Docker is installed but not usable (daemon stopped, or you're not in the docker group)"
     fi
@@ -509,25 +556,45 @@ select_lmstudio_bridge() {
     log "LM Studio bridge: $LMSTUDIO_BRIDGE"
 }
 
+install_docker() {
+    # `colima start` in the foreground: the first one downloads its VM image, and
+    # returns once `docker info` answers. Later starts are `yurios start`'s
+    # (yurios/searxng.py `wake_runtime`), so nothing is added to login.
+    log "Installing Docker (Colima) with Homebrew"
+    brew install colima docker && colima start
+}
+
+web_search_off() {
+    # Asked for and not set up. Not fatal — an install that dies here would cost
+    # the user everything else that already worked, over an optional capability —
+    # but the closing message repeats the reason, where it will be read.
+    WEB_SEARCH_PROBLEM="$1"
+    WEB_SEARCH=false
+    printf '%s\nLeaving SEARCH_BACKEND=off for now — everything else is unaffected.\n' "$1" >&2
+    set_env_value SEARCH_BACKEND off
+}
+
 setup_web_search() {
     # Runs after the venv exists, because the container arguments and the
     # settings template live in yurios/searxng.py — one source of truth, called
     # from here rather than copied into bash.
+    [ "$WEB_SEARCH" != keep ] || return 0
     if [ "$WEB_SEARCH" != true ]; then
         set_env_value SEARCH_BACKEND off
         return 0
     fi
 
     log "Setting up her search instance (SearXNG)"
+    if [ "$INSTALL_COLIMA" = true ] && ! install_docker; then
+        web_search_off "Homebrew could not install or start Colima; its own message is above."
+        return 0
+    fi
     if ! "$PYTHON" -m yurios.searxng check; then
-        # Not fatal. An install that dies here would cost the user everything
-        # else that already worked, over an optional capability.
-        printf 'Docker is not usable, so web search cannot be set up.\n' >&2
-        printf 'Install Docker (https://docs.docker.com/engine/install/), make sure\n' >&2
-        printf '`docker info` works, then rerun: ./install.sh --web-search\n' >&2
-        printf 'Leaving SEARCH_BACKEND=off for now — everything else is unaffected.\n' >&2
-        set_env_value SEARCH_BACKEND off
-        WEB_SEARCH=false
+        if ! has_container_runtime; then
+            web_search_off "Docker is not installed. Install it first (https://docs.docker.com/get-started/get-docker/)."
+        else
+            web_search_off "Docker is installed but not answering. Start it (open Docker Desktop, or start the docker service) and check that \`docker info\` works; on Linux you may also need to be in the docker group."
+        fi
         return 0
     fi
 
@@ -538,11 +605,7 @@ setup_web_search() {
         WEB_SEARCH_READY=true
         log "Web search is on — her instance answers at $url"
     else
-        printf 'Her search instance did not come up. Leaving SEARCH_BACKEND=off;\n' >&2
-        printf 'the container is still there, so once `docker start %s` works try:\n' "yurios-searxng" >&2
-        printf '  ./install.sh --web-search\n' >&2
-        set_env_value SEARCH_BACKEND off
-        WEB_SEARCH=false
+        web_search_off "Her search container was not set up or did not answer; the reason is above, and \`docker logs yurios-searxng\` may say more."
     fi
 }
 
@@ -1283,6 +1346,7 @@ log "Installing YuriOS with $($PYTHON --version 2>&1)"
 # answers everything up front and can then walk away.
 select_torch_build
 select_web_search
+select_docker
 select_lmstudio_bridge
 install_torch
 install_llama_cpp
@@ -1417,6 +1481,20 @@ and no third party sees what she looked up.
 
 Everything she reads is shelved in vault/knowledge/reference/ — chunked and
 indexed, so she can cite a page next week instead of re-reading it.
+EOF
+elif [ "$WEB_SEARCH" = keep ]; then
+    cat <<EOF
+
+Web search stays on, through ${WEB_SEARCH_URL:-the instance in .env}. \`yurios doctor\`
+says whether it is answering.
+EOF
+elif [ -n "$WEB_SEARCH_PROBLEM" ]; then
+    cat <<EOF
+
+You asked for web search, and it is still OFF:
+  $WEB_SEARCH_PROBLEM
+Once that is sorted out, this turns it on:
+  ./install.sh --web-search
 EOF
 else
     cat <<'EOF'

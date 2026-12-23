@@ -95,6 +95,24 @@ def usable(cmd: str | None = None) -> bool:
         return False
 
 
+def wake_runtime() -> bool:
+    """Start Colima when it is why Docker isn't answering. True once it is.
+
+    Colima is what `install.sh` sets up on a Mac with no Docker: a VM that is
+    off after every reboot and has no app to open. Any other runtime — Docker
+    Desktop, OrbStack, a system service — is the user's to start.
+    """
+    if usable():
+        return True
+    if not shutil.which("colima"):
+        return False
+    try:
+        subprocess.run(["colima", "start"], capture_output=True, timeout=180)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return usable()
+
+
 def _run(cmd: str, *args: str, timeout: float = 30) -> subprocess.CompletedProcess:
     return subprocess.run([cmd, *args], capture_output=True, text=True,
                           timeout=timeout)
@@ -252,6 +270,8 @@ def ensure_running(cfg, root: Path, *, wait: float = 45.0) -> tuple[bool, str]:
         return False, f"{url} is {why}"        # somebody else's instance, and down
 
     current = state()
+    if current == "no-docker" and wake_runtime():
+        current = state()
     if current == "running":
         # Up but not answering — a cold start we caught mid-boot, or the JSON
         # format is off. Give it a moment before saying either.
@@ -334,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root).resolve()
 
     if args.action == "check":                 # "can we even do this?" — no output
-        return 0 if usable() else 1
+        return 0 if wake_runtime() else 1
 
     if args.action == "status":
         ok, why = probe(args.url)

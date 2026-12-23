@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
 
+from yurios.app.core.untrusted import clip
 from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
@@ -395,7 +396,8 @@ class DreamContext:
         path = self._journal_path(day)
         if not path.is_file():
             return ""
-        return relabel(gov.clean(self.vault.vault, path.read_text(encoding="utf-8"))[:limit])
+        text = gov.clean(self.vault.vault, path.read_text(encoding="utf-8"))
+        return relabel(clip(text, limit))
 
     def journal_bytes(self, day: str) -> int:
         try:
@@ -504,7 +506,7 @@ class DreamContext:
                 parts.append("KNOWN SKILLS\n" + catalog[:1000])
 
         rendered = "\n\n".join(parts)
-        return rendered[:12000]
+        return clip(rendered, 12000)
 
     # ------------------------------------------------------------------ write
 

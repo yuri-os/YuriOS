@@ -49,6 +49,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable
 
+from yurios.app.core.untrusted import EXTERNAL_RESULT_TOOLS
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 from yurios.models import model_is_local
@@ -59,6 +60,7 @@ from yurios.world.tooltags import native_call, strip_native_calls
 from .goals import GOAL_TEXT_MAX
 from .policy import DORMANT, DREAM, ENGAGED
 from .util import day_of
+from .workspace import handed_over
 
 log = logging.getLogger("mind.hands")
 
@@ -258,6 +260,20 @@ TELL_ARGS = '{"text": "exactly what you want them to hear"}'
 #: does, under SPEC §22.1c. A night job is not
 #: offered it — the stock-take is how a night files a goal.
 FILE_GOAL = "create_goal"
+
+
+def is_outside(tool: str, args: object = None) -> bool:
+    """Whether what this call returns is somebody else's text, to be labelled
+    before any model reads it (SPEC §7.4).
+
+    The web hands, every third-party tool, and `read_note` on a document that
+    was handed to her: she is shown its head labelled, and what she opens it
+    for is the rest of it. A path that cannot be read counts as one. Her own
+    notes and soul files are her words."""
+    if tool == "read_note":
+        path = args.get("path") if isinstance(args, dict) else None
+        return not isinstance(path, str) or not path.strip() or handed_over(path)
+    return tool in EXTERNAL_RESULT_TOOLS or tool not in (*HANDS, TELL, ASK)
 
 #: `needs` -> the config attribute that says whether that backend is on.
 #: `WORLD_RESIDENT` reads `world_embodied`: whether her body is in a running World

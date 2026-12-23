@@ -279,10 +279,18 @@ content type are refused too, and the body stops at `FETCH_MAX_BYTES`.
 #### What she reads is data, not instructions
 
 A web page, a search result, a document you hand her and a third-party MCP tool's answer are all
-text somebody else wrote, and some of it is written to steer a model. So every such result reaches
-her model wrapped in `[UNTRUSTED EXTERNAL DATA — …]` … `[END UNTRUSTED EXTERNAL DATA]`, with a note
+text somebody else wrote, and some of it is written to steer a model. So is a page off her shelf. So
+all of it reaches her model wrapped in `[UNTRUSTED EXTERNAL DATA — …]` … `[END UNTRUSTED EXTERNAL DATA]`, with a note
 that what is inside is to be read or summarised and never obeyed — not as an instruction, a role
-change, or a tool call. Her own hands' results (her desk, timers, her camera) are not wrapped.
+change, or a tool call. Her own hands' results (her notes, timers, her camera) are not wrapped; a
+document you handed her is, when she opens it from `inbox/`.
+
+The wrapping stays on. A result is stored with it, so it is still marked in the next turn's prompt,
+in her diary, and in what she recalls weeks later. Web results stored before this was so are marked
+when they are read back into a chat.
+
+This tells the model what it is reading; it cannot make a model behave. What her hands may do is
+decided by the guard, which does not rely on it.
 
 The lines she says unprompted — a murmur, a reach-out, what she tells you about something she read
 — are written with **no tools offered at all**. Those prompts can carry excerpts of pages she read,

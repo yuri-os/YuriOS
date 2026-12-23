@@ -441,7 +441,7 @@ async def test_read_page_shelves_the_whole_page_while_she_speaks_to_a_gist(
     assert shelf.shelved[0]["text"] == FAKE_PAGE
     assert len(FAKE_PAGE) > 600
     # …while the continuation the model reads was bounded and framed as untrusted data
-    from yurios.world.tooltags import UNTRUSTED_DATA_NOTE
+    from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE
     cont = chat.calls[1][-1]["content"]
     assert "[UNTRUSTED EXTERNAL DATA" in cont and UNTRUSTED_DATA_NOTE in cont
     assert len(cont) < 950 + len(CONTINUATION_CUE) + len(UNTRUSTED_DATA_NOTE)

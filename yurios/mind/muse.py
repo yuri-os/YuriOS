@@ -27,6 +27,7 @@ import asyncio
 import json
 import logging
 
+from yurios.app.core.untrusted import mend
 from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
 
@@ -123,7 +124,7 @@ def _journal(loop, now: float, limit: int = 24) -> str:
     rows: list[tuple[str, str]] = []
     for day in (day_of(now - 86400), day_of(now)):
         text = loop.vault.read(f"memory/episodic/{day}.md")
-        rows += [(f"{day[5:]} {e['time']}", trim(e["text"], 220))
+        rows += [(f"{day[5:]} {e['time']}", mend(trim(e["text"], 220)))
                  for e in parse_day_entries(text)
                  if e["hers"] and not e["text"].startswith(TOOL_LOG)]
     # A hold looked at every hour said the same goal every hour (before Gate 2

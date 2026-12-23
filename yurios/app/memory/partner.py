@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from yurios.app import vaultgit
+from yurios.app.core.untrusted import reading_rules
 from yurios.characters.soulfiles import H2_RE, parse_md_text, split_sections
 
 QUARANTINE_CONFIDENCE = 0.6   # below this, an op waits for corroboration (§2.1)
@@ -250,7 +251,8 @@ async def extract_ops(utility, user_md: str, exchange: str, *,
 
     `user` and `companion` are the labels `exchange` carries on each line."""
     raw = await utility.complete([
-        {"role": "system", "content": extract_system(user, companion)},
+        {"role": "system", "content": reading_rules(
+            extract_system(user, companion), exchange)},
         {"role": "user", "content":
             f"Current USER.md:\n\n{user_md}\n\n---\nLast exchange:\n\n{exchange}"},
     ])

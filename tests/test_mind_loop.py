@@ -9,6 +9,7 @@ import subprocess
 
 import pytest
 
+from yurios.app.core.untrusted import frame_untrusted
 from yurios.mind.goals import (PromiseReviewError, discover_promise_candidates,
                                extract_promises, parse_promise_review,
                                promise_decision_grounded, promise_kind)
@@ -636,7 +637,10 @@ async def test_promise_reviews_are_fifo_and_survive_restart(cfg, seeded_vault):
     assert [goal.text for goal in restarted.mind.goals.open_goals()] == [
         "check the first source", "check the second source"]
     payload = json.loads(utility.review_messages[-1][-1]["content"])
-    assert payload["tool_outcomes"] == [second_outcome]
+    # the stored outcome is whole; the copy a model reads is labelled (§7.4)
+    (shown,) = payload["tool_outcomes"]
+    assert shown == {**second_outcome, "result": frame_untrusted(
+        "tool web_search", second_outcome["result"])}
 
 
 async def test_invalid_review_rotates_without_blocking_later_turns(cfg, seeded_vault):

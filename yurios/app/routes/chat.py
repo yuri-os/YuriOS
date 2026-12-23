@@ -22,6 +22,7 @@ from yurios.app.providers.admission import (
 )
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.core import assemble as asm
+from yurios.app.core.untrusted import mend
 from yurios.app.memory import summarise
 from yurios.app.memory.store import Record, one_line
 from yurios.app import vaultgit
@@ -110,12 +111,14 @@ async def _summarise(state, exchanges: str, gives_way) -> None:
         return
 
     previous = state.store.read_summary()
+    # line by line, and only now: the forget rules above match whole lines
+    shown = "\n".join(mend(line) for line in exchanges.splitlines())
 
     def call():
         return summarise.update_summary(
             state.utility,
             prev_summary=previous,
-            exchanges=exchanges,
+            exchanges=shown,
             char_name=state.soul_name, user_name=state.cfg.user_name,
             budget_tokens=state.cfg.summary_budget_tokens)
 

@@ -31,6 +31,7 @@ import re
 from typing import AsyncIterator, Callable, Optional
 
 from yurios.app.core import assemble as asm
+from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.providers.reasoning import PassHead
 from yurios.app.providers.thoughts import CURRENT
 from yurios.app.providers.usage import ACTED
@@ -38,7 +39,7 @@ from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter, spoken_params
 from yurios.desktop.config import Config
 from yurios.mind import questions
-from yurios.mind.hands import HANDS
+from yurios.mind.hands import is_outside
 from yurios.mind.workspace import DESK_WRITE_TOOLS
 
 from ..kernel import correlate
@@ -50,8 +51,7 @@ from .tools.client import (
 from .tools.guard import Guard, Turn, failure
 from .tools.timers import TimerBoard, abandon_timer_goals
 from .tooltags import (
-    EXTERNAL_RESULT_TOOLS, UNTRUSTED_DATA_NOTE, ToolCall, ToolTagParser,
-    frame_untrusted, native_to_markers, without_reasoning,
+    ToolCall, ToolTagParser, native_to_markers, without_reasoning,
 )
 
 log = logging.getLogger("world.brain")
@@ -616,9 +616,6 @@ class ToolBrain(BrainAdapter):
         """DeepSeek DSML parsing is armed only for DeepSeek chat models."""
         return "deepseek" in str(getattr(self.cfg, "chat_model", "") or "").lower()
 
-    def _is_external_tool(self, tool: str) -> bool:
-        return tool in EXTERNAL_RESULT_TOOLS or tool not in HANDS
-
     # -- the loop of passes (SPEC §7.4) -----------------------------------------
     async def _stream_with_tools(self, messages: list[dict], raw: list[str],
                                   outcomes: list[dict] | None = None, *,
@@ -768,7 +765,13 @@ class ToolBrain(BrainAdapter):
             else:
                 result = await self._execute(
                     call, turn, outcomes=outcomes, goal_about=goal_about, prompt_id=prompt_id)
-            raw.append(f'\n[[{call.tool} → {result}]]\n')
+            # Labelled here, once, for the continuation *and* the record: the
+            # record is her next prompt's window, the diary line and the recall
+            # row, and a page she read a turn ago is still somebody else's
+            # words (§7.4).
+            outside = is_outside(call.tool, call.args)
+            shown = frame_untrusted(f"tool {call.tool}", result) if outside else result
+            raw.append(f'\n[[{call.tool} → {shown}]]\n')
             said.append(raw[-1])
             # the continuation: her partial reply + the result, back to the model
             # as the SAME turn (§7.4). The partial must be in the messages or she
@@ -793,16 +796,12 @@ class ToolBrain(BrainAdapter):
                         )
                 except ValueError:
                     pass
-            payload_for_model = (
-                frame_untrusted(f"tool {call.tool}", result)
-                if self._is_external_tool(call.tool) else result
-            )
-            trust_note = f" {UNTRUSTED_DATA_NOTE}" if self._is_external_tool(call.tool) else ""
+            trust_note = f" {UNTRUSTED_DATA_NOTE}" if outside else ""
             messages = messages + [
                 {"role": "assistant", "content": prev_spoken},
                 {"role": "user", "content":
                     f"[TOOL RESULT — {call.tool}]\n"
-                    f"(({call.tool} returned: {payload_for_model}.{index_warning}{trust_note} "
+                    f"(({call.tool} returned: {shown}.{index_warning}{trust_note} "
                     + CONTINUATION_CUE
                     + (" Your tool budget for this turn is now spent — "
                        "finish in words." if calls_made >= cap else "")

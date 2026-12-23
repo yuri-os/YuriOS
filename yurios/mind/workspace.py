@@ -63,6 +63,19 @@ from yurios.app.vaultgit import atomic_write, file_lock
 
 from .util import closing
 
+#: The desk folder a document you hand her lands in (SPEC §34.6).
+INBOX = "inbox"
+
+
+def handed_over(rel: str) -> bool:
+    """Whether a desk path is a document somebody handed her, not a note of hers.
+
+    Split as `Workspace.resolve` splits it, and by case-folded name: on a disk
+    that ignores case, `Inbox/x.md` opens the same file."""
+    parts = [p for p in str(rel or "").strip().replace("\\", "/").split("/")
+             if p not in ("", ".")]
+    return bool(parts) and parts[0].casefold() == INBOX
+
 log = logging.getLogger("mind.workspace")
 
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)

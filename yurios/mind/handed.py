@@ -30,9 +30,9 @@ from __future__ import annotations
 import json
 import logging
 
+from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
-from yurios.world.tooltags import UNTRUSTED_DATA_NOTE, frame_untrusted
 
 from . import acts, handwork
 from .goals import GOAL_TEXT_MAX, trim
@@ -45,9 +45,6 @@ from .signals import Signal
 from .util import iso_of
 
 log = logging.getLogger("mind.handed")
-
-#: The desk folder a handed document lands in.
-INBOX = "inbox"
 
 #: Above everything a goal earns on priority alone, below a timer or a promise
 #: under review: you handed it over, so it is next — but it is not urgent.

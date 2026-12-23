@@ -1609,6 +1609,17 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **MUST** be wrapped in explicit untrusted-data delimiters, and autonomous `read_page` calls
   **MUST** be restricted to URLs returned by `web_search` in the same session, named in the task/brief,
   or already shelved locally.
+  **The label goes where the text goes.** Outside text is the result of `web_search`, `read_page`,
+  `research` or any third-party tool (an error included: a third-party server words its own), a
+  `read_note` of a document under `inbox/` (§34.6), and every chunk off the shelf (§20.2); her own
+  notes and soul files are not. It **MUST** be labelled in every prompt it enters, not only the
+  continuation that answers it, so a result **MUST** be stored labelled in the verbatim record —
+  and through it in the window, the diary, the recall index and what is distilled from them. The
+  delimiters **MUST** be neutralised inside the text they wrap, whatever their case or spacing. A
+  cut that takes one end of a block **MUST** put it back, and an unlabelled web result in a record
+  older than this rule **MUST** be labelled when it is read into a conversation's prompt. A prompt
+  holding a labelled block **MUST** also carry the rule for reading one (`UNTRUSTED_DATA_NOTE`). The
+  label is advice to a model and not a permission: no guard on her hands may depend on it.
 - §7.5 **Semantics.** The MCP server is the *contract and audit point* for `set_timer` — it
   validates and records, and a request past `TIMER_MAX_MINUTES` **MUST** be refused with what
   to do instead (a `reach_out` goal, when `create_goal` is offered), since the bound alone sent a
@@ -3372,7 +3383,8 @@ turn** — separate files, separate indexes, separate `inspect()`.
   previous version, and report an indexing failure while preserving its desk report. A published
   page **MUST** be eligible for retrieval. Retrieval **MUST** cap a single
   document at two of the returned chunks so one long page cannot occupy the entire default
-  prompt slot.
+  prompt slot. A chunk is somebody else's text and **MUST** be shown labelled as such (§7.4),
+  with its citation outside the label.
 
 ## §21 — DREAM consolidation
 

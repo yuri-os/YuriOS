@@ -24,6 +24,7 @@ import logging
 
 from yurios.app.memory import policy as gov
 from yurios.app.core.assemble import age_tag
+from yurios.app.core.untrusted import frame_untrusted, mend
 from yurios.kernel import correlate
 
 from . import acts, questions
@@ -131,7 +132,8 @@ def handed_document(loop, goal: Goal, *, limit: int = 6000) -> str:
     head = text[:limit].rstrip()
     more = (f"\n\n(…{len(text) - len(head)} more characters — `read_note` "
             "reads on.)" if len(text) > len(head) else "")
-    return f"THE DOCUMENT THEY HANDED YOU — {path}\n\n{head}{more}"
+    framed = frame_untrusted(f"handed document {path}", head)
+    return f"THE DOCUMENT THEY HANDED YOU — {path}\n\n{framed}{more}"
 
 
 async def memories(loop, goal: Goal, facts: str) -> list:
@@ -396,7 +398,7 @@ async def context(loop, goal: Goal, *, listing: str | None = None) -> str:
     recalled = await memories(loop, goal, facts)
     if recalled:
         parts.append("THINGS THAT MAY BE RELEVANT\n\n" + "\n".join(
-            f"- ({age_tag(m)}) {m.text}" for m in recalled))
+            f"- ({age_tag(m)}) {mend(m.text)}" for m in recalled))
     other = [g.text for g in loop.goals.open_goals() if g.id != goal.id][-8:]
     if other:
         parts.append("YOUR OTHER OPEN GOALS (do not work these now)\n\n"
@@ -962,7 +964,7 @@ def journal_reach(loop, goal: Goal, reach: Reach) -> str:
         # thought about it" and "she tried to look it up and the cap was spent"
         # are different steps, and only one of them is a reason to change a knob.
         return f"wanted to {reach.tool} for “{goal.text}” but didn't: {reach.refused}"
-    short = reach.result[:160].replace("\n", " ")
+    short = handwork.labelled(reach, reach.result[:160]).replace("\n", " ")
     return f"reached for {reach.tool} on “{goal.text}” → {short}"
 
 
@@ -1012,7 +1014,8 @@ def desk_line(loop, reach: Reach) -> str:
     if reach.verdict == "denied" and reach.refused:
         return f"{called}: refused — {trim(reach.refused, 200)}"
     if reach.verdict != "ok":
-        return f"{called}: {trim(reach.result, 200)}"
+        said = handwork.labelled(reach, trim(reach.result, 200)).replace("\n", " ")
+        return f"{called}: {said}"
     if reach.tool == "list_notes":
         # The catalog is the step (SPEC §22.3): clipped to a sentence, she spent
         # days retrying the same folder because the next tick saw one file.

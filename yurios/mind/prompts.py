@@ -26,6 +26,7 @@ from contextvars import ContextVar
 
 from yurios.app.memory import governance, policy as gov
 from yurios.app.core.assemble import soul_preamble
+from yurios.app.core.untrusted import reading_rules
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
 
@@ -188,6 +189,12 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
         preamble = soul_text(loop)
         if preamble:
             messages = with_soul(messages, preamble)
+    # A diary line, a recalled memory, a document: outside text can stand in
+    # any of these, and every call the mind makes passes here (§7.4).
+    material = "\n".join(str(m.get("content") or "") for m in messages[1:])
+    if messages and messages[0].get("role") == "system":
+        messages = [{**messages[0], "content": reading_rules(
+            messages[0]["content"], material)}, *messages[1:]]
     # A selfie may be holding her brain's VRAM right now (§7.6). Wait at
     # the door rather than JIT-loading the chat model back onto a card the
     # render hasn't finished with — the OOM that killed half of one night's

@@ -15,10 +15,8 @@ import logging
 import re
 from dataclasses import dataclass, field
 
-from yurios.world.tooltags import (
-    UNTRUSTED_DATA_NOTE, autonomous_url_allowed, extract_urls, frame_untrusted,
-    url_origin,
-)
+from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
+from yurios.world.tooltags import autonomous_url_allowed, extract_urls, url_origin
 
 from .context import (PROMPT_OVERHEAD_CHARS, REPORT_REASONING_ALLOWANCE,
                       REPORT_TIMEOUT_S, REPORT_WINDOW_MARGIN,

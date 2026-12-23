@@ -33,6 +33,7 @@ from pathlib import Path
 from yurios.app.memory import policy as gov
 from yurios import blocks
 from yurios.app.core.soul import apply_macros
+from yurios.app.core.untrusted import mend
 from yurios.app.memory import governance, partner
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.blocks import Block, BlockSpec
@@ -581,9 +582,9 @@ class BlockEngine:
                 if since and ts < since - 60:
                     continue
                 lines.append(f"[{day}] " + relabel(line).lstrip("# ").strip())
-        text = "\n".join(lines)
+        text = mend("\n".join(lines))
         if len(text) > limit:
-            text = "…" + text[-limit:].split("\n", 1)[-1]
+            text = mend("…" + text[-limit:].split("\n", 1)[-1])
         return text
 
     async def _gather(self, spec, material: str) -> tuple[str, str]:
@@ -621,7 +622,7 @@ class BlockEngine:
         worked = await handwork.work(loop, messages, offer=Offer(tools=tools),
                                      ask=ask,
                                      cap=handwork.capped(loop, spec.max_hands))
-        found = [f"- {r.tool}: {str(r.result)[:600]}" for r in worked.reaches]
+        found = [f"- {r.tool}: {handwork.labelled(r, str(r.result)[:600])}" for r in worked.reaches]
         if worked.answer is not None and worked.answer.text:
             found.append(worked.answer.text)
         evidence = [str(r.result)[:600] for r in worked.reaches

@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 
 from yurios.app import vaultgit
+from yurios.app.core.untrusted import reading_rules
 from yurios.app.memory import policy as gov
 from yurios.app.memory.index import ChunkIndex
 
@@ -35,7 +36,7 @@ async def update_summary(utility, *, prev_summary: str, exchanges: str,
     system = SUMMARISE_SYSTEM.format(char=char_name, user=user_name,
                                      budget=budget_tokens)
     return (await utility.complete([
-        {"role": "system", "content": system},
+        {"role": "system", "content": reading_rules(system, exchanges)},
         {"role": "user", "content":
             f"Previous summary:\n\n{prev_summary or '(none yet)'}\n\n---\n"
             f"New exchanges:\n\n{exchanges}"},

@@ -31,9 +31,8 @@ from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
 from yurios.mind.journal import canonical_day
 from yurios.mind.documents import (MAX_UPLOAD_BYTES, DocumentRefused, read_document,
                                    shelf_document)
-from yurios.mind.handed import INBOX
 from yurios.mind.selfedit import SoulShapeError
-from yurios.mind.workspace import DeskFull, OutsideTheDesk, Workspace
+from yurios.mind.workspace import INBOX, DeskFull, OutsideTheDesk, Workspace
 from yurios.world.research import shelved_path
 
 router = APIRouter()

@@ -23,9 +23,9 @@ import logging
 
 from yurios.app.conversation import drawn
 from yurios.app.core.assemble import OWN_VOICE
+from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
-from yurios.world.tooltags import UNTRUSTED_DATA_NOTE, frame_untrusted
 
 
 from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echoes,
@@ -38,7 +38,7 @@ from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echo
 from . import questions
 from .interests import suggestion
 from .topics import murmur_subject
-from .hands import FILE_GOAL, strip_native_calls, telling_text
+from .hands import FILE_GOAL, is_outside, strip_native_calls, telling_text
 from .policy import DREAM, next_open, quiet_hour, score_interrupt
 from .prompts import YieldedToChat, goal_history
 from .signals import Signal, failure_of
@@ -347,6 +347,15 @@ def file_promise_candidate(loop, candidate: PromiseCandidate, *,
             else f"I took that on: {goal.text}")
 
 
+def _outcome_shown(outcome: dict) -> dict:
+    """A tool outcome as the review's prompt carries it: outside text labelled
+    (§7.4). The stored one stays as it is — `timer_for_promise` parses it."""
+    if not is_outside(str(outcome.get("tool") or ""), outcome.get("args")):
+        return outcome
+    return {**outcome, "result": frame_untrusted(
+        f"tool {outcome.get('tool')}", str(outcome.get("result") or ""))}
+
+
 async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
     now = loop.clock.now()
     index = next((index for index, review in enumerate(loop.promise_reviews)
@@ -359,8 +368,8 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
         user_text=str(review.get("user_text", "")),
         reply=str(review.get("reply", "")), candidates=candidates,
         capabilities=list(offer.tools) if offer else [],
-        tool_outcomes=(review.get("tool_outcomes")
-                       if isinstance(review.get("tool_outcomes"), list) else []))
+        tool_outcomes=[_outcome_shown(o) for o in review.get("tool_outcomes")]
+        if isinstance(review.get("tool_outcomes"), list) else [])
     try:
         # No `max_tokens` of its own: the review thinks, and the pass and the
         # answer must both fit in `UTILITY_MAX_TOKENS` (SPEC §2.4). A 1,200 cap

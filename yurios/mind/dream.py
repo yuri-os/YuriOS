@@ -31,6 +31,7 @@ from typing import Awaitable, Callable
 
 from yurios.kernel.clock import Clock
 from yurios.app import vaultgit
+from yurios.app.core.untrusted import clip
 from yurios.app.memory import policy as gov
 from yurios.app.providers.admission import InferenceBusy
 from yurios.app.providers.gguf import ModelNotReady
@@ -248,10 +249,11 @@ class DreamConsolidator:
             lines = [l for l in text.splitlines() if l.startswith("### ")]
             keep = [l.split("  ", 1)[-1] for l in lines if "remember" in l.lower()]
             return [k for k in keep if keep_fact(k)][:5]
+        material = clip(text, 6000)
         try:
             raw = await self.utility([
                 {"role": "system", "content": SUMMARISE_SYSTEM},
-                {"role": "user", "content": f"Journal for {day}:\n{text[:6000]}"}])
+                {"role": "user", "content": f"Journal for {day}:\n{material}"}])
             facts = [l.strip("-• ").strip() for l in raw.splitlines() if l.strip()]
             return [f for f in facts if keep_fact(f)][:5]
         except (InferenceBusy, ModelNotReady):

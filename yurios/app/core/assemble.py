@@ -59,6 +59,8 @@ from dataclasses import dataclass, field
 from typing import Protocol, Sequence
 
 from yurios.app.core.soul import LoreEntry, Soul, apply_macros
+from yurios.app.core.untrusted import (UNTRUSTED_DATA_NOTE, frame_untrusted, is_labelled,
+                                       mend)
 from yurios.app.memory.store import Memory
 from yurios.app.memory.partner import user_sections
 
@@ -257,6 +259,13 @@ class Known(Protocol):
     @property
     def citation(self) -> str:
         """`doc (chars a-b)` — the span she can be asked to show."""
+
+
+def _page(chunk: Known) -> str:
+    """A chunk as she is shown it: somebody else's words, labelled, and where
+    they came from (§7.4, §20.2)."""
+    return (frame_untrusted(f"document {chunk.citation}", chunk.text.strip())
+            + f"\n— {chunk.citation}")
 
 
 def est_tokens(text: str) -> int:
@@ -504,7 +513,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
     # lowest-scoring chunk, because `search()` returns them ranked.
     knowledge = list(knowledge)
     while knowledge and est_tokens(
-            "\n\n".join(c.text for c in knowledge)) > knowledge_budget_tokens:
+            "\n\n".join(_page(c) for c in knowledge)) > knowledge_budget_tokens:
         knowledge.pop()
 
     memories = list(memories)
@@ -555,10 +564,10 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
                 f"[{e.name}] {e.content}" for e in lore_now)))
         if mems:
             context.append(_block("THINGS THAT MAY BE RELEVANT", "\n".join(
-                f"- ({age_tag(m)}) {m.text}" for m in mems)))
+                f"- ({age_tag(m)}) {mend(m.text)}" for m in mems)))
         if known:
             body = apply_macros(KNOWLEDGE_NOTE, soul.name, user_name) + "\n\n"
-            body += "\n\n".join(f"{c.text.strip()}\n— {c.citation}" for c in known)
+            body += "\n\n".join(_page(c) for c in known)
             context.append(_block("WHAT YOU'VE READ", body))
         return {STABLE: stable, EXAMPLES: examples, STANDING: blocks,
                 CONTEXT: context,
@@ -637,7 +646,8 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
         after += f"\n\n[system note — hard limits, read last: {note}]"
 
     def _window_content(m: dict) -> str:
-        content = m["content"]
+        # her line can hold what a hand of hers fetched (§7.4)
+        content = m["content"] if m.get("role") == "user" else mend(m["content"])
         sp = m.get("speaker")
         if (m.get("role") == "user" and isinstance(sp, dict)
                 and sp.get("is_user") is False):
@@ -645,8 +655,12 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
             return f'[{who}]: "{content}"'
         return content
 
-    messages = [{"role": "system", "content": ""},
-                *[{"role": m["role"], "content": _window_content(m)} for m in window],
+    history = [{"role": m["role"], "content": _window_content(m)} for m in window]
+    # Outside text anywhere above — a page on her shelf, a result a turn or a
+    # month old — is named for what it is, once, where it is read last (§7.4).
+    if any(is_labelled(t) for t in (*tiers[CONTEXT], *(h["content"] for h in history))):
+        after = f"\n\n[system note — {UNTRUSTED_DATA_NOTE}]" + after
+    messages = [{"role": "system", "content": ""}, *history,
                 {"role": "user", "content": line + after}]
     prompt = AssembledPrompt(system="", messages=messages,
                              dropped_memories=dropped_memories,

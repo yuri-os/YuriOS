@@ -28,18 +28,16 @@ import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
+from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted, mend
 from yurios.kernel import correlate
 from yurios.world.research import shelved_page
-from yurios.world.tooltags import (
-    EXTERNAL_RESULT_TOOLS, UNTRUSTED_DATA_NOTE, autonomous_url_allowed,
-    extract_urls, frame_untrusted, url_origin,
-)
+from yurios.world.tooltags import autonomous_url_allowed, extract_urls, url_origin
 
 from . import acts, prompts
 from .goals import goal_shape_refused
 from . import questions
-from .hands import (ASK, FILE_GOAL, HANDS, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
-                    parse_intent, repeat_refused, span, stamp_contract)
+from .hands import (ASK, FILE_GOAL, START_DONT_AWAIT, TELL, Hands, Intent, Offer, bounded,
+                    is_outside, parse_intent, repeat_refused, span, stamp_contract)
 
 log = logging.getLogger("mind.handwork")
 
@@ -292,7 +290,7 @@ def _earlier(back: str) -> str:
     tool = _FROM.match(back.strip())
     if tool and tool.group(1) in KEPT_WHOLE:
         return back.strip()
-    return _cut(back, EARLIER_CHARS)
+    return mend(_cut(back, EARLIER_CHARS))      # the cut takes the closer (§7.4)
 
 
 def desk_block(digest: str) -> str:
@@ -375,7 +373,7 @@ def compact_followup(loop, messages: list[dict], *, anchor: str | None = None,
         anchor = original[:at]
     parts: list[str] = []
     if anchor.strip():
-        parts.append(anchor.strip())
+        parts.append(mend(anchor.strip()))
     if desk:
         parts.append(desk)
     earlier, last = pairs[:-1], (pairs[-1] if pairs else ("", ""))
@@ -393,10 +391,6 @@ def compact_followup(loop, messages: list[dict], *, anchor: str | None = None,
         {"role": "system", "content": followup_system(loop, system)},
         {"role": "user", "content": "\n\n".join(parts)},
     ]
-
-
-def _is_external(tool: str) -> bool:
-    return tool in EXTERNAL_RESULT_TOOLS or (tool != TELL and tool != FILE_GOAL and tool not in HANDS)
 
 
 def _record_search_urls(result: str, allowed_urls: set[str],
@@ -421,6 +415,18 @@ def _record_search_urls(result: str, allowed_urls: set[str],
             allowed_origins.add(origin)
 
 
+def from_outside(reach: Reach) -> bool:
+    """Whether what came back is somebody else's text (SPEC §7.4). A failure
+    counts — a third-party server words its own errors. A denial is ours."""
+    return reach.verdict != "denied" and is_outside(reach.tool, reach.args)
+
+
+def labelled(reach: Reach, body: str) -> str:
+    """`body`, some or all of this call's result, labelled if it is outside
+    text. Cut it to size first: the label goes on last, so it stays whole."""
+    return frame_untrusted(f"tool {reach.tool}", body) if from_outside(reach) else body
+
+
 def _returned(reach: Reach, *, left: int) -> str:
     """A result, and how many hands the step has left after it.
 
@@ -428,11 +434,8 @@ def _returned(reach: Reach, *, left: int) -> str:
     whole allowance reading and had none left for the thing it was reading
     toward. With the count beside each result she can plan the rest.
     """
-    body = bounded(reach.tool, reach.result)
-    external = _is_external(reach.tool) and reach.verdict == "ok"
-    if external:
-        body = frame_untrusted(f"tool {reach.tool}", body)
-    trust_note = f" {UNTRUSTED_DATA_NOTE}" if external else ""
+    body = labelled(reach, bounded(reach.tool, reach.result))
+    trust_note = f" {UNTRUSTED_DATA_NOTE}" if from_outside(reach) else ""
     tail = (" Your hands are spent for this step — answer now, without a "
             "`use` line." if left <= 0 else
             f" You have {left} {'hand' if left == 1 else 'hands'} left for "

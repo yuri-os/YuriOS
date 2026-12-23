@@ -2726,9 +2726,11 @@ revision or runtime hash requires review and validation.
 
 `.yurios/yurios.log` is a plain file kept for weeks and pasted into bug reports, so a line in it
 **MUST NOT** carry a credential. The server's root handler **MUST** redact anything shaped like a
-Telegram bot token, message and traceback alike (`world/logsetup.py`), and `httpx` / `httpcore`
-**MUST** log at WARNING, not their per-request INFO lines: the Bot API puts the token in the URL path,
-and on 1 Dec 2026 the log held it 404 times, once per long poll.
+Telegram bot token, message and traceback alike (`world/logsetup.py`), and the HTTP clients (`httpx` /
+`httpcore`, and `httpx2` / `httpcore2` under huggingface-hub and the OpenAI SDK) **MUST** log at
+WARNING, not their per-request INFO lines: the Bot API puts the token in the URL path, and on 1 Dec 2026
+the log held it 404 times, once per long poll. The signature in a signed download URL is a credential
+too, and **MUST** be redacted.
 
 ### §11.8 — Local access on shared computers
 

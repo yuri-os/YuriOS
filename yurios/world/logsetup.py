@@ -9,10 +9,12 @@ the log can drive her bot with.
 
 So two things, both here so every line the server writes passes through them:
 
-- the per-request INFO chatter of `httpx` / `httpcore` is quieted to WARNING —
+- the per-request INFO chatter of `httpx` / `httpcore`, and of the `httpx2` /
+  `httpcore2` that huggingface-hub and the OpenAI SDK use, is quieted to WARNING —
   it was the source, and a request line says nothing a failure line doesn't;
 - every formatted line, traceback included, has anything shaped like a bot
-  token replaced, because the next library to log a URL won't ask first.
+  token replaced, and the signature of a signed download URL, because the next
+  library to log a URL won't ask first.
 """
 from __future__ import annotations
 
@@ -22,7 +24,8 @@ import re
 FORMAT = "%(asctime)s %(name)s %(levelname)s: %(message)s"
 
 #: Loggers whose INFO level is one line per HTTP request, URL and all.
-QUIET = ("httpx", "httpcore")
+#: Each is its own logger: quieting `httpx` does nothing for `httpx2`.
+QUIET = ("httpx", "httpcore", "httpx2", "httpcore2")
 
 #: A Telegram bot token, `<bot id>:<35-ish url-safe chars>` — on its own or
 #: inside a `/bot<token>/` URL path. The id is kept: it is public (it is the
@@ -42,6 +45,10 @@ _PROVIDER_KEY = re.compile(
     r")"
 )
 _QUERY_TOKEN = re.compile(r"(?i)([?&](?:token|api_key|key|access_token)=)[^&\s\"']{12,}")
+#: What makes a signed download URL work for whoever holds it: S3 and GCS
+#: (`X-Amz-Signature`, `X-Goog-Signature`), CloudFront (`Signature`), Azure (`sig`).
+_URL_SIGNATURE = re.compile(
+    r"(?i)([?&](?:X-(?:Amz|Goog)-(?:Signature|Security-Token)|Signature|sig)=)[^&\s\"']+")
 _ASSIGNED_SECRET = re.compile(
     r"(?i)(\b(?:OWNER_TOKEN|[A-Z0-9_]*(?:API_KEY|BOT_TOKEN|SECRET|PASSWORD))\s*[=:]\s*)([^\s\"',;]{12,})"
 )
@@ -52,6 +59,7 @@ def redact(text: str) -> str:
     text = _BEARER_TOKEN.sub(r"\1<redacted>", text)
     text = _PROVIDER_KEY.sub("<redacted>", text)
     text = _QUERY_TOKEN.sub(r"\1<redacted>", text)
+    text = _URL_SIGNATURE.sub(r"\1<redacted>", text)
     text = _ASSIGNED_SECRET.sub(r"\1<redacted>", text)
     return text
 

@@ -829,25 +829,35 @@ class KnowledgeStore:
     # ------------------------------------------------------- forget / inspect
 
     def forget(self, selector: str) -> int:
-        """Drop a doc and its chunks — off the shelf and out of the index."""
+        """Drop a doc and its chunks — off the shelf and out of the index.
+
+        Returns how many chunks went. A document that was never read, or is
+        held part-way, has none and still leaves the shelf."""
+        if not selector:
+            return 0                     # it would match every document she has
         rows = list(jsonl_read(self.index_path))
         keep = [r for r in rows if selector not in r["doc"]]
         removed = len(rows) - len(keep)
         if removed:
             self._rewrite_index(keep)
-            seen = read_json(self.seen_path, {}) or {}
-            ref_root = self.reference.resolve()
-            for p in list(self.reference.glob("*")):
-                if selector in p.name and not p.is_symlink():
-                    try:
-                        if p.resolve().parent != ref_root:
-                            continue
-                    except OSError:
-                        continue
-                    p.unlink()
-                    seen.pop(p.name, None)
-                    self.vault.mark_dirty()
+        seen = read_json(self.seen_path, {}) or {}
+        dropped = False
+        ref_root = self.reference.resolve()
+        for p in list(self.reference.glob("*")):
+            if selector not in p.name or p.is_symlink() or not p.is_file():
+                continue
+            try:
+                if p.resolve().parent != ref_root:
+                    continue
+            except OSError:
+                continue
+            p.unlink()
+            seen.pop(p.name, None)
+            self._clear_hold(p.name)
+            dropped = True
+        if dropped:
             write_json(self.seen_path, seen)
+            self.vault.mark_dirty()
         return removed
 
     def inspect(self, selector: str = "") -> list[Chunk]:

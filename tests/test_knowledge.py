@@ -203,6 +203,24 @@ async def test_forget_drops_doc_and_chunks(store):
     assert store.search("gyokuro", k=2) == []
 
 
+async def test_forget_takes_a_document_she_never_read_off_the_shelf(store):
+    """No chunks is not no document: one still waiting, or stopped part-way, has
+    nothing in the index and is on the shelf all the same."""
+    store.reference.mkdir(parents=True, exist_ok=True)
+    (store.reference / "waiting.md").write_text(DOC)
+    (store.reference / "stopped.md").write_text(DOC)
+    (store.reference / "tea.md").write_text(DOC)
+    store.hold("stopped.md")
+
+    assert store.forget("") == 0                     # not "everything"
+    assert len(store.shelf()) == 3
+    store.forget("waiting")
+    store.forget("stopped")
+    assert store.shelf() == ["tea.md"]
+    assert store.holds() == []
+    assert store.pending_docs() == ["tea.md"]
+
+
 async def test_knowledge_never_pollutes_memory(store, tmp_path):
     """The D-019 boundary: the shelf and the relationship are separate stores
     with separate files — nothing ingested lands in memory/, and vice versa."""

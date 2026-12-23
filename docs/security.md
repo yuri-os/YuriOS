@@ -78,6 +78,15 @@ Three passes on 2026-12-15 tightened the boundaries the November work left. What
 - **The installer.** `yurios configure --api-key-stdin` reads a key without putting it in your
   shell history; installer downloads and Docker base images are pinned and verified.
 
+## December 2026 dependency updates
+
+pypdf moves to its 7.x line, with 7.2.0 as the floor, for a crafted PDF that could use
+excessive memory ([GHSA-vxwm-8m4v-3m2w](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w)).
+Two development-only npm packages are updated in their lockfiles: parse5 8.1.1 under the web
+tests ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84)) and semver
+7.8.6 under the desktop shell's Electron downloader
+([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)).
+
 ## Unpatched optional dependency
 
 `llama-cpp-python` still requires `diskcache`, currently pinned to `5.6.3`. Its pickle deserialization

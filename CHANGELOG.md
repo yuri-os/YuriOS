@@ -121,6 +121,7 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Untrusted-data framing for web pages and tool answers.
 - File jails for her hands.
 - GGUF files are checked before they load.
+- The PDF reader is updated for a crafted file that could use excessive memory.
 - The CLI talks only to this machine.
 
 ## 0.2.0 — 2026-07-29

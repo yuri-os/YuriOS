@@ -380,7 +380,7 @@ pyjwt==2.15.1
     #   mcp
 pyparsing==3.3.3
     # via rdflib
-pypdf==6.21.4
+pypdf==7.4.2
     # via yurios (pyproject.toml)
 pystray==0.19.5 ; sys_platform == 'win32'
     # via yurios (pyproject.toml)

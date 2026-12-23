@@ -145,6 +145,10 @@ class DiffusersBackend(ImageBackend):
             else:
                 return self._pipe
             force_offload = True
+        if not self._is_safetensors(self.model_path):
+            raise ValueError(
+                f"diffusers: refusing non-.safetensors checkpoint {self.model_path!r} "
+                "(only .safetensors files are loaded to avoid pickle deserialization)")
         self._prepare_env()
         import torch
         from diffusers import (DPMSolverMultistepScheduler,
@@ -180,10 +184,6 @@ class DiffusersBackend(ImageBackend):
         # Recorded before the weights move, so a load that OOMs partway still
         # tells `generate` which mode died — that is what decides whether
         # there is a smaller way to try again.
-        if not self._is_safetensors(self.model_path):
-            raise ValueError(
-                f"diffusers: refusing non-.safetensors checkpoint {self.model_path!r} "
-                "(only .safetensors files are loaded to avoid pickle deserialization)")
         self._offloading = offload
         self._accel = accel
         pipe = StableDiffusionXLPipeline.from_single_file(

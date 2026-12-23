@@ -136,7 +136,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 
 | Route | |
 |---|---|
-| `GET /auth?next=` | the owner-token form. `?token=` (the pairing link and QR) or a single-use `?code=` signs the browser in with a session cookie and redirects to `next` |
+| `GET /auth?next=` | the owner-token form. A single-use `?code=` (the pairing link and QR, and the tray's links) signs the browser in with a session cookie and redirects to `next`. `?token=` still works, but nothing hands it out |
 | `POST /api/auth/session` | `{token, next?}` (JSON or form) → the session cookie; `401` for a wrong token, `429` when rate-limited |
 | `POST /api/auth/sign-in-code` | an owner-authenticated, **direct-local** caller mints a single-use, 60-second sign-in code — how the tray opens a signed-in browser without putting the token in its history |
 
@@ -578,7 +578,7 @@ dispatches to the child app's `/api/mind` above, and a host route by that name w
 | `GET /api/models/gguf/download?model=` | `{model, state, detail}` — how far a GGUF's download is (`downloaded`/`missing` when this process is not fetching it) |
 | `POST /api/models/gguf/download` | `{model: "gguf/owner/name[:quant]"}` — start that download now |
 | `GET /api/models/gguf/downloads` | every GGUF fetch in flight — the switchboard's banner |
-| `GET /api/pairing` | the owner token as scannable links, one per address that might reach this machine; `no-store` |
+| `GET /api/pairing` | one-use sign-in links with their QR codes, one per address that might reach this machine, all sharing a fresh ten-minute `code`; also the bare `origins`, and the owner `token` to type where there is no camera; `no-store` |
 | `POST /api/pairing/token` | generate a new owner token and honour it at once. Every session under the old one is revoked |
 | `GET /api/models?provider=` | what a provider can serve right now: `lm_studio` · `ollama` · `openrouter`. A local server adds `loaded` — the ids it has in memory (LM Studio's developer API, Ollama's `/api/ps`) — which the picker lists first, marked active. A failure returns an empty list plus an `error` string, never a 500; a 401/403 adds `key` — where a key for this listing goes (`scope: "profile"` with `save`, or `scope: "house"` with `field`) — so the picker takes it in place |
 

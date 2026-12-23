@@ -24,7 +24,7 @@ from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             validate_model)
 from yurios import envfile, launcher, macsetup, pairing, paths, private_state, qr
 from yurios import proc as processes
-from yurios.security import generate_owner_token, is_loopback
+from yurios.security import PAIRING_CODE_SECONDS, generate_owner_token, is_loopback
 from yurios.world.config import Config
 
 _SELFIE_BACKENDS = ("openrouter", "diffusers", "off")
@@ -785,20 +785,21 @@ def command_pair(args) -> int:
     if described is None:
         described = _pair_locally(cfg, root, rotate=rotate)
         if rotate:
-            print("She is not answering, so this was written to .env only — "
-                  "start or restart her before the link works.")
+            print("She is not answering, so the new token was written to .env only — "
+                  "start or restart her before it works.")
     elif rotate:
         print("A new owner token is live: every open session is signed out.")
 
     # From the answer, not from `.env`: when she is up, the token that matters is
-    # the one her boundary is honouring, and the links were built from it.
+    # the one her boundary is honouring, and only it can mint the link's code.
     token = str(described.get("token") or "")
+    code = str(described.get("code") or "")
     if not token:
         print(f"No owner token is configured. `{name} pair --new` makes one.",
               file=sys.stderr)
         return 1
 
-    detected = described.get("links") or []
+    detected = [str(origin) for origin in described.get("origins") or []]
     host = str(described.get("host") or "")
     port = int(described.get("port") or cfg.port)
     walled_in = not described.get("reachable") and is_loopback(host)
@@ -808,18 +809,28 @@ def command_pair(args) -> int:
         f"`tailscale serve --bg http://127.0.0.1:{port}`; for the LAN, set HOST=0.0.0.0 "
         f"and restart (`{name} settings HOST=0.0.0.0`).")
 
+    def no_link(origin: str) -> str:
+        # Only the running house can mint the code a link carries, and the token
+        # does not go in one (SPEC §11.1): it is typed into her sign-in page.
+        return (f"No sign-in link: she isn't running, or is running with another token. "
+                f"Start or restart her and run `{name} pair` again, or open "
+                f"{origin}/auth and enter the token.")
+
     if args.url and pairing.only_this_machine(args.url):
         # This machine's own browser, not a phone (SPEC §11.1): no code, and the
         # phone gets told where it should be pointed instead.
         origin = args.url.rstrip("/")
         print(f"\nOwner token: {token}")
-        print(f"Sign-in link: {pairing.link(origin, token)}\n")
-        print(f"Open it in a browser on this machine. It opens {origin} signed in — "
-              "the token is exchanged for a cookie. A phone cannot open this "
-              "address, so there is no code to scan.")
+        if code:
+            print(f"Sign-in link: {pairing.link(origin, code)}\n")
+            print(f"Open it in a browser on this machine. It opens {origin} signed in, "
+                  f"once, within {PAIRING_CODE_SECONDS / 60:.0f} minutes. A phone cannot open "
+                  "this address, so there is no code to scan.")
+        else:
+            print(no_link(origin))
         if detected:
             print(f"\nTo sign in a phone, run `{name} pair`: its code opens "
-                  f"{detected[0]['origin']}.")
+                  f"{detected[0]}.")
         elif walled_in:
             print(f"\n{walled_in_why} Then `{name} pair` draws a code for a phone.")
         else:
@@ -827,29 +838,41 @@ def command_pair(args) -> int:
                   f"one it uses: `{name} pair --url http://your-host:port`.")
         return 0
 
-    links = detected
-    if args.url:
-        links = [{"origin": args.url.rstrip("/"),
-                  "url": pairing.link(args.url, token)}]
-    if walled_in:
-        print(walled_in_why + (" Then scan this." if links else ""))
-    if not links:
+    origins = [args.url.rstrip("/")] if args.url else detected
+    if walled_in and origins and pairing.straight_to_her(origins[0], port):
+        # The restart this address needs voids every unspent code (SPEC §11.1), so
+        # one drawn now would be dead by the time the phone could load it.
+        print(f"{walled_in_why} Then run `{name} pair --url {origins[0]}` for a code "
+              "to scan: one made before the restart would not work after it.")
+        print(f"\nOwner token: {token}")
+        return 0
+    if walled_in and origins:
+        print(f"HOST={host} is loopback, so {origins[0]} reaches her only if a proxy "
+              f"on this machine forwards it to http://127.0.0.1:{port}.")
+    elif walled_in:
+        print(walled_in_why)
+    if not origins:
         print("No address on this machine looks reachable from a phone. "
               f"Pass the one to use: `{name} pair --url http://your-host:port`.",
               file=sys.stderr)
         return 1
 
-    chosen = links[0]
+    chosen = origins[0]
     print(f"\nOwner token: {token}")
-    print(f"Pairing link: {chosen['url']}\n")
-    print(qr.terminal(qr.encode(chosen["url"]), color=not args.no_color))
-    print(f"\nScan it with the phone's camera. It opens {chosen['origin']} already "
-          "signed in — the token is exchanged for a cookie and is not stored there.")
-    if len(links) > 1:
+    if code:
+        url = pairing.link(chosen, code)
+        print(f"Pairing link: {url}\n")
+        print(qr.terminal(qr.encode(url), color=not args.no_color))
+        print(f"\nScan it with the phone's camera. It opens {chosen} already signed "
+              f"in. It works once, within {PAIRING_CODE_SECONDS / 60:.0f} minutes; run "
+              f"`{name} pair` again for another device.")
+    else:
+        print(no_link(chosen))
+    if len(origins) > 1:
         print("\nOther addresses this machine has, if that one is not the right "
               "network:")
-        for other in links[1:]:
-            print(f"  {other['origin']}   ({name} pair --url {other['origin']})")
+        for other in origins[1:]:
+            print(f"  {other}   ({name} pair --url {other})")
     return 0
 
 

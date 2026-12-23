@@ -30,7 +30,8 @@
  * beside it sit two buttons: "generate" mints one server-side and applies it to
  * the running boundary at once, and "pair a phone" opens a panel of QR codes,
  * one per address this machine might be reachable at. Scanning opens
- * /auth?token=… and the phone is in, with nothing typed. Both talk to
+ * /auth?code=… and the phone is in, with nothing typed. The code works once and
+ * for ten minutes, so each opening of the panel draws a new one. Both talk to
  * /api/pairing (SPEC §11.1); the panel says out loud when the bind is loopback
  * and no phone can reach her whatever it scans.
  *
@@ -408,19 +409,28 @@
       status.classList.toggle("warn", !data.reachable);
       const lines = [];
       if (minted) lines.push("New token — every other session is signed out.");
-      if (!data.configured) lines.push("No owner token yet. Generate one to pair.");
+      if (!data.configured)
+        lines.push(data.live ? "No owner token yet. Generate one to pair."
+          : "A token is saved, but she is running without one. Restart her, then "
+            + "open this again.");
       if (!data.reachable)
         lines.push(`HOST=${data.host || "unset"} is loopback: nothing off this `
-          + "machine can reach her. Set HOST to 0.0.0.0, save, and restart — "
-          + "then this code works.");
-      else if (!data.live)
-        lines.push("Saved, but she is still running on the previous token — "
-          + "restart before scanning.");
+          + "machine can reach her. Set HOST to 0.0.0.0, save, and restart, "
+          + "then open this again for a code to scan.");
+      else if (!data.live && data.configured)
+        // The code below is good now and dies with this process (SPEC §11.1), so
+        // the restart comes before opening the panel, never before scanning.
+        lines.push("She is running on a different token from the one saved in "
+          + ".env. If you changed it there, restart her and open this again: "
+          + "that restart voids this code and signs out a phone that used it.");
       const links = data.links || [];
-      if (data.configured && !links.length)
+      if (data.configured && data.reachable && !links.length)
         lines.push("No address on this machine looks reachable from a phone.");
-      status.textContent = lines.join(" ") || "Scan this with the phone's camera "
-        + "— it opens her already signed in.";
+      if (links.length)
+        lines.push("Scan this with the phone's camera: it opens her already signed "
+          + "in. It works once, within ten minutes. For another device, close this "
+          + "and open it again.");
+      status.textContent = lines.join(" ");
       frame.replaceChildren();
       link.textContent = "";
       link.removeAttribute("href");

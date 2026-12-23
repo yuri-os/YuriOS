@@ -2,10 +2,10 @@
 
 A non-loopback bind requires `OWNER_TOKEN` (`yurios/security.py`), and a token
 worth having is 43 random characters — which is fine until the device that needs
-it is a phone across the room. So: generate it here, and hand it over as a link
-in a QR code. The phone scans, opens `/auth?token=…`, and comes back holding the
-HttpOnly session cookie; the token itself is never typed and never stored on the
-phone.
+it is a phone across the room. So: generate it here, and hand the phone a link in
+a QR code. The phone scans, opens `/auth?code=…`, and comes back holding the
+HttpOnly session cookie. The code works once and for ten minutes; the token is
+never typed, and never in the link, so the phone's history does not keep it.
 
 What this module owns is the *link*, which is the part neither the panel nor the
 CLI should be guessing at. `HOST=0.0.0.0` says nothing about where a phone should
@@ -61,6 +61,20 @@ def only_this_machine(origin: str) -> bool:
     except ValueError:
         return False
     return host is not None and not _dialable(host)
+
+
+def straight_to_her(origin: str, port: int) -> bool:
+    """Whether this address is her own listener, with no proxy in between.
+
+    Plain HTTP on her own port. On a loopback bind that address is dead until
+    HOST changes, while an https one, or another port, can only be a proxy on
+    this machine forwarding to her, which works as she is."""
+    try:
+        parts = urlsplit(origin)
+        return parts.scheme == "http" and (parts.port or 80) == port
+    except ValueError:
+        return False
+
 
 # Enough for a laptop with wifi, ethernet and a VPN interface up at once; past
 # that the list stops being a choice and starts being a wall of QR codes.
@@ -185,8 +199,18 @@ def candidate_origins(cfg: Any, *, request_origin: str = "",
     return list(dict.fromkeys(origins))[:MAX_CANDIDATES]
 
 
-def link(origin: str, token: str, *, target: str = "/") -> str:
-    """The pairing URL: one GET that trades the token for a session cookie."""
+def link(origin: str, code: str, *, target: str = "/") -> str:
+    """The pairing URL: one GET that trades a one-use code for a session cookie."""
+    return (f"{origin.rstrip('/')}/auth?code={quote(code, safe='')}"
+            f"&next={quote(target, safe='')}")
+
+
+def window_link(origin: str, token: str, *, target: str = "/") -> str:
+    """The same, carrying the owner token, for a window this machine opens itself.
+
+    Not a link to show or draw. `desktop/window.py` trades it for a code, or
+    hands the token to the shell's environment; only where the house could not be
+    asked for a code does her own window open it as it is."""
     return (f"{origin.rstrip('/')}/auth?token={quote(token, safe='')}"
             f"&next={quote(target, safe='')}")
 
@@ -227,7 +251,7 @@ def sign_in_code(origin: str, token: str) -> str:
         return ""
 
 
-def describe(cfg: Any, token: str, *, live: bool,
+def describe(cfg: Any, token: str, *, live: bool, code: str = "",
              request_origin: str = "",
              advertised_origins: list[str] | None = None) -> dict[str, Any]:
     """Everything a pairing view needs, for the panel and the terminal alike.
@@ -236,6 +260,10 @@ def describe(cfg: Any, token: str, *, live: bool,
     while a request through a loopback reverse proxy proves its external origin.
     Either way is more useful than drawing a code for `http://127.0.0.1` that a
     phone will never load.
+
+    `code` is the one-use code every link carries (whichever address is scanned
+    spends it), and only the running house can mint one. Without it the
+    addresses are still worth naming, so they come back in `origins`.
     """
     host = str(getattr(cfg, "host", "") or "")
     if advertised_origins is None:
@@ -251,7 +279,9 @@ def describe(cfg: Any, token: str, *, live: bool,
         "port": int(getattr(cfg, "port", 8768) or 8768),
         "reachable": reachable,
         "min_length": 32,
-        "links": [{"origin": origin, "url": link(origin, token),
-                   "qr": qr.svg(qr.encode(link(origin, token)))}
-                  for origin in origins] if token else [],
+        "code": code,
+        "origins": origins,
+        "links": [{"origin": origin, "url": link(origin, code),
+                   "qr": qr.svg(qr.encode(link(origin, code)))}
+                  for origin in origins] if code else [],
     }

@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse
 
 from yurios import envfile, pairing
 from yurios.app.providers.catalog import provider_models
-from yurios.security import (boundary_for, external_request_origin,
+from yurios.security import (PAIRING_CODE_SECONDS, boundary_for, external_request_origin,
                              generate_owner_token, issue_session_cookie,
                              is_direct_local, is_loopback, owner_or_loopback,
                              request_is_https)
@@ -152,12 +152,14 @@ def _pairing(request: Request, cfg) -> dict:
         request.url.scheme)
     if is_loopback(str(getattr(cfg, "host", "") or "")) and is_direct_local(request):
         request_origin = ""
-    described = pairing.describe(cfg, token, live=token == stored,
+    # A fresh code for each answer: it is spent by the first scan (SPEC §11.1).
+    code = boundary.sign_in_code(PAIRING_CODE_SECONDS) if boundary is not None else ""
+    described = pairing.describe(cfg, token, live=token == stored, code=code,
                                  request_origin=request_origin)
     described["env_path"] = str(ENV_PATH)
-    # The token in the clear, like the links it is already inside. This is the
-    # one place that does that, and it does it for the caller that is either on
-    # the loopback interface or holding this very value.
+    # The token in the clear, for a device with no camera to type it from. This
+    # is the one place that does that, and it does it for the caller that is
+    # either on the loopback interface or holding this very value.
     described["token"] = token
     return described
 

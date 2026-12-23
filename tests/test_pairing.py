@@ -3,7 +3,8 @@
 `OWNER_TOKEN` is the one setting whose value has to end up on another device,
 and the honest way to do that is not to make somebody read 43 random characters
 off a screen. So: generate it server-side, apply it to the live boundary, and
-hand it over as a QR code that opens `/auth?token=…`.
+hand the phone a QR code that opens `/auth?code=…` — a one-use code, never the
+token, because the phone's browser keeps the URL it was sent to.
 
 Two properties matter more than the drawing. Rotation is *live* — the running
 boundary honours the new token on the next request, because a token that only
@@ -20,8 +21,8 @@ from fastapi.testclient import TestClient
 
 from yurios import pairing
 from yurios.desktop.routes import settings as panel
-from yurios.security import (COOKIE_NAME, generate_owner_token,
-                             install_owner_security)
+from yurios.security import (COOKIE_NAME, PAIRING_CODE_SECONDS,
+                             generate_owner_token, install_owner_security)
 from yurios.world.config import Config
 
 TOKEN = "owner-token-with-at-least-thirty-two-characters"
@@ -55,8 +56,8 @@ def test_a_generated_token_is_written_live_and_scannable(tmp_path, monkeypatch):
         assert body["live"] is True and body["reachable"] is True
 
         link = body["links"][0]
-        assert link["url"].startswith(link["origin"] + "/auth?token=")
-        assert body["token"] in link["url"]
+        assert link["url"].startswith(link["origin"] + "/auth?code=")
+        assert body["token"] not in link["url"]
         assert link["qr"].startswith("<svg") and "<path" in link["qr"]
 
         # the old token is gone the moment the new one lands (the caller keeps
@@ -100,7 +101,8 @@ def test_scanning_the_link_signs_a_browser_in_without_typing_anything(
         assert wrong.status_code == 200 and "owner token" in wrong.text.lower()
         assert COOKIE_NAME not in wrong.cookies
 
-        landing = client.get(f"/auth?token={boundary.token}&next=%2Fdashboard%2F",
+        code = boundary.sign_in_code(PAIRING_CODE_SECONDS)
+        landing = client.get(f"/auth?code={code}&next=%2Fdashboard%2F",
                              follow_redirects=False)
         assert landing.status_code == 303
         assert landing.headers["location"] == "/dashboard/"
@@ -114,6 +116,47 @@ def test_scanning_the_link_signs_a_browser_in_without_typing_anything(
         # the same phone again.
         assert "SameSite=lax" in cookie and "Max-Age=" in cookie
         assert client.get("/api/settings").status_code == 200
+
+
+def test_a_pairing_link_opens_once_and_never_carries_the_token(tmp_path, monkeypatch):
+    """What is left in the phone's history has to be worth nothing (SPEC §11.1)."""
+    app, _, boundary = _app(tmp_path, monkeypatch)
+    owner = {"Authorization": f"Bearer {TOKEN}"}
+
+    with TestClient(app, client=("192.0.2.4", 5000)) as client:
+        body = client.get("/api/pairing", headers=owner).json()
+        assert body["links"] and all(TOKEN not in link["url"] for link in body["links"])
+        path = body["links"][0]["url"].removeprefix(body["links"][0]["origin"])
+
+        assert COOKIE_NAME in client.get(path, follow_redirects=False).cookies
+        client.cookies.clear()
+        again = client.get(path, follow_redirects=False)
+        assert again.status_code == 200 and COOKIE_NAME not in again.cookies
+        assert "already used" in again.text          # says why, and offers the form
+
+        # the next look at the panel is a link for the next device
+        assert client.get("/api/pairing", headers=owner).json()["code"] != body["code"]
+
+
+def test_a_pairing_code_outlasts_the_walk_to_the_phone_and_not_much_more(
+        tmp_path, monkeypatch):
+    _, _, boundary = _app(tmp_path, monkeypatch)
+    now = [1000.0]
+    monkeypatch.setattr("yurios.security.time.monotonic", lambda: now[0])
+    kept, late = (boundary.sign_in_code(PAIRING_CODE_SECONDS) for _ in range(2))
+    now[0] += PAIRING_CODE_SECONDS - 1
+    assert boundary.redeem(kept)
+    now[0] += 2
+    assert not boundary.redeem(late)
+
+
+def test_redrawing_the_panel_does_not_crowd_out_the_trays_code(tmp_path, monkeypatch):
+    _, _, boundary = _app(tmp_path, monkeypatch)
+    for _ in range(40):
+        boundary.sign_in_code(PAIRING_CODE_SECONDS)
+    tray = boundary.sign_in_code()                   # expires first, minted last
+    boundary.sign_in_code(PAIRING_CODE_SECONDS)
+    assert boundary.redeem(tray)
 
 
 def test_the_token_typed_into_the_form_behaves_like_a_generated_one(
@@ -177,10 +220,13 @@ def test_the_panel_and_the_terminal_build_the_same_link():
     cfg = Config(_env_file=None, host="0.0.0.0", port=8768)
     token = generate_owner_token()
 
-    described = pairing.describe(cfg, token, live=True,
+    described = pairing.describe(cfg, token, live=True, code="c0de",
                                  request_origin="http://10.0.0.5:8768")
-    assert described["links"][0]["url"] == pairing.link("http://10.0.0.5:8768", token)
+    assert described["links"][0]["url"] == pairing.link("http://10.0.0.5:8768", "c0de")
     assert described["links"][0]["url"].endswith("&next=%2F")
+    # with nobody to mint a code there is an address to name and no link to draw
+    down = pairing.describe(cfg, token, live=False, request_origin="http://10.0.0.5:8768")
+    assert down["links"] == [] and down["origins"][0] == "http://10.0.0.5:8768"
 
 
 def test_an_https_tailscale_request_produces_an_https_pairing_link(
@@ -194,7 +240,7 @@ def test_an_https_tailscale_request_produces_an_https_pairing_link(
 
     assert body["links"][0]["origin"] == "https://node.tailnet.ts.net"
     assert body["links"][0]["url"].startswith(
-        "https://node.tailnet.ts.net/auth?token=")
+        "https://node.tailnet.ts.net/auth?code=")
 
 
 def test_tailscale_serve_can_publish_a_loopback_bound_installation(
@@ -274,16 +320,22 @@ def test_pairing_is_owner_only(tmp_path, monkeypatch):
         assert client.post("/api/pairing/token").status_code == 401
 
 
-def _pair_in_terminal(tmp_path, monkeypatch, capsys, *, url=None, origins=()):
-    """`yurios pair` against a loopback bind, with what the server would answer."""
+CODE = "a-one-use-code"
+
+
+def _pair_in_terminal(tmp_path, monkeypatch, capsys, *, url=None, origins=(), up=True):
+    """`yurios pair` against a loopback bind, with what the server would answer —
+    or, not `up`, with nobody answering."""
     from yurios import cli
 
     cfg = Config(_env_file=None, host="127.0.0.1", port=8768, owner_token=TOKEN)
-    described = pairing.describe(cfg, TOKEN, live=True, advertised_origins=list(origins))
+    monkeypatch.setattr(pairing, "tailscale_origins", lambda _cfg: list(origins))
+    described = pairing.describe(cfg, TOKEN, live=True, code=CODE)
     described["token"] = TOKEN
     monkeypatch.setattr(cli, "_root", lambda: tmp_path)
     monkeypatch.setattr(cli, "_configured_cfg", lambda root: cfg)
-    monkeypatch.setattr(cli, "_pair_over_api", lambda cfg, rotate: described)
+    monkeypatch.setattr(cli, "_pair_over_api",
+                        lambda cfg, rotate: described if up else None)
     code = cli.command_pair(SimpleNamespace(new=False, url=url, no_color=True))
     return code, capsys.readouterr().out
 
@@ -298,7 +350,7 @@ def test_a_localhost_link_is_for_this_machine_and_sends_the_phone_elsewhere(
                                   origins=["https://device.example.ts.net"])
 
     assert code == 0
-    assert pairing.link("http://localhost:8768", TOKEN) in out
+    assert pairing.link("http://localhost:8768", CODE) in out
     assert "█" not in out and "phone's camera" not in out    # no code drawn
     assert "`yurios pair`: its code opens https://device.example.ts.net" in out
 
@@ -334,9 +386,57 @@ def test_a_plain_pair_draws_the_tailscale_serve_code_for_a_phone(
                                   origins=["https://device.example.ts.net"])
 
     assert code == 0
-    assert pairing.link("https://device.example.ts.net", TOKEN) in out
+    assert pairing.link("https://device.example.ts.net", CODE) in out
+    assert f"token={TOKEN}" not in out
     assert "█" in out
     assert "phone's camera. It opens https://device.example.ts.net" in out
+
+
+def test_pair_without_a_running_house_gives_the_sign_in_page_not_a_token_link(
+        tmp_path, monkeypatch, capsys):
+    """Only her boundary can mint a code. The token is typed, never put in a URL."""
+    for url in ("http://localhost:8768", None):
+        code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys, url=url, up=False,
+                                      origins=["https://device.example.ts.net"])
+        assert code == 0
+        assert "No sign-in link: she isn't running" in out
+        assert f"{url or 'https://device.example.ts.net'}/auth and enter the token" in out
+        assert f"Owner token: {TOKEN}" in out
+        assert "?token=" not in out and "█" not in out
+
+
+def test_a_restart_voids_an_unspent_code(tmp_path, monkeypatch):
+    """Why no surface may say "restart, then scan this" (SPEC §11.1)."""
+    _, _, before = _app(tmp_path, monkeypatch)
+    code = before.sign_in_code(PAIRING_CODE_SECONDS)
+    app, _, _ = _app(tmp_path, monkeypatch)              # the same token, a new process
+
+    with TestClient(app, client=("192.0.2.4", 5000)) as client:
+        landing = client.get(f"/auth?code={code}", follow_redirects=False)
+    assert COOKIE_NAME not in landing.cookies and "already used" in landing.text
+
+
+def test_an_address_that_needs_a_restart_gets_no_code_drawn_before_it(
+        tmp_path, monkeypatch, capsys):
+    for up in (True, False):
+        code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys, up=up,
+                                      url="http://192.168.1.20:8768/")
+        assert code == 0
+        assert "set HOST=0.0.0.0 and restart" in out
+        assert "Then run `yurios pair --url http://192.168.1.20:8768`" in out
+        assert "█" not in out and "/auth?code=" not in out and "scan this" not in out
+        assert f"Owner token: {TOKEN}" in out
+
+
+def test_a_proxy_in_front_of_a_loopback_bind_needs_no_restart(
+        tmp_path, monkeypatch, capsys):
+    """A proxy on this machine reaches her as she is, so its code is good now."""
+    for url in ("https://house.example", "http://192.168.1.20:8080"):
+        code, out = _pair_in_terminal(tmp_path, monkeypatch, capsys, url=url)
+        assert code == 0
+        assert pairing.link(url, CODE) in out and "█" in out
+        assert "only if a proxy on this machine forwards it" in out
+        assert "restart" not in out
 
 
 def test_only_loopback_and_wildcard_origins_belong_to_this_machine():

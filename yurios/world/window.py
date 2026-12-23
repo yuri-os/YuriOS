@@ -45,7 +45,7 @@ from yurios.characters import CharacterRegistry
 from yurios import datalayout
 from yurios.daemon import install_root, runtime_dir
 from yurios.migrate import migrate_legacy_data
-from yurios.pairing import link as pairing_link
+from yurios.pairing import window_link
 
 from .config import Config
 from .host import create_host_app
@@ -80,7 +80,7 @@ def desktop_url(cfg: Config) -> str:
 def _window_url(cfg: Config, path: str) -> str:
     origin = f"http://{_local_host(cfg)}:{cfg.port}"
     if cfg.owner_token:
-        return pairing_link(origin, cfg.owner_token, target=path)
+        return window_link(origin, cfg.owner_token, target=path)
     return origin + path
 
 

@@ -36,6 +36,8 @@ MAX_HTTP_BODY_BYTES = 48 * 1024 * 1024
 SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
 # A sign-in code (OwnerBoundary.sign_in_code) is good for one use, this long.
 SIGN_IN_CODE_SECONDS = 60.0
+# …and one on a phone's QR this long: somebody has to go and find the phone.
+PAIRING_CODE_SECONDS = 600.0
 _MAX_SIGN_IN_CODES = 16
 _SESSION_LABEL = b"yurios-owner-session-v1"
 
@@ -525,20 +527,23 @@ class OwnerBoundary:
         self.session = _session_value(token) if token else ""
         self._codes.clear()          # a rotation revokes codes minted under the old token
 
-    def sign_in_code(self) -> str:
-        """A single-use, short-lived code for a link this process opens itself.
+    def sign_in_code(self, seconds: float = SIGN_IN_CODE_SECONDS) -> str:
+        """A single-use, short-lived code to put in a link instead of the token.
 
-        The tray hands its links to the desktop's browser (SPEC §11.1). The pairing
-        link would leave the owner token itself in that browser's history; a code
-        signs the browser in once, within SIGN_IN_CODE_SECONDS, and is worth nothing
-        afterwards. Empty when there is no token, because then nothing needs one."""
+        The tray hands its links to the desktop's browser, and the pairing panel
+        draws one for a phone (SPEC §11.1). The token itself would stay in that
+        browser's history; a code signs the browser in once, within `seconds`, and
+        is worth nothing afterwards. Empty when there is no token, because then
+        nothing needs one."""
         if not self.token:
             return ""
         now = time.monotonic()
-        live = sorted((c for c in self._codes.items() if c[1] > now), key=lambda c: c[1])
+        # Oldest minted first, not soonest to expire: a panel redrawn a few times
+        # must not crowd out the one-minute code the tray is opening right now.
+        live = [c for c in self._codes.items() if c[1] > now]
         self._codes = dict(live[-(_MAX_SIGN_IN_CODES - 1):])
         code = secrets.token_urlsafe(32)
-        self._codes[code] = now + SIGN_IN_CODE_SECONDS
+        self._codes[code] = now + seconds
         return code
 
     def redeem(self, code: str) -> bool:
@@ -724,19 +729,16 @@ def _auth_rate_key(request: Request) -> str:
 @router.get("/auth", include_in_schema=False)
 async def login_page(request: Request, next: str = "/", token: str = "",
                      code: str = ""):
-    """The unlock page — and, with `?token=`, the pairing link itself.
+    """The unlock page — and, with `?code=`, the pairing link itself.
 
     That query form is what the QR in the settings panel encodes (SPEC §11.1):
     the phone opens one URL and is inside, with no 43-character secret to read
-    off a screen and retype. It costs what every magic link costs — the token is
-    in the phone's history and in any proxy log between the two of them — which
-    is why it is a LAN pairing affordance and why the redirect leaves the URL
-    behind immediately. Rotating the token from the panel invalidates a link that
-    leaked.
+    off a screen and retype. The code is a single-use one from
+    `OwnerBoundary.sign_in_code`, so what stays in the phone's history, or in a
+    proxy's log, opens nothing. The tray's links are the same trade.
 
-    `?code=` is the same trade for a link this process opened on its own desktop
-    (the tray): a single-use code from `OwnerBoundary.sign_in_code` in place of
-    the token, so the token is never in that browser's history.
+    `?token=` is still honoured, for a window on this machine that could not get
+    a code and for links made before there were any. Nothing hands one out.
     """
     target = _safe_next(next)
     boundary = boundary_for(request.app)
@@ -757,10 +759,12 @@ async def login_page(request: Request, next: str = "/", token: str = "",
         boundary.record_auth_failure(rate_key)
     if getattr(request.state, "owner_authenticated", False):
         return RedirectResponse(target, status_code=303)
+    spent = ("<p>That sign-in link was already used, or it has expired. Make a new "
+             "one, or enter the token.</p>" if code else "")
     body = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>YuriOS owner access</title></head><body>
-<main><h1>YuriOS owner access</h1><p>Enter this installation's owner token.</p>
+<main><h1>YuriOS owner access</h1>{spent}<p>Enter this installation's owner token.</p>
 <form method="post" action="/api/auth/session">
 <input type="hidden" name="next" value="{html.escape(target, quote=True)}">
 <label>Owner token <input name="token" type="password" required autocomplete="current-password"></label>

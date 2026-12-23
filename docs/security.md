@@ -108,8 +108,10 @@ clean Python advisory report.
 
 A fresh installation generates an owner token when it creates `.env`. The tray opens the dashboard
 with a one-use code. In a private terminal you can run `yurios pair --url http://localhost:8768`
-and open the link yourself. The link and QR code contain the reusable credential. Keep them out of
-screenshots and shared logs. A token supplied through the environment must remain available each
+and open the link yourself. Links and QR codes carry a code that works once, for ten minutes, never
+the token, so an old one in a phone's history opens nothing. The command and the pairing panel also
+show the token itself, to type where there is no camera. Keep that out of screenshots and shared
+logs. A token supplied through the environment must remain available each
 time you start YuriOS.
 
 On a shared computer, give each user a separate installation under a private home directory.

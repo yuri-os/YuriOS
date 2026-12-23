@@ -15,8 +15,8 @@ cd YuriOS
 yurios pair --url http://localhost:8768
 ```
 
-Pair in a private terminal. The link, QR code and owner token grant access to the whole
-installation. New installations generate a token automatically. Upgrades preserve existing
+Pair in a private terminal. The owner token it shows grants access to the whole installation, and so
+does the link or QR code until it is used, or for ten minutes. New installations generate a token automatically. Upgrades preserve existing
 settings. See [Local access](security.md#local-access) for shared computers.
 
 On Windows, run `install.bat` instead. It sets up WSL and Ubuntu, then runs this script inside
@@ -402,8 +402,8 @@ docker compose exec yurios yurios pair --url http://localhost:8768
 non-loopback bind needs an `OWNER_TOKEN` — even for a browser on the same machine, because from in
 there it no longer looks like loopback. First boot saves a token in the volume's `.env` unless
 you supplied one. Run the pairing command above in a private terminal and open the link it prints.
-The token, link and QR code all grant owner access. Keep them private. You can repeat the command
-to sign in on another browser.
+The token grants owner access; keep it private. The link works once, within ten minutes, so run the
+command again to sign in on another browser.
 
 **Upgrading an older container.** Earlier versions printed the owner token in startup logs.
 Rebuilding keeps the existing token. If those logs were shared, rotate the token in House settings

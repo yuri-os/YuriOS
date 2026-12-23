@@ -42,8 +42,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import uvicorn
 
-from yurios.pairing import link as pairing_link
 from yurios.pairing import sign_in_code as pairing_sign_in_code
+from yurios.pairing import window_link
 
 from .config import Config
 from .main import create_app
@@ -56,7 +56,7 @@ def desktop_url(cfg: Config) -> str:
     origin = f"http://{host}:{cfg.port}"
     path = "/?desktop=1"
     if cfg.owner_token:
-        return pairing_link(origin, cfg.owner_token, target=path)
+        return window_link(origin, cfg.owner_token, target=path)
     return origin + path
 
 

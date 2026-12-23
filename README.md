@@ -288,8 +288,8 @@ shows SFW only by default — see
 
 ## From your phone
 
-Bind her to the network and pair the device. The owner token is generated, applied and handed
-over as a QR code, so nothing gets typed; the same button sits beside `OWNER_TOKEN` in House
+Bind her to the network and pair the device. The owner token is generated and applied, and the phone
+signs in by scanning a QR code that works once, so nothing gets typed; the same button sits beside `OWNER_TOKEN` in House
 settings.
 
 ```bash

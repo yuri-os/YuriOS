@@ -134,6 +134,8 @@ Everything since 0.2.0. It becomes the next release's notes.
 - An owner token on every transport, including loopback.
 - Untrusted-data framing for web pages, tool answers, shelf pages and documents
   you hand her, kept on in later turns, her diary and what she recalls.
+- A phone's pairing link and QR code carry a code that works once, for ten
+  minutes, instead of the owner token. `yurios pair` needs her running to make one.
 - Telegram answers only in a private chat. If `TELEGRAM_CHAT_ID` is a group, the
   channel won't start: clear it and message the bot directly.
 - File jails for her hands.

@@ -1291,7 +1291,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   as a bearer token.
   A house that is **already running** floats a character the other way: `--attach <id>` starts
   no server and opens the same window on `/characters/<id>/sanctuary/?desktop=1` (or the Live2D
-  body by `?character=`), going in through the §11.1 pairing link with the token from its own
+  body by `?character=`), signed in (§11.1) with the token from its own
   `.env` whenever an owner token is configured. The host spawns it (`yurios/world/desktop_windows.py`)
   from `POST /api/characters/<id>/desktop`, which the switchboard's tile and drawer call, and
   directly from the tray's character rows (§18.4.7), which share the same rules. That route **MUST** answer only a direct local
@@ -2441,15 +2441,21 @@ output **MUST NOT** include a token, sign-in link, code or QR image. The owner c
 link explicitly with `yurios pair` in a private terminal through `docker compose exec`.
 
 The handover is a QR code (`yurios/qr.py`, in-repo — the payload is one URL and the format is
-frozen) around `GET /auth?token=…`, which trades the token for the HttpOnly session cookie and
-redirects. The phone never stores the token. It costs what every magic link costs — the token is
-in that device's history — which is why this is a LAN affordance, why the redirect leaves the URL
-behind at once, and why rotating is one button.
+frozen) around `GET /auth?code=…`, which trades a code for the HttpOnly session cookie and
+redirects. No link the house shows, draws, prints or opens in a browser **MAY** carry the token: that
+browser's history, and any proxy's log on the way, would keep the key to the whole house. A code is
+minted by the running boundary and is good for one use. A pairing link's lasts ten minutes, because
+somebody has to fetch the phone; one the house opens itself in this machine's browser (the tray's
+menu, §18.4.7) lasts 60 seconds. Each `GET /api/pairing` mints a fresh one, shared by the links it
+offers, and a rotation voids every unspent code. So does a restart: codes live only in the process that
+minted them. A surface **MUST NOT** tell the owner to restart her and then scan a code it has already
+drawn; it says to restart and then ask for a new one. A spent or expired code **MUST** land on the
+sign-in page saying so.
 
-A link the house opens in this machine's own browser (the tray's menu, §18.4.7) **MUST NOT** carry
-the token, since that browser's history would keep it. With a token configured it goes in through
-`GET /auth?code=…` instead: a code minted by the running boundary, good for one use and for 60
-seconds, that trades for the same session cookie. A rotation voids every unspent code.
+Only the running house can mint a code. `yurios pair` with no house answering **MUST** say there is no
+link and why, and give the sign-in page and the token to type there. `GET /auth?token=…` stays
+redeemable, for a window on this machine that could not trade for a code and for older links, and
+nothing offers it.
 
 A configured `OWNER_TOKEN` **MUST** be required on every protected HTTP and WebSocket request,
 including requests that appear to come from loopback. A reverse proxy **MUST** use a configured
@@ -2469,7 +2475,7 @@ interfaces and from the Host header the request arrived on — something on that
 demonstrably routes there — and a loopback bind **MUST** say that no code will help rather than
 drawing one for `127.0.0.1`. The same holds for an origin the owner names: `yurios pair --url`
 with a loopback origin is this machine's browser signing itself in, so it **MUST** print the link
-without a code and point a phone at an origin that can reach her, or say that none can.
+without a QR and point a phone at an origin that can reach her, or say that none can.
 
 The same gear opens a second panel above it with a different owner: **this character's own brain**
 (§31.4). Those fields belong to her registry record, every one of them blank by default meaning

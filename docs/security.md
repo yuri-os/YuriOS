@@ -90,6 +90,14 @@ tests ([GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84))
 7.8.6 under the desktop shell's Electron downloader
 ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)).
 
+transformers moves to 5.27.1 for a model load anyone could trigger in its own server
+([GHSA-p9cj-vqc4-6qf6](https://github.com/advisories/GHSA-p9cj-vqc4-6qf6)). YuriOS never runs that
+server. The fixed releases need huggingface-hub 2.x, so that moves with it.
+
+Pillow 13.0.0 has an open advisory with no fixed release
+([GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)): a crash in `ImageMath`,
+which YuriOS does not use.
+
 ## Unpatched optional dependency
 
 `llama-cpp-python` still requires `diskcache`, currently pinned to `5.6.3`. Its pickle deserialization

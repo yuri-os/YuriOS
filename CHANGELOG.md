@@ -140,7 +140,8 @@ Everything since 0.2.0. It becomes the next release's notes.
   channel won't start: clear it and message the bot directly.
 - File jails for her hands.
 - GGUF files are checked before they load.
-- The PDF reader is updated for a crafted file that could use excessive memory.
+- The PDF reader is updated for a crafted file that could use excessive memory,
+  and `transformers` for a flaw in a server YuriOS doesn't run.
 - Uploading a PDF, a picture or a portrait works on macOS again. Every one was
   refused there, because macOS rejects the memory limit the file reader sets.
 - The CLI talks only to this machine.

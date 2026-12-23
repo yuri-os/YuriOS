@@ -26,6 +26,7 @@ import pytest
 pytest.importorskip("fastapi")
 from starlette.testclient import TestClient                   # noqa: E402
 
+from yurios.app import vaultgit                               # noqa: E402
 from yurios.kernel.clock import VirtualClock                  # noqa: E402
 from yurios.mind.acts import deliver_report                   # noqa: E402
 from yurios.mind.lane import OWN, BackgroundLane              # noqa: E402
@@ -109,6 +110,7 @@ def _conversation_rows(vault) -> list[dict]:
 
 
 def _inbox_rows(vault) -> list[dict]:
+    vaultgit.settle(vault)      # filed on the loop, written on the writer's thread (§15.4)
     path = vault / "state" / "inbox.json"
     return json.loads(path.read_text(encoding="utf-8"))["entries"]
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from yurios.app import vaultgit
 from yurios.app.memory.store import FileMemoryStore
 from yurios.mind.dream import DreamConsolidator, keep_fact
 from yurios.mind.vaultio import MindVault
@@ -52,6 +53,7 @@ async def test_consolidation_extracts_dedupes_and_indexes(rig):
     assert row.salience == 2.0 and row.kind == "fact"
     # a second night adds nothing new — dedupe against what's already kept
     _day_file(vault, "2026-07-05b"[:10], [])                 # no new day
+    vaultgit.settle(vault)                                   # written off the loop (§15.4)
     (vault / "state" / "dream_progress.json").unlink()       # force re-run
     report2 = await dream.consolidate()
     assert report2.facts_added == 0

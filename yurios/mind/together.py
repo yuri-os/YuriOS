@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 from yurios.app import vaultgit
-from yurios.app.core.untrusted import frame_untrusted
+from yurios.app.core.untrusted import frame_untrusted, reading_rules
 from yurios.app.memory.policy import Policy
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.app.providers.reasoning import PassHead
@@ -212,8 +212,11 @@ async def prompt(item: dict, text: str, *, vault: Path, desk: Workspace | None,
                    if item["mode"] == "think" else
                    " Draft only the agreed task below, with citations for any source material. "
                    "Report missing evidence honestly. Leave approval to the owner.")
-    return [{"role": "system", "content": system},
-            {"role": "user", "content": json.dumps(data, ensure_ascii=False) + "\n\n" + text}], list(sources)
+    material = json.dumps(data, ensure_ascii=False)
+    # Here and not left to `prompts.utility`: a contribution made with you goes
+    # straight to the chat model (§7.4).
+    return [{"role": "system", "content": reading_rules(system, material)},
+            {"role": "user", "content": material + "\n\n" + text}], list(sources)
 
 
 def contribute(item: dict, text: str, raw: str, name: str, sources: list[str],

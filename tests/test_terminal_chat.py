@@ -4,8 +4,16 @@ import asyncio
 import json
 
 import httpx
+import pytest
 
 from yurios.chat import __main__ as terminal
+
+
+@pytest.fixture(autouse=True)
+def _no_real_session_cache(tmp_path, monkeypatch):
+    """A turn saves its session id, and that file is the developer's own."""
+    monkeypatch.setattr(terminal, "SESSION_FILE", tmp_path / "home" / "cli-sessions.json")
+    monkeypatch.setattr(terminal, "LEGACY_SESSION_FILE", tmp_path / "home" / "cli-session")
 
 
 def test_one_shot_posts_the_cli_channel_and_skips_events():

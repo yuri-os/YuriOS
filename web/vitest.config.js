@@ -23,5 +23,9 @@ export default defineConfig({
     // The room's runtime assets and the vendored Live2D client are not ours to
     // walk; dist/ is build output. None of them hold tests.
     exclude: ['node_modules/**', 'dist/**', 'live2d/**', 'models/**'],
+    // Node 25 turned on a `localStorage` global of its own, undefined without a
+    // backing file, and it hides jsdom's. Off, as it is by default on Node 22.
+    execArgv: process.allowedNodeEnvironmentFlags.has('--no-experimental-webstorage')
+      ? ['--no-experimental-webstorage'] : [],
   },
 });

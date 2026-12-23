@@ -13,7 +13,8 @@ cd "$ROOT"
 # Upsert KEY=value in the .env being built.
 set_default() {
     if grep -q "^$1=" .env.new; then
-        sed -i "s#^$1=.*#$1=$2#" .env.new
+        sed -i.bak "s#^$1=.*#$1=$2#" .env.new   # with a suffix, BSD sed takes it too
+        rm .env.new.bak
     else
         printf '%s=%s\n' "$1" "$2" >> .env.new
     fi

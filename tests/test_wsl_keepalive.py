@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -79,6 +80,7 @@ def test_a_refused_launch_is_logged_with_windows_reason(windows):
                      "Start-Process : This command cannot be run."]
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS's tail has no --pid")
 def test_the_wait_ends_when_the_supervisor_does():
     """What runs in the hidden session: it must end with the process it names,
     or the distribution is held open after she stops."""

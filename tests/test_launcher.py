@@ -26,6 +26,7 @@ from yurios import cli, launcher, paths
 @pytest.fixture
 def packaged(monkeypatch, tmp_path):
     """A packaged program run from an AppImage file in tmp_path."""
+    monkeypatch.setattr(cli.sys, "platform", "linux")        # an AppImage runs nowhere else
     build = tmp_path / "program" / "yurios" / "_build.json"
     build.parent.mkdir(parents=True)
     build.write_text(json.dumps({"version": "1.0.0", "commit": "0123456789abcdef0123"}))

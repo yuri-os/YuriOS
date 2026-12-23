@@ -54,10 +54,8 @@ class SessionStore:
         # Saved three times a turn, from the event loop: the state writer does
         # the write, and the Vault's commit waits for it (SPEC §15.4).
         self._file = vaultgit.StateFile(self.path)
-        self._file.flush()
-        self._data: dict = {"sessions": {}}
-        if self.path.exists():
-            self._data = json.loads(self.path.read_text(encoding="utf-8"))
+        saved = self._file.read_text()
+        self._data: dict = {"sessions": {}} if saved is None else json.loads(saved)
 
     def _save(self) -> None:
         self._file.write_text(json.dumps(self._data, indent=1, ensure_ascii=False))

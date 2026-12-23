@@ -287,6 +287,11 @@ class ConversationLog:
                     return dict(row)
         return None
 
+    def delivered(self, delivery_id: str) -> dict | None:
+        """The line a delivery already became, if it got this far (§18.4.8)."""
+        return next((r for r in reversed(self.entries())
+                     if delivery_id and r.get("delivery_id") == delivery_id), None)
+
     def reply_to(self, message_id: str) -> dict | None:
         """The admitted answer in the same session, skipping notices and ambient speech."""
         with self._lock:

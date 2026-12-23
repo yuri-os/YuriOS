@@ -199,7 +199,9 @@ class Guard:
                 "result": result[:200],
                 **(origin.stamp() if origin is not None else correlate.stamp())}
         try:
-            jsonl_append(self.log_path, line, max_bytes=self.max_bytes)
+            # A record, written on the event loop: no fsync (§15.4).
+            jsonl_append(self.log_path, line, max_bytes=self.max_bytes,
+                         durable=False)
         except Exception:
             # An audit line is an observation. It must never be the reason the
             # turn it is observing fails.

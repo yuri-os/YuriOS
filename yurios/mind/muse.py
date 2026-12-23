@@ -327,8 +327,8 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     ) if p)
     if trail and loop.workspace is not None:
         try:
-            loop.workspace.append(DESK.format(day=day_of(now)),
-                                  f"\n## {iso_of(now)}\n\n{trail}\n")
+            await asyncio.to_thread(loop.workspace.append, DESK.format(day=day_of(now)),
+                                    f"\n## {iso_of(now)}\n\n{trail}\n")
             loop.hub.publish("workspace", {"action": "append",
                                            "path": DESK.format(day=day_of(now))})
         except Exception:  # noqa: BLE001

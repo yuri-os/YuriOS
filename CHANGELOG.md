@@ -102,6 +102,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 - `MIND_DAILY_TOKENS` now stops her own thinking for the day once it is spent,
   nights included, and counts reasoning, retries and timed-out calls. If she goes
   quiet earlier than before on a local model, raise it.
+- A slow disk no longer freezes every room while she works on a goal or runs a night.
+- A crash or a full disk no longer makes her act on the same thing or send the same
+  message twice, and `/api/health` says when something is not being saved.
 
 ### Worlds
 

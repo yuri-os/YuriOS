@@ -36,7 +36,7 @@ from yurios.app.memory import policy as gov
 from yurios.app.providers.admission import InferenceBusy
 from yurios.app.providers.gguf import ModelNotReady
 
-from .util import day_of, read_json, utc_iso_of, write_json
+from .util import StateFile, day_of, utc_iso_of
 from .journal import is_canonical_day
 from .vaultio import MindVault
 from .withheld import Withheld
@@ -112,14 +112,14 @@ class DreamConsolidator:
         self.store = store               # the Build #1 FileMemoryStore
         self.clock = clock
         self.utility = utility
-        self.progress_path = vault.vault / "state" / "dream_progress.json"
+        self.progress_file = StateFile(vault.vault / "state" / "dream_progress.json")
         self.episodic = vault.vault / "memory" / "episodic"
 
     # ---------------------------------------------------------------- backlog
 
     def backlog(self) -> list[str]:
         """Finished days not yet consolidated, oldest first."""
-        progress = read_json(self.progress_path, {}) or {}
+        progress = self.progress_file.load({}) or {}
         done = set(progress.get("consolidated_days", []))
         today = day_of(self.clock.now())
         days = sorted(p.stem for p in self.episodic.glob("*.md")
@@ -132,7 +132,7 @@ class DreamConsolidator:
         The runner's ledger does not own consolidate (`owns_ledger`); without
         this overlay the Dreams page reports a month of nights as never run.
         """
-        progress = read_json(self.progress_path, {}) or {}
+        progress = self.progress_file.load({}) or {}
         done = list(progress.get("consolidated_days") or [])
         out: dict = {"days": len(done)}
         if done:
@@ -151,7 +151,7 @@ class DreamConsolidator:
         needs_evolution = getattr(self.store, "partner_evolution_pending", None)
         if not callable(needs_evolution) or not needs_evolution():
             return []
-        progress = read_json(self.progress_path, {}) or {}
+        progress = self.progress_file.load({}) or {}
         if progress.get("partner_evolved_on") == day_of(self.clock.now()):
             return []
         return [day_of(self.clock.now() - 86400.0)]
@@ -166,7 +166,7 @@ class DreamConsolidator:
             report.nothing_to_do = not report.user_md_rewritten
             return report
 
-        progress = read_json(self.progress_path, {}) or {}
+        progress = self.progress_file.load({}) or {}
         done_days: list[str] = progress.get("consolidated_days", [])
         spent = 0
         for day in pending:                       # oldest first
@@ -198,7 +198,7 @@ class DreamConsolidator:
 
         if report.days_processed:                 # a night that consolidated
             progress["consolidated_days"] = done_days
-            write_json(self.progress_path, progress)
+            self.progress_file.save(progress)
             self.vault.mark_dirty()
         try:
             await self._evolve_partner(report)
@@ -256,9 +256,9 @@ class DreamConsolidator:
         elif days == 0 and getattr(self.store, "partner_evolution_pending", lambda: False)():
             if await evolve(days_together=0, **kw):
                 report.user_md_rewritten = True
-        progress = read_json(self.progress_path, {}) or {}
+        progress = self.progress_file.load({}) or {}
         progress["partner_evolved_on"] = day_of(self.clock.now())
-        write_json(self.progress_path, progress)
+        self.progress_file.save(progress)
         self.vault.mark_dirty()
 
     async def _summarise_day(self, day: str, text: str) -> list[str]:

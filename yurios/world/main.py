@@ -664,7 +664,8 @@ class Runtime:
                      session_id: str | None = None,
                      speaker: dict | None = None,
                      question_id: str = "",
-                     origin: str | None = None) -> dict:
+                     origin: str | None = None,
+                     delivery_id: str = "") -> dict:
         """Commit one chat entry: append the ring, publish the `message` event.
         `proactive` marks lines she spoke unprompted (greeting, ambient, a
         finished selfie) — the YuriOS flag, same meaning. `channel` names the
@@ -687,6 +688,12 @@ class Runtime:
         deliver (§18.2a). The line is the whole message; the path is what the
         chat view turns into a card you can open, the same way `image_url` is
         what it turns into a picture."""
+        # A delivery that already became a line is that line, not a second one
+        # (§18.4.8): the act that sent it was cut short before it could say so.
+        if previous := self.chatlog.delivered(delivery_id):
+            if previous.get("unheard"):
+                self.inbox.add(previous)       # idempotent, if that landed too
+            return previous
         # `session_id` is what lets this line and the model's own version of it
         # be one row (app/conversation.py) rather than two files' worth of the
         # same sentence. Only the turn paths pass one: a selfie, a digest or a
@@ -709,6 +716,8 @@ class Runtime:
                 self.inbox.add(previous)  # idempotent if the inbox write also reached disk
                 return previous
             entry.update(id=question_id, question_id=question_id)
+        if delivery_id:
+            entry["delivery_id"] = delivery_id
         if image_url:
             entry["image_url"] = image_url
         if proactive:

@@ -9,6 +9,7 @@ gitignored and excluded.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -19,7 +20,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path, PurePath
-from typing import Any
+from typing import Any, Callable
 
 _log = logging.getLogger(__name__)   # `log` is the diary reader below
 
@@ -83,6 +84,25 @@ def atomic_append(path: Path, text: str) -> None:
         atomic_write(path, current + text)
 
 
+class StateWriteError(OSError):
+    """A saved state file is not on disk. It is still held in memory, reads
+    still see it, and the next flush tries it again (SPEC §15.4)."""
+
+    def __init__(self, failed: dict[Path, Exception]) -> None:
+        self.failed = failed
+        super().__init__("; ".join(f"could not write {p.name}: {e}"
+                                   for p, e in failed.items()))
+
+
+def on_event_loop() -> bool:
+    """Whether this thread is running one: where a sync stops the node (§15.4)."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 class _StateWriter:
     """The one thread that writes state files held in memory (SPEC §15.4).
 
@@ -92,6 +112,10 @@ class _StateWriter:
     file land in order and the newest wins, so a queue that falls behind writes
     the latest state, never an older one over it.
 
+    A write that fails is kept, not dropped: the text stays the file's newest
+    state to every reader here, and each flush tries it once more and raises
+    `StateWriteError` while it still cannot land.
+
     The thread exits when it runs out of work and is not a daemon, so a process
     that is shutting down still writes what was queued before it exits.
     """
@@ -99,11 +123,13 @@ class _StateWriter:
     def __init__(self) -> None:
         self._cond = threading.Condition()
         self._queued: dict[Path, str] = {}
-        self._writing: Path | None = None
+        self._writing: tuple[Path, str] | None = None
+        self._failed: dict[Path, tuple[str, Exception]] = {}
         self._thread: threading.Thread | None = None
 
     def put(self, path: Path, text: str) -> None:
         with self._cond:
+            self._failed.pop(path, None)     # superseded by this one
             self._queued[path] = text
             if self._thread is not None:
                 return
@@ -120,6 +146,15 @@ class _StateWriter:
         if inline:
             atomic_write(path, text)
 
+    def unwritten(self, path: Path) -> str | None:
+        """The newest text saved to `path` that is not on disk yet, if any."""
+        with self._cond:
+            if path in self._queued:
+                return self._queued[path]
+            if self._writing is not None and self._writing[0] == path:
+                return self._writing[1]
+            return self._failed[path][0] if path in self._failed else None
+
     def _run(self) -> None:
         while True:
             with self._cond:
@@ -129,35 +164,48 @@ class _StateWriter:
                     return
                 path = next(iter(self._queued))
                 text = self._queued.pop(path)
-                self._writing = path
+                self._writing = (path, text)
+            failure: Exception | None = None
             try:
                 atomic_write(path, text)
-            except Exception:  # noqa: BLE001 — the in-memory state is still whole
-                _log.exception("could not write %s", path)
+            except Exception as e:  # noqa: BLE001 — kept below, and flush says so
+                failure = e
+                _log.warning("could not write %s", path, exc_info=True)
             finally:
                 with self._cond:
+                    if failure is not None and path not in self._queued:
+                        self._failed[path] = (text, failure)
                     self._writing = None
                     self._cond.notify_all()
 
-    def flush(self, path: Path) -> None:
-        """Wait until nothing queued for `path` is still to be written."""
-        with self._cond:
-            self._cond.wait_for(
-                lambda: path not in self._queued and self._writing != path)
-
-    def flush_under(self, root: Path) -> None:
-        """Wait until nothing queued inside `root` is still to be written."""
-        root = Path(root).absolute()
+    def flush(self, wanted: Callable[[Path], bool]) -> None:
+        """Wait until every save `wanted` picks has been tried, a failed one
+        once more. Raises `StateWriteError` for those that are not on disk."""
+        with self._cond:                     # re-entrant, so no newer save slips in
+            for path, (text, _) in list(self._failed.items()):
+                if wanted(path):
+                    self.put(path, text)
 
         def settled() -> bool:
-            pending = [*self._queued, *([self._writing] if self._writing else [])]
-            return not any(p.is_relative_to(root) for p in pending)
+            busy = [*self._queued, *([self._writing[0]] if self._writing else [])]
+            return not any(wanted(p) for p in busy)
 
         with self._cond:
             self._cond.wait_for(settled)
+            failed = {p: e for p, (_, e) in self._failed.items() if wanted(p)}
+        if failed:
+            raise StateWriteError(failed)
 
 
 _state_writer = _StateWriter()
+
+
+def settle(root: Path) -> None:
+    """Wait until everything saved inside `root` is on disk. Blocking: call it
+    off the loop. Raises `StateWriteError` for what could not be written."""
+    # Both spellings: a file may have been saved through a symlinked folder.
+    roots = {Path(root).absolute(), Path(root).resolve()}
+    _state_writer.flush(lambda p: any(p.is_relative_to(r) for r in roots))
 
 
 class StateFile:
@@ -165,20 +213,36 @@ class StateFile:
 
     `save()` takes the snapshot at once, on the caller's thread, and returns
     before it is on disk: the write itself is `_StateWriter`'s. `flush()` waits
-    for it, so call it off the loop (`asyncio.to_thread`). `load()` flushes
-    first, so an owner rebuilt in the same process reads what the last one
-    saved, and `commit` flushes everything in its Vault before it stages.
+    for it, so call it off the loop (`asyncio.to_thread`). `load()` and
+    `read_text()` answer with the newest save, on disk yet or not, so an owner
+    rebuilt in the same process reads what the last one saved. `commit`
+    flushes everything in its Vault before it stages.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path).absolute()
 
     def load(self, default: Any = None) -> Any:
-        self.flush()
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
+            text = self.read_text()
+            return default if text is None else json.loads(text)
+        except json.JSONDecodeError:
             return default
+
+    def unwritten(self) -> str | None:
+        return _state_writer.unwritten(self.path)
+
+    def read_text(self) -> str | None:
+        """The newest contents, or None when there is no such file."""
+        # The queue first. A write that lands between the two reads is then
+        # found on disk; the other order could miss it in both places.
+        text = self.unwritten()
+        if text is not None:
+            return text
+        try:
+            return self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
 
     def save(self, obj: Any) -> None:
         self.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
@@ -187,7 +251,7 @@ class StateFile:
         _state_writer.put(self.path, text)
 
     def flush(self) -> None:
-        _state_writer.flush(self.path)
+        _state_writer.flush(lambda p: p == self.path)
 
 
 def _config_path(path: PurePath) -> str:
@@ -362,7 +426,10 @@ def commit(vault: Path, message: str, *, now: bool = False) -> str | None:
     # uneventful turn — so a stale index.lock would stop the history for good
     # without a word. It has to fail here, where it can still be told apart.
     # A state file saved a moment ago may still be on its way to the disk.
-    _state_writer.flush_under(Path(vault))
+    try:
+        settle(vault)
+    except StateWriteError as e:        # the rest of the Vault still has a history
+        _log.warning("committing without the newest state: %s", e)
     added = _git(vault, "add", "-A")
     if added.returncode != 0:
         raise RuntimeError(f"vault add failed: {added.stderr.strip()}")

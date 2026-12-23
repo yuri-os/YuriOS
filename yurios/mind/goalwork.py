@@ -19,6 +19,7 @@ means importing `MindLoop`, and `tests/test_layering.py` reads a
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 
@@ -876,7 +877,7 @@ async def prepare(loop, goal: Goal, offer) -> tuple[dict, dict, list[str]]:
         note = note or f"(nothing to get ready yet for: {goal.text})"
         notes.append(f"got ready to reach {loop.cfg.user_name}: {goal.text} "
                      f"— {takeaway(note)}")
-    desk_step(loop, goal, note, worked.reaches, step=step)
+    await asyncio.to_thread(desk_step, loop, goal, note, worked.reaches, step=step)
     reaches = worked.reaches
     did = (", ".join(f"{r.tool} ({r.verdict})" for r in reaches) if reaches
            else "thought about it")
@@ -1128,7 +1129,7 @@ async def goal_work(loop, goal: Goal,
             "would have done is done)")
         notes.append(f"not done yet: {goal.text} — the {hands} I wrote out "
                      "never ran")
-    desk_step(loop, goal, note, worked.reaches, step=step)
+    await asyncio.to_thread(desk_step, loop, goal, note, worked.reaches, step=step)
     started = worked.dispatched
     told = next((r for r in worked.reaches if r.told and r.verdict == "ok"), None)
     if told is not None and told.tool == ASK:

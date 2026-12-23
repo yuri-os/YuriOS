@@ -4,6 +4,7 @@ idle machine it replaced.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 
@@ -356,6 +357,7 @@ async def test_goals_roundtrip_and_dedupe(cfg, seeded_vault):
                            commitment="open-minded", provenance="user")
     same = rig.mind.goals.add("water the plant")
     assert same.id == g.id                                 # near-duplicates merge
+    await asyncio.to_thread(rig.mind.goals._file.flush)    # written off the loop (§15.4)
     text = (seeded_vault / "goals.md").read_text()
     assert "water the plant" in text and "open-minded" in text
     parsed = rig.mind.goals.get(g.id)

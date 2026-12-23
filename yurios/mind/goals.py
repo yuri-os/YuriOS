@@ -28,11 +28,11 @@ from __future__ import annotations
 import functools
 import json
 import re
-import threading
 from dataclasses import dataclass, field
 
 from typing import Callable, Concatenate, Iterable, ParamSpec, TypeVar
 
+from yurios.app import vaultgit
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 
@@ -364,11 +364,23 @@ _R = TypeVar("_R")
 def _locked(method: Callable[Concatenate["GoalStore", _P], _R]
             ) -> Callable[Concatenate["GoalStore", _P], _R]:
     """One read-modify-write of `goals.md` at a time (SPEC §15.4): the mind
-    files a promise on a worker thread while the loop may be changing a goal."""
+    files a promise on a worker thread while the loop may be changing a goal.
+
+    On the event loop the write is queued and the tick waits for it. A worker
+    waits here, so a change is on disk when it returns, but only once the lock
+    is free: the loop takes the same lock, and must never wait out an fsync."""
     @functools.wraps(method)
     def run(self: "GoalStore", *args: _P.args, **kwargs: _P.kwargs) -> _R:
         with self._lock:
-            return method(self, *args, **kwargs)
+            self._depth += 1
+            try:
+                result = method(self, *args, **kwargs)
+            finally:
+                self._depth -= 1
+            outermost = self._depth == 0
+        if outermost and not vaultgit.on_event_loop():
+            self._file.flush()
+        return result
     return run
 
 
@@ -383,7 +395,9 @@ class GoalStore:
     def __init__(self, vault: MindVault, clock: Clock):
         self.vault = vault
         self.clock = clock
-        self._lock = threading.RLock()
+        self._file = vaultgit.StateFile((vault.vault / "goals.md").resolve())
+        self._lock = vaultgit.file_lock(self._file.path)
+        self._depth = 0                      # nested mutators, under the lock
 
     # ------------------------------------------------------------------ parse
 
@@ -444,7 +458,7 @@ class GoalStore:
         return "\n".join(lines) + "\n"
 
     def _save(self, goals: list[Goal]) -> None:
-        self.vault.write("goals.md", self._render(goals))
+        self.vault.save("goals.md", self._render(goals))
 
     @_locked
     def add(self, text: str, *, kind: str = "task", priority: float = 0.5,

@@ -98,11 +98,24 @@ class MindVault:
 
     def write(self, rel: str, content: str, *, gate: bool = False) -> Path:
         p = self._check(rel, gate=gate)
+        if (file := vaultgit.StateFile(p)).unwritten() is not None:
+            file.write_text(content)       # behind the save it follows, not under it
+            self._dirty = True
+            return p
         if p.exists() and p.read_text(encoding="utf-8") == content:
             return p                       # a glance, not a change
         vaultgit.atomic_write(p, content)
         self._dirty = True
         return p
+
+    def save(self, rel: str, content: str) -> None:
+        """`write` for a file changed from the event loop: the state writer does
+        the write, `read` sees it at once, and the tick waits for it to land
+        before it lets go of the signals behind it (SPEC §15.4)."""
+        file = vaultgit.StateFile(self._check(rel, gate=False))
+        if file.read_text() != content:
+            file.write_text(content)
+            self._dirty = True
 
     def write_json(self, rel: str, obj: Any, *, gate: bool = False) -> Path:
         """A state file, in the one JSON shape the Vault uses everywhere
@@ -128,7 +141,8 @@ class MindVault:
         parts = p.relative_to(base).parts
         if not parts or any(part.startswith(".") for part in parts):
             raise PermissionError(f"dotfile/dotdir paths are off-limits: {rel}")
-        return p.read_text(encoding="utf-8") if p.exists() else default
+        text = vaultgit.StateFile(p).read_text()
+        return default if text is None else text
 
     def mark_dirty(self) -> None:
         self._dirty = True

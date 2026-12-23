@@ -38,6 +38,7 @@ from contextlib import contextmanager
 from typing import Any, Awaitable, Callable, Iterator
 
 from yurios import blocks as blocks_pkg
+from yurios.app import vaultgit
 from yurios.app.conversation import drawn
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.app.providers.usage import spending
@@ -97,6 +98,9 @@ WAITS_FOR_CHAT = "she is mid-conversation — her own thinking waits until it is
 WAITS_FOR_TOKENS = "the day's tokens are spent — her own thinking waits for midnight"
 
 SUSPEND_GAP_S = 2 * 3600.0
+
+# Diary lines held while the diary cannot be written (SPEC §24.1).
+UNWRITTEN_NOTES_MAX = 200
 
 # How long the first tick waits for her tool server to answer (SPEC §26.3). A
 # spawn takes 9–18 s on a node booting several characters; past this bound the
@@ -323,6 +327,9 @@ class MindLoop:
         self.hands.load(st)
 
         self._recover_questions = True
+        #: What is not reaching the disk, and why (§15.4). Empty when all is well.
+        self.unsaved: dict[str, str] = {}
+        self._unwritten_notes: list[str] = []
         self._session: str | None = None       # lazy brain session for her own words
         self._pending_announce: list = []      # timer promises awaiting delivery
         self._turns_in_flight = 0
@@ -688,7 +695,7 @@ class MindLoop:
                             "attempts": 0,
                         })
                         # The signal bus is not replayed after restart. Persist
-                        # before advancing its offset at the end of this tick.
+                        # before the offset moves past it.
                         self._persist()
                 elif assistant:
                     for candidate in fallback_promises(assistant):
@@ -936,6 +943,12 @@ class MindLoop:
         # this one (the DREAM chunking discipline, generalised)
         self._backlog = len(eligible) > 1 or eligible_reviews > 1
 
+        # The batch is spent here, before the act and not after it (§16.4). What
+        # an act does cannot be taken back, so nothing that fails from here on
+        # may hand her the same signals to act on again.
+        self.offset = new_offset
+        self._persist()
+
         # ---- ACT: at most one act, through the host's own surfaces ------------
         acted: dict = {"what": None, "result": "rest"}
         interrupt: dict = {}
@@ -998,8 +1011,7 @@ class MindLoop:
         # everything else, rather than racing the journal from another task.
         while self._desk_notes:
             reflect_notes.append(self._desk_notes.pop(0))
-        for note in reflect_notes:
-            await self.journal.write(note)
+        await self._write_journal(reflect_notes)
         trace_rec = {
             "activity_state": self.activity.state,
             "sensed": [{"type": s.type, "id": s.id} for s in batch],
@@ -1008,7 +1020,11 @@ class MindLoop:
                            "why": a.why} for a in appraisals],
             "decided": decided, "acted": acted, "interrupt": interrupt,
         }
-        self.trace.record(tick_id=self._tick_id, **trace_rec)
+        try:
+            self.trace.record(tick_id=self._tick_id, **trace_rec)
+            self._saved("trace")
+        except OSError as e:
+            self._saved("trace", e)
 
         # ---- REGULATE -----------------------------------------------------------
         # `due`, not `backlog`: a job waiting out a failure is owed, but must
@@ -1022,12 +1038,11 @@ class MindLoop:
         # persist the cursor BEFORE the commit, not after: `git add -A` stages
         # the whole tree, so a tick that persisted afterwards left its own state
         # for the *next* commit to sweep up and mislabel
-        self.offset = new_offset
         self.last_tick_ts = now
         self._persist()
-        await asyncio.to_thread(self._settle_state)
-        # only now, with the cursor on disk, is the batch read (SPEC §16.4)
-        self.bus.ack(self.offset)
+        # only with the cursor on disk is the batch let go (SPEC §16.4)
+        if await self._settle_state():
+            self.bus.ack(self.offset)
         # git is a subprocess: on the loop it stalls every room this host is
         # holding open, including the other characters' (SPEC §2.2)
         await asyncio.to_thread(
@@ -1246,6 +1261,8 @@ class MindLoop:
             self.considered[goal.id] = self.clock.now()
             with correlate.scope(goal_id=goal.id):
                 if goal.kind == "reach_out":
+                    if sent := await acts.already_sent(self, goal):
+                        return sent
                     if self._delivers_reach_out(chosen):
                         return await acts.reach_out(self, goal)
                     return await goalwork.prepare(self, goal, offer)
@@ -1293,6 +1310,7 @@ class MindLoop:
         # same close the tick's dream act gives the standing goal (SPEC §22.5).
         for note in housekeeping.close_cleared_maintenance(self, "dream"):
             await self.journal.write(note)
+        await self._settle_state()
         await asyncio.to_thread(self.vault.commit_if_dirty,
                                 f"dream (by hand): {report.summary[:60]}")
         return report
@@ -1389,12 +1407,43 @@ class MindLoop:
         """SENSE's world-model update, run on a worker thread (§19)."""
         return [self.world.observe(sig) for sig in batch]
 
-    def _settle_state(self) -> None:
-        """Wait for this tick's snapshots to reach the disk (§15.4). Blocking:
-        the tick calls it through `asyncio.to_thread`."""
-        self.activity.file.flush()
-        self.budget.file.flush()
-        self.state_file.flush()
+    async def _settle_state(self) -> bool:
+        """Wait for what this tick saved to reach the disk (§15.4). False when
+        some of it cannot: it is held in memory, and the next tick tries again."""
+        try:
+            await asyncio.to_thread(vaultgit.settle, self.vault.vault)
+        except vaultgit.StateWriteError as e:
+            self._saved("state", e)
+            return False
+        self._saved("state")
+        return True
+
+    async def _write_journal(self, notes: list[str]) -> None:
+        """Her lines, in order, with any an earlier tick could not write first.
+        What she did is done either way: a diary that cannot be written holds
+        its lines, and does not fail the tick that did it (SPEC §24.1)."""
+        self._unwritten_notes += notes
+        while self._unwritten_notes:
+            try:
+                await self.journal.write(self._unwritten_notes[0])
+            except OSError as e:             # kept, and /api/health says so
+                del self._unwritten_notes[:-UNWRITTEN_NOTES_MAX]
+                self._saved("journal", e)
+                return
+            except Exception:  # noqa: BLE001 — this line's own fault: not the rest's
+                log.exception("a diary line could not be written")
+            del self._unwritten_notes[0]
+        self._saved("journal")
+
+    def _saved(self, what: str, error: Exception | None = None) -> None:
+        """Whether `what` is reaching the disk: `unsaved` is what health reads."""
+        if error is None:
+            if self.unsaved.pop(what, None):
+                log.info("her %s is being saved again", what)
+        else:
+            if what not in self.unsaved:
+                log.error("her %s is not being saved: %s", what, error)
+            self.unsaved[what] = str(error)
 
     def _persist(self) -> None:
         """Queue the cursor snapshot for the state writer (§15.4)."""
@@ -1535,7 +1584,10 @@ class MindLoop:
         while True:
             try:
                 await self.tick()
-            except Exception:  # noqa: BLE001 — the heartbeat must never stop
+                self._saved("tick")
+            except Exception as e:  # noqa: BLE001 — the heartbeat must never stop
+                if isinstance(e, OSError):   # a full disk stops SENSE first
+                    self._saved("tick", e)
                 log.exception("tick failed")
                 self.bus.wake.clear()
             delay = self.cadence()

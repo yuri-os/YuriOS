@@ -2795,22 +2795,27 @@ surface between turns.
   routine writes froze a World's view for a third of a second, more each time the user walked
   into or out of her earshot, and a chat turn made about eighteen syncs on the loop.
   - State held in memory (`engine.json`, `activity.json`, `budget.json`, `sessions.json`,
-    `situation.md`) is saved through one state writer (`vaultgit.StateFile`), which writes it
+    `situation.md`, DREAM's two ledgers), and the two files the mind changes in the middle of an
+    act (`goals.md`, `inbox.json`), is saved through one state writer (`vaultgit.StateFile`), which writes it
     durably on its own thread. Saves to one file **MUST** land in order with the newest winning;
-    a load **MUST** first wait for that file's queued save, so an owner rebuilt in-process reads
-    what the last one saved; and `vaultgit.commit` **MUST** wait for every queued save in its
+    a read **MUST** answer with the newest save, on disk yet or not, so an owner rebuilt
+    in-process reads what the last one saved and a goal changed twice in one act loses neither; and `vaultgit.commit` **MUST** wait for every queued save in its
     Vault before it stages, so every change still reaches the diary. REGULATE **MUST** wait, off
-    the loop, for the tick's snapshots to land before it releases the batch (§16.4).
-  - State that is read back from its file (the diary days, `goals.md`, `world/state.json`,
+    the loop, for the tick's snapshots to land before it releases the batch (§16.4). A caller off
+    the loop **MUST** wait for its own save, and **MUST NOT** hold the file's lock while it does.
+  - A save that fails **MUST** be kept and tried again, never dropped: it stays what readers see,
+    and the wait for it **MUST** raise. A tick whose state is not on disk **MUST NOT** release its
+    batch, and `/api/health` **MUST** name what is not being saved, and why, until it is.
+  - State that is read back from its file (the diary days, `world/state.json`,
     `USER.md` and the quarantine, the memory index) is written on a worker thread that the
     async caller awaits. Every read-modify-write of one such file **MUST** hold that file's
     lock (`vaultgit.file_lock`, which `atomic_append` takes), because the turn and the mind
     append to the same diary day from different workers.
   - Records, which are read and never replayed (`signals.jsonl`, `ticks.jsonl`,
-    `activity.jsonl`, `prompts.jsonl`), are appended without fsync.
+    `activity.jsonl`, `prompts.jsonl`, `calls.jsonl`), are appended without fsync.
 
   `tests/test_writes_off_loop.py` walks a mind into and out of her earshot, and runs chat turns
-  with the tick after each, and fails on any fsync or index commit made on a thread running an
+  with the tick after each, and has her work a goal, send a message and run a night, and fails on any fsync or index commit made on a thread running an
   event loop. A new Vault's one-time `state/.gitignore` lines are the exception it allows.
 - §15.5 **The strings, held.** ACT reaches the world only through surfaces the host already
   owns: ambient speech through `Runtime.speak_ambient` (the same per-connection
@@ -2875,8 +2880,10 @@ what they mean — no producer may call into the mind.
   signals posted to this bus — so the persisted `bus_offset` means the same thing however much of
   the queue is still held. Reading (`next`) **MUST NOT** release anything; the mind releases what
   it has read with an explicit `ack(offset)`, and **MUST** call it only after the tick that read
-  the batch has persisted its new cursor — a tick that dies before then asks again from the old
-  offset and finds the batch still held. A bus nobody drains (a character with her mind switched
+  the batch has persisted its new cursor. The cursor itself **MUST** move after DECIDE and before
+  ACT: a tick that dies before it acts asks again from the old offset and finds the batch still
+  held, and one that dies during the act or after it, or cannot write down what it did, **MUST NOT**
+  be handed the same signals to act on twice. A bus nobody drains (a character with her mind switched
   off) **MUST** still be bounded: past `MAX_HELD` unread signals the oldest are dropped from
   memory and a reader behind them resumes at the oldest held. `signals.jsonl` keeps them all;
   the log, not the queue, is the record. Found by review: the queue grew by every turn for the
@@ -3305,6 +3312,13 @@ arrives.
   `yurios tray {status,on,off,remove}` is the reverse: `off` touches only `.env`, `remove` undoes
   the desktop change and confirms first, and `status` distinguishes the four reasons an icon can be
   missing, which are indistinguishable from the outside.
+- §18.4.8 **A message goes out once.** The chat line of a reach-out or a timer announcement carries
+  a `delivery_id` made from the goal or the countdown, and the line is on file before anything is
+  told it was sent, so the transcript is the durable record that it went. Posting a `delivery_id`
+  that is already a line **MUST** return that line and publish nothing. An open reach-out or a
+  landed timer whose line is already there **MUST** be closed as delivered, with no model call and
+  no second message: the process ended, or the act failed, between the sending and the goal's
+  `done`. A line said aloud is not covered; it reaches the transcript only when she has finished it.
 
 ## §19 — The world model (the present tense)
 
@@ -4151,7 +4165,8 @@ The product half of autonomy: what converts an always-on process from creepy to 
   conversation** (`memory/episodic/YYYY-MM-DD.md`), as `### HH:MM  [she] …` lines — one journal, two
   authors, one DREAM pass over both. Each line is indexed into memory (she can recall her own past
   acts) and published as a `journal` event on the bus. SILENT outcomes journal; ambient murmurs do
-  not (the never-persist rule holds for them).
+  not (the never-persist rule holds for them). A line the disk refuses **MUST** be held and written
+  by a later tick, in order (the newest 200), and **MUST NOT** fail the tick whose act it records.
 - §24.2 **The tick trace** (`traces/ticks.jsonl`): one structured record per tick — sensed, appraised
   (with scores), decided (with runners-up), acted, and the full interrupt decision with its factors.
   The scenario tests (§27.2) are queries over this file; the "why did she…" answer is always in it.

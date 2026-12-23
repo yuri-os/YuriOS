@@ -24,7 +24,7 @@ from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 
 from ..journal import canonical_day, is_canonical_day
-from ..util import day_of, iso_of, read_json, write_json
+from ..util import StateFile, day_of, iso_of
 from ..vaultio import MindVault
 from ..goals import OWN_JUDGEMENT, Goal, GoalStore, echoes, night_owned
 from ..hands import TELL, Hands
@@ -161,7 +161,8 @@ class JobLedger:
 
     def __init__(self, path):
         self.path = path
-        self._data = read_json(path, {}) or {}
+        self._file = StateFile(path)     # saved from the event loop (§15.4)
+        self._data = self._file.load({}) or {}
         self._data.setdefault("jobs", {})
 
     def _job(self, name: str) -> dict:
@@ -187,7 +188,7 @@ class JobLedger:
         return job
 
     def save(self) -> None:
-        write_json(self.path, self._data)
+        self._file.save(self._data)
 
 
 # -------------------------------------------------------------------- context

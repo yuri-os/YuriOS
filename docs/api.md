@@ -399,6 +399,9 @@ waits ~20 s for the models rather than being answered by a stand-in.
 | `POST /api/connection/check` | ask her model's server again, now |
 | `POST /api/connection/start` | start her local model server (LM Studio through `lms`, or `ollama serve`), as the banner's button does. Owner or loopback |
 
+`degraded` lists what is wrong with her in words, including anything she cannot save to disk
+(`her state is not being saved: …`); `ok` is false while it has an entry.
+
 Backends degrade rather than fail, so `/api/health` is where "why is she silent / why won't she
 set a timer?" gets answered without reading logs.
 

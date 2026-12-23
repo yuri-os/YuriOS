@@ -22,6 +22,7 @@ import traceback
 import pytest
 
 from yurios.app.memory.index import ChunkIndex
+from yurios.mind.policy import IDLE
 from yurios.mind.util import StateFile, read_json
 
 from .conftest import CannedChat, FakeEmbedder, FakeUtility, make_mind
@@ -102,6 +103,13 @@ async def test_walking_in_and_out_of_her_earshot_syncs_nothing_on_the_loop(
     assert world["location"] == {"room": "outside"}
 
 
+def _a_finished_day(vault) -> None:
+    day = vault / "memory" / "episodic" / "2026-07-05.md"
+    day.parent.mkdir(parents=True, exist_ok=True)
+    day.write_text("### 09:00  Sam: remember I like tea ⇄ Yuri: I will\n",
+                   encoding="utf-8")
+
+
 def _settled(rt, turns: int, deadline: float) -> None:
     """Wait for the mind to have ticked over `turns` committed turns, and for
     that tick to have finished."""
@@ -157,6 +165,89 @@ def test_a_chat_turn_and_the_tick_after_it_sync_nothing_on_the_loop(
     diary = day.read_text(encoding="utf-8")
     assert diary.count("how was your day?") == 1
     assert diary.count("remind me about the tea tomorrow?") == 1
+
+
+async def _a_goal_step_a_message_and_a_night(rig, vault) -> None:
+    """The three things the mind does that change the most files."""
+    rig.mind.goals.add("work out the kettle question", kind="task", priority=0.9,
+                       provenance="user:asked")
+    rig.mind.activity.state = IDLE
+    rig.mind.activity.last_user_msg = rig.mind._last_turn_end = \
+        rig.clock.now() - 6 * 3600
+    trace = await rig.mind.tick()
+    assert trace["acted"]["what"] == "goal_work"
+
+    rig.mind.goals.add("ask how it went", kind="reach_out", priority=0.95,
+                       provenance="user:asked",
+                       meta={"say": "How did it go?", "decided": True})
+    for _ in range(4):
+        await rig.mind.tick()
+    assert [m["text"] for m in rig.post.proactive()] == ["How did it go?"]
+
+    assert (await rig.mind.dream_now()).jobs
+
+
+async def test_her_own_work_syncs_nothing_on_the_loop(cfg, seeded_vault, monkeypatch):
+    """`goals.md` was rewritten on the loop a dozen times a step, and a night's
+    ledgers with it."""
+    rig = make_mind(cfg, seeded_vault)
+    _a_finished_day(seeded_vault)
+    on_loop, off_loop, _ = _watch_syncs(monkeypatch)
+    await _a_goal_step_a_message_and_a_night(rig, seeded_vault)
+    assert on_loop == [], "synced on the event loop:\n" + "\n".join(on_loop)
+    assert off_loop
+    # …and it is all on disk by the time the work is over, not merely queued.
+    text = (seeded_vault / "goals.md").read_text(encoding="utf-8")
+    assert "kettle" in text and "state: done" in text
+    night = read_json(seeded_vault / "state" / "dream_jobs.json", {})
+    assert night["jobs"]["consolidate"]["runs"] == 1
+    assert read_json(seeded_vault / "state" / "dream_progress.json", {})[
+        "consolidated_days"] == ["2026-07-05"]
+
+
+async def test_a_slow_disk_does_not_stop_the_node_while_she_works(
+        cfg, seeded_vault, monkeypatch):
+    """The same work, on a disk that takes a while over every sync, with a
+    heartbeat beside it standing in for everybody else's room."""
+    rig = make_mind(cfg, seeded_vault)
+    _a_finished_day(seeded_vault)
+    slow = 0.15
+    real = os.fsync
+
+    def crawl(fd):
+        time.sleep(slow)
+        return real(fd)
+
+    monkeypatch.setattr(os, "fsync", crawl)
+    gaps = []
+
+    async def heartbeat():
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(0.005)
+            now = time.monotonic()
+            gaps.append(now - last)
+            last = now
+
+    beat = asyncio.create_task(heartbeat())
+    started = time.monotonic()
+    try:
+        await _a_goal_step_a_message_and_a_night(rig, seeded_vault)
+    finally:
+        beat.cancel()
+    assert time.monotonic() - started > 4 * slow, "nothing was slow"
+    # One blocked sync is a gap of at least `slow`. Counted, so that one pause
+    # of a loaded machine is not a failure.
+    assert sum(g >= slow for g in gaps) <= 1, f"the loop stood still: {max(gaps):.2f}s"
+
+
+async def test_a_goal_changed_on_the_loop_reads_back_at_once(cfg, seeded_vault):
+    """The write is queued; the store's own next read must not miss it."""
+    goals = make_mind(cfg, seeded_vault).mind.goals
+    goal = goals.add("water the fern", provenance="user:asked")
+    for n in range(20):
+        goals.update(goal.id, meta={"steps": n})
+        assert goals.get(goal.id).steps == n
 
 
 def test_a_state_file_lands_the_newest_save_and_loads_it_back(tmp_path):

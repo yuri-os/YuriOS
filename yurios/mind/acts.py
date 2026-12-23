@@ -459,6 +459,13 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
     t = loop._pending_announce[0]
     if t.get("kind") == "research":
         return await _tell_research(loop, t)
+    # `due` as well: two countdowns can share an id (`TimerBoard.ack`).
+    # Without one there is no telling them apart, so it goes out unnamed.
+    delivery = f"timer:{t.get('id')}:{t['due']}" if t.get("due") is not None else ""
+    if await _went_out(loop, delivery) is not None:
+        loop._pending_announce.pop(0)
+        _complete_timer_promises(loop, t)
+        return ({"what": "noted", "result": "timer already announced"}, {}, [])
     loop.controller.set_expression("surprised", 0.6, reset_ms=4000)
     late = float(t.get("late_s") or 0.0)
     if late >= LATE_ANNOUNCE_AFTER_S:
@@ -484,7 +491,8 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
     # as `unheard` — inbox and doorbell — so the promise does not sit on
     # the tick for hours (SPEC §7.5).
     unheard = not loop.hub.viewers
-    loop.post_message("assistant", text, proactive=True, unheard=unheard)
+    loop.post_message("assistant", text, proactive=True, unheard=unheard,
+                      delivery_id=delivery)
     loop._pending_announce.pop(0)
     _complete_timer_promises(loop, t)
     return ({"what": "speak",
@@ -1058,8 +1066,8 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         entry = loop.post_message("assistant", say, proactive=True, unheard=True, question_id=q["id"])
         loop.goals.update(goal.id, meta={"question": dict(q, sent=iso_of(loop.clock.now()),
                                                        message=entry.get("id") or q["id"])})
-        loop.world.note_contact_out()
         loop.interrupts["count"] += 1
+        await asyncio.to_thread(loop.world.note_contact_out)
         loop.hub.publish("goal_question", {"id": q["id"]})
         return ({"what": "chat", "result": "asked once"}, interrupt, ["asked for " + q["detail"]])
 
@@ -1130,17 +1138,10 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # photo: the photo IS the delivery, and sending it wordlessly beats
         # spending one of two or three interrupts a day on nothing (§18.4).
         loop.post_message("assistant", text or "", proactive=True, unheard=True,
-                          origin="reach_out", **shot)
-        loop.world.note_contact_out()
-        loop.interrupts["count"] += 1
-        loop.goals.set_state(goal.id, "done")
-        if shot:
-            # …and on every other goal holding it, or one of them offers it
-            # again (§18.2a).
-            loop.goals.picture_shown(shot["image_url"])
+                          origin="reach_out", delivery_id=delivery_of(goal), **shot)
+        settled = await _delivered(loop, goal, shot)
         if say:
-            notes = [f"told {user}: {_quoted(text)}"]
-            notes += settle_telling(loop, goal, delivered=True)
+            notes = [f"told {user}: {_quoted(text)}", *settled]
         elif shot:
             notes = [f"sent {user} the picture for {goal.text}"
                      + (f", with: {_quoted(text)}" if text else "")]
@@ -1156,7 +1157,8 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # announce cue (world/selfies.py). It cannot ride along with her
         # spoken line: that comes back through the turn pipeline as its own
         # entry, which this function never gets to touch.
-        loop.post_message("assistant", "", proactive=True, unheard=True, **shot)
+        loop.post_message("assistant", "", proactive=True, unheard=True,
+                          delivery_id=f"{delivery_of(goal)}:picture", **shot)
     with correlate.scope(kind=correlate.COMPOSE):
         spoken = await loop.say_aloud(cue, origin="reach_out")
     text = ""
@@ -1166,16 +1168,13 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         # The photo, if there was one, is already posted above.
         text = await loop._compose(cue)
         if text:
-            loop.post_message("assistant", text, proactive=True, unheard=True, origin="reach_out")
+            loop.post_message("assistant", text, proactive=True, unheard=True,
+                              origin="reach_out", delivery_id=delivery_of(goal))
         elif not shot:
             return ({"what": None, "result": "no words came"}, interrupt,
                     [f"went to reach {user} about {goal.text} and the words "
                      "didn't come; not sent"])
-    loop.world.note_contact_out()
-    loop.interrupts["count"] += 1
-    loop.goals.set_state(goal.id, "done")
-    if shot:
-        loop.goals.picture_shown(shot["image_url"])
+    settled = await _delivered(loop, goal, shot)
     picture = " with the picture" if shot else ""
     if spoken:
         # The words went through the turn pipeline and are in the
@@ -1185,7 +1184,46 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         note = f"reached out to {user}{picture} about {goal.text}: {_quoted(text)}"
     else:
         note = f"sent {user} the picture for {goal.text}"
-    return ({"what": "speak", "result": note}, interrupt, [note])
+    return ({"what": "speak", "result": note}, interrupt, [note, *settled])
+
+
+def delivery_of(goal: Goal) -> str:
+    """The one name a goal's message ever goes out under (SPEC §18.4.8)."""
+    return f"goal:{goal.id}"
+
+
+async def _delivered(loop, goal: Goal, shot: dict) -> list[str]:
+    """The books on a message that has gone: spent, closed, and settled with
+    the goal it spoke for."""
+    loop.interrupts["count"] += 1
+    loop.goals.set_state(goal.id, "done")
+    if shot:
+        # …and on every other goal holding it, or one of them offers it
+        # again (§18.2a).
+        loop.goals.picture_shown(shot["image_url"])
+    notes = settle_telling(loop, goal, delivered=True)
+    await asyncio.to_thread(loop.world.note_contact_out)
+    return notes
+
+
+async def _went_out(loop, delivery_id: str) -> dict | None:
+    """The chat line a delivery already became. The line is written the moment
+    it is sent, so it outlives an act that never got to say it had sent it."""
+    log_ = getattr(loop.brain.state.sessions, "log", None)
+    return (await asyncio.to_thread(log_.delivered, delivery_id)
+            if log_ is not None else None)
+
+
+async def already_sent(loop, goal: Goal) -> tuple[dict, dict, list[str]] | None:
+    """Close an open reach-out whose message is in the chat already (§18.4.8)."""
+    if await _went_out(loop, delivery_of(goal)) is None:
+        return None
+    today = day_of(loop.clock.now())
+    if loop.interrupts.get("date") != today:
+        loop.interrupts = {"date": today, "count": 0}
+    notes = await _delivered(loop, goal, _shot(goal))
+    return ({"what": "noted", "result": "already sent"}, {},
+            [f"I had already reached {loop.cfg.user_name} about {goal.text}", *notes])
 
 
 def wake_goal(loop, goal_id: str) -> str:

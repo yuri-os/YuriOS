@@ -39,6 +39,10 @@ def _degradations(rt) -> list[str]:
         text = str(status or "")
         if "failed" in text:
             out.append(f"{label}: {text}")
+    # Working from memory: a restart would lose what is listed here (§15.4).
+    mind = getattr(rt, "mind", None)
+    for what, why in (getattr(mind, "unsaved", None) or {}).items():
+        out.append(f"her {what} is not being saved: {why}")
     return out
 
 

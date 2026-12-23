@@ -30,7 +30,7 @@ describes for desk writes, and the same answer applies: **a write here MUST NOT
 dirty the Vault.**
 
 The file is deliberately not a `MindVault` write for exactly that reason: it
-goes straight to disk through `vaultgit.atomic_write`, and nothing marks dirty.
+goes to disk through `vaultgit.StateFile`, and nothing marks dirty.
 """
 from __future__ import annotations
 
@@ -117,10 +117,13 @@ class Inbox:
 
     def _load(self) -> list[dict]:
         path = self.path
-        if path is None or not path.exists():
+        if path is None:
             return []
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            text = vaultgit.StateFile(path).read_text()
+            if text is None:
+                return []
+            data = json.loads(text)
         except (OSError, ValueError):
             # A truncated write or a hand-edit. An unreadable inbox is an empty
             # one — refusing to start her because a convenience file is corrupt
@@ -161,13 +164,18 @@ class Inbox:
         if path is None:
             return
         self._ensure()
+        # Filed from the event loop, so the state writer does the write (§15.4).
+        vaultgit.StateFile(path).save({"entries": entries[-MAX_ENTRIES:]})
+
+    def _land(self) -> None:
+        """Off the event loop, wait for the row to be on disk. Outside the lock,
+        which the loop takes too."""
+        if self.path is None or vaultgit.on_event_loop():
+            return
         try:
-            vaultgit.atomic_write(
-                path,
-                json.dumps({"entries": entries[-MAX_ENTRIES:]},
-                           ensure_ascii=False, indent=2) + "\n")
+            vaultgit.StateFile(self.path).flush()
         except OSError:
-            log.warning("couldn't write the inbox at %s", path, exc_info=True)
+            log.warning("couldn't write the inbox at %s", self.path, exc_info=True)
 
     def add(self, entry: dict) -> dict | None:
         """File one committed `message` entry. Returns the inbox row, or None
@@ -195,6 +203,7 @@ class Inbox:
             self._supersede(entries, row)
             entries.append(row)
             self._save(entries)
+        self._land()
         return row
 
     @staticmethod
@@ -236,4 +245,5 @@ class Inbox:
                     marked += 1
             if marked:
                 self._save(entries)
-            return marked
+        self._land()
+        return marked

@@ -302,3 +302,26 @@ def test_put_residents_replaces_full_world_and_is_atomic_on_409(tmp_path: Path, 
         assert char_reg.require("anna").residence.unit == "unit-20a"
         assert char_reg.require("bela").residence.world == ""
         assert char_reg.require("zara").residence.world == ""
+
+
+@pytest.mark.parametrize("outcome", [False, RuntimeError("socket gone"), True])
+async def test_a_final_save_that_failed_is_said(tmp_path, caplog, outcome):
+    """The connector answers False rather than raising, so a stop that lost the
+    last minutes of a World looked exactly like one that kept them."""
+    class Connector:
+        async def save_now(self, *, timeout_s):
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        async def close(self):
+            pass
+
+    runner = _runner(tmp_path)
+    runner._connector = Connector()
+    with caplog.at_level("WARNING", logger="sim.supervisor"):
+        await runner.stop()
+    said = [r.getMessage() for r in caplog.records if "without a final save" in r.getMessage()]
+    assert len(said) == (0 if outcome is True else 1)
+    if isinstance(outcome, Exception):
+        assert "socket gone" in said[0]

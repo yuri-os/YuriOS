@@ -290,10 +290,14 @@ class NodeWorldRunner:
 
     async def stop(self) -> None:
         if self._connector is not None:
+            why = "the world-host did not confirm it"
             try:
-                await self._connector.save_now(timeout_s=3.0)
-            except Exception:
-                pass
+                saved = await self._connector.save_now(timeout_s=3.0)
+            except Exception as e:  # noqa: BLE001 — a failed save never blocks a stop
+                saved, why = False, str(e) or type(e).__name__
+            if not saved:
+                log.warning("world %s stopped without a final save (%s); it opens next "
+                            "time from its last autosave", self.record.id, why)
         # Signal first, hang up after (SPEC §40.5): on SIGTERM the world-host sends
         # `lifecycle.world_closing` down `/host` before it exits, and a connector
         # already closed would drop the one notice that tells her minds it went.

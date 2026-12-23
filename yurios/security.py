@@ -268,6 +268,7 @@ def external_request_origin(headers: dict[str, str], configured_host: str,
 def _origin_matches_host(parsed, host: str) -> bool:
     try:
         target = urlsplit(f"//{host}")
+        ports = parsed.port, target.port     # read here: a port that is not one raises
     except ValueError:
         return False
     if target.username or target.password or not target.hostname:
@@ -276,7 +277,7 @@ def _origin_matches_host(parsed, host: str) -> bool:
     origin_host = (parsed.hostname or "").lower().rstrip(".")
     target_host = target.hostname.lower().rstrip(".")
     return (origin_host == target_host and
-            (parsed.port or default_port) == (target.port or default_port))
+            (ports[0] or default_port) == (ports[1] or default_port))
 
 
 def _origin_allowed(origin: str, host_headers: list[str], local_only: bool,

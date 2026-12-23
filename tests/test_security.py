@@ -496,3 +496,13 @@ def test_sign_in_code_endpoint_is_direct_local_single_use_and_wsl_never_leaks_to
     assert token not in script_arg
     assert "/auth?code=$code&next=$next" in script_arg
     assert "/auth?token=" not in script_arg
+
+
+@pytest.mark.parametrize("origin", ["http://localhost:99999", "http://localhost:abc"])
+def test_an_origin_with_an_impossible_port_is_refused_not_an_error(origin):
+    with TestClient(secured_app(host="127.0.0.1", token=""),
+                    base_url="http://localhost:8768", client=("127.0.0.1", 5000),
+                    raise_server_exceptions=False) as client:
+        assert client.get("/api/private", headers={"Origin": origin}).status_code == 403
+        assert client.get("/api/private", headers={
+            "Origin": "http://localhost:8768", "Host": "localhost:99999"}).status_code == 403

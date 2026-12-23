@@ -861,9 +861,9 @@ def build(record, *, days: float | None = 7.0, char_name: str = "Her",
                 node = edge["b"] if edge["a"] == story["anchor"] else edge["a"]
                 inferred[node] = edge["reason"]
 
-    context_rows = [{"t": t, "used": r.get("used"), "limit": r.get("limit"),
-                     "pct": r.get("pct")}
-                    for r in context if (t := when(r.get("timestamp"))) is not None]
+    context_rows: list[dict[str, Any]] = [
+        {"t": t, "used": r.get("used"), "limit": r.get("limit"), "pct": r.get("pct")}
+        for r in context if (t := when(r.get("timestamp"))) is not None]
     coverage = [*times, *(t for ts in rest_times.values() for t in ts),
                 *(r["t"] for r in context_rows)]
     t0 = min(coverage) if coverage else now

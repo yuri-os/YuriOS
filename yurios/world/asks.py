@@ -140,7 +140,7 @@ class Asks:
         a row it posted before it went down."""
         if self._open is None:
             self._open = {}
-            known: set[str] = set()
+            known: set[str | None] = set()
             with self._transcript_lock:
                 snapshot = list(self.transcript)
             for row in [*self.chatlog.entries(), *snapshot]:

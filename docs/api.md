@@ -572,7 +572,7 @@ dispatches to the child app's `/api/mind` above, and a host route by that name w
 |---|---|
 | `GET /api/settings` | the schema-driven form and current values |
 | `POST /api/settings` | surgical `.env` write of changed fields only |
-| `GET /api/models/yuricore` | `{gpu, choices, chat_model, utility_model}` — both YuriCore quants for this machine, the recommended one first, each with `downloaded` |
+| `GET /api/models/yuricore` | `{gpu, apple_silicon, choices, chat_model, utility_model, restart_pending}` — both YuriCore quants for this machine, the recommended one first, each with `downloaded` and `download` (the fetch under way, else null). The two models are what is saved; `restart_pending` when she isn't running them yet |
 | `POST /api/models/yuricore` | `{quant}` — put her on YuriCore in one step: both models and the GGUF profile saved, the download started. `restart_required` when anything changed |
 | `GET /api/models/gguf?repo=` | `{repo, quants}` — what a Hugging Face repository serves, or `error` |
 | `GET /api/models/gguf/download?model=` | `{model, state, detail}` — how far a GGUF's download is (`downloaded`/`missing` when this process is not fetching it) |

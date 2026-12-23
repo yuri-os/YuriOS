@@ -769,6 +769,25 @@ def test_the_yuricore_card_offers_the_quant_this_gpu_holds(board, monkeypatch):
         ("Q4_K_M", True, False), ("Q8_0", False, True)]
     assert offer["choices"][0]["hardware"] == "fits wholly on your RTX 4060 (8 GB)"
     assert offer["chat_model"] == "old"            # what the .env holds, not the boot
+    assert all(c["download"] is None for c in offer["choices"])
+
+
+def test_the_yuricore_card_shows_a_download_under_way_and_a_restart_still_to_come(
+        board, monkeypatch):
+    from yurios.app.providers import gguf
+
+    q4 = "gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M"
+    fetch = gguf.Fetch(q4, "Yuri-OS/YuriCore-9B-GGUF", "Q4_K_M")
+    monkeypatch.setattr(gguf, "fetches", lambda: [fetch])
+    monkeypatch.setattr(gguf, "downloaded", lambda model, cfg: False)
+    _yuricore_fetches(monkeypatch)
+    board.client.post("/api/models/yuricore", json={"quant": "Q4_K_M"})
+
+    offer = board.client.get("/api/models/yuricore").json()
+
+    assert offer["restart_pending"] is True
+    going = {c["quant"]: c["download"] and c["download"]["state"] for c in offer["choices"]}
+    assert going == {"Q4_K_M": "starting", "Q8_0": None}
 
 
 def test_one_click_puts_both_models_on_yuricore_and_starts_the_download(board, monkeypatch):

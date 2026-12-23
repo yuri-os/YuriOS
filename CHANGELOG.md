@@ -53,6 +53,13 @@ Everything since 0.2.0. It becomes the next release's notes.
 - **Support bundles.** `yurios doctor --bundle`, or House settings → Support
   bundle, writes a redacted zip to attach to a bug report. Nothing is sent.
 
+- **Choosing YuriCore in House settings is one plain click.** The whole tile is
+  the button, it sets both her chat and her utility model, and only the one she
+  is on looks selected. The card names what each model is on now.
+- `./install.sh` offers to install Docker (Colima) for web search on a Mac that
+  has none. When you asked for web search and it could not be set up, the last
+  lines say so and why. Running it again no longer turns web search off.
+
 ### Conversation and continuity
 
 - Conversation controls for questions, initiative, reassurance, playfulness and

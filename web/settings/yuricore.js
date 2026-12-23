@@ -7,35 +7,68 @@
  * run and why (the server works it out from the card and each file's real
  * size: yurios/models.py `yuricore_choices`), and one click puts both her
  * models on it, with the GGUF offload left to `auto`, and starts the download.
- * The rows below then show that download, as any saved GGUF does.
+ *
+ * Each quant is one button, the whole tile. "Recommended" is a word on it and
+ * nothing more: only the quant both her models are on is drawn as chosen, and
+ * the line above the tiles names what each of them is on now.
  */
-import { api, button, el, section, status } from "./ui.js";
+import { api, el, section, status } from "./ui.js";
 
-/** What a tile's button offers. "Selected" is what the .env holds, which a
- *  restart may still be waiting on; a selected quant not on disk yet offers
- *  its download, which is how a failed or interrupted one starts again. */
+/** The two rows a pick writes over, saved or not. */
+const PICKED = ["CHAT_MODEL", "UTILITY_MODEL"];
+const POLL_MS = 2000;
+
+/** What a tile says it is, or what pressing it does. `selected` is what the
+ *  .env holds, which a restart may still be waiting on; a selected quant not
+ *  on disk offers its download, which is how a failed or interrupted one
+ *  starts again. */
 export function tileAction(choice, current) {
-  const selected = current.chat === choice.id && current.utility === choice.id;
-  if (!selected) return { label: `Use ${choice.quant}`, enabled: true };
-  return choice.downloaded ? { label: "Selected", enabled: false }
-    : { label: "Selected — download", enabled: true };
+  const chat = current.chat === choice.id;
+  const utility = current.utility === choice.id;
+  if (chat && utility) {
+    const on = "Selected for chat and utility";
+    if (choice.download) return { label: `${on} — ${choice.download.detail}`, selected: true, enabled: false };
+    return choice.downloaded ? { label: on, selected: true, enabled: false }
+      : { label: `${on} — not downloaded yet. Click to download`, selected: true, enabled: true };
+  }
+  const only = chat ? "Only her chat model is on this. " : utility ? "Only her utility model is on this. " : "";
+  return { label: `${only}Click to use for chat and utility`, selected: false, enabled: true };
 }
 
-/** One quant's tile: what it is, what it costs, why it is or isn't the one. */
+/** One quant's tile: what it is, what it costs, why it is or isn't the one.
+ *  aria-disabled, not disabled: the tile in use keeps its focus and its words. */
 export function choiceTile(choice, { current, onPick }) {
   const action = tileAction(choice, current);
-  const pick = button(action.label, () => onPick(choice),
-    choice.recommended ? "button button-primary" : "button button-quiet");
-  pick.disabled = !action.enabled;
-  return el("div", { className: `yuricore-choice${choice.recommended ? " is-recommended" : ""}` },
-    el("div", { className: "yuricore-choice-head" },
-      el("strong", { textContent: choice.label }),
-      choice.recommended ? el("span", { className: "yuricore-badge", textContent: "Recommended" }) : null),
-    el("p", { className: "yuricore-why", textContent: choice.hardware }),
-    el("p", { className: "yuricore-facts",
-      textContent: `${choice.size} download${choice.downloaded ? " · already downloaded" : ""}`
-        + ` · ${choice.needs} · ${choice.note}` }),
-    pick);
+  const tile = el("button", { type: "button",
+    className: `yuricore-choice${action.selected ? " is-selected" : ""}` },
+  el("span", { className: "yuricore-choice-head" },
+    el("i", { className: "yuricore-dot", ariaHidden: "true" }),
+    el("strong", { textContent: choice.label }),
+    choice.recommended ? el("span", { className: "yuricore-badge",
+      textContent: "Recommended for this machine" }) : null),
+  el("span", { className: "yuricore-why", textContent: choice.hardware }),
+  el("span", { className: "yuricore-facts",
+    textContent: `${choice.size} download${choice.downloaded ? " · already downloaded" : ""}`
+      + ` · ${choice.needs} · ${choice.note}` }),
+  el("span", { className: "yuricore-action", textContent: action.label }));
+  tile.dataset.quant = choice.quant;
+  tile.setAttribute("aria-pressed", String(action.selected));
+  tile.setAttribute("aria-disabled", String(!action.enabled));
+  tile.addEventListener("click", () => {
+    if (tile.getAttribute("aria-disabled") !== "true") onPick(choice, tile);
+  });
+  return tile;
+}
+
+/** What her two models are on now, in words. */
+export function nowLine(offer) {
+  const name = (id) => offer.choices.find((c) => c.id === id)?.label
+    || (!id || String(id).toUpperCase() === "NONE" ? "none chosen" : id);
+  const chat = name(offer.chat_model);
+  const utility = name(offer.utility_model);
+  return (chat === utility ? `Chat and utility model: ${chat}.`
+    : `Chat model: ${chat}. Utility model: ${utility}.`)
+    + (offer.restart_pending ? " Saved — takes effect when YuriOS restarts." : "");
 }
 
 /** What the page says after a click, from what the server did. */
@@ -48,49 +81,70 @@ export function pickedLine(choice, res) {
     : `${choice.label} is already selected`) + after;
 }
 
-export function gpuLine(gpu) {
-  return gpu ? `This machine: ${gpu.name}, ${gpu.total_gb} GB of GPU memory.`
-    : "No NVIDIA GPU found on this machine — YuriCore runs on the CPU (or Apple silicon).";
+export function gpuLine(gpu, apple = false) {
+  if (gpu) return `This machine: ${gpu.name}, ${gpu.total_gb} GB of GPU memory.`;
+  return apple ? "This machine: a Mac with Apple silicon. YuriCore runs on its GPU."
+    : "No NVIDIA GPU found on this machine — YuriCore runs on the CPU.";
 }
 
 /** The card. `ctx.saved(line)` is told what was saved, so the page can redraw
  *  its rows from the server and keep the restart promise. */
 export function yuricoreSection(ctx) {
-  const body = el("div", { className: "yuricore" },
-    el("p", { className: "yuricore-intro", textContent: "The model made for YuriOS: "
-      + "fine-tuned on her own prompts, tools and background loops. One click sets "
-      + "her reply voice and her utility model to it and starts the download." }));
   const line = el("p", { className: "yuricore-gpu", textContent: "Looking at this machine's GPU…" });
+  const now = el("p", { className: "yuricore-now" });
   const tiles = el("div", { className: "yuricore-choices" });
   const note = status();
-  body.append(line, tiles, note.node);
+  const body = el("div", { className: "yuricore" },
+    el("p", { className: "yuricore-intro", textContent: "The model made for YuriOS: "
+      + "fine-tuned on her own prompts, tools and background loops. Click one to make it "
+      + "both her chat model and her utility model. It is saved at once and starts downloading." }),
+    line, now, tiles, note.node);
   const card = section("YuriCore — one-click setup", body);
   card.classList.add("sec-yuricore");
+  let busy = false;
 
-  async function pick(choice) {
-    const unsaved = ctx.unsaved();
+  async function pick(choice, tile) {
+    if (busy) return;
+    // The rows a pick replaces are no reason to refuse it; any other edit
+    // would be lost when the page is redrawn.
+    const unsaved = ctx.unsaved(PICKED);
     if (unsaved) {
-      note.say(`Save or discard your ${unsaved} unsaved change${unsaved === 1 ? "" : "s"} first`
+      note.say(`Save or discard your ${unsaved} other unsaved change${unsaved === 1 ? "" : "s"} first`
         + " — choosing YuriCore redraws this page.", "error");
       return;
     }
-    const was = [...tiles.querySelectorAll("button")].map((b) => [b, b.disabled]);
-    for (const [b] of was) b.disabled = true;
-    note.say(`Saving ${choice.label}…`);
+    busy = true;
+    const action = tile.querySelector(".yuricore-action");
+    const said = action.textContent;
+    tiles.setAttribute("aria-busy", "true");
+    action.textContent = "Saving…";
+    note.say("");
     try {
       const res = await api("/api/models/yuricore", { method: "POST", body: { quant: choice.quant } });
       await ctx.saved(pickedLine(choice, res), { restart: Boolean(res.restart_required) });
     } catch (error) {
       note.say(`Could not save ${choice.label}: ${error.message}`, "error");
-      for (const [b, disabled] of was) b.disabled = disabled;    // a "Selected" stays shut
+      action.textContent = said;
+    } finally {
+      busy = false;
+      tiles.removeAttribute("aria-busy");
     }
   }
 
-  api("/api/models/yuricore").then((offer) => {
-    line.textContent = gpuLine(offer.gpu);
+  async function show() {
+    const offer = await api("/api/models/yuricore");
+    if (busy) return;                               // a pick will redraw the page
+    line.textContent = gpuLine(offer.gpu, offer.apple_silicon);
+    now.textContent = nowLine(offer);
     const current = { chat: offer.chat_model, utility: offer.utility_model };
+    const held = tiles.contains(document.activeElement) && document.activeElement.dataset.quant;
     tiles.replaceChildren(...offer.choices.map((c) => choiceTile(c, { current, onPick: pick })));
-  }).catch((error) => {
+    if (held) tiles.querySelector(`[data-quant="${held}"]`)?.focus();
+    if (offer.choices.some((c) => c.download))
+      setTimeout(() => { if (card.isConnected) show().catch(() => {}); }, POLL_MS);
+  }
+
+  show().catch((error) => {
     line.textContent = "";
     note.say(`YuriCore's choices are unavailable: ${error.message}`, "error");
   });

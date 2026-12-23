@@ -368,9 +368,10 @@ const ctx = {
     refreshDirty();
   },
   /** House edits not yet saved — a save made outside the form redraws the
-   *  page from the server, which would throw them away. */
-  unsaved() {
-    return houseDirty().length;
+   *  page from the server, which would throw them away. `except` names the
+   *  rows that save is replacing anyway. */
+  unsaved(except = []) {
+    return houseDirty().filter((key) => !except.includes(key)).length;
   },
   /** A save made outside the form (the YuriCore card): redraw every row from
    *  the server, then keep the restart promise if the server made one. */

@@ -391,17 +391,22 @@ async def yuricore_offer(request: Request):
     the Models page's one-click card."""
     _require_local(request)
     from yurios.app.providers import gguf, gguf_fit
-    from yurios.models import gpu_summary, yuricore_choices
+    from yurios.models import gpu_summary, on_apple_silicon, yuricore_choices
 
     cfg = _config(request)
     card = await asyncio.to_thread(gguf_fit.gpu)
     choices = yuricore_choices(card)
+    fetching = {f.model: f.snapshot() for f in gguf.fetches() if f.active}
     for choice in choices:
         choice["downloaded"] = await asyncio.to_thread(gguf.downloaded, choice["id"], cfg)
+        choice["download"] = fetching.get(choice["id"])
     saved = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    chat = saved.get("CHAT_MODEL") or cfg.chat_model
+    utility = saved.get("UTILITY_MODEL") or cfg.utility_model
     return {"gpu": gpu_summary(card), "choices": choices,
-            "chat_model": saved.get("CHAT_MODEL") or cfg.chat_model,
-            "utility_model": saved.get("UTILITY_MODEL") or cfg.utility_model}
+            "apple_silicon": on_apple_silicon(),
+            "chat_model": chat, "utility_model": utility,
+            "restart_pending": (chat, utility) != (cfg.chat_model, cfg.utility_model)}
 
 
 @router.post("/api/models/yuricore")

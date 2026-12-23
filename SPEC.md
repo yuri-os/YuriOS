@@ -2569,6 +2569,10 @@ what is saved but waiting for a restart.
   embeddings, plus context cache, recurrent state, compute buffer and CUDA context, from each
   file's real size and header (`gguf_fit.need`) — fits the card with 1 GiB left for the rest of
   the house; otherwise `Q4_K_M`. A choice made this way writes `GGUF_N_GPU_LAYERS=auto` (§2.4).
+  On the Models page the whole tile **MUST** be the control, and only the quant both models are
+  saved on may be drawn as chosen: a recommendation that looks like a selection reads as one, and
+  she stays on the model she had. The card names what each of the two is on, and says when a
+  saved choice still waits for a restart.
 - §11.5.7 **Variants.** A version often carries its weights more than once — fp16 and fp32, full and
   pruned, a Krea 2 INT4 beside its INT8. A card lists every weights file of its version, each judged
   as §11.5.2 judges the card, and **recommends** one: the best status, then the precision its

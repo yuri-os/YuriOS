@@ -68,6 +68,10 @@ def yuricore_model(quant: str) -> str:
     return f"gguf/{YURICORE_REPO}:{quant}"
 
 
+def on_apple_silicon() -> bool:
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
 def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict[str, Any]]:
     """Both YuriCore quants for this machine, the recommended one first.
 
@@ -81,7 +85,7 @@ def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict
     if card is ...:
         card = gguf_fit.gpu()
     if apple is None:
-        apple = sys.platform == "darwin" and platform.machine() == "arm64"
+        apple = on_apple_silicon()
     need = {q.quant: gguf_fit.need(yuricore_shape(q.quant), q.size, YURICORE_CONTEXT)
             for q in YURICORE_QUANTS}
     room = (card.total - _HOUSE_ON_CARD) if card else 0

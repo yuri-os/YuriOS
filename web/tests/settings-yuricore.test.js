@@ -4,12 +4,12 @@
  *
  * The card is a thin view of /api/models/yuricore: the server decides which
  * quant this card should run and why. What the card itself decides is pinned
- * here — what each tile's button offers, what the page says after a click, and
+ * here — what each tile says and does, what the page says after a click, and
  * that a click never redraws the page over edits the person has not saved.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { gpuLine, pickedLine, tileAction, yuricoreSection } from '../settings/yuricore.js';
+import { gpuLine, nowLine, pickedLine, tileAction, yuricoreSection } from '../settings/yuricore.js';
 
 const Q4 = 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M';
 const Q8 = 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0';
@@ -21,22 +21,36 @@ const choice = (id, over = {}) => ({
 
 // ---- the decisions -------------------------------------------------------------
 
-it('offers "Use" for a quant she is not on', () => {
-  expect(tileAction(choice(Q8), { chat: Q4, utility: Q4 })).toEqual({ label: 'Use Q8_0', enabled: true });
+it('offers a quant she is not on for both her models', () => {
+  expect(tileAction(choice(Q8), { chat: Q4, utility: Q4 }))
+    .toEqual({ label: 'Click to use for chat and utility', selected: false, enabled: true });
 });
 
-it('a quant chosen for only one of her two models is not selected', () => {
-  expect(tileAction(choice(Q4), { chat: Q4, utility: 'NONE' }).label).toBe('Use Q4_K_M');
+it('a quant chosen for only one of her two models is not selected, and says which', () => {
+  expect(tileAction(choice(Q4), { chat: Q4, utility: 'NONE' }))
+    .toEqual({ label: 'Only her chat model is on this. Click to use for chat and utility',
+      selected: false, enabled: true });
+  expect(tileAction(choice(Q4), { chat: Q8, utility: Q4 }).label).toMatch(/^Only her utility model/);
 });
 
 it('a selected quant on disk has nothing to offer', () => {
   expect(tileAction(choice(Q4, { downloaded: true }), { chat: Q4, utility: Q4 }))
-    .toEqual({ label: 'Selected', enabled: false });
+    .toEqual({ label: 'Selected for chat and utility', selected: true, enabled: false });
 });
 
-it('a selected quant not on disk yet offers its download again', () => {
-  expect(tileAction(choice(Q4), { chat: Q4, utility: Q4 }))
-    .toEqual({ label: 'Selected — download', enabled: true });
+it('a selected quant not on disk yet offers its download, or shows the one running', () => {
+  const on = { chat: Q4, utility: Q4 };
+  expect(tileAction(choice(Q4), on)).toEqual({ selected: true, enabled: true,
+    label: 'Selected for chat and utility — not downloaded yet. Click to download' });
+  expect(tileAction(choice(Q4, { download: { detail: 'downloading 25%' } }), on)).toEqual({
+    label: 'Selected for chat and utility — downloading 25%', selected: true, enabled: false });
+});
+
+it('names what both her models are on, and a restart still to come', () => {
+  const offer = { choices: [choice(Q4), choice(Q8)], chat_model: Q4, utility_model: Q4 };
+  expect(nowLine(offer)).toBe('Chat and utility model: YuriCore 9B · Q4_K_M.');
+  expect(nowLine({ ...offer, chat_model: 'openrouter/a/b', utility_model: 'NONE', restart_pending: true }))
+    .toBe('Chat model: openrouter/a/b. Utility model: none chosen. Saved — takes effect when YuriOS restarts.');
 });
 
 it('says a save and a restart only when the server wrote something', () => {
@@ -60,6 +74,7 @@ it('names the card, or says there is none', () => {
   expect(gpuLine({ name: 'RTX 5070 Ti', total_gb: 15.9 }))
     .toBe('This machine: RTX 5070 Ti, 15.9 GB of GPU memory.');
   expect(gpuLine(null)).toMatch(/^No NVIDIA GPU found/);
+  expect(gpuLine(null, true)).toBe('This machine: a Mac with Apple silicon. YuriCore runs on its GPU.');
 });
 
 // ---- the card ------------------------------------------------------------------
@@ -93,6 +108,25 @@ async function card(ctx) {
 beforeEach(() => { document.body.innerHTML = ''; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+const tile = (node, quant) => node.querySelector(`button.yuricore-choice[data-quant="${quant}"]`);
+
+it('the whole tile is the button, and "recommended" is not drawn as chosen', async () => {
+  serve({ 'GET /api/models/yuricore': [200, OFFER] });
+  const node = await card({ unsaved: () => 0, saved: vi.fn() });
+  expect([...node.querySelectorAll('button')]).toEqual([tile(node, 'Q4_K_M'), tile(node, 'Q8_0')]);
+  expect(tile(node, 'Q4_K_M').textContent).toContain('Recommended for this machine');
+  expect(node.querySelector('.is-selected, [aria-pressed="true"]')).toBeNull();
+});
+
+it('only the quant both her models are on is drawn as chosen, and pressing it does nothing', async () => {
+  serve({ 'GET /api/models/yuricore': [200, { ...OFFER, chat_model: Q8, utility_model: Q8,
+    choices: [choice(Q4, { recommended: true }), choice(Q8, { downloaded: true })] }] });
+  const node = await card({ unsaved: () => 0, saved: vi.fn() });
+  expect([...node.querySelectorAll('[aria-pressed="true"]')]).toEqual([tile(node, 'Q8_0')]);
+  tile(node, 'Q8_0').click();
+  expect(calls).toHaveLength(1);
+});
+
 it('one click saves the quant and hands the page the restart', async () => {
   serve({
     'GET /api/models/yuricore': [200, OFFER],
@@ -103,7 +137,7 @@ it('one click saves the quant and hands the page the restart', async () => {
   const node = await card(ctx);
   expect(node.querySelector('.yuricore-gpu').textContent).toBe('This machine: RTX 4060, 8 GB of GPU memory.');
 
-  node.querySelector('.is-recommended button').click();
+  tile(node, 'Q4_K_M').querySelector('.yuricore-facts').click();     // anywhere on it
 
   await vi.waitFor(() => expect(ctx.saved).toHaveBeenCalledOnce());
   expect(calls.at(-1)).toEqual({ key: 'POST /api/models/yuricore', body: { quant: 'Q4_K_M' } });
@@ -113,18 +147,20 @@ it('one click saves the quant and hands the page the restart', async () => {
 
 it('will not redraw the page over edits nobody has saved', async () => {
   serve({ 'GET /api/models/yuricore': [200, OFFER] });
-  const ctx = { unsaved: () => 2, saved: vi.fn() };
+  const ctx = { unsaved: vi.fn(() => 2), saved: vi.fn() };
   const node = await card(ctx);
 
-  node.querySelector('.is-recommended button').click();
+  tile(node, 'Q4_K_M').click();
 
   expect(calls.map((c) => c.key)).not.toContain('POST /api/models/yuricore');
   expect(ctx.saved).not.toHaveBeenCalled();
   expect(node.querySelector('.sec-status').textContent)
-    .toMatch(/^Save or discard your 2 unsaved changes first/);
+    .toMatch(/^Save or discard your 2 other unsaved changes first/);
+  // an edit to the two rows it replaces is not in the way
+  expect(ctx.unsaved).toHaveBeenCalledWith(['CHAT_MODEL', 'UTILITY_MODEL']);
 });
 
-it('a refused save says why and gives the buttons back as they were', async () => {
+it('a refused save says why and leaves the tiles as they were', async () => {
   serve({
     'GET /api/models/yuricore': [200, { ...OFFER, chat_model: Q8, utility_model: Q8,
       choices: [choice(Q4, { recommended: true }), choice(Q8, { downloaded: true })] }],
@@ -132,13 +168,13 @@ it('a refused save says why and gives the buttons back as they were', async () =
   });
   const ctx = { unsaved: () => 0, saved: vi.fn() };
   const node = await card(ctx);
-  const pick = node.querySelector('.is-recommended button');
+  const pick = tile(node, 'Q4_K_M');
 
   pick.click();
 
   await vi.waitFor(() => expect(node.querySelector('.sec-status').textContent)
     .toBe('Could not save YuriCore 9B · Q4_K_M: CHAT_MODEL: no such provider'));
   expect(ctx.saved).not.toHaveBeenCalled();
-  expect([...node.querySelectorAll('button')].map((b) => [b.textContent, b.disabled]))
-    .toEqual([['Use Q4_K_M', false], ['Selected', true]]);
+  expect([...node.querySelectorAll('.yuricore-action')].map((a) => a.textContent))
+    .toEqual(['Click to use for chat and utility', 'Selected for chat and utility']);
 });

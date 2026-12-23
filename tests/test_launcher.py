@@ -940,6 +940,7 @@ def test_the_first_open_tells_a_terminal_about_the_command_but_raises_no_notific
 def test_a_launch_notification_shows_yurios_icon(monkeypatch, tmp_path):
     """By path. Not by the `desktop-entry` hint: GNOME 50 shows no banner at
     all for a notification that carries it."""
+    monkeypatch.setattr(launcher.sys, "platform", "linux")   # else a Mac shows a real dialog
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     calls = []
     monkeypatch.setattr(launcher.shutil, "which", lambda name: "/usr/bin/notify-send")

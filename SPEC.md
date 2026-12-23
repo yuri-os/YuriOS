@@ -2672,7 +2672,10 @@ Untrusted chat images, imported portraits and PDF documents **MUST** be decoded 
 short-lived subprocesses. The host **MUST** accept at most two concurrent parsers,
 refuse raw inputs above 50 MB, and kill and reap a parser after 20 seconds. A worker
 **MUST** impose a 1.5 GiB memory budget and 10-second CPU budget before importing
-decoders. Its JSON output **MUST** be bounded to 64 MiB and **MUST NOT** use pickle.
+decoders. macOS refuses an address-space limit that low, so there the host **MUST**
+hold the memory budget instead: watch the worker's physical footprint from the moment it
+starts, kill and reap it once it is over, and refuse the file if the footprint cannot be
+read. Its JSON output **MUST** be bounded to 64 MiB and **MUST NOT** use pickle.
 A refusal **MUST NOT** write character state. Image decoders **MUST** receive an
 explicit format allowlist before opening the input; existing pixel/header limits,
 EXIF orientation, metadata removal and output normalization still apply. These are

@@ -7,7 +7,8 @@ import json
 import sys
 from pathlib import Path
 
-MEMORY_BYTES = 1536 * 1024 * 1024
+from yurios.parsing import MEMORY_BYTES
+
 CPU_SECONDS = 10
 OUTPUT_BYTES = 64 * 1024 * 1024
 _job = None                       # keep the Windows job handle alive
@@ -53,7 +54,8 @@ def _limit_resources() -> None:
             raise RuntimeError("cannot isolate the file parser")
     else:
         import resource
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
+        if sys.platform != "darwin":         # macOS refuses it; the host watches instead
+            resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
         resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS + 1))
         resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_BYTES, OUTPUT_BYTES))
 

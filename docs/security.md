@@ -29,7 +29,10 @@ Night-job ZIP imports now enforce compressed, expanded, aggregate and file-count
 limits before writes. Image and PDF parsers run in disposable processes with
 resource budgets; format allowlists precede image decoding. This contains resource
 exhaustion, and is not a native-code security sandbox. Parser limits were
-verified on Linux; macOS/Windows packaging needs validation on those systems.
+verified on Linux, and on macOS in December 2026; Windows still needs validation.
+macOS refuses the memory limit the parser sets on itself elsewhere, so there YuriOS
+watches the parser's memory from outside and stops it past the same 1.5 GB. It looks
+every 20 ms, so a fast spike can pass the limit briefly.
 Electron grants only the selected origin's main-frame microphone, denying camera, display capture, popups
 and foreign navigation. Linux tests cover permission decisions; an actual Windows
 Electron capture/session smoke test remains necessary when packaging the shell.

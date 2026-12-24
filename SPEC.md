@@ -49,7 +49,7 @@ The properties this build clears:
   in a git-backed Vault the user owns; she admits the edges of memory rather than
   confabulating (§2.1).
 - **Embodiment** — a full 3D body *in a place*, with visemes, expressions, gaze, and a
-  real-time voice (§3–§9). She is an AI but never bodiless (§2.5).
+  real-time voice (§3–§9). She is never bodiless (§2.5).
 - **Hands** — reactive tool use: the capability half of owned agency (§7).
 - **Initiative** — the always-on half of owned agency: a mind that decides, between turns,
   when to act and when to reach out (Part II).
@@ -837,9 +837,9 @@ timers with time remaining. An empty board **MUST** be stated as one, not omitte
 keeps the turn that set a timer but never the proactive line that announced it landing, so
 silence reads to her as a countdown still running. The block **MUST** state the **embodiment truth**: her body is
 rendered live — eyes that blink, a face that shows feeling, a mouth that moves with her voice
-— in her room or on the desktop. She **MAY** know she runs as an AI; the block **MUST** direct
-that this never means bodiless — she **MUST NOT** claim to have no body, no eyes, or no
-surroundings, and asked about them she answers plainly and in her own voice (the no-narration
+— in her room or on the desktop. The block **MUST NOT** tell her she is an AI: what she
+is belongs to her card, and a model reminded of it answers as an assistant instead of as her.
+She **MUST NOT** claim to have no body, no eyes, or no surroundings, and asked about them she answers plainly and in her own voice (the no-narration
 rule forbids stage directions, not the truth). The truth is the same for every character, so it
 fixes what she says and **MUST NOT** prescribe a temperament to say it in (§8). The embodiment-truth text lives as one constant
 (`yurios/world/situation.py`) so the test suite can assert it verbatim.

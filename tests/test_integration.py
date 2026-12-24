@@ -99,7 +99,7 @@ async def test_tool_turn_over_the_real_brain(vault, cfg, clock, open_vault_windo
     assert "set_timer" in chat.calls[0][0]["content"]
 
     # …and the situation block (§2.5): the injected clock's time, the
-    # embodiment truth — she may know she is an AI; she is never bodiless
+    # embodiment truth — she is never bodiless
     import datetime
     system = chat.calls[0][0]["content"]
     assert "## THE SITUATION RIGHT NOW" in system

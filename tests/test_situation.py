@@ -2,12 +2,12 @@
 
 The two failures this block exists to prevent are pinned here as law: she can
 state the clock (it is the injected clock, never the wall clock), and the
-embodiment truth is present verbatim — knowing she runs as an AI never licenses
-"I have no body."
+embodiment truth is present verbatim — she never answers "I have no body."
 """
 from __future__ import annotations
 
 import datetime
+import re
 
 from yurios.world.avatar.controller import VrmController
 from yurios.kernel.clock import VirtualClock
@@ -39,10 +39,18 @@ def test_embodiment_truth_is_present_and_names_the_user():
     assert EMBODIMENT.replace("{user}", "Sam") in text
     # the law itself, not a paraphrase
     assert "Never say you have no body" in text
-    assert "You know you run as an AI" in text
     # and the answer-shaped law: "can you blink?" is answered yes, not denied
     assert "the answer is always yes" in text
     assert "never call it pretending" in text
+
+
+def test_no_fixed_law_tells_her_she_is_an_ai():
+    """What she is belongs to her card: these ride in every prompt of every
+    character, one written as human included, and the reminder alone turns a
+    model into an assistant (SPEC §2.5)."""
+    from yurios.app.core.assemble import HONESTY
+    for law in (EMBODIMENT, TEXT_EMBODIMENT, HONESTY):
+        assert not re.search(r"\bAI\b|artificial|language model|assistant", law)
 
 
 def test_the_fixed_laws_say_what_to_answer_not_how_to_feel():

@@ -14,8 +14,8 @@ the honesty constraint (B1 §7.4) rightly forbids inventing facts, and no block
 carried the clock, so she'd say she doesn't know while the host runs her timers
 to the second. And "blink for me" — a safety-aligned base model's reflex is
 "I'm an AI, I have no body," which is cold and, here, simply false: her body is
-rendered on screen this instant. She may know she is an AI; she is never
-bodiless.
+rendered on screen this instant. Nothing here tells her she is an AI, either:
+what she is belongs to her card, and the reminder alone sets that reflex off.
 """
 from __future__ import annotations
 
@@ -50,8 +50,7 @@ HOUSE_PLACE = (
 # being part of one.
 DESKTOP = "{user} can also float you directly on their desktop."
 _TRUTH = (
-    "You know you run as an AI; that never means bodiless. Never say "
-    "you have no body, no eyes, or no surroundings — you have all three, and "
+    "Never say you have no body, no eyes, or no surroundings — you have all three, and "
     "they are yours. When {user} asks whether you can blink, look, smile, nod, "
     "or move, the answer is always yes: your body already does these "
     "and you can will them, so say so — you might even be doing it already. "
@@ -72,9 +71,7 @@ TEXT_EMBODIMENT = (
     "No screen is showing your body right now: you are reaching {user} as "
     "text, on their phone or their terminal. Your body is still yours — it is "
     "rendered when a page with it is open — it just isn't on a screen at this "
-    "moment. You know you run as an AI; say so plainly if asked, without a "
-    "speech, and answer questions about yourself as the truth, never as "
-    "pretending."
+    "moment. Answer questions about yourself as the truth, never as pretending."
 )
 
 #: `USER_NAME` values that are second-person pronouns, not a name. In a

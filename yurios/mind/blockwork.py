@@ -203,6 +203,8 @@ class BlockEngine:
         state = read_state(self.vault, spec, now=now)
         ledger = state["ledger"]
         t = spec.trigger
+        if bstate.held(spec, state):
+            return False, "you chose it — it stays until you set it back to auto"
         if ledger.get("finished"):
             return False, "done (a one-off that has run)"
         if self.retry_at(spec.name):
@@ -259,6 +261,8 @@ class BlockEngine:
         now = self.loop.clock.now()
         state = read_state(self.vault, spec, now=now)
         ledger = state["ledger"]
+        if bstate.held(spec, state):
+            return "when you set it back to auto"
         if ledger.get("finished"):
             return "done"
         t = spec.trigger
@@ -410,7 +414,9 @@ class BlockEngine:
             out.after = dict(out.before)
             return
         fresh = read_state(self.vault, spec, now=now)
-        if fresh["values"] != state["values"] or fresh.get("pending") != state.get("pending"):
+        if (fresh["values"] != state["values"]
+                or fresh.get("pending") != state.get("pending")
+                or bstate.held(spec, fresh) != bstate.held(spec, state)):
             out.stale = True
             out.result = "stale: the state changed while it thought — not applied"
             out.after = dict(fresh["values"])
@@ -714,7 +720,8 @@ class BlockEngine:
 
     # ------------------------------------------------------- person edits
 
-    def set_state(self, name: str, values: dict, *, publish: bool = True) -> dict:
+    def set_state(self, name: str, values: dict, *, hold: bool | None = None,
+                  publish: bool = True) -> dict:
         """A person's edit — "put her at close and talk to her" (§41.7).
 
         Synchronous and file-only: the route that calls it journals the lines
@@ -726,7 +733,7 @@ class BlockEngine:
         spec = block.spec
         now = self.loop.clock.now()
         state = read_state(self.vault, spec, now=now)
-        new, moves = bstate.set_values(spec, state, values, now=now)
+        new, moves = bstate.set_values(spec, state, values, now=now, hold=hold)
         self.loop.vault.write(f"state/blocks/{name}.json", state_text(new))
         if "phase" in spec.writes and any(m["var"] == spec.gate_var for m in moves):
             self.write_phase(spec, new)
@@ -735,6 +742,8 @@ class BlockEngine:
                                             "moved": bool(moves), "by": "you"})
         lines = [f"{spec.title}: you set {m['var']} to {_show(m['to'])}"
                  for m in moves if spec.state[m["var"]].type in ("stage", "choice")]
+        if bstate.held(spec, state) and not bstate.held(spec, new):
+            lines.append(f"{spec.title}: you left it to me to choose")
         return {"state": new, "moves": moves, "journal": lines}
 
     def decide(self, name: str, approve: bool, *, ref: str | None = None,

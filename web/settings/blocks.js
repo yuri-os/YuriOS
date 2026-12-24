@@ -13,11 +13,13 @@
  *    can let its soul proposals apply without asking, or let the chat's panel
  *    show where she is in it. They live in her state, which no card carries.
  *
- * Running a block, setting its state and the preview are the mind page's
- * (Blocks section), which this tab links to rather than duplicates.
+ * A block that is a choice between styles is chosen here: Auto leaves it to
+ * her, and a style of yours holds until you give it back (§41.5). Running a
+ * block, moving her along an arc and the preview are the mind page's (Blocks
+ * section), which this tab links to rather than duplicates.
  */
 import { api, button, confirmButton, el, pickFiles, section, status } from "./ui.js";
-import { changes, groups, plain, setup, splitDescription, standing, steps, when } from "./block-library.js";
+import { changes, choice, groups, plain, setup, splitDescription, standing, steps, when } from "./block-library.js";
 
 const enc = encodeURIComponent;
 
@@ -47,9 +49,10 @@ How she carries herself at ${value}.
 const AUTHOR = { house: "from the library", card: "from her card", you: "yours", her: "her own" };
 
 /** What a block does, drawn the same for a preset and for one she has: where
- *  she can be in it (and is, given `now`), when it runs, what it may change. */
-function explain(spec, name, now) {
-  const arc = steps(spec, name);
+ *  she can be in it (and is, given `now`), when it runs, what it may change.
+ *  `picker` stands in for the options where they can be chosen from. */
+function explain(spec, name, now, picker = null) {
+  const arc = picker ? null : steps(spec, name);
   const rows = [];
   if (arc) {
     rows.push(el("dt", { textContent: arc.path ? "The steps" : "The options" }),
@@ -66,6 +69,7 @@ function explain(spec, name, now) {
           return item;
         }))));
   }
+  if (picker) rows.push(el("dt", { textContent: "Style" }), el("dd", {}, picker));
   rows.push(el("dt", { textContent: "When it runs" }), el("dd", { textContent: when(spec) }),
     el("dt", { textContent: "What it does" }),
     el("dd", {}, el("ul", {}, ...changes(spec).map((text) => el("li", { textContent: text })))));
@@ -108,7 +112,11 @@ export async function renderBlocks(container, character, characters) {
     const parts = [row.enabled ? "" : "off", AUTHOR[row.author] || row.author];
     if (row.state?.pending) parts.push(`waiting for your OK: ${row.state.pending.to}`);
     const v = row.spec?.gate_var || row.spec?.overlays_by;
-    if (v && row.enabled) parts.push(String(row.state?.values?.[v] ?? "").replaceAll("-", " "));
+    const picked = choice(row);
+    if (v && row.enabled) {
+      parts.push(String(row.state?.values?.[v] ?? "").replaceAll("-", " ")
+        + (!picked ? "" : picked.held ? " (your choice)" : picked.auto ? " (auto)" : ""));
+    }
     return parts.filter(Boolean).join(" · ");
   }
 
@@ -146,6 +154,52 @@ export async function renderBlocks(container, character, characters) {
   async function open(name) {
     const res = await api(blockUrl(name));
     edit(name, res.files || {}, res.row || data.blocks.find((b) => b.name === name));
+  }
+
+  /** The styles as one set of radios, Auto first. A press is the edit: it is
+   *  saved and in her prompt from her next turn, with nothing to confirm. */
+  function stylePicker(row) {
+    const pick = choice(row, character.name);
+    if (!pick) return null;
+    const { variable, now, nowLabel, held, auto } = pick;
+    const box = el("div", { className: "block-pick" });
+    box.setAttribute("role", "radiogroup");
+    box.setAttribute("aria-label", row.spec.title || row.name);
+    const option = (value, label, line, checked, body, said) => {
+      const radio = el("input", { type: "radio", name: `pick-${row.name}`, value });
+      radio.checked = checked;
+      radio.addEventListener("change", () => run(async () => {
+        for (const other of box.querySelectorAll("input")) other.disabled = true;
+        try {
+          await api(`${blockUrl(row.name)}/state`, { method: "PUT", body });
+          await load(row.name);
+          note.say(said, "ok");
+          editor.querySelector(".block-pick input:checked")?.focus();
+        } catch (error) {
+          await load(row.name);     // back to what is really set
+          throw error;
+        }
+      }));
+      return el("label", { className: "block-choice" }, radio,
+        el("span", {}, el("strong", { textContent: label }),
+          ...[line].flat().filter(Boolean).map((text) => el("span", { textContent: text }))));
+    };
+    const next = data.running ? "from her next turn" : "once she is running";
+    if (auto) {
+      box.append(option("", "Auto", [
+        `${character.name} chooses for herself.`,
+        held ? "" : `Right now: ${nowLabel}.${pick.because ? ` She went by “${pick.because}”` : ""}`,
+        held || data.running ? "" : "She isn't running, so she will look once she is.",
+      ], !held, { hold: false },
+      `${character.name} chooses for herself again. She stays at ${nowLabel} until she next looks.`));
+    }
+    // the lines are written to her, so "you" in them is not the reader
+    box.append(el("p", { textContent: `${auto ? "Or choose for her" : "Choose one"}. `
+      + "The words under each are the ones she is given, so “you” there means her." }));
+    box.append(...pick.values.map((v) => option(v.value, v.label, v.line,
+      v.value === now && (held || !auto), { values: { [variable]: v.value } },
+      `You chose ${v.label}, ${next}. It stays until you change it.`)));
+    return box;
   }
 
   function ownerSwitch(row, key, label, detail) {
@@ -255,9 +309,10 @@ export async function renderBlocks(container, character, characters) {
           textContent: plain(row.spec.description, character.name) }));
       }
       if (row.identity) {
+        const asks = (row.spec.state || []).some((x) => x.approve?.length);
         facts.push(el("p", { className: "sec-text warn", textContent:
-          "This one can change who she is. Switch it off to stop it; a step marked "
-          + "“asks you first” still waits for you." }));
+          "This one can change who she is. Switch it off to stop it"
+          + (asks ? "; a step marked “asks you first” still waits for you." : ".") }));
       }
       if (row.state?.pending) {
         facts.push(el("p", { className: "sec-status warn", textContent:
@@ -265,7 +320,7 @@ export async function renderBlocks(container, character, characters) {
           + "the chat's inner-life panel or on the mind page." }));
       }
       facts.push(explain(row.spec, character.name,
-        arc ? row.state?.values?.[arc.variable] ?? null : undefined));
+        arc ? row.state?.values?.[arc.variable] ?? null : undefined, stylePicker(row)));
       const switches = [];
       if ((row.spec?.writes || []).includes("soul_proposals")) {
         switches.push(ownerSwitch(row, "auto_apply", "Apply its soul proposals without asking me",
@@ -295,7 +350,8 @@ export async function renderBlocks(container, character, characters) {
         await load("");
       }));
     const mindLink = !fresh ? el("a", { className: "text-link",
-      href: `/characters/${enc(id)}/mind#/blocks`, textContent: "Run, preview or set its state on the mind page" }) : null;
+      href: `/characters/${enc(id)}/mind#/blocks`, textContent: row?.spec?.pick
+        ? "Run or preview it on the mind page" : "Run, preview or set its state on the mind page" }) : null;
 
     const textPart = el("details", { className: "block-files" },
       el("summary", { textContent: "Edit its text" }),

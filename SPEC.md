@@ -2696,7 +2696,8 @@ Below the house pages the rail lists every character on the node. Her page has f
   changes who she is; when it runs, its steps and what it may change **MUST** be readable there
   without adding it. All of it is read off the preset's own declaration. A preset that ships its
   own soul (§41.8) offers a character of its own first, and one that would compete for the phase
-  line (§41.4) with a block she has switched on says so.
+  line (§41.4) with a block she has switched on says so. A block that is a choice (§41.5) is chosen
+  on this page: every style with what it means, and **Auto**, which is where it starts, first.
 
 ### §11.5 — Checkpoints from Civitai, for her local camera
 
@@ -6277,7 +6278,12 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   installer stamps `author` (`house`, `card`, `you`, `her`) in the state file; the block file's
   own claim is never read. The owner switches (`auto_apply`, `panel`) live in the state file too,
   which no card carries, no block file can set and her hands cannot write — so the rule that the
-  file asks and the owner grants holds without a second store. Never reachable: the constitution,
+  file asks and the owner grants holds without a second store. A block whose overlay variable has no
+  gates is a **choice**, not an arc (`pick` in its summary): its values are styles, and she picks
+  among them herself on the block's own trigger. That is the default. A person who names a value
+  **holds** it (`owner.hold`): no run of hers is due while it is held, by day or by night, and one
+  already thinking is stale; giving it back (`hold: false`) leaves her where she is until she next
+  looks. A run started by hand is that person's press and still applies. Never reachable: the constitution,
   the partner model's `USER.md` bullets, `memory/`, another block's state, another character.
 - §41.6 **Her hands.** `list_blocks`, `read_block` and `propose_block(name, reason, content |
   find+replace, overlays?)` are advertised where the mind runs and blocks are on (`spawn_env`
@@ -6290,11 +6296,11 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   installs the whole folder, your rewrite included, checked whole before the queue lets go of it.
 - §41.7 **Surfaces.** The runtime's `/api/mind/blocks` (roster with every gate explained, due,
   next and why; `POST …/{name}/run {dry_run}` inline with the exact system, input, completion and
-  verdicts; `PUT …/{name}/state`, a person's edit inside the schema, journaled and committed
-  `now=True`; `POST …/{name}/pending`; `GET …/{name}/preview?value=&probe=`, her complete
+  verdicts; `PUT …/{name}/state` `{values, hold?}`, a person's edit inside the schema, journaled and
+  committed `now=True`; `POST …/{name}/pending`; `GET …/{name}/preview?value=&probe=`, her complete
   first-turn message array with every passage tagged `same` or `staged` and early terms flagged;
   `…/audit`; and the files) and the host's `/api/characters/<id>/blocks` (list, write, delete,
-  enable, owner switches, export a zip, import, copy to another character, install from the
+  enable, owner switches, the state, export a zip, import, copy to another character, install from the
   library, preview, audit) work with her stopped as well as running, except a run. The preview
   and the audit **MUST** read the block they ask about as switched on whether it is or not — a
   block its owner unticked at review, or switched off since, is still one they may want to read

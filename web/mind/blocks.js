@@ -277,6 +277,10 @@ function stateForm(row, actions) {
         ...(v.values || []).map((value) => element("option",
           { text: value, attrs: { value } })));
       input.value = String(values[v.name] ?? "");
+      if (v.name === row.spec?.pick) {      // "" is auto: she chooses (§41.5)
+        input.prepend(element("option", { text: "auto — she chooses", attrs: { value: "" } }));
+        if (!row.owner?.hold) input.value = "";
+      }
     } else if (v.type === "meter") {
       input = element("input", { className: "input", attrs: {
         type: "number", min: String(v.min), max: String(v.max), step: "any",
@@ -301,8 +305,11 @@ function stateForm(row, actions) {
                                     attrs: { type: "button" } });
   save.addEventListener("click", () => {
     const out = {};
+    let hold;
     for (const [name, { var: v, input }] of Object.entries(inputs)) {
-      if (v.type === "flags") {
+      if (name === row.spec?.pick && input.value === "") {
+        hold = false;
+      } else if (v.type === "flags") {
         out[name] = [...input.querySelectorAll("input:checked")].map((box) => box.value);
       } else if (v.type === "meter") {
         out[name] = Number(input.value);
@@ -310,7 +317,7 @@ function stateForm(row, actions) {
         out[name] = input.value;
       }
     }
-    actions.setState(row.name, out);
+    actions.setState(row.name, out, hold);
   });
   const cancel = element("button", { className: "button", text: "Close",
                                      attrs: { type: "button" } });
@@ -567,11 +574,13 @@ export async function renderBlocks(kit) {
       view.stateFor = name; view.selected = name; paintState(); reveal(statePanel);
     },
     closeState: () => { view.stateFor = ""; paintState(); },
-    setState: (name, values) => guarded(async () => {
+    setState: (name, values, hold) => guarded(async () => {
       try {
-        const res = await blockApi.setState(name, values);
+        const res = await blockApi.setState(name, values, { hold });
         const moved = (res.moves || []).map((m) => `${m.var} ${fmtValue(m.to)}`).join("; ");
-        kit.toast(moved ? `${name}: you set ${moved}` : `${name}: nothing changed`, "ok");
+        kit.toast(moved ? `${name}: you set ${moved}`
+          : hold === false ? `${name}: she chooses`
+            : res.state?.owner?.hold ? `${name}: held there` : `${name}: nothing changed`, "ok");
         view.stateFor = "";
         kit.rerender();
       } catch (error) {

@@ -94,7 +94,8 @@ too — one you unticked at a card's review, say — and shows her as she would 
 Who added a block is stamped on it — `house` (the library), `card` (it came on a card), `you`, or
 `her`. Two switches only you can set live beside it: *apply its soul proposals without asking me*,
 and *show where she is in it in the chat's panel*. No block file and no card can set either, and
-her hands cannot reach them.
+her hands cannot reach them. A block with styles and no gates (`affection-style`) has a third: a style
+you choose is held, and she leaves it alone until you set it back to Auto.
 
 She can propose blocks of her own (`propose_block`). One that only keeps notes — `state` and
 `notes`, nothing in her prompt, no hands — is hers at once. Everything else waits in the inner-life
@@ -108,7 +109,8 @@ rewrite a block somebody else wrote.
 - **Settings → her page → Blocks.** Her blocks at the top, the library under them. Each library card
   says what the block does; **Details** shows its steps, when it runs and what it may change, before
   you add it. The ones that change who she is are in a group of their own. A block she has opens on
-  the same explanation, with where she is in it now; **Edit its text** holds the files. Switch on and
+  the same explanation, with where she is in it now; a block that is a choice of style is chosen
+  right there, **Auto** or one of yours; **Edit its text** holds the files. Switch on and
   off, delete, copy to another character and the two owner switches are there too, and writing your
   own, import and export (`.zip` or a bare `BLOCK.md`) are under **Write, import or export**. Works
   with her stopped.
@@ -144,7 +146,7 @@ rewrite a block somebody else wrote.
 | `skill-from-friction` | nightly: a moment that went badly, written up as a skill for next time — desk only |
 | `small-rituals` | notices a small thing the two of you keep doing, and may call it yours only after it has happened on four separate days |
 | `days-together` | marks ten, thirty, a hundred, two hundred and a year of days you actually talked, counted from the journal, and says so once |
-| `affection-style` | how she shows affection — reserved, open, playful or possessive. You choose it with **Set state…**; until then it changes nothing. A style stands in for her Manner section and her example dialogues while it is set, on any card, and `her-own` brings hers back |
+| `affection-style` | how she shows affection — reserved, open, playful or possessive. On **Auto**, the default, she chooses for herself: after six turns of talk, then at most once a day, from how you two have been. Choose one yourself on her Blocks page and she stays with it until you set it back to Auto. A style stands in for her Manner section and her example dialogues while it is set, on any card, and `as-written` brings hers back |
 | `periodic-check` | a blank weekly check on one topic, kept as a running note — off until you give it the topic |
 
 ## Cards

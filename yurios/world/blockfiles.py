@@ -132,18 +132,44 @@ def set_owner(vault: Path, name: str, switches: dict, *, now: float,
     return state["owner"]
 
 
-def set_state(vault: Path, name: str, values: dict, *, now: float) -> tuple[dict, list]:
+def set_state(vault: Path, name: str, values: dict, *, now: float,
+              hold: bool | None = None) -> tuple[dict, list]:
     """A person's edit with no mind running: the same schema check
     `BlockEngine.set_state` runs, straight to the file."""
     block = blocks.get(Path(vault), check_name(name))
     if block is None or block.spec is None:
         raise NotABlock(name)
     state = blocks.read_state(Path(vault), block.spec, now=now)
-    new, moves = set_values(block.spec, state, values, now=now)
+    new, moves = set_values(block.spec, state, values, now=now, hold=hold)
     _write_state(vault, name, new, None)
     if any(m["var"] == block.spec.gate_var for m in moves):
         sync_phase(vault, block.spec, mind=None, now=now)
     return new, moves
+
+
+async def person_sets(vault: Path, name: str, values: dict, *, now: float,
+                      hold: bool | None = None, mind=None, hub=None,
+                      asks=None) -> dict:
+    """A person's edit, whole: the state, the journal line when she is there
+    to keep one, and the commit. The mind page's route and the house's both
+    come through here, so a style chosen in either is the same edit."""
+    if mind is not None and getattr(mind, "blocks", None) is not None:
+        res = mind.blocks.set_state(name, values, hold=hold, publish=False)
+        for line in res["journal"]:
+            await mind.journal.write(line)
+        state, moves = res["state"], res["moves"]
+    else:
+        state, moves = set_state(vault, name, values, now=now, hold=hold)
+    what = "; ".join(f"{m['var']} {_said(m['to'])}" for m in moves) or "nothing new"
+    message = (f"blocks: you left {name} to her" if hold is False and not moves
+               else f"blocks: you set {name} — {what}")
+    await commit(vault, mind, message, name=name, hub=hub, asks=asks)
+    return {"name": name, "state": state, "moves": moves}
+
+
+def _said(value) -> str:
+    """A value as the history says it: a flags list as `[a, b]`, not a repr."""
+    return "[" + ", ".join(map(str, value)) + "]" if isinstance(value, list) else str(value)
 
 
 def sync_phase(vault: Path, spec, *, mind=None, now: float) -> None:

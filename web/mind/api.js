@@ -111,9 +111,10 @@ export const blockApi = Object.freeze({
   run: (name, dryRun, { signal } = {}) =>
     mind(`/blocks/${enc(name)}/run`,
          { method: "POST", body: JSON.stringify({ dry_run: dryRun }), signal }),
-  setState: (name, values, { signal } = {}) =>
+  // `hold: false` gives a block that is a choice back to her (§41.5)
+  setState: (name, values, { hold, signal } = {}) =>
     mind(`/blocks/${enc(name)}/state`,
-         { method: "PUT", body: JSON.stringify({ values }), signal }),
+         { method: "PUT", body: JSON.stringify({ values, hold }), signal }),
   // `ref` is the parked stage's id — the question shown, not whatever waits now
   pending: (name, approve, ref, { signal } = {}) =>
     mind(`/blocks/${enc(name)}/pending`,

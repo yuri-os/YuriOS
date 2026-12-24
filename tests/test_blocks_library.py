@@ -223,10 +223,10 @@ def test_she_is_never_early_with_a_milestone(days, mark):
 def test_a_style_stands_in_for_her_manner_and_examples_and_nothing_else():
     """One line in the prompt did not change how the house model wrote; her own
     examples outweighed it. The overlay replaces those, and only those, so any
-    card keeps its looks, history, scenario and limits — and `her-own` has no
+    card keeps its looks, history, scenario and limits — and `as-written` has no
     overlay at all."""
     files = blocks.library_files("affection-style")
-    styles = set(preset("affection-style").state["style"].values) - {"her-own"}
+    styles = set(preset("affection-style").state["style"].values) - {"as-written"}
     assert {f for f in files if f != "BLOCK.md"} == {f"overlays/{s}.md" for s in styles}
     for style in styles:
         text = files[f"overlays/{style}.md"]
@@ -238,10 +238,11 @@ def test_a_style_stands_in_for_her_manner_and_examples_and_nothing_else():
         assert "today was awful" in text
 
 
-def test_every_style_is_hers_to_pick_when_you_run_it():
+def test_every_style_is_hers_to_pick_and_she_picks_by_herself():
     spec = preset("affection-style")
-    assert spec.trigger.manual and not (spec.trigger.turns or spec.trigger.every
-                                        or spec.trigger.night)
+    assert spec.pick == "style" and spec.trigger.turns
+    # a manner, not a mood: at most one change a day
+    assert spec.trigger.min_gap >= 20 * 3600 and spec.max_runs_per_day == 1
     styles = spec.state["style"].values
     for frm in styles:
         for to in styles:
@@ -249,10 +250,14 @@ def test_every_style_is_hers_to_pick_when_you_run_it():
             assert j.values["style"] == to and not j.pending
 
 
+def test_only_a_choice_can_be_picked_and_never_an_arc():
+    assert {n for n in PRESETS if preset(n).pick} == {"affection-style"}
+
+
 def test_affection_style_replaces_slow_burn_manner_and_examples_cleanly(tmp_path):
     """With both slow-burn and affection-style active, the chosen style stands
     in for Manner and EXAMPLES.md without concatenating the two voices, while
-    slow-burn's inner life and lore stay intact — and `her-own` restores them."""
+    slow-burn's inner life and lore stay intact — and `as-written` restores them."""
     from yurios.app.core.soul import SoulLoader
     from yurios.characters.creator import create_from_preset
     from yurios.characters.registry import CharacterRegistry
@@ -271,7 +276,7 @@ def test_affection_style_replaces_slow_burn_manner_and_examples_cleanly(tmp_path
     assert {"The echoes", "The backlash"} <= {e.name for e in styled.lorebook}
 
     restored = loader.load(block_values={"slow-burn": {"stage": "close"},
-                                         "affection-style": {"style": "her-own"}})
+                                         "affection-style": {"style": "as-written"}})
     assert "affectionate in words and small gestures" in restored.backbone
     assert "Her whole face eases" in restored.examples
     assert "Take the blue coat" not in restored.examples

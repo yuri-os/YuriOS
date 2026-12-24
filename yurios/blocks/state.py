@@ -155,6 +155,13 @@ def fit(spec: BlockSpec, state: dict | None, *, now: float,
     return base
 
 
+def held(spec: BlockSpec, state: dict) -> bool:
+    """Whether a person chose where she is, so her own runs leave it alone
+    (§41.5). Kept with the owner switches; absent is auto. Only for a block
+    that is a choice: one rewritten into an arc since is not frozen by it."""
+    return bool(spec.pick and (state.get("owner") or {}).get("hold"))
+
+
 def env(spec: BlockSpec, values: dict, stats: dict) -> dict:
     """What a gate reads: the stats, and every variable bare and as state.x."""
     out = dict(stats)
@@ -207,7 +214,50 @@ def parse_output(text: str) -> dict:
                             return obj
                         break
             start = chunk.find("{", start + 1)
+    for chunk in candidates:
+        obj = _closed(chunk)
+        if obj is not None:
+            return obj
     raise ValueError("the answer had no JSON object in it")
+
+
+def _closed(chunk: str) -> dict | None:
+    """An answer whole but for a closing bracket, with it put back.
+
+    A small model ends a list of quotes with `"}` or `"]` where both were
+    due, and a run's judgement was thrown away for it. Only brackets are
+    added, and the guards still read the result; an answer cut off inside a
+    string is not finished, and stays a failed run."""
+    start = chunk.find("{")
+    if start < 0:
+        return None
+    out: list[str] = []
+    due: list[str] = []
+    in_str = esc = False
+    for c in chunk[start:]:
+        if in_str:
+            in_str = esc or c != '"'
+            esc = c == "\\" and not esc
+        elif c == '"':
+            in_str = True
+        elif c in "{[":
+            due.append("}" if c == "{" else "]")
+        elif c in "}]":
+            if c not in due:
+                return None
+            while due[-1] != c:
+                out.append(due.pop())
+            due.pop()
+        out.append(c)
+        if not due:
+            break
+    if in_str:
+        return None
+    try:
+        obj = json.loads("".join(out).rstrip() + "".join(reversed(due)))
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 _NORM = re.compile(r"[\W_]+", re.UNICODE)
@@ -514,10 +564,17 @@ def decide(spec: BlockSpec, state: dict, approve: bool, *, now: float) -> tuple[
     return out, move
 
 
-def set_values(spec: BlockSpec, state: dict, values: dict, *, now: float) -> tuple[dict, list[dict]]:
-    """A person's edit — no guards, but the schema still holds (§41.7)."""
+def set_values(spec: BlockSpec, state: dict, values: dict, *, now: float,
+               hold: bool | None = None) -> tuple[dict, list[dict]]:
+    """A person's edit — no guards, but the schema still holds (§41.7).
+
+    Naming a `pick` variable's value chooses it, which holds it there against
+    her own runs; `hold=False` gives the choice back to her (§41.5)."""
     if not isinstance(values, dict):
         raise ValueError("values: a mapping of variable to value")
+    if hold is not None and not spec.pick:
+        raise ValueError(f"hold: {spec.name} is not a choice between styles, "
+                         "so there is nothing to hold")
     out = json.loads(json.dumps(state))
     moves: list[dict] = []
     for name, raw in values.items():
@@ -536,4 +593,8 @@ def set_values(spec: BlockSpec, state: dict, values: dict, *, now: float) -> tup
     out["history"] = out["history"][-HISTORY_MAX:]
     if out.get("pending") and out["pending"].get("var") in values:
         out["pending"] = None
+    if hold is None and spec.pick and spec.pick in values:
+        hold = True
+    if hold is not None:
+        out["owner"]["hold"] = hold
     return out, moves

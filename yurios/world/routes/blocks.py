@@ -37,6 +37,8 @@ class RunRequest(BaseModel):
 
 class StateRequest(BaseModel):
     values: dict = Field(default_factory=dict)
+    #: For a block that is a choice: false gives the choice back to her.
+    hold: bool | None = None
 
 
 class PendingRequest(BaseModel):
@@ -65,11 +67,6 @@ def _vault(request: Request) -> Path:
 
 def _mind(request: Request):
     return getattr(_rt(request), "mind", None)
-
-
-def _said(value) -> str:
-    """A value as the history says it: a flags list as `[a, b]`, not a repr."""
-    return "[" + ", ".join(map(str, value)) + "]" if isinstance(value, list) else str(value)
 
 
 def _hub(request: Request):
@@ -181,24 +178,15 @@ async def run(name: str, request: Request, body: RunRequest | None = None) -> di
 @router.put("/api/mind/blocks/{name}/state")
 async def put_state(name: str, body: StateRequest, request: Request) -> dict:
     """A person's edit, inside the block's schema — committed now, journaled
-    as yours."""
+    as yours. A style chosen here is held against her own runs (§41.5)."""
     block, _ = _working(request, name)
-    mind = _mind(request)
     try:
-        if mind is not None and getattr(mind, "blocks", None) is not None:
-            res = mind.blocks.set_state(block.name, body.values, publish=False)
-            for line in res["journal"]:
-                await mind.journal.write(line)
-            state, moves = res["state"], res["moves"]
-        else:
-            state, moves = blockfiles.set_state(_vault(request), block.name,
-                                                body.values, now=_now(request))
+        return await blockfiles.person_sets(
+            _vault(request), block.name, body.values, hold=body.hold,
+            now=_now(request), mind=_mind(request), hub=_hub(request),
+            asks=_asks(request))
     except ValueError as e:
         raise _refused(e) from None
-    what = "; ".join(f"{m['var']} {_said(m['to'])}" for m in moves) or "nothing"
-    await blockfiles.commit(_vault(request), mind, f"blocks: you set {name} — {what}",
-                            name=name, hub=_hub(request), asks=_asks(request))
-    return {"name": name, "state": state, "moves": moves}
 
 
 @router.post("/api/mind/blocks/{name}/pending")

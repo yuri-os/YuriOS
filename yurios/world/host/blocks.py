@@ -299,6 +299,27 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                                 name=name, hub=her_hub(record), asks=her_asks(record))
         return {"name": name, "owner": owner}
 
+    @app.put("/api/characters/{character_id}/blocks/{name}/state")
+    async def set_state(character_id: str, name: str, request: Request):
+        """Your choice of where she is in it, her stopped or not. For a block
+        that is a choice, a value holds it there and `{"hold": false}` gives
+        it back to her (§41.5)."""
+        record = require(character_id)
+        block = loaded(record, name)
+        if block.spec is None:
+            raise HTTPException(422, f"{name} does not load: {block.error}")
+        body = await body_of(request)
+        hold = body.get("hold")
+        if hold is not None and not isinstance(hold, bool):
+            raise HTTPException(422, "hold: true or false")
+        try:
+            return await blockfiles.person_sets(
+                vault_of(record), name, body.get("values") or {}, hold=hold,
+                now=now_for(record), mind=her_mind(record), hub=her_hub(record),
+                asks=her_asks(record))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
     @app.get("/api/characters/{character_id}/blocks/{name}/export")
     async def export_one(character_id: str, name: str):
         record = require(character_id)

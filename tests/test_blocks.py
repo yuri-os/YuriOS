@@ -642,3 +642,20 @@ def test_empty_meter_min_raises_block_error_and_one_broken_block_keeps_roster_al
     assert roster2["broken"].spec is None and "simulated parser bug" in roster2["broken"].error
     overlays2, _ = blocks.overlay_set(vault)
     assert [a.block for a in overlays2.active] == ["healthy"]
+
+
+@pytest.mark.parametrize("text", [
+    '{"style": "open", "evidence": ["a [real] line", "and \\"more\\""]',
+    '{"style": "open", "evidence": ["a [real] line", "and \\"more\\""}',
+    'Here:\n```json\n{"style": "open", "evidence": ["a [real] line", "and \\"more\\""}\n```'])
+def test_an_answer_missing_only_a_bracket_is_read(text):
+    """What her 9B really sent, two runs in three, once it quoted two lines."""
+    assert bstate.parse_output(text) == {"style": "open",
+                                  "evidence": ["a [real] line", 'and "more"']}
+
+
+@pytest.mark.parametrize("text", [
+    '{"style": "open", "evidence": ["cut off in the mid', '{"style": ', "open, I think]"])
+def test_an_answer_that_is_not_finished_is_still_a_failed_run(text):
+    with pytest.raises(ValueError):
+        bstate.parse_output(text)

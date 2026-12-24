@@ -125,6 +125,32 @@ def test_switches_and_owner_switches(board):
     assert (vault / "blocks" / "how-we-talk" / "overlays" / "warm.md").is_file()
 
 
+def test_a_style_is_chosen_from_the_house_and_given_back(board):
+    """The Blocks page's picker, with her stopped (§11.4.5)."""
+    url = "/api/characters/yuri/blocks/affection-style"
+    board.client.post("/api/characters/yuri/blocks/install",
+                      json={"library": "affection-style"})
+
+    def at():
+        row = board.client.get(url).json()["row"]
+        return row["state"]["values"]["style"], bool(row["owner"].get("hold"))
+    assert at() == ("as-written", False)                     # auto is where it starts
+    assert board.client.put(f"{url}/state",
+                            json={"values": {"style": "open"}}).status_code == 200
+    assert at() == ("open", True)
+    assert board.client.put(f"{url}/state", json={"hold": False}).status_code == 200
+    assert at() == ("open", False)
+    for bad in ({"values": {"style": "smug"}}, {"values": ["open"]}, {"hold": "no"}):
+        assert board.client.put(f"{url}/state", json=bad).status_code == 422
+    assert at() == ("open", False)
+    # the owner switches cannot reach it, and an arc has nothing to hold
+    board.client.put(f"{url}/owner", json={"hold": True})
+    assert at() == ("open", False)
+    board.client.post("/api/characters/yuri/blocks/install", json={"library": "slow-burn"})
+    assert board.client.put("/api/characters/yuri/blocks/slow-burn/state",
+                            json={"hold": True}).status_code == 422
+
+
 def test_export_carries_the_design_and_never_the_state(board):
     board.client.post("/api/characters/yuri/blocks/install", json={"library": "slow-burn"})
     vault = Path(board.registry.require("yuri").paths.vault)

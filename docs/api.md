@@ -487,7 +487,7 @@ and the preview work with the mind off; a run and your answer to a parked stage 
 | `GET /api/mind/blocks` | `{enabled, running, runs_per_day, blocks, panel, library}` — each block's spec, state, stats, every gate's parts with what each read (`holds` is the expression's answer), and with the mind running `due`, `why`, `next`, `retry_at` |
 | `GET /api/mind/blocks/panel` | `{rows}` — only what the chat's panel may show: a stage the block (`visible: panel`) and you both let it, and every stage parked for you |
 | `POST /api/mind/blocks/{name}/run` | `{"dry_run": true}` (the default) — the exact system, input and raw completion, every guard's verdict, before and after. A real run journals and commits. `409` when blocks are off or she is talking (§17.4) |
-| `PUT /api/mind/blocks/{name}/state` | `{"values": {…}}` — a person's edit inside the schema, journaled as yours, committed now; `422` on a value the block does not have |
+| `PUT /api/mind/blocks/{name}/state` | `{"values": {…}, "hold"?: bool}` — a person's edit inside the schema, journaled as yours, committed now; `422` on a value the block does not have. For a block that is a choice (`spec.pick`), naming a style holds it against her own runs and `{"hold": false}` lets her choose again |
 | `POST /api/mind/blocks/{name}/pending` | `{"approve": bool, "ref": str}` — your answer to a parked stage, `ref` its `pending.id` (a chat ask's `ref`); `409` when nothing waits or a newer stage has replaced the one you answered, `422` without `ref` |
 | `GET /api/mind/blocks/{name}/preview?value=&probe=` | her complete first-turn messages at that value, every passage tagged `same` or `staged`, later-stage terms flagged (`{term, belongs_to}`); a switched-off block is read as on, and `enabled` says which it is |
 | `GET /api/mind/blocks/{name}/audit` | every stage × the ordinary first messages: which later-stage terms arrive early; reads a switched-off block as on, with `enabled` |
@@ -504,6 +504,7 @@ The house's half works with her stopped. Every change publishes a `block` event.
 | `GET\|PUT\|DELETE /api/characters/{id}/blocks/{name}` | one block: `{files, error, row}`; a `PUT` sends `{files}`, validated whole |
 | `POST /api/characters/{id}/blocks/{name}/enabled` | switch it on or off |
 | `PUT /api/characters/{id}/blocks/{name}/owner` | `{auto_apply?, panel?}` — the two switches only you hold |
+| `PUT /api/characters/{id}/blocks/{name}/state` | `{values?, hold?}` — as the runtime's, with her stopped too |
 | `GET /api/characters/{id}/blocks/export` · `GET /api/characters/{id}/blocks/{name}/export` | every block, or one, as a zip — definitions only, never where she is in them |
 | `POST /api/characters/{id}/blocks/import` | multipart `files`, `overwrite?`; each block stands alone |
 | `POST /api/characters/{id}/blocks/install` | `{library, name?}` — add a preset. Installing is the consent |

@@ -618,3 +618,86 @@ Judge whether the stage moved on real evidence from the journal.
     assert out.after["stage"] == "stranger"
     assert blocks.read_state(seeded_vault, blocks.get(seeded_vault, "arc").spec)[
         "values"]["stage"] == "stranger"
+
+
+# ------------------------------------------------- a style: hers, or yours
+
+
+class StyleModel(FakeUtility):
+    """Wants to be playful, and has a line of theirs to show for it."""
+
+    during = None
+
+    async def complete(self, messages, **params):
+        if "deciding for yourself" not in messages[0]["content"]:
+            return await super().complete(messages, **params)
+        if self.during is not None:
+            self.during()
+        return json.dumps({"style": "playful", "evidence": ["you make me laugh so much"]})
+
+
+@pytest.fixture
+def styled(cfg, seeded_vault):
+    blocks.install(seeded_vault, "affection-style",
+                   blocks.library_files("affection-style"), author="house", now=0)
+    model = StyleModel()
+    r = make_mind(cfg.model_copy(update={"user_name": "Sam"}), seeded_vault, utility=model)
+    r.model = model
+    r.vault = seeded_vault
+    r.style = lambda: blocks.read_state(
+        seeded_vault, blocks.get(seeded_vault, "affection-style").spec)["values"]["style"]
+    return r
+
+
+async def test_left_alone_she_chooses_her_own_style_and_at_most_once_a_day(styled):
+    eng = styled.mind.blocks
+    b = blocks.get(styled.vault, "affection-style")
+    talk(styled.vault, styled.clock, DAY)
+    assert not eng.due(b)[0]                              # nothing much to go by yet
+    talk(styled.vault, styled.clock, ["you make me laugh so much", "tell me another"])
+    trace = await styled.mind.tick()
+    assert trace["decided"]["intention"] == "block:affection-style"
+    assert styled.style() == "playful"
+    styled.clock.advance(3600)
+    talk(styled.vault, styled.clock, DAY * 3)
+    assert not eng.due(b)[0]
+    styled.clock.advance(20 * 3600)
+    assert eng.due(b)[0]
+
+
+async def test_a_style_you_chose_stays_until_you_give_it_back(styled):
+    """§41.5: the choice is held against every run of hers. Without the hold,
+    the next one would quietly swap out what you picked."""
+    eng = styled.mind.blocks
+    b = blocks.get(styled.vault, "affection-style")
+    talk(styled.vault, styled.clock, [*DAY, "you make me laugh so much"] * 3)
+    eng.set_state("affection-style", {"style": "reserved"})
+    for lane in ("day", "night"):
+        ok, why = eng.due(b, lane=lane)
+        assert not ok and "you chose it" in why
+    await styled.mind.tick()
+    assert styled.style() == "reserved"
+
+    res = eng.set_state("affection-style", {}, hold=False)
+    assert res["journal"] == ["How she shows affection: you left it to me to choose"]
+    assert styled.style() == "reserved"                   # until she next looks
+    assert eng.due(b)[0]
+    await styled.mind.tick()
+    assert styled.style() == "playful"
+
+
+async def test_choosing_the_style_she_is_at_while_she_thinks_still_wins(styled):
+    """The value does not move, so only the hold says you touched it."""
+    talk(styled.vault, styled.clock, ["you make me laugh so much"] * 6)
+    eng = styled.mind.blocks
+    styled.model.during = lambda: eng.set_state("affection-style", {"style": "as-written"})
+    run = await eng.run(blocks.get(styled.vault, "affection-style"))
+    assert run.stale and styled.style() == "as-written"
+
+
+def test_putting_her_at_a_stage_of_an_arc_does_not_stop_the_arc(rig):
+    talk(rig.vault, rig.clock, DAY * 7)
+    rig.mind.blocks.set_state("slow-burn", {"stage": "friend"})
+    assert rig.mind.blocks.due(block(rig))[0]
+    with pytest.raises(ValueError, match="not a choice"):
+        rig.mind.blocks.set_state("slow-burn", {"stage": "friend"}, hold=True)

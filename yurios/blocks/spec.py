@@ -257,6 +257,13 @@ class BlockSpec:
     def identity(self) -> bool:
         return bool(self.writes & IDENTITY_WRITES)
 
+    @property
+    def pick(self) -> str:
+        """The variable a person may simply choose, or "" (§41.5): its value
+        picks an overlay and no gate stands between the values, so they are
+        options rather than the steps of an arc. Choosing one holds it."""
+        return self.overlays_by if not self.gates else ""
+
     def var(self, name: str) -> Var | None:
         return self.state.get(name)
 
@@ -272,6 +279,7 @@ class BlockSpec:
             "name": self.name, "title": self.title,
             "description": self.description, "enabled": self.enabled,
             "subject": self.subject, "trigger": self.trigger.summary(),
+            "min_gap": human_duration(self.trigger.min_gap), "pick": self.pick,
             "priority": self.priority, "soul": self.soul,
             "max_hands": self.max_hands, "max_runs_per_day": self.max_runs_per_day,
             "writes": sorted(self.writes), "identity": self.identity,

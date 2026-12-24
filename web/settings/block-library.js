@@ -44,13 +44,17 @@ export function changes(spec) {
 }
 
 const UNITS = { w: "week", d: "day", h: "hour", m: "minute" };
+const span = (n, unit) => (n === "1" ? UNITS[unit] : `${n} ${UNITS[unit]}s`);
 
 /** When it runs. */
 export function when(spec) {
   const trigger = spec.trigger || "";
   if (!trigger || trigger === "by hand only") return "Only when you run it";
-  const text = trigger.split(" · ").join(", ").replace(/\bevery (\d+)([wdhm])\b/g,
-    (_, n, unit) => (n === "1" ? `every ${UNITS[unit]}` : `every ${n} ${UNITS[unit]}s`));
+  let text = trigger.split(" · ").join(", ").replace(/\bevery (\d+)([wdhm])\b/g,
+    (_, n, unit) => `every ${span(n, unit)}`);
+  // counted in turns, a busy evening would read as a run every few minutes
+  const gap = /^(\d+)([wdh])$/.exec(spec.min_gap || "");
+  if (gap && /\bturns\b/.test(trigger)) text += `, at least ${gap[1]} ${UNITS[gap[2]]}${gap[1] === "1" ? "" : "s"} apart`;
   return text[0].toUpperCase() + text.slice(1);
 }
 
@@ -74,6 +78,28 @@ export function steps(spec, name = "her") {
   };
 }
 
+/** The choice a block offers, given one she has (`row`), or null when it is an
+ *  arc or keeps no style. `held` is yours; otherwise she chooses, when the
+ *  block runs on its own at all (`auto`). `because` is what moved her last. */
+export function choice(row, name = "her") {
+  const { spec, state = {} } = row || {};
+  const arc = spec?.pick ? steps(spec, name) : null;
+  if (!arc) return null;
+  const now = state.values?.[arc.variable];
+  const held = Boolean(row.owner?.hold);
+  const last = (state.history || []).filter((h) => h.var === arc.variable).at(-1);
+  return {
+    variable: arc.variable,
+    auto: Boolean(spec.trigger) && spec.trigger !== "by hand only",
+    held,
+    now,
+    nowLabel: arc.values.find((v) => v.value === now)?.label || "",
+    because: !held && last?.by === "run" && last.to === now ? last.evidence?.[0] || "" : "",
+    values: arc.values.map((v) => ({ ...v, line: v.line
+      || ((row.overlays || []).includes(v.value) ? "" : "Exactly as her persona is written.") })),
+  };
+}
+
 const ownsPhase = (spec) => (spec?.writes || []).includes("phase");
 
 /** Where a preset stands with this character: already hers, or in the way of
@@ -93,8 +119,14 @@ export function setup(preset) {
       after: "It is off until you fill it in: edit its text below, save, then switch it on." };
   }
   if (preset.trigger === "by hand only") {
-    return { before: "Does nothing until you choose a setting for it on the mind page.",
-      after: "It does nothing yet: choose a setting on the mind page (“Set state…”)." };
+    return preset.pick
+      ? { before: "Does nothing until you choose a style for it.",
+        after: "It does nothing yet: choose a style below." }
+      : { before: "Does nothing until you run it on the mind page.",
+        after: "It does nothing until you run it on the mind page." };
+  }
+  if (preset.pick) {
+    return { before: "", after: "She chooses for herself from here. To choose for her, pick one below." };
   }
   if (preset.card) {
     return { before: "Written for a character of its own, who can start as a stranger.",

@@ -358,7 +358,8 @@ class BrainAdapter:
         embedder can hold a call for seconds, so the vectors come from a worker
         while every other character on the node keeps talking (SPEC §2.4)."""
         memories = await self.state.store.arecall(text, self.cfg.retrieval_k,
-                                                  leave_out=leave_out)
+                                                  leave_out=leave_out,
+                                                  her_replies=False)
         knowledge = await self._recall_knowledge(text)
         soul = self.state.soul_loader.load()                  # read every turn (§5)
         goals, goals_complete = self._open_goals()

@@ -47,3 +47,10 @@ can be excluded too. Independently phrased memories may need their own correctio
 You can reveal a decision under **History**. Earlier text can remain in conversations,
 journals, Vault history, logs and backups. A hosted provider may already have received it.
 Personal backups can include these records and the character’s private memory decisions.
+
+## What an old conversation brings back
+
+When something you say resembles an earlier message of yours, the earlier message goes into her
+prompt with how long ago it was. Her reply to it does not: shown the two together, she tended to
+give the same reply again. So she remembers what you told her better than the exact words she
+answered with. Those are still in the journal and in the transcript.

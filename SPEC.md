@@ -335,6 +335,14 @@ file-backed:
   redundancy terms stay comparable. A sentence the index holds more than once **MUST** be
   returned at most once — the best-ranked copy — because MMR only discounts a verbatim
   repeat, and against a thin pool six copies of one journal line took all six slots.
+  **A recalled exchange MUST reach a prompt she answers from** — a reply, a greeting, a word of her
+  own — **as what the other person said, without her reply** (`her_replies=False`). A model given an
+  old message and the answer to it reads the pair as a script: measured on YuriCore 9B, a line said
+  on several days ("I'm home", "goodnight") brought back a near-copy of her earlier reply 18 times
+  in 20, and none in 20 with her half gone. Copies are dropped after her half is, or six goodnights
+  fill six slots. The cost is that her exact old words are not in front of her; the journal keeps
+  them, the summary carries the gist, and what she did (a journal line that is not an exchange)
+  still comes back whole. A goal step (§22.4) writes no reply and still reads both halves.
   On the event loop the query is embedded on a worker (`arecall`, §2.4); `recall` is the
   same lookup for a caller that is already off it.
 - The legacy `forget(selector)` operation (§42 covers owner review) is **supersede-not-delete**: remove the line from the working

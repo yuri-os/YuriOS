@@ -126,7 +126,7 @@ async def greeting(session_id: str, request: Request):
     user_md = state.store.prompt_profile(reply=False)
     summary = state.store.read_summary()
     probe = summary or user_md or "what matters lately"
-    memories = await state.store.arecall(probe, state.cfg.retrieval_k)
+    memories = await state.store.arecall(probe, state.cfg.retrieval_k, her_replies=False)
     cue = GREET_CUE.format(user=state.cfg.user_name, context="")
     prompt = asm.assemble(
         soul, user_md=user_md, summary=summary, memories=memories,

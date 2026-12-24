@@ -23,7 +23,7 @@ import datetime
 import json
 import logging
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
 
@@ -113,10 +113,10 @@ class MemoryStore(Protocol):
 
     async def remember(self, record: Record) -> WriteResult: ...
     async def refile(self, record: Record) -> WriteResult: ...
-    def recall(self, query: str, k: int,
-               leave_out: tuple[str, ...] = ()) -> list[Memory]: ...
-    async def arecall(self, query: str, k: int,
-                      leave_out: tuple[str, ...] = ()) -> list[Memory]: ...
+    def recall(self, query: str, k: int, leave_out: tuple[str, ...] = (), *,
+               her_replies: bool = True) -> list[Memory]: ...
+    async def arecall(self, query: str, k: int, leave_out: tuple[str, ...] = (), *,
+                      her_replies: bool = True) -> list[Memory]: ...
     async def consolidate(self) -> ConsolidationReport: ...
     def forget(self, selector: str) -> int: ...
     def inspect(self, selector: str = "") -> list[Memory]: ...
@@ -715,34 +715,52 @@ class FileMemoryStore:
         # event loop and not a failed turn.
         return bool(getattr(self.embedder, "ready", True))
 
-    def recall(self, query: str, k: int = 6,
-               leave_out: tuple[str, ...] = ()) -> list[Memory]:
+    def recall(self, query: str, k: int = 6, leave_out: tuple[str, ...] = (), *,
+               her_replies: bool = True) -> list[Memory]:
         """Blocking: embeds the query on this thread. For a worker or a script —
         anything on the event loop awaits `arecall` instead. `leave_out` names
         index rows this recall must not return — the exchange a reply said
-        again is replacing (SPEC §39.2), which the first reply never saw."""
+        again is replacing (SPEC §39.2), which the first reply never saw.
+        `her_replies=False` is for a prompt she answers from: an exchange comes
+        back as the other person's half alone (§2.1)."""
         if not self._can_recall():
             return []
-        return self._rank(self.embedder.embed([query])[0], k, leave_out)
+        return self._rank(self.embedder.embed([query])[0], k, leave_out, her_replies)
 
-    async def arecall(self, query: str, k: int = 6,
-                      leave_out: tuple[str, ...] = ()) -> list[Memory]:
+    async def arecall(self, query: str, k: int = 6, leave_out: tuple[str, ...] = (), *,
+                      her_replies: bool = True) -> list[Memory]:
         """`recall` for the event loop (SPEC §2.4). The embed is the one step
         that waits on something else — a server that is swapping models, or a
         torch forward pass — so it alone goes to a worker; ranking stays here."""
         if not self._can_recall():
             return []
         q = (await asyncio.to_thread(self.embedder.embed, [query]))[0]
-        return self._rank(q, k, leave_out)
+        return self._rank(q, k, leave_out, her_replies)
 
-    def _rank(self, q, k: int, leave_out: tuple[str, ...] = ()) -> list[Memory]:
+    def _without_her_reply(self, row: Chunk) -> Chunk:
+        """An exchange as what the other person said. A fact, a summary and a
+        line about something she did have no second half and come back whole."""
+        if row.kind != "turn":
+            return row
+        theirs, hers, _ = row.text.partition(f"\n{self.char_name}: ")
+        if not hers:                      # filed under a name she no longer has
+            theirs = row.text.partition("\n")[0]
+        return replace(row, text=theirs)
+
+    def _rank(self, q, k: int, leave_out: tuple[str, ...] = (),
+              her_replies: bool = True) -> list[Memory]:
         now = datetime.datetime.now(datetime.UTC)
-        rows = self.index.search(q, limit=k * 4 + len(leave_out))
+        # Without her half, a month of goodnights is one sentence: look further
+        # down so those copies don't use up the pool.
+        rows = self.index.search(
+            q, limit=k * (4 if her_replies else 16) + len(leave_out))
         rows = [r for r in rows if r.similarity >= self.retrieval_min_sim
                 and r.id not in leave_out]
         # tombstoned memories are gone from every future prompt (§6.7)
         policy = gov.Policy(self.vault)
         rows = [r for r in rows if not policy.blocked(r.text)]
+        if not her_replies:                # after the policy, which reads both halves
+            rows = [self._without_her_reply(r) for r in rows]
         # blended rank, not raw similarity (§6.4) — and the same blend decides
         # the selection below, which is the part that used to be dropped.
         blended = {r.id: r.similarity * r.salience
@@ -759,6 +777,7 @@ class FileMemoryStore:
             if key not in seen:
                 seen.add(key)
                 unique.append(r)
+        unique = sorted(unique, key=lambda r: r.similarity, reverse=True)[:k * 4]
         rows = self._mmr(unique, k, relevance=blended)
         return [Memory(text=r.text, source=f"{r.source_path}:{r.source_span}",
                        kind=r.kind, created_at=r.created_at,

@@ -355,7 +355,8 @@ async def chat(req: ChatRequest, request: Request):
     turn_index = session["turn_count"]
     try:
         soul = state.soul_loader.load()                       # read every turn (§5)
-        memories = await state.store.arecall(req.message, state.cfg.retrieval_k)
+        memories = await state.store.arecall(
+            req.message, state.cfg.retrieval_k, her_replies=False)
         prompt = asm.assemble(
             soul,
             user_md=state.store.prompt_profile(req.session_id, reply=False),

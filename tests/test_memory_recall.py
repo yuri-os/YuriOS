@@ -156,3 +156,80 @@ def test_a_line_written_many_times_is_recalled_once(tmp_path):
     got = [m.text for m in store.recall("a selfie she took", 6)]
     assert got.count("finished something I'd started: a selfie she took") == 1
     assert "took a selfie by the window for the raincheck" in got
+
+
+# --- what a prompt she answers from is given (§2.1) ---------------------------
+
+def _said(store, text: str, k: int = 6) -> list[str]:
+    return [m.text for m in store.recall(text, k, her_replies=False)]
+
+
+def test_a_recalled_exchange_leaves_her_old_reply_behind(tmp_path):
+    """Shown an old message and her answer to it, she gave the answer again:
+    18 near-copies in 20 live, and none once her half was gone."""
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    _put(store, "a", "Sam: goodnight\nYuri: Sleep well. I'll be by the window.")
+    assert _said(store, "goodnight") == ["Sam: goodnight"]
+    both = store.recall("goodnight", 6)
+    assert "by the window" in both[0].text          # goal work still reads both
+
+
+def test_an_exchange_filed_under_an_older_name_of_hers_loses_her_half_too(tmp_path):
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    _put(store, "a", "Sam: goodnight\nRikku: Sleep well.")
+    assert _said(store, "goodnight") == ["Sam: goodnight"]
+
+
+def test_what_is_not_an_exchange_comes_back_whole(tmp_path):
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    _put(store, "did", "I took a photo of the good knives")
+    store.index.upsert(id="sum", kind="summary", source_path="t", source_span="",
+                       text="Sam bought good knives.\nYuri: teased him about it.",
+                       created_at="2026-12-24T00:00:00+00:00", salience=1.0,
+                       embedding=store.embedder.embed(["the good knives"])[0])
+    got = _said(store, "the good knives")
+    assert "I took a photo of the good knives" in got
+    assert "Sam bought good knives.\nYuri: teased him about it." in got
+
+
+def test_a_month_of_goodnights_takes_one_place_and_not_the_whole_pool(tmp_path):
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    for d in range(30):
+        _put(store, f"n{d}", f"Sam: goodnight\nYuri: goodnight {d}", days_ago=d)
+    _put(store, "other", "Sam: goodnight is what my gran said\nYuri: I like her.")
+    got = _said(store, "goodnight")
+    assert got.count("Sam: goodnight") == 1
+    assert "Sam: goodnight is what my gran said" in got
+
+
+async def test_a_forgotten_reply_still_hides_the_exchange_it_was_in(tmp_path):
+    """The policy reads the whole exchange, before her half is taken off it."""
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    _put(store, "a", "Sam: goodnight\nYuri: Sleep well, wizard.")
+    vaultgit.ensure_repo(tmp_path)
+    store.forget("wizard")
+    assert await store.arecall("goodnight", 6, her_replies=False) == []
+
+
+async def test_her_next_reply_is_not_shown_the_one_she_gave_last_time(cfg, seeded_vault):
+    """Through the room's own prompt, not only the store's argument."""
+    from .conftest import make_mind
+    from yurios.app.memory.store import Record
+
+    rig = make_mind(cfg, seeded_vault)
+    store = rig.mind.store
+    when = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)
+    await store.remember(Record("yesterday", 0, "I'm home from the ferry",
+                                "Shoes off, the kettle is on.", ts=when))
+    _soul, prompt = await rig.mind.brain._assemble(
+        "today", "I'm home from the ferry", window=[], lore=[])
+    system = prompt.messages[0]["content"]
+    assert "## THINGS THAT MAY BE RELEVANT" in system
+    recalled = system.split("## THINGS THAT MAY BE RELEVANT")[1].split("\n## ")[0]
+    assert "I'm home from the ferry" in recalled
+    assert "kettle is on" not in system

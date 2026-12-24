@@ -160,20 +160,25 @@ repository configuration from their source. For a character restored from an unt
 file on an older build, restore again from the original backup using the updated build
 before opening or editing that Vault.
 
-## Verified results — 2026-11-10
+## Verified results — 2026-12-24
 
-These results were recorded before the December hardening above. Re-run the release gate
-(`./scripts/check.sh --release`) and the advisory scan at the top of this page to refresh them.
+`./scripts/check.sh --release` and the advisory scan at the top of this page, on macOS
+(Apple M4, Python 3.12), after the December hardening above.
 
-The full release gate passed: lint, typechecking (228 source files), 2,632 Python
-tests (4 skipped), 284 frontend tests, desktop permission tests, the Python 3.11
-wheel/install/resolve smoke test, and cached plus cold-download embedder checks.
-The web production build also passed. Real browser checks covered text, Live2D,
-3D and settings with no console errors under CSP. The isolated ZIP reproduction
-changed from HTTP 200 with an 8 MiB write to HTTP 413 with zero bytes written.
+| Check | Result |
+|---|---|
+| Lint and typecheck | clean, 315 source files |
+| Python tests | 4,387 passed, 6 skipped |
+| Web tests | 567 passed |
+| Desktop-shell permission tests | 10 passed |
+| Engine tests | 606 passed |
+| Wheel, install and dependency resolve on Python 3.11 | passed |
+| Embedder, cached and cold download | passed |
+| Web production build | passed |
+| `uv pip check` on the installed packages | no conflicts |
+| Advisories: Python constraints (165 + 4 versions) and installed (186 distributions) | `diskcache` and Pillow, both explained above; the feed lists the `diskcache` one twice |
+| Advisories: web, desktop-shell and engine npm lockfiles | none |
 
-Live advisory scans covered 165 conditional constraint versions, 190 installed
-Python distributions, and both npm lockfiles. The npm graphs had zero findings;
-Python retained only the diskcache advisory above (the audit feed repeats its ID).
-The installed spaCy model `en-core-web-sm==3.8.0` was explicitly skipped because it
-is absent from PyPI. The installed dependency graph passed `uv pip check`.
+No package was skipped by the scan. Not repeated in this run: the real-browser check of text,
+Live2D, 3D and settings under CSP, and the isolated ZIP reproduction, which went from HTTP 200
+with an 8 MiB write to HTTP 413 with nothing written. The last recorded results for both are from 2026-11-10.

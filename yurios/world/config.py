@@ -186,6 +186,10 @@ class Config(VoiceConfig):
     # reloads beside it, the card fills, and the *next* render OOMs. Raise it
     # if your chat model is bigger than ~7.5 GiB on the card.
     selfie_warm_headroom_gib: float = 7.5
+    # Whether that test decides at all. Off keeps the pipeline loaded between
+    # shots however little room is left for her model: quicker selfies, and on
+    # a Mac every reply slower while the two swap.
+    selfie_unload_when_tight: bool = True
     # How long a warm local pipeline sits unused before it is dropped (SPEC
     # §7.6a). The headroom test above asks whether her *brain* still fits
     # beside it — a hosted brain (openrouter/… chat and utility) is not on

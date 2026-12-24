@@ -270,6 +270,12 @@ came up short now says so with a WARNING instead of going quiet.
 A daemon already wedged in that state stays wedged — the VRAM is held by the running process, so
 `yurios restart` is the way out.
 
+**Replies are slow on a Mac after a selfie** — her model and the camera share the Mac's RAM. By
+default the camera unloads after each shot when the two don't fit together; the log says
+`not keeping the camera loaded`. If replies are still slow, check that
+`SELFIE_UNLOAD_WHEN_TIGHT` is not `false`, and raise `SELFIE_WARM_HEADROOM_GIB` if her model is
+bigger than about 7 GiB.
+
 **The local camera is still on the GPU long after the last selfie** — a hosted chat model never
 trips the warm-headroom test, so the pipeline would otherwise stay in VRAM until restart.
 `SELFIE_UNLOAD_AFTER_S` (default 3600) drops it after that many seconds of no renders; 0 drops

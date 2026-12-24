@@ -6,12 +6,13 @@ message is ordered by how often a block changes — what is the same turn after
 turn first, what this message alone brought last:
 
     system message
-      the same every turn (STABLE, EXAMPLES)
+      the same every turn (STABLE, EXAMPLES, HANDS)
         1. VOICE LAW                   — CONSTITUTION#Voice law
         2. PERSONA BACKBONE            — identity · history · appearance · manner
         3. SCENARIO / PLACE            — SCENARIO#Scenario
-           (the room's own: VOICE when heard, EXPRESSION, TOOLS)
+           (the room's own: VOICE when heard, EXPRESSION)
        10. EXAMPLE VOICE               — optional, if budget allows
+           (the room's own: TOOLS, on the prompts that have hands)
       now and then (STANDING)
         5. WHO YOU ARE TO HER          — vault/soul/USER.md facts (no seed chrome)
         5a. WHERE YOU TWO ARE          — blocks' injects, capped, per block (§41.4)
@@ -33,7 +34,7 @@ llama.cpp context — YuriCore's above all, whose recurrent layers cannot be
 rewound — keeps a prompt only as far as it matches word for word; everything
 after the first changed block is read again. With the blocks that change every
 turn in the middle of the system message, that was four fifths of it, every
-turn; `cache_points` marks the two places worth keeping instead (§2.4). What
+turn; `cache_points` marks the places worth keeping instead (§2.4). What
 changes every message stays in the system message rather than riding the
 final one: fused in front of the line, her recalled memories read as handed to
 her — asked whether she remembered last time, she said she didn't.
@@ -65,7 +66,7 @@ from yurios.app.memory.store import Memory
 from yurios.app.memory.partner import user_sections
 
 # bump whenever the assembly layout changes — stamped on every corpus record (§8.2)
-TEMPLATE_VERSION = "b1-assemble-v6"
+TEMPLATE_VERSION = "b1-assemble-v7"
 
 # §7.4 — the honesty constraint, fixed text, verified by the golden transcript test.
 # Every character's every turn carries it, so it fixes what she admits and not
@@ -284,14 +285,15 @@ def age_tag(mem: Memory) -> str:
 
 #: Where a block sits in the system message (§2.1), named for how often it
 #: changes, in this order.
-STABLE = "stable"        # who she is, how she speaks, her hands: the same every turn
-EXAMPLES = "examples"    # EXAMPLE VOICE — the end of the stable part, first to go on overflow
+STABLE = "stable"        # who she is and how she speaks: the same in every prompt
+EXAMPLES = "examples"    # EXAMPLE VOICE — the end of her card, first to go on overflow
+HANDS = "hands"          # TOOLS: the same every turn, but a greeting has none
 STANDING = "standing"    # what she knows of you, her goals, her desk: changes now and then
 CONTEXT = "context"      # this message's own: recall, reading, lore, the situation
 CLOSING = "closing"      # the honesty constraint, over every memory block above it
 REPLY = "reply"          # asks for this reply alone
 
-SYSTEM_TIERS = (STABLE, EXAMPLES, STANDING, CONTEXT, CLOSING, REPLY)
+SYSTEM_TIERS = (STABLE, EXAMPLES, HANDS, STANDING, CONTEXT, CLOSING, REPLY)
 
 
 @dataclass
@@ -316,17 +318,18 @@ class AssembledPrompt:
     @property
     def cache_points(self) -> tuple[int, ...]:
         """Where in the system message a model server should keep its place
-        (§2.4): the end of the part that is the same every turn, and the end of
-        the part that changes only now and then. Character offsets into
-        `messages[0]["content"]`, ascending; empty when there is no system
-        message to point into."""
+        (§2.4): the end of her card, which every prompt shares; the end of
+        her hands, which every turn shares; and the end of the part that
+        changes only now and then. A prompt with no hands has two. Character
+        offsets into `messages[0]["content"]`, ascending; empty when there
+        is no system message to point into."""
         if not self.messages or self.messages[0].get("role") != "system":
             return ()
         points: list[int] = []
         upto: list[str] = []
         for tier in SYSTEM_TIERS:
             upto.extend(self.tiers.get(tier, ()))
-            if tier in (EXAMPLES, STANDING) and upto:
+            if tier in (EXAMPLES, HANDS, STANDING) and upto:
                 points.append(len("\n\n".join(upto)))
         return tuple(sorted(set(points)))
 

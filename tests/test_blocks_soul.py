@@ -100,7 +100,7 @@ def test_block_5a_sits_after_who_you_are_and_the_overlay_is_in_the_backbone(tmp_
     assert "asked about her" in where
     backbone = system.split("## PERSONA BACKBONE", 1)[1].split("## SCENARIO", 1)[0]
     assert "She recognises Sam now" in backbone
-    assert asm.TEMPLATE_VERSION == "b1-assemble-v6"
+    assert asm.TEMPLATE_VERSION == "b1-assemble-v7"
 
 
 def test_the_mind_preamble_carries_the_same_stage(tmp_path):

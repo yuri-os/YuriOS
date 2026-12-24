@@ -38,7 +38,7 @@ from typing import AsyncIterator
 from yurios.app.providers import (gguf_audit, gguf_fit, gguf_room, gguf_snapshots,
                                   gguf_stream, llama_build)
 from yurios.app.providers.admission import (
-    CHAT_PRIORITY, UTILITY_PRIORITY, inference_admission,
+    CHAT_PRIORITY, IDLE_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.sampling import sampling_params, utility_sampling
@@ -1797,6 +1797,63 @@ class GGUFChatModel:
                 cancel.set()
                 if spend is not None:
                     tally.charge(spend, send_messages)
+
+
+    async def read_ahead(self, messages: list[dict], *,
+                         cache_points: tuple[int, ...] = (),
+                         spare: bool = False, **params) -> bool:
+        """Her next prompt's kept part, read while nobody waits (SPEC §2.4).
+
+        The turn's own path up to generation — the same template, the same
+        tokens — so what is kept is what the turn will ask for. Gives way to
+        any chat call, between batches."""
+        gate = inference_admission()
+        return await gate.gives_way(
+            lambda: self._read_ahead(messages, tuple(cache_points), spare, params),
+            idle=True)
+
+    async def _read_ahead(self, messages: list[dict], cache_points: tuple[int, ...],
+                          spare: bool, params: dict) -> bool:
+        async with inference_admission().slot(IDLE_PRIORITY):
+            loaded = await _acquire_current(self)
+            cancel = threading.Event()
+
+            def run() -> bool:
+                try:
+                    llama = loaded.llama
+                    snapshots = getattr(llama, "snapshots", None)
+                    if snapshots is None or cancel.is_set() or (spare and snapshots.kept):
+                        return False
+                    thinking = bool(params.get("thinking", self.thinking))
+                    handler = None if thinking else getattr(loaded, "no_think_handler", None)
+                    sent = messages if thinking or handler is not None \
+                        else _without_thinking(messages)
+                    args = {"messages": sent, "max_tokens": 1, "stream": True}
+                    before = snapshots.read
+                    snapshots.plan(sent[0]["content"], cache_points, ahead=cancel.is_set)
+                    try:
+                        response = (handler(llama=llama, **args) if handler is not None
+                                    else llama.create_chat_completion(**args))
+                        for _chunk in response:
+                            pass
+                    finally:
+                        snapshots.plan(None)
+                    return snapshots.read > before
+                finally:
+                    loaded.lock.release()
+
+            try:
+                # The lock is run()'s from here, as in `complete_detailed`.
+                worker = asyncio.get_running_loop().run_in_executor(None, run)
+            except BaseException:
+                loaded.lock.release()
+                raise
+            try:
+                return await asyncio.shield(worker)
+            except BaseException:
+                cancel.set()
+                worker.add_done_callback(lambda f: None if f.cancelled() else f.exception())
+                raise
 
 
 class GGUFUtilityModel:

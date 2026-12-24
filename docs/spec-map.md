@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+90 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+46 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+91 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_utility_schema_fallback.py`<br>*+47 more* |
 | **§3** — The body: the VRM stage | `web/js/stage/EmoteController.js`<br>`web/js/stage/Blink.js`<br>`web/live2d/avatar.js`<br>`web/js/stage/GazeController.js`<br>*+5 more* | `tests/test_palette_map.py` |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/kernel/hub.py`<br>`yurios/world/routes/events.py`<br>*+3 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`web/js/main.js`<br>`web/js/viseme.js`<br>*+2 more* | — |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2050 citation sites over 203 sections.*
+*2061 citation sites over 203 sections.*

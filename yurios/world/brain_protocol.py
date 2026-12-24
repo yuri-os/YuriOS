@@ -132,6 +132,11 @@ class AutonomousBrain(ConversationalBrain, Protocol):
         body-viewer count, read per prompt rather than cached."""
         ...
 
+    async def read_ahead(self, session_id: str, *, channel: str = "web",
+                         spare: bool = False) -> bool:
+        """Read the next turn's prompt before it is asked (SPEC §2.4)."""
+        ...
+
     def set_world_hands(self, dispatch: Any, look_around: Any) -> None:
         """Host-side embodied world dispatch + cached perception reader (SPEC §40.8)."""
         ...

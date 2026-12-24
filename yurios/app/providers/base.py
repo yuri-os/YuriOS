@@ -6,7 +6,7 @@ the loop never notices (→ ch. 13, ch. 19).
 """
 from __future__ import annotations
 
-from typing import AsyncIterator, Protocol
+from typing import AsyncIterator, Protocol, runtime_checkable
 
 
 class ChatModel(Protocol):
@@ -20,6 +20,20 @@ class ChatModel(Protocol):
         prompt stops being the same as the turn before's (`AssembledPrompt.
         cache_points`, SPEC §2.1): a provider that can keep an evaluated prompt
         keeps it there (SPEC §2.4), and one that cannot ignores them."""
+        ...
+
+
+@runtime_checkable
+class ReadsAhead(Protocol):
+    """A chat model that can read a prompt's kept part before the turn that
+    needs it (SPEC §2.4). Optional: only a provider that keeps one has it."""
+
+    async def read_ahead(self, messages: list[dict], *,
+                         cache_points: tuple[int, ...] = (),
+                         spare: bool = False, **params) -> bool:
+        """Read and keep `messages` up to its last cache point; generate
+        nothing. True when the model did any reading. `spare` reads only if
+        nothing is kept yet. Raises `GaveWay` when the model was wanted."""
         ...
 
 

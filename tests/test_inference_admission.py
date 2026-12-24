@@ -435,3 +435,30 @@ async def test_cancel_after_acquisition_before_the_worker_starts(monkeypatch):
     fn, args = job.pop()
     queued.set_result(fn(*args))
     assert not lock.locked()
+
+
+async def test_idle_work_stands_down_for_any_chat_call_and_other_work_does_not():
+    """Reading her prompt ahead holds the model for half a minute on an M4, and
+    her greeting is a chat call nobody is marked as waiting on (SPEC §2.4)."""
+    gate = InferenceAdmission()
+    never = asyncio.Event()
+
+    async def call():
+        async with gate.slot(UTILITY_PRIORITY):
+            await never.wait()
+
+    idle = asyncio.create_task(gate.gives_way(call, idle=True))
+    await asyncio.sleep(0.01)
+    assert gate.active == 1
+    async with gate.slot(CHAT_PRIORITY):
+        with pytest.raises(GaveWay):
+            await idle
+
+    memory = asyncio.create_task(gate.gives_way(call))
+    await asyncio.sleep(0.01)
+    greeting = asyncio.create_task(gate.acquire(priority=CHAT_PRIORITY))
+    await asyncio.sleep(0.01)
+    assert not memory.done() and not greeting.done()
+    greeting.cancel()
+    memory.cancel()
+    await asyncio.gather(greeting, memory, return_exceptions=True)

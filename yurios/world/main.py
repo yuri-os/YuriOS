@@ -64,6 +64,7 @@ from . import gallery, raw_assets, runtime
 from .context import ContextMeter
 from ..kernel.hub import EventHub
 from .inbox import Inbox
+from .readahead import ReadAhead
 from .thoughts import ThoughtStore
 from .turns import NotSwipeable, NotUnanswered, RuntimeStopping, TextTurns
 from .selfies import SelfieLab
@@ -400,6 +401,7 @@ class Runtime:
         # non-voice medium, and the manager that runs the in-process channel
         # adapters (Telegram now; WhatsApp / a game-engine NPC API later).
         self.turns = TextTurns(self)
+        self.readahead = ReadAhead(self)       # her next prompt, read early (§2.4)
         self.channels = ChannelManager.from_config(cfg)
         self.channels_status = "off"
         # …and where her initiative waits when none of those media is listening
@@ -479,6 +481,7 @@ class Runtime:
             return
         self._effective_present = now_present
         if now_present:
+            self.readahead.nudge()
             self.signals.post(
                 "user_present",
                 {"viewers": self.hub.viewers, "spatial": self.spatial_present},
@@ -1385,6 +1388,7 @@ class Runtime:
             self.turns_idle.set()
         if self.mind:
             self.mind.turn_ended()
+        self.readahead.nudge()
 
     def visual_situation(self) -> str:
         """Where she actually is, as a camera would see it (§7.6). The selfie
@@ -1564,6 +1568,7 @@ class Runtime:
                 self.boot.done("channels", detail=detail)
             else:
                 self.boot.done("channels", state="failed", detail=detail)
+        self.readahead.nudge()
 
     async def _start_tools(self, runner) -> None:
         """Discover, admit, wire. The boot line stays on `loading` until this
@@ -1925,6 +1930,7 @@ class Runtime:
                         lane=shared_lane())
         mind.set_hands_enabled(self._hands_granted)
         mind.set_hands_boot(self.tools_settled)
+        mind.set_tick_callback(self.readahead.nudge)
         if self._world_residence is not None:
             wid, wname, uid = self._world_residence
             mind.world.set_residence(world_id=wid, world_name=wname, unit_id=uid,

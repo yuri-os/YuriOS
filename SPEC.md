@@ -172,8 +172,9 @@ prompt is read in this order:
 1. VOICE LAW              (CONSTITUTION#Voice law)
 2. PERSONA BACKBONE       (CONSTITUTION#Identity/#History + PERSONA#Appearance/#Manner + @personality)
 3. SCENARIO / PLACE       (SCENARIO#Scenario)
-   … the room's own that is the same every turn: VOICE (heard), EXPRESSION, TOOLS (§7.4)
+   … the room's own that is the same in every prompt: VOICE (heard), EXPRESSION
 10. EXAMPLE VOICE (if budget allows)
+   … TOOLS (§7.4), on the prompts that have hands
 — what changes now and then —
 5. WHO YOU ARE TO HER     (vault/soul/USER.md facts — not YAML, seed headings, or empty `_(…)_` slots)
 5a. <each block's label>  (enabled blocks' `inject` lines, rendered from state, capped by BLOCKS_INJECT_CHARS — §41.4)
@@ -201,9 +202,11 @@ run from what never changes, to what changes now and then, to what this message 
 room that adds a block files it by the same rule (`AssembledPrompt.add(block, tier)`) rather than
 appending it to the end. Both the standalone chat route and the room **MUST** keep reply-only
 requests out of the standing profile and file them once under `## This reply only`.
-`AssembledPrompt.cache_points` — the end of the unchanging part and the
-end of the standing part, as character offsets into the system message — is passed to every chat
-call, so the provider can keep its context at those points (§2.4).
+`AssembledPrompt.cache_points` — the end of her card, the end of her hands and the end of the
+standing part, as character offsets into the system message — is passed to every chat
+call, so the provider can keep its context at those points (§2.4). Her hands **MUST** come after
+the whole of her card, example voice included: a greeting has none (§7.4), so a catalogue in the
+middle of the card made the first turn after one read again everything the greeting had read.
 
 What this message brought **MUST** stay in the system message, not be fused into the user's line
 after the history. That was tried and measured on the live rig (`live_check.py voice`, three runs
@@ -804,6 +807,20 @@ the time a byte takes to copy — because a fast card reads in 40 ms what a stat
 Measurements **MUST** account for completed GPU work. A queued prompt evaluation belongs to
 the prompt's time even when the next operation is a save. Save and restore costs are tracked
 separately once both have been observed.
+**It is read before it is asked for** (`world/readahead.py`). Keeping a prompt spares every turn
+but the one that first reads it — 7,500 tokens and 36 s on an M4, paid by the first line after a
+start and, in part, by the first after her desk, her goals or her summary changed. So a room
+**SHOULD** have the next turn's prompt read up to its last point while the model is idle: once she
+is up, when somebody arrives, after a turn is filed, and after a tick that did something. The
+prompt **MUST** be assembled by the turn's own path, for the conversation and channel you last
+used, with nothing recalled for it; a read ahead generates nothing, writes nothing and is logged
+nowhere. It **MUST** wait for the calls that change what it reads, **MUST** queue behind every
+other call, and **MUST** give way — between batches of 512 tokens — to a person's turn (§2.6) and
+to any chat call, her greeting included. What it had read stays in the context, where the turn
+that stopped it continues from it. A prompt already kept **MUST NOT** be read again. With nobody
+in the room it reads only onto a context that keeps nothing, because every character on the node
+shares that context and its budget. `GGUF_READ_AHEAD=false` turns it off; a provider that keeps no
+prompt never does it.
 A utility call carries no points and keeps nothing. Snapshots **MUST NOT** fail a call: a state
 llama.cpp will not take back costs the kept states and the context, and the prompt is read whole. A
 restored context **MUST** produce the reply a fresh read would — the per-sequence state carries the
@@ -1535,8 +1552,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **MUST NOT** be booked on it: the loop the ledger stops is a goal re-making one call every hour,
   and re-reading her own desk makes nothing — the step that reads is the cost, and it runs either
   way. They still count against `MIND_TOOL_CALLS_PER_DAY` (§26.4).
-- §7.4 **The in-stream call protocol.** A `## TOOLS` block in the system prompt — filed with
-  the blocks that are the same every turn (§2.1), because the catalogue changes only when a
+- §7.4 **The in-stream call protocol.** A `## TOOLS` block in the system prompt — filed after
+  her card and before what changes now and then (§2.1), because the catalogue changes only when a
   server does — instructs the model: speak a short lead-in sentence first, then emit `[[tool_name {"arg":
   value}]]`. The streaming parser (`yurios/world/tooltags.py`) **MUST** strip markers from
   speech, tolerate token-boundary splits, and drop unknown or oversized markers
@@ -1819,6 +1836,14 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   her *brain* still has room beside it, so a character whose brain is hosted — no local model on
   this card at all — answers yes forever, and every camera keeps its own copy of the same
   checkpoint resident until one of them cannot load.
+
+  Where the GPU shares the machine's RAM (Apple silicon) there is no free VRAM to read, and the
+  test **MUST** be made against Metal's working-set budget less what the pipeline holds of it. Free
+  memory is not the measure: macOS swaps to make some, so with her model and the camera both paged
+  out a 16 GB Mac reported no memory pressure while the reply after a selfie took 26 s for 9 s of
+  work. Below `SELFIE_WARM_HEADROOM_GIB` the pipeline **MUST** be dropped after the render, by
+  default and with nothing to configure; `SELFIE_UNLOAD_WHEN_TIGHT=false` keeps it loaded anyway,
+  on any card. This decides only whether the pipeline stays: it **MUST NOT** start a park (§7.6).
 
   A pipeline that did stay warm **MUST** still be dropped after `SELFIE_UNLOAD_AFTER_S` of no
   renders (default 3600). The same hosted-brain case that answers the headroom test "yes forever"

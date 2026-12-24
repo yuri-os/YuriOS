@@ -85,6 +85,12 @@ Everything since 0.2.0. It becomes the next release's notes.
   reads her whole character again: on an M4 Mac her next reply starts in about
   7 seconds instead of 32. `GGUF_PROMPT_SNAPSHOT_MB` sets the memory it may use
   (1024 by default, 0 turns it off).
+- **The first reply starts sooner too.** She reads her next prompt while the
+  model is idle, at start and after her notes change, and stops the moment you
+  write. `GGUF_READ_AHEAD=false` turns it off.
+- **Selfies no longer slow her replies on a Mac with little memory.** The camera
+  unloads after a shot when her model has no room beside it.
+  `SELFIE_UNLOAD_WHEN_TIGHT=false` keeps it loaded.
 
 ### Memory and ownership
 

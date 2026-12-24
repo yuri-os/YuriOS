@@ -353,6 +353,7 @@ class MindLoop:
         # Schedule-fallback driver notification (SPEC §40.8): invoked when the
         # mind drops into DORMANT/DREAM or exhausts its daily token budget.
         self._driver_cb: Callable[[str], None] | None = None
+        self._tick_cb: Callable[[], None] | None = None
         self._peer_reply_cb: Callable[[dict, str], Any] | None = None
         self._last_world_driver: str | None = None
         _gate_loops.setdefault(self.park_gate, weakref.WeakSet()).add(self)
@@ -362,6 +363,11 @@ class MindLoop:
         self._driver_cb = cb
         self._last_world_driver = None
         self._sync_world_driver()
+
+    def set_tick_callback(self, cb: Callable[[], None] | None) -> None:
+        """Told after a tick that heard or did something: her desk, her goals
+        or what she knows may read differently in the next prompt (SPEC §2.4)."""
+        self._tick_cb = cb
 
     def set_peer_reply_callback(self, cb: Callable[[dict, str], Any] | None) -> None:
         """Register host callback for arbitrated peer-resident speech replies (SPEC §40.9)."""
@@ -1059,6 +1065,8 @@ class MindLoop:
         self.hub.publish("mind", {"state": self.activity.state,
                                   "tick": self._tick_id,
                                   "intention": decided["intention"]})
+        if self._tick_cb is not None and (batch or decided["intention"] != "REST"):
+            self._tick_cb()
         return {"tick_id": self._tick_id, **trace_rec}
 
     # ---- the house's background lane (SPEC §44) ----------------------------------

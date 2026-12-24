@@ -11,7 +11,9 @@ on a single-slot local model.
 Priority only orders the queue: a call already holding the slot keeps it. So the
 gate also knows when a person is waiting for a reply anywhere on the node
 (`person_waiting`), and background work that opts in (`gives_way`) stands down
-for them instead of holding the model in front of them (SPEC §2.6).
+for them instead of holding the model in front of them (SPEC §2.6). Reading her
+prompt ahead (SPEC §2.4) stands down for any chat call at all, her own greeting
+included: it is only worth doing while the model has nothing better to do.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ DEFAULT_QUEUE = 8
 CHAT_PRIORITY = 0
 DEFAULT_PRIORITY = 5
 UTILITY_PRIORITY = 10
+IDLE_PRIORITY = 20       # reading her prompt ahead: behind everything (SPEC §2.4)
 
 T = TypeVar("T")
 
@@ -89,6 +92,7 @@ class InferenceAdmission:
         self._quiet.set()
         self._giving_way: set[asyncio.Task] = set()
         self._gave_way: set[asyncio.Task] = set()
+        self._idle_work: set[asyncio.Task] = set()
 
     @property
     def waiting(self) -> int:
@@ -105,11 +109,14 @@ class InferenceAdmission:
         Release the returned mark when the reply is done (`reply_given`)."""
         self._persons += 1
         self._quiet.clear()
-        for task in list(self._giving_way):
+        self._stand_down(self._giving_way)
+        return _Waiting(self)
+
+    def _stand_down(self, tasks: set[asyncio.Task]) -> None:
+        for task in list(tasks):
             if not task.done():
                 self._gave_way.add(task)
                 task.cancel()
-        return _Waiting(self)
 
     def _left(self) -> None:
         self._persons = max(0, self._persons - 1)
@@ -121,8 +128,12 @@ class InferenceAdmission:
         while self._persons:
             await self._quiet.wait()
 
-    async def gives_way(self, call: Callable[[], Awaitable[T]]) -> T:
+    async def gives_way(self, call: Callable[[], Awaitable[T]], *,
+                        idle: bool = False) -> T:
         """Run one background model call that a person's turn may take back.
+
+        `idle` is work with nothing owed behind it: any chat call takes the
+        model back from it, not only one a person is waiting on.
 
         Raises `GaveWay` without starting it while someone is waiting, and
         cancels it — in the queue or mid-generation — when someone arrives:
@@ -133,6 +144,8 @@ class InferenceAdmission:
             raise GaveWay("a person is waiting for a reply")
         task = asyncio.ensure_future(call())
         self._giving_way.add(task)
+        if idle:
+            self._idle_work.add(task)
         try:
             return await task
         except asyncio.CancelledError:
@@ -142,6 +155,7 @@ class InferenceAdmission:
             raise
         finally:
             self._giving_way.discard(task)
+            self._idle_work.discard(task)
             self._gave_way.discard(task)
 
     @property
@@ -162,6 +176,8 @@ class InferenceAdmission:
                 return
 
     async def acquire(self, *, priority: int = DEFAULT_PRIORITY) -> None:
+        if priority <= CHAT_PRIORITY:
+            self._stand_down(self._idle_work)
         self._prune_waiters()
         if self._active < self._limit and not self._waiters:
             self._active += 1

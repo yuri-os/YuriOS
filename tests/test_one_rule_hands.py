@@ -197,6 +197,9 @@ def test_a_mind_switched_on_live_keeps_her_hands_revoked(cfg, monkeypatch):
         def set_hands_boot(self, settled):
             pass
 
+        def set_tick_callback(self, cb):
+            pass
+
         async def run(self):
             await asyncio.Event().wait()
 

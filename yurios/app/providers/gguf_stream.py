@@ -46,9 +46,12 @@ def llama_class(module, tokenizer_type):
             # or kept here, on the prompt's own tokens, before generation.
             snapshots = getattr(self, "snapshots", None)
             if snapshots is not None:
-                snapshots.prepare(prompt)
+                done = snapshots.prepare(prompt)
                 if self.prompt_stats is not None:
                     self.prompt_stats.kept_bytes = sum(k.size for k in snapshots.kept)
+                if done:                    # read ahead: there is no reply to write
+                    self.prompt_stats = None
+                    return iter(())
             return stream(self, module.llama_vocab_is_eog, **kw)
 
     return StreamingLlama

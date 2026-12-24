@@ -80,6 +80,10 @@ class Config(BaseSettings):
     # prompt that comes back turn after turn is restored, not read again. A
     # state of YuriCore at 5,000 tokens is about 200 MB. 0 = keep none.
     gguf_prompt_snapshot_mb: int = 1024
+    # Read her next prompt into those states while the model is idle — at
+    # start, when a room opens, after her notes change — so the first turn
+    # does not wait for it. Off saves the GPU time and costs that wait.
+    gguf_read_ahead: bool = True
     # The context window to run her in, in tokens. 0 = don't ask for one: the
     # provider serves whatever it defaults to (for LM Studio, the per-model
     # config its own UI would load with — often far smaller than the model can

@@ -35,6 +35,8 @@ def test_defaults():
     # a hosted brain never trips the warm-headroom test, so a local camera
     # must not sit in VRAM until restart (§7.6a)
     assert cfg.selfie_unload_after_s == 3600.0
+    assert cfg.selfie_unload_when_tight is True
+    assert cfg.gguf_read_ahead is True
 
 
 def test_env_overrides(monkeypatch):

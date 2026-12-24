@@ -431,7 +431,8 @@ RELEVANT: dict[str, dict[str, list[str]]] = {
         "SELFIE_LOCAL_MODEL", "SELFIE_CHECKPOINT_DIR", "CIVITAI_API_KEY",
         "SELFIE_LOCAL_DEVICE", "SELFIE_LOCAL_CPU_OFFLOAD",
         "SELFIE_KREA2_STEPS", "SELFIE_KREA2_CFG", "SELFIE_LLM_PARK",
-        "SELFIE_WARM_HEADROOM_GIB", "SELFIE_UNLOAD_AFTER_S")},
+        "SELFIE_WARM_HEADROOM_GIB", "SELFIE_UNLOAD_WHEN_TIGHT",
+        "SELFIE_UNLOAD_AFTER_S")},
     **{key: {"SELFIE_BACKEND": ["diffusers", "anima"]} for key in (
         "SELFIE_LOCAL_STEPS", "SELFIE_LOCAL_CFG")},
     **{key: {"SELFIE_BACKEND": ["diffusers"]} for key in (
@@ -917,6 +918,7 @@ PAGES: list[dict] = [
              ("GGUF_N_THREADS", "CPU threads"),
              ("GGUF_FLASH_ATTN", "Flash attention"),
              ("GGUF_PROMPT_SNAPSHOT_MB", "Memory for kept prompts (MB)"),
+             ("GGUF_READ_AHEAD", "Read her prompt ahead of your message"),
          ]},
      ]},
     {"id": "memory", "title": "Memory", "icon": "memory",
@@ -1093,6 +1095,7 @@ PAGES: list[dict] = [
          ]},
          {"title": "Sharing the GPU with her brain", "fields": [
              ("SELFIE_LLM_PARK", "Park her model during a render"),
+             ("SELFIE_UNLOAD_WHEN_TIGHT", "Unload the camera when memory is tight"),
              ("SELFIE_WARM_HEADROOM_GIB", "VRAM to leave free (GiB)"),
              ("SELFIE_UNLOAD_AFTER_S", "Unload the pipeline after (s)"),
              ("SELFIE_LOCAL_CPU_OFFLOAD", "CPU offload"),

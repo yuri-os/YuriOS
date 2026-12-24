@@ -430,7 +430,7 @@ class ToolBrain(BrainAdapter):
     # -- prompt assembly: the blocks + the situation (SPEC §19.2) ------
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
                         lore, leave_out: tuple[str, ...] = (), owner_reply: bool = False,
-                        speaker: dict | None = None) -> object:
+                        speaker: dict | None = None, recall: bool = True) -> object:
         """B2's assembly, then the present tense — so every prompt (reply,
         greeting, ambient self-talk) knows when and where she is. With the mind
         running, the block is the world model's live stage (presence, threads,
@@ -440,7 +440,8 @@ class ToolBrain(BrainAdapter):
         blocks, after everything a kept prompt can reuse (§2.1, §2.5)."""
         soul, prompt = await super()._assemble(
             session_id, text, window=window,
-            lore=lore, leave_out=leave_out, speaker=speaker, owner_reply=owner_reply)
+            lore=lore, leave_out=leave_out, speaker=speaker, owner_reply=owner_reply,
+            recall=recall)
         if self.world is not None:
             situation = self.world.situation()
         else:
@@ -451,6 +452,13 @@ class ToolBrain(BrainAdapter):
                 body=self.body_visible() if self.body_visible else True)
         prompt.add("## THE SITUATION RIGHT NOW\n\n" + situation, asm.CONTEXT)
         return soul, prompt
+
+    def _add_hands(self, prompt) -> None:
+        """The tools directive (§7.4), after her card: the same every turn, but
+        a greeting has none, and shares everything above it (§2.1)."""
+        directive = self.directive()
+        if directive:
+            prompt.add(f"## TOOLS\n\n{directive}", asm.HANDS)
 
     # -- the ReplyBrain seam, re-streamed through the tool loop ----------------
     async def stream_reply(self, session_id: str, text: str,
@@ -492,11 +500,8 @@ class ToolBrain(BrainAdapter):
                 if len(choices) == 1 else
                 "This could answer several pending questions. Leave them open. "
                 "Point to the choice buttons instead of guessing.", asm.REPLY)
-        directive = "" if choices else self.directive()
-        if directive and (not goal_status or goal_mutation):
-            # the tools directive (§7.4), with her card: the same every turn
-            # (§2.1); the situation block rides _assemble (§2.5)
-            prompt.add(f"## TOOLS\n\n{directive}", asm.STABLE)
+        if not choices and (not goal_status or goal_mutation):
+            self._add_hands(prompt)
         # a picture you sent (§35) is marked, and your line admitted unless
         # this is a reply said again to it
         self._admit(
@@ -562,9 +567,8 @@ class ToolBrain(BrainAdapter):
         stream_greeting (B2 §7): window=[], the cue never enters the transcript,
         never persisted, and strictly tool-free by default."""
         _soul, prompt = await self._assemble(session_id, cue, window=[], lore=[])
-        directive = self.directive() if allow_tools else ""
-        if directive:
-            prompt.add(f"## TOOLS\n\n{directive}", asm.STABLE)
+        if allow_tools:
+            self._add_hands(prompt)
         # Never persisted anywhere else, by design — which is exactly why the
         # prompt log has to see it, or half of what she says in a day is a line
         # in the journal with no reasoning behind it (SPEC §24.2). The caller's

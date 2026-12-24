@@ -65,13 +65,13 @@ def test_the_system_message_runs_from_what_never_changes_to_what_holds_for_this_
                      insertion_order=0)
     prompt = build(memories=[memory("Sam named the plant Basil.")],
                    knowledge=[Chunk("Basil wants six hours of sun.")], lore=[lore])
-    prompt.add("## TOOLS\n\nUse [[set_timer]].", asm.STABLE)
+    prompt.add("## TOOLS\n\nUse [[set_timer]].", asm.HANDS)
     prompt.add("## ON YOUR MIND\n\nthe plant", asm.STANDING)
     prompt.add("## THE SITUATION RIGHT NOW\n\nTuesday, 14:05.", asm.CONTEXT)
     prompt.add("## This reply only\n\nKeep it short.", asm.REPLY)
     assert heads(prompt.system) == [
-        "## VOICE LAW", "## PERSONA BACKBONE", "## SCENARIO", "## TOOLS",
-        "## EXAMPLE VOICE",
+        "## VOICE LAW", "## PERSONA BACKBONE", "## SCENARIO",
+        "## EXAMPLE VOICE", "## TOOLS",
         "## WHO YOU ARE TO HER", "## WHAT YOU'VE TALKED ABOUT", "## ON YOUR MIND",
         "## LORE", "## THINGS THAT MAY BE RELEVANT", "## WHAT YOU'VE READ",
         "## THE SITUATION RIGHT NOW",
@@ -112,17 +112,29 @@ def test_the_same_turn_twice_with_different_recall_shares_everything_up_to_the_s
 
 def test_the_cache_points_close_the_unchanging_part_and_the_standing_part():
     prompt = build(memories=[memory("Sam named the plant Basil.")])
-    prompt.add("## TOOLS\n\nUse [[set_timer]].", asm.STABLE)
-    stable_end, standing_end = prompt.cache_points
+    prompt.add("## TOOLS\n\nUse [[set_timer]].", asm.HANDS)
+    card_end, hands_end, standing_end = prompt.cache_points
     system = prompt.system
-    assert system[:stable_end].endswith("Yuri: hey.")              # EXAMPLE VOICE
-    assert system[stable_end:].startswith("\n\n## WHO YOU ARE TO HER")
+    assert system[:card_end].endswith("Yuri: hey.")                # EXAMPLE VOICE
+    assert system[card_end:].startswith("\n\n## TOOLS")
+    assert system[hands_end:].startswith("\n\n## WHO YOU ARE TO HER")
     assert system[:standing_end].endswith("We talked about the plant.")
     assert system[standing_end:].startswith("\n\n## THINGS THAT MAY BE RELEVANT")
 
     prompt.add("## THE SITUATION RIGHT NOW\n\n14:05", asm.CONTEXT)
     prompt.add("## This reply only\n\nKeep it short.", asm.REPLY)
-    assert prompt.cache_points == (stable_end, standing_end)        # both are after
+    assert prompt.cache_points == (card_end, hands_end, standing_end)   # both are after
+
+
+def test_a_prompt_without_hands_shares_her_whole_card_with_one_that_has_them():
+    """A greeting is tool-free (§7.4). With the catalogue in the middle of the
+    card, everything it had read was read again for the first line after it."""
+    greeting, turn = build("hello"), build("hi")
+    turn.add("## TOOLS\n\nUse [[set_timer]].", asm.HANDS)
+    card_end = greeting.cache_points[0]
+    assert len(greeting.cache_points) == 2 and turn.cache_points[0] == card_end
+    assert greeting.system[:card_end] == turn.system[:card_end]
+    assert "## EXAMPLE VOICE" in greeting.system[:card_end]
 
 
 def test_what_changes_now_and_then_moves_only_the_second_point():
@@ -219,7 +231,7 @@ def _lands(params: dict, messages: list[dict]) -> None:
     assert points, "the call carried no cache points"
     system = messages[0]["content"]
     assert all(0 < p <= len(system) for p in points)
-    assert system[points[0]:].startswith("\n\n## WHO YOU ARE TO HER")
+    assert system[points[-2]:].startswith("\n\n## WHO YOU ARE TO HER")
     # the situation changes every turn: it is after both points
     assert system.index("## THE SITUATION RIGHT NOW") >= points[-1]
 
@@ -240,6 +252,37 @@ async def test_every_call_of_a_turn_and_a_greeting_carries_the_points(cfg, seede
     assert len(chat.calls) == 2                      # the tool's second pass too
     for params, messages in zip(chat.params, chat.calls):
         _lands(params, messages)
-        assert "## TOOLS\n" in messages[0]["content"][:params["cache_points"][0]]
+        assert "## TOOLS\n" in messages[0]["content"][:params["cache_points"][1]]
     await collect(brain.stream_greeting(brain.resolve_session(None)))
     _lands(chat.params[-1], chat.calls[-1])
+
+
+async def test_the_prompt_read_ahead_is_the_one_the_next_turn_sends(cfg, seeded_vault,
+                                                                    clock, controller):
+    """Word for word up to the last point, or the reading was for nothing —
+    and nothing of hers changes for it (SPEC §2.4)."""
+    from tests.conftest import ScriptedChat, collect
+    from tests.test_text_style import make_brain
+    from yurios.world.tools.fakes import SPECS, FakeToolRunner
+
+    class Reads(ScriptedChat):
+        ahead: list = []
+
+        async def read_ahead(self, messages, *, cache_points=(), spare=False, **params):
+            self.ahead.append((messages, cache_points))
+            return True
+
+    chat = Reads([["Hey."]])
+    brain = make_brain(cfg, seeded_vault, chat, clock, controller)
+    brain.set_tools(FakeToolRunner(), list(SPECS))
+    session = brain.resolve_session(None)
+    before = {p: p.read_bytes() for p in seeded_vault.rglob("*")
+              if p.is_file() and ".git" not in p.parts}
+    assert await brain.read_ahead(session, channel="web")
+    assert not chat.calls
+    assert before == {p: p.read_bytes() for p in before}
+    with brain.turn_context(channel="web"):
+        await collect(brain.stream_reply(session, "do you remember the plant?"))
+    messages, points = chat.ahead[0]
+    assert points == chat.params[0]["cache_points"] and len(points) == 3
+    assert messages[0]["content"][:points[-1]] == chat.calls[0][0]["content"][:points[-1]]

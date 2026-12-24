@@ -450,3 +450,54 @@ def test_refused_kv_cache_seq_rm_resets_and_restores_snapshot_without_corruption
     assert state.loads == 1
     assert ctx.read == len(tokens) - where(tokens, changed, changed_cuts[0])
     assert len(snaps.kept) >= 2
+
+
+# ---- read before anybody asks ----------------------------------------------------
+
+def ahead(snaps, text: str, cuts, stop=lambda: False) -> bool:
+    snaps.plan(text, cuts, ahead=stop)
+    return snaps.prepare(render(text, ""))
+
+
+def test_a_prompt_read_ahead_leaves_the_turn_only_what_was_said():
+    ctx, state, snaps = rig()
+    text, cuts = system()
+    assert ahead(snaps, text, cuts) is True       # nothing is to be generated
+    utility(ctx)
+    ctx.read = 0
+    tokens = turn(ctx, snaps, text, cuts, "good morning")
+    assert ctx.read == len(tokens) - where(tokens, text, cuts[1])
+
+
+def test_a_prompt_already_kept_is_not_read_ahead_again():
+    ctx, state, snaps = rig()
+    text, cuts = system()
+    ahead(snaps, text, cuts)
+    utility(ctx)
+    before = (ctx.read, state.loads, list(ctx.memory))
+    assert ahead(snaps, text, cuts) is True
+    assert (ctx.read, state.loads, ctx.memory) == before
+
+
+def test_a_turn_that_stops_a_read_ahead_goes_on_from_where_it_had_got_to():
+    """Stopped between batches, the context still holds a prefix of the very
+    prompt that stopped it: nothing read is read again, and nothing kept is lost."""
+    ctx, state, snaps = rig()
+    text, cuts = system()
+    looks = iter([False, False, True])
+    assert ahead(snaps, text, cuts, lambda: next(looks)) is True
+    assert ctx.n_tokens == ctx.read == 2 * gguf_snapshots.AHEAD_BATCH
+    tokens = turn(ctx, snaps, text, cuts, "are you there?")
+    assert ctx.read == len(tokens) and ctx.resets == 0
+
+
+def test_a_read_ahead_that_fails_still_generates_nothing_and_the_next_call_is_a_turn():
+    ctx, state, snaps = rig(fails=True)
+    text, cuts = system()
+    ahead(snaps, text, cuts)
+    utility(ctx)
+    changed, changed_cuts = system(STANDING.replace("bass", "the cello"))
+    assert ahead(snaps, changed, changed_cuts) is True     # the restore was refused
+    assert not snaps.kept
+    snaps.plan(text, cuts)
+    assert snaps.prepare(render(text, "hi")) is False

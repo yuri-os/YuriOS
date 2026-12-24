@@ -13,6 +13,7 @@ import pytest
 from yurios.app import main
 from yurios.app.config import Config
 from yurios.app.providers import gguf
+from yurios.app.providers.base import ReadsAhead
 
 
 class _Llama:
@@ -1134,3 +1135,66 @@ def test_a_context_keeps_prompts_only_where_the_hook_is_and_the_budget_allows(mo
     assert not hasattr(off, "snapshots")
     cfg = Config(_env_file=None, gguf_prompt_snapshot_mb=512)
     assert gguf._snapshot_bytes(cfg) == 512 * 1024 * 1024
+
+
+class _AheadSnapshots:
+    """Records the plan; 'reads' when the call reaches the prompt."""
+
+    def __init__(self):
+        self.kept, self.read, self.plans = [], 0, []
+
+    def plan(self, system, cuts=(), *, ahead=None):
+        self.plans.append((system, tuple(cuts), ahead is not None))
+
+
+def _ahead_model(monkeypatch, completion):
+    loaded = _Loaded()
+    loaded.llama = SimpleNamespace(snapshots=_AheadSnapshots(),
+                                   create_chat_completion=completion)
+    monkeypatch.setattr(gguf, "get_model", lambda *args: loaded)
+    cfg = Config(_env_file=None, chat_model="gguf/example/model-GGUF", chat_thinking=True)
+    return loaded, gguf.GGUFChatModel(cfg.chat_model, cfg, temperature=0.8)
+
+
+async def test_reading_ahead_plans_the_prompt_generates_nothing_and_frees_the_model(monkeypatch):
+    def completion(**kw):
+        loaded.llama.snapshots.read += 500
+        assert kw["max_tokens"] == 1
+        return iter(())
+
+    loaded, chat = _ahead_model(monkeypatch, completion)
+    assert isinstance(chat, ReadsAhead)
+    messages = [{"role": "system", "content": "her card"}, {"role": "user", "content": ""}]
+    assert await chat.read_ahead(messages, cache_points=(3, 8)) is True
+    assert loaded.llama.snapshots.plans == [("her card", (3, 8), True), (None, (), False)]
+    assert not loaded.lock.locked()
+    # with nobody here, a context that keeps somebody's prompt is left alone
+    loaded.llama.snapshots.kept = ["another character's"]
+    assert await chat.read_ahead(messages, cache_points=(3, 8), spare=True) is False
+    assert len(loaded.llama.snapshots.plans) == 2
+
+
+async def test_a_person_takes_the_model_back_from_a_read_ahead(monkeypatch):
+    import asyncio
+    import threading
+
+    from yurios.app.providers.admission import GaveWay, person_waiting
+
+    reading, go_on = threading.Event(), threading.Event()
+
+    def completion(**kw):
+        reading.set()
+        go_on.wait(5)                       # the batch llama.cpp is in finishes
+        return iter(())
+
+    loaded, chat = _ahead_model(monkeypatch, completion)
+    task = asyncio.create_task(chat.read_ahead(
+        [{"role": "system", "content": "her card"}], cache_points=(3,)))
+    assert await asyncio.to_thread(reading.wait, 5)
+    async with person_waiting():
+        with pytest.raises(GaveWay):
+            await task
+        assert loaded.lock.locked()         # still the worker's, until it stops
+        go_on.set()
+        assert await asyncio.to_thread(loaded.lock.acquire, True, 5)
+        loaded.lock.release()

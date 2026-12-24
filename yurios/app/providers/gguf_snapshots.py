@@ -11,8 +11,11 @@ reading her card again.
 
 So the provider keeps llama.cpp's own state for the context's sequence at the
 points of a prompt that come back — `AssembledPrompt.cache_points` (SPEC §2.1):
-the end of what is the same every turn, and the end of what changes only now
+the end of her card, the end of her hands, and the end of what changes only now
 and then — and before a call restores the longest one the prompt starts with.
+The same work can be done before anybody asks (`plan(..., ahead=...)`): the
+points are read and kept, nothing is generated, and it stops between batches
+when the model is wanted.
 It keeps them in memory, under a budget, and nowhere else: llama.cpp writes the
 bytes and reads them back, and nothing is pickled or put on a disk.
 
@@ -43,6 +46,14 @@ RESTORE_MARGIN = 1.5
 SAVE_MARGIN = 1.5
 #: Shorter evaluations are too noisy to measure a rate from.
 MEASURE_MIN_TOKENS = 64
+#: How much is read between two looks at whether to stop, reading ahead: one of
+#: llama.cpp's own micro-batches, so stopping costs no speed. 2.5 s on an M4,
+#: and what was read by then is the start of the turn that asked.
+AHEAD_BATCH = 512
+
+
+class _Stopped(Exception):
+    """Reading ahead was asked to stop. The context holds what it had read."""
 
 
 class LlamaState:
@@ -141,34 +152,49 @@ class PromptSnapshots:
         self.restore_per_byte: float | None = None
         self.restored = 0
         self.saved = 0
+        self.read = 0                   # tokens evaluated here, all told
         self._plan: tuple[str, tuple[int, ...]] | None = None
+        #: Set for a read ahead: asked between batches whether to stop.
+        self._stop: Callable[[], bool] | None = None
         self._pieces: dict[int, bytes] = {}
         self._uses = 0
 
     # ---- the call's side -----------------------------------------------------
 
-    def plan(self, system: str | None, cuts: Sequence[int] = ()) -> None:
+    def plan(self, system: str | None, cuts: Sequence[int] = (), *,
+             ahead: Callable[[], bool] | None = None) -> None:
         """What the next `prepare` keeps: offsets into `system` (SPEC §2.1).
-        `plan(None)` forgets a plan the call never reached."""
+        `plan(None)` forgets a plan the call never reached. `ahead` makes it a
+        read with no reply behind it, and answers whether to stop."""
         self._plan = ((system, tuple(cuts))
                       if system and cuts and self.budget > 0 else None)
+        self._stop = ahead
 
-    def prepare(self, tokens: Sequence[int]) -> None:
+    def prepare(self, tokens: Sequence[int]) -> bool:
         """Before generation: restore, evaluate and keep, as the plan says.
+        True when that was all the call was for, and nothing is to be generated.
 
         Never fails the call. Anything that goes wrong costs the kept states
         and the context's contents, and the prompt is evaluated whole."""
         plan, self._plan = self._plan, None
+        ahead = self._stop is not None
         if plan is None or not tokens:
-            return
+            self._stop = None
+            return ahead
         try:
             self._prepare(list(tokens), *plan)
+        except _Stopped:
+            log.debug("GGUF prompt: stopped reading ahead at %d tokens",
+                      self.llama.n_tokens)
         except Exception:
             log.warning("GGUF prompt snapshots: failed, so this prompt is read "
                         "whole and what was kept is dropped", exc_info=True)
             self.kept.clear()
             with contextlib.suppress(Exception):
                 self.llama.reset()
+        finally:
+            self._stop = None
+        return ahead
 
     def clear(self) -> None:
         self.kept.clear()
@@ -181,6 +207,8 @@ class PromptSnapshots:
         if not points:
             return
         llama = self.llama
+        if self._stop is not None and self._has(tokens, points[-1]):
+            return                  # kept already: leave the context as it is
         held = self._held(tokens)
         best = self._best(tokens)
         restored = 0
@@ -306,8 +334,18 @@ class PromptSnapshots:
         return llama.n_tokens == held
 
     def _eval(self, part: list[int]) -> None:
+        if self._stop is None:
+            self._read(part)
+            return
+        for start in range(0, len(part), AHEAD_BATCH):
+            if self._stop():
+                raise _Stopped
+            self._read(part[start:start + AHEAD_BATCH])
+
+    def _read(self, part: list[int]) -> None:
         if not part:
             return
+        self.read += len(part)
         if len(part) < MEASURE_MIN_TOKENS:
             self.llama.eval(part)
             return

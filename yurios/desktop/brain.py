@@ -26,6 +26,7 @@ from yurios.app.core import assemble as asm
 from yurios.app.corpus import CorpusLogger  # noqa: F401 (documents the reused surface)
 from yurios.app.main import AppState, create_app
 from yurios.app.memory.store import Record
+from yurios.app.providers.base import ReadsAhead
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import conversation_style, vaultgit
@@ -351,16 +352,18 @@ class BrainAdapter:
 
     async def _assemble(self, session_id: str, text: str, *, window: list[dict],
                         lore, leave_out: tuple[str, ...] = (), owner_reply: bool = False,
-                        speaker: dict | None = None) -> object:
+                        speaker: dict | None = None, recall: bool = True) -> object:
         """One assembled prompt (Build #1) + the Build #2 expression block (§6).
+        `recall=False` leaves out what a message brings back, for a prompt with
+        no message in it yet (`read_ahead`).
 
         Async for the two lookups alone: each embeds the message, and an
         embedder can hold a call for seconds, so the vectors come from a worker
         while every other character on the node keeps talking (SPEC §2.4)."""
         memories = await self.state.store.arecall(text, self.cfg.retrieval_k,
                                                   leave_out=leave_out,
-                                                  her_replies=False)
-        knowledge = await self._recall_knowledge(text)
+                                                  her_replies=False) if recall else []
+        knowledge = await self._recall_knowledge(text) if recall else []
         soul = self.state.soul_loader.load()                  # read every turn (§5)
         goals, goals_complete = self._open_goals()
         store = self.state.store
@@ -405,6 +408,27 @@ class BrainAdapter:
                       await self._pictures_block()):
             prompt.add(block, asm.STANDING)
         return soul, prompt
+
+    def _add_hands(self, prompt) -> None:
+        """What a turn's prompt says about her hands. A desktop brain has none."""
+
+    async def read_ahead(self, session_id: str, *, channel: str = "web",
+                         spare: bool = False) -> bool:
+        """Have her model read the part of the next turn's prompt that does not
+        wait on what is said (SPEC §2.4). Changes nothing of hers: no session,
+        no window, no record. True when there was something to read."""
+        chat = self.state.chat
+        if not isinstance(chat, ReadsAhead):
+            return False
+        with correlate.scope(kind=correlate.CHAT_TURN, channel=channel,
+                             session_id=session_id or None,
+                             spoken=channel == "voice"):
+            _soul, prompt = await self._assemble(session_id, "", window=[], lore=[],
+                                                 recall=False)
+            self._add_hands(prompt)
+            return await chat.read_ahead(prompt.messages, spare=spare,
+                                         cache_points=prompt.cache_points,
+                                         **spoken_params())
 
     # -- the ReplyBrain seam ----------------------------------------------------
     async def stream_reply(self, session_id: str, text: str,

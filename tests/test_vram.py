@@ -606,6 +606,24 @@ def test_an_unmeasurable_card_keeps_the_pipeline_warm(cfg):
     assert p.can_keep_pipeline_warm() is True
 
 
+def test_shared_memory_is_measured_where_there_is_no_card(cfg):
+    """A 16 GB Mac: 11.8 GiB is what Metal will give, and 5 GiB of camera
+    leaves her model nowhere to go but swap. A bigger Mac holds both."""
+    def parker(shared, **over):
+        made = make_parker(cfg, None, **over)
+        made._shared = lambda: shared
+        return made
+
+    assert parker(11.8 - 5.0).can_keep_pipeline_warm() is False
+    assert parker(26.0 - 5.0).can_keep_pipeline_warm() is True
+    assert parker(6.8).needs_park() is False       # staying warm is all it decides
+
+
+def test_the_tight_memory_rule_can_be_turned_off(cfg):
+    assert make_parker(cfg, 1.4, selfie_unload_when_tight=False
+                       ).can_keep_pipeline_warm() is True
+
+
 # ---- the wait: one flat reading is a pause, not the end of an unload --------
 
 def test_await_free_does_not_mistake_a_pause_for_a_finished_unload(cfg, monkeypatch):

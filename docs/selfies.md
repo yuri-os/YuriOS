@@ -248,6 +248,21 @@ room falls back to offload (about twice as slow). And nothing holds her turns ba
 reply that makes Ollama load the model mid-render can run the card out of memory and lose that
 picture. On one card shared with the local camera, LM Studio is the server to prefer.
 
+### When memory is tight
+
+After each render the camera asks whether her brain still has room beside the loaded pipeline
+(`SELFIE_WARM_HEADROOM_GIB`, 7.5 by default). If not, the pipeline is dropped at once and the next
+selfie loads it again. On a graphics card the measure is free VRAM. A Mac's GPU shares the
+machine's RAM, so there it is the memory Metal allows the GPU, less what the pipeline holds. A
+16 GB Mac unloads after every shot; a 32 GB one normally keeps the camera loaded.
+
+```ini
+SELFIE_UNLOAD_WHEN_TIGHT=true     # false = keep it loaded however little room is left
+```
+
+Turning it off makes the next selfie start sooner. On a card it risks the next render running out
+of memory, and on a Mac it slows her replies while the two models swap.
+
 ### Idle unload
 
 ```ini

@@ -427,6 +427,12 @@ class ParkGate:
         if self._holders == 0:
             self._idle.set()
 
+    async def settled(self) -> None:
+        """Return once nothing is talking to an LLM on the card. For a caller
+        with no render to start, and so no cap: it has all the time there is."""
+        while self._holders:
+            await self._idle.wait()
+
     async def wait_idle(self, *, timeout_s: float = _QUIET_WAIT_S) -> bool:
         """Block until no off-turn model call is running. False = the cap blew
         and the park is going ahead anyway (see `_QUIET_WAIT_S`)."""
@@ -506,6 +512,24 @@ def _torch_free_gib() -> Optional[float]:
         return None
 
 
+def _torch_shared_gib() -> Optional[float]:
+    """What the render pipeline leaves of a GPU that shares the machine's RAM
+    (Apple silicon), in GiB, or None when there isn't one.
+
+    Metal's own working-set budget less what torch holds of it. Not free
+    memory: macOS makes room by swapping, so with 15 GB of her model and the
+    camera out on a 16 GB Mac's disk it still reported 59% free and no memory
+    pressure at all."""
+    try:
+        import torch
+        if not torch.backends.mps.is_available():
+            return None
+        budget = torch.mps.recommended_max_memory()
+        return (budget - torch.mps.driver_allocated_memory()) / 1024**3
+    except Exception:
+        return None
+
+
 class LLMParker:
     """Decides when a render should borrow the LLM's VRAM, and runs the loan.
 
@@ -516,11 +540,18 @@ class LLMParker:
     """
 
     def __init__(self, cfg, *, free_probe: Callable[[], Optional[float]] = None,
+                 shared_probe: Optional[Callable[[], Optional[float]]] = None,
                  resident_free_gib: Optional[float] = _DEFAULT_FLOOR_GIB,
                  gate: Optional[ParkGate] = None,
                  neighbours: Optional[Callable[[], dict[str, int]]] = None):
         self.cfg = cfg
         self._free = free_probe or _torch_free_gib
+        # Asked only where `_free` has no answer, and only about staying warm:
+        # parking measures a card her model can be moved off, and on shared
+        # memory there is no such card. A parker given its own card probe is
+        # not on this machine's GPU, so it gets no answer here either.
+        self._shared = shared_probe or (
+            _torch_shared_gib if free_probe is None else lambda: None)
         # Who else is on the LM Studio server (key → loaded window). Injected
         # by tests; the default asks the server, through `_lmstudio_neighbours`.
         self._neighbour_probe = neighbours
@@ -607,7 +638,15 @@ class LLMParker:
         Which reads exactly like "selfies fail randomly": the first one after a
         restart works, and then they don't. So the pipeline stays warm only
         while there is still room for her brain to come home beside it.
+
+        On a Mac nothing fails: her brain and the pipeline share the RAM, and
+        what does not fit is swapped, so every reply after a selfie waits on
+        the disk. The same test, against Metal's budget rather than free VRAM.
+
+        `SELFIE_UNLOAD_WHEN_TIGHT=false` takes the answer as yes.
         """
+        if not getattr(self.cfg, "selfie_unload_when_tight", True):
+            return True
         if not self.applicable():
             # No local brain to make room for, so nothing this parker can
             # measure says otherwise. It is NOT "nothing competes for the
@@ -616,8 +655,14 @@ class LLMParker:
             return True
         free = self._free()
         if free is None:
+            free = self._shared()
+        if free is None:
             return True                  # can't measure → don't take the speed away
-        return free >= self.brain_headroom
+        if free >= self.brain_headroom:
+            return True
+        log.info("card: %.1f GiB beside the camera, her model needs %.1f — "
+                 "not keeping the camera loaded", free, self.brain_headroom)
+        return False
 
     def _await_free(self, before: float) -> bool:
         """Give the unload a moment to actually hand the VRAM back: poll until

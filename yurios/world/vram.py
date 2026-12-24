@@ -120,6 +120,11 @@ _SETTLE_POLLS = 3
 # whole park window (evict ≤25 s + render + re-pin ≈8 s) with room to spare;
 # past that something is wedged, and a late reply beats a mute companion.
 _GATE_WAIT_S = 90.0
+# The same hold where the GPU shares the machine's RAM. A render there takes
+# minutes, and a turn let through at ninety seconds loads her model back beside
+# it: both swap, and the reply and the picture each arrive later than if the
+# turn had waited. Still capped, for the render that never ends.
+_SHARED_GATE_WAIT_S = 1800.0
 # How long a *background* caller holds instead. Nobody is waiting on a dream
 # job, so the cap that protects a conversation is the wrong one here: a nightly
 # consolidation that arrives four minutes late costs nothing, and one that goes
@@ -357,7 +362,8 @@ class ParkGate:
         # runtime — and B deciding not to park must not open the door A's park
         # is standing behind. `open` from someone who never closed it is still
         # the no-op every path out of a park relies on.
-        self._closers: set = set()
+        # Each with how long its render is worth waiting for (`close`).
+        self._closers: dict = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     def bind(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -378,11 +384,13 @@ class ParkGate:
         is the conversational one: a person is on the other end of a turn, and
         past a minute and a half a late reply is worse than a risked render.
         Background work (the mind loop's utility calls, §15) passes
-        `PATIENT_WAIT_S` instead, because nobody is sitting there.
+        `PATIENT_WAIT_S` instead, because nobody is sitting there. A render
+        that shut the door for longer than that is waited out by both.
         """
         if self._open.is_set():
             return True
-        cap = self.timeout_s if timeout_s is None else timeout_s
+        cap = max(self.timeout_s if timeout_s is None else timeout_s,
+                  *self._closers.values(), 0.0)
         log.info("park: a caller is waiting for the render to give the LLM back")
         try:
             await asyncio.wait_for(self._open.wait(), cap)
@@ -449,13 +457,14 @@ class ParkGate:
                         timeout_s)
             return False
 
-    def close(self, owner=None) -> None:
+    def close(self, owner=None, *, patience_s: float = 0.0) -> None:
         """Shut the door for `owner`: arriving callers queue until it opens.
 
         `owner` is whichever parker is borrowing the card — the door stays shut
         until every closer has let go, so two cameras on one GPU cannot open
-        each other's park window."""
-        self._hop(False, owner)
+        each other's park window. `patience_s` raises every caller's cap to at
+        least that while this owner holds it (`LLMParker.patience_s`)."""
+        self._hop(False, owner, patience_s)
 
     def open(self, owner=None) -> None:
         """Let them through, on `owner`'s behalf. Idempotent, and safe to call
@@ -463,15 +472,15 @@ class ParkGate:
         including the ones that didn't park."""
         self._hop(True, owner)
 
-    def _hop(self, opened: bool, owner=None) -> None:
+    def _hop(self, opened: bool, owner=None, patience_s: float = 0.0) -> None:
         """Apply the flag on the loop that owns the waiters, from either side.
         No loop (tests, pre-startup, a closed loop) → set it directly; the
         Event is only ever *awaited* from the loop thread anyway."""
         def apply() -> None:
             if opened:
-                self._closers.discard(owner)
+                self._closers.pop(owner, None)
             else:
-                self._closers.add(owner)
+                self._closers[owner] = patience_s
             self._open.set() if not self._closers else self._open.clear()
 
         loop = self._loop
@@ -519,13 +528,31 @@ def _torch_shared_gib() -> Optional[float]:
     Metal's own working-set budget less what torch holds of it. Not free
     memory: macOS makes room by swapping, so with 15 GB of her model and the
     camera out on a 16 GB Mac's disk it still reported 59% free and no memory
-    pressure at all."""
+    pressure at all.
+
+    The blocks torch only caches go back first. They are not the pipeline, and
+    a render leaves gigabytes of them: counted as held, they dropped a camera
+    that had room to stay."""
+    budget = _torch_shared_budget_gib()
+    if budget is None:
+        return None
+    try:
+        import torch
+        torch.mps.empty_cache()
+        return budget - torch.mps.driver_allocated_memory() / 1024**3
+    except Exception:
+        return None
+
+
+def _torch_shared_budget_gib() -> Optional[float]:
+    """All the memory Metal will give a GPU that shares the machine's RAM, in
+    GiB, or None when there isn't one. A property of the Mac: it does not move
+    with what is loaded, or with what else is open."""
     try:
         import torch
         if not torch.backends.mps.is_available():
             return None
-        budget = torch.mps.recommended_max_memory()
-        return (budget - torch.mps.driver_allocated_memory()) / 1024**3
+        return torch.mps.recommended_max_memory() / 1024**3
     except Exception:
         return None
 
@@ -541,17 +568,21 @@ class LLMParker:
 
     def __init__(self, cfg, *, free_probe: Callable[[], Optional[float]] = None,
                  shared_probe: Optional[Callable[[], Optional[float]]] = None,
+                 shared_budget: Optional[Callable[[], Optional[float]]] = None,
                  resident_free_gib: Optional[float] = _DEFAULT_FLOOR_GIB,
                  gate: Optional[ParkGate] = None,
                  neighbours: Optional[Callable[[], dict[str, int]]] = None):
         self.cfg = cfg
         self._free = free_probe or _torch_free_gib
-        # Asked only where `_free` has no answer, and only about staying warm:
-        # parking measures a card her model can be moved off, and on shared
-        # memory there is no such card. A parker given its own card probe is
-        # not on this machine's GPU, so it gets no answer here either.
+        # Asked only where `_free` has no answer: what a GPU sharing the
+        # machine's RAM has left beside the pipeline (may it stay warm?), and
+        # all it will ever give (must her model make way?). A parker given its
+        # own card probe is not on this machine's GPU, so it gets no answer
+        # here either.
         self._shared = shared_probe or (
             _torch_shared_gib if free_probe is None else lambda: None)
+        self._shared_budget = shared_budget or (
+            _torch_shared_budget_gib if free_probe is None else lambda: None)
         # Who else is on the LM Studio server (key → loaded window). Injected
         # by tests; the default asks the server, through `_lmstudio_neighbours`.
         self._neighbour_probe = neighbours
@@ -615,11 +646,27 @@ class LLMParker:
                          or bool(self._neighbours())))
 
     def needs_park(self) -> bool:
-        """Free VRAM below the resident floor → parking buys a fast render."""
+        """Free VRAM below the resident floor → parking buys a fast render.
+
+        On shared memory the test is size, not what is free: does Metal's whole
+        budget hold this camera and her model together? Free memory answers
+        nothing there, because macOS swaps to make some — a render that found
+        "room" that way spent sixteen minutes on ninety seconds of steps."""
         if self.floor is None:
             return False
         free = self._free()
-        return free is not None and free < self.floor
+        if free is not None:
+            return free < self.floor
+        budget = self._shared_budget()
+        return budget is not None and budget < self.floor + self.brain_headroom
+
+    @property
+    def patience_s(self) -> float:
+        """How long a caller should wait out this parker's render, at least.
+        Zero on a card, where the gate's own cap already covers one."""
+        if self._free() is None and self._shared_budget() is not None:
+            return _SHARED_GATE_WAIT_S
+        return 0.0
 
     def can_keep_pipeline_warm(self) -> bool:
         """May the camera hold its pipeline on the card until the next render?
@@ -727,12 +774,15 @@ class LLMParker:
             # Read once, inside the lock: what gets lent is exactly what gets
             # given back, in the window it was in.
             others = self._neighbours()
-            before = self._free() or 0.0
+            free = self._free()
+            before = free or 0.0
             log.info("park: lending the GPU to one render — LM Studio %s, "
-                     "%d in-process GGUF (%.1f GiB free, floor %.0f)",
-                     ids + list(others), self._gguf_resident(), before,
+                     "%d in-process GGUF (%s, floor %.0f)",
+                     ids + list(others), self._gguf_resident(),
+                     "shared memory" if free is None else f"{before:.1f} GiB free",
                      self.floor)
-            self.gate.close(self)    # usually already shut by the lab; idempotent
+            # usually already shut by the lab; idempotent
+            self.gate.close(self, patience_s=self.patience_s)
             if ids or others:
                 evict(cfg.lmstudio_base_url, ids + list(others),
                       api_key=getattr(cfg, "lmstudio_api_key", ""))

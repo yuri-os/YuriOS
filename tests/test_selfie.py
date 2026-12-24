@@ -163,7 +163,7 @@ async def test_cancelling_while_waiting_for_quiet_reopens_the_gate(cfg, clock, f
     class Gate:
         closed = False
 
-        def close(self, owner=None):
+        def close(self, owner=None, *, patience_s=0.0):
             self.closed = True
 
         def open(self, owner=None):
@@ -1245,3 +1245,18 @@ def test_a_hosted_camera_claims_nothing(cfg, clock):
     claim_card(object(), lambda: handed_back.append("the local camera"))
     lab._claim_card()
     assert handed_back == []
+
+
+@pytest.mark.parametrize("dies", [False, True])
+async def test_every_render_ends_by_saying_her_model_is_back(cfg, clock, dies):
+    """What `build_camera` hangs the read-ahead on: a loan drops the prompt her
+    model had kept, whether or not the picture came out."""
+    rec, told = Recorder(), []
+    forge = WarmForge(cfg.selfie_dir)
+    if dies:
+        forge.selfie = lambda **kw: (_ for _ in ()).throw(RuntimeError("no"))
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak,
+                    after=lambda: told.append(1))
+    lab.start({"id": "p1", "scene": "window", "status": "started"})
+    await settle(lab)
+    assert told == [1]

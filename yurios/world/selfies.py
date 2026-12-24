@@ -356,6 +356,7 @@ class SelfieLab:
                  quiet: Optional[Callable[[], Awaitable[None]]] = None,
                  situation: Optional[Callable[[], str]] = None,
                  signal: Optional[Callable[..., object]] = None,
+                 after: Optional[Callable[[], None]] = None,
                  unload_after_s: float = -1.0):
         self.forge = forge
         self.clock = clock
@@ -369,6 +370,7 @@ class SelfieLab:
         # `selfie_status` is for a page that is watching the render; this is for
         # the mind, which is not, and whose goal is sitting in `waiting` on it.
         self.signal = signal
+        self.after = after                     # every job's end, however it ended
         # Idle unload of a warm local pipeline (SPEC §7.6a). Default -1 here
         # so tests that construct a lab directly keep today's behaviour
         # (never time out); `build_camera` passes `SELFIE_UNLOAD_AFTER_S`
@@ -618,6 +620,8 @@ class SelfieLab:
                 await self._serial_job(c)
             finally:
                 self._arm_idle_unload()
+                if self.after is not None:
+                    self.after()
 
     def _arm_idle_unload(self) -> None:
         """If this render left a local pipeline warm, drop it after the idle
@@ -685,7 +689,8 @@ class SelfieLab:
                 # The cleanup scope starts before this close: cancellation while
                 # draining the current turn must never strand the gate shut.
                 if gate is not None:
-                    gate.close(self.parker)
+                    gate.close(self.parker, patience_s=getattr(
+                        self.parker, "patience_s", 0.0))
                 await self.quiet()
             worker = asyncio.create_task(asyncio.to_thread(
                 self._render, kind, save=False, **kw))

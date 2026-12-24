@@ -276,6 +276,11 @@ default the camera unloads after each shot when the two don't fit together; the 
 `SELFIE_UNLOAD_WHEN_TIGHT` is not `false`, and raise `SELFIE_WARM_HEADROOM_GIB` if her model is
 bigger than about 7 GiB.
 
+**She doesn't answer while a selfie renders on a Mac** — her model is unloaded for the render when
+the two don't fit together, and your message waits for the picture. The log says
+`park: lending the GPU to one render`. `SELFIE_LLM_PARK=false` keeps her answering, at the price of
+a far slower picture. `SELFIE_LOCAL_HIRES=false` makes the render itself shorter.
+
 **The local camera is still on the GPU long after the last selfie** — a hosted chat model never
 trips the warm-headroom test, so the pipeline would otherwise stay in VRAM until restart.
 `SELFIE_UNLOAD_AFTER_S` (default 3600) drops it after that many seconds of no renders; 0 drops

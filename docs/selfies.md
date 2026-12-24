@@ -235,13 +235,20 @@ the loan works with LM Studio on Windows too, through the address the installer 
 The render drops from a ~70 s offload crawl to ~15 s resident, and her brain always comes back,
 even if the render fails.
 
+On a Mac the GPU shares the machine's RAM, so there is no free VRAM to read. Her model is lent
+when the memory Metal allows the GPU can't hold the camera (~11 GiB) and her model
+(`SELFIE_WARM_HEADROOM_GIB`) together. That is a property of the Mac, so other open apps don't
+change it: a 16 GB Mac lends her model for every selfie. She can't answer while the picture
+renders. A message you send then waits for it, and the room says she is taking a photo.
+
 The loan covers whatever chat model LM Studio has loaded, not only hers. A character whose brain
 runs on OpenRouter still parks another character's local model when it is the one filling the
 card, and that model comes back in the context window it was loaded with.
 
 A park never happens mid-reply: evicting the model while a turn is streaming would kill that
 stream and the draft would vanish from the chat, so a render that needs a park waits for a quiet
-moment first. Set `SELFIE_LLM_PARK=false` to never touch LM Studio (renders use offload instead).
+moment first. Set `SELFIE_LLM_PARK=false` to never unload her model (renders use offload instead;
+on a Mac, which has no offload, both stay loaded and swap).
 
 **Ollama is not parked.** With her model in Ollama on the same card, a render that finds too little
 room falls back to offload (about twice as slow). And nothing holds her turns back during it, so a
@@ -254,7 +261,7 @@ After each render the camera asks whether her brain still has room beside the lo
 (`SELFIE_WARM_HEADROOM_GIB`, 7.5 by default). If not, the pipeline is dropped at once and the next
 selfie loads it again. On a graphics card the measure is free VRAM. A Mac's GPU shares the
 machine's RAM, so there it is the memory Metal allows the GPU, less what the pipeline holds. A
-16 GB Mac unloads after every shot; a 32 GB one normally keeps the camera loaded.
+16 GB Mac unloads after every shot; one with room for both keeps the camera loaded.
 
 ```ini
 SELFIE_UNLOAD_WHEN_TIGHT=true     # false = keep it loaded however little room is left

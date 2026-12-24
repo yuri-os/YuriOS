@@ -1380,6 +1380,22 @@ class Runtime:
             fetch.unlisten(heard)
         log.info("turn done waiting for her model: %s", fetch.line())
 
+    async def camera_done(self) -> None:
+        """Hold a turn at the park gate until a render gives her model back,
+        and tell the room so (SPEC §7.6a).
+
+        The dots would say she is writing, for minutes on a Mac. `busy` names
+        the picture instead: hers, or another character's on the same GPU.
+        Before `turn_started`, always — the park waits on that counter."""
+        if self.park_gate.is_open:
+            return
+        hers = bool(self.selfies is not None and self.selfies.active_ids())
+        async with self.busy(
+                "taking a photo" if hers else "waiting for the camera",
+                "she'll answer when it's done" if hers else
+                "another character's picture has the GPU"):
+            await self.park_gate.wait()
+
     def turn_ended(self) -> None:
         if self._turns_in_flight > 0:      # a stray end must not spend a
             self.park_gate.leave()         # neighbour's count on the door

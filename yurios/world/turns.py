@@ -362,7 +362,7 @@ class TextTurns:
             # opener for the whole run. The turn lock serialises this method, so
             # the check above cannot race with the mark below.
             await rt.model_ready()             # her model waking (§2.4), as in `run`
-            await rt.park_gate.wait()          # the §7.6 door, as in `run`
+            await rt.camera_done()          # the §7.6 door, as in `run`
             rt.turn_started(proactive=True)
             # A cold open is a scene, not an utterance: what she shows is the
             # card's text, whole, and the parser below only decides what a voice
@@ -428,7 +428,7 @@ class TextTurns:
             if item["revision"] != revision or item["status"] != "active":
                 raise together.Conflict("This thread changed. Reload before sending.")
             await rt.model_ready()
-            await rt.park_gate.wait()
+            await rt.camera_done()
             rt.turn_started()
             try:
                 state = rt.brain.state
@@ -551,7 +551,7 @@ class TextTurns:
         # used to fail on the spot. It waits instead, and the room reads "waking
         # up" with how far the load has got (§2.4), not an error.
         await rt.model_ready()
-        await rt.park_gate.wait()
+        await rt.camera_done()
         rt.turn_started(proactive=not is_user)
         try:
             # The image part is the brain's business, not the runner's: what
@@ -731,7 +731,7 @@ class TextTurns:
                                       "longer on the shelf")
                 reply_kw = {"image": rt.uploads.data_url(attachment)}
             await rt.model_ready()             # her model waking (§2.4), as in `run`
-            await rt.park_gate.wait()          # the §7.6 door, as in `run`
+            await rt.camera_done()          # the §7.6 door, as in `run`
             # every room marks the line as being said again before a word of
             # it arrives — the tab that asked, and any other one open (§39.5)
             rt.hub.publish("draft", {"text": "", "again": message_id})

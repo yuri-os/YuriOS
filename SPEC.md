@@ -1843,7 +1843,21 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   out a 16 GB Mac reported no memory pressure while the reply after a selfie took 26 s for 9 s of
   work. Below `SELFIE_WARM_HEADROOM_GIB` the pipeline **MUST** be dropped after the render, by
   default and with nothing to configure; `SELFIE_UNLOAD_WHEN_TIGHT=false` keeps it loaded anyway,
-  on any card. This decides only whether the pipeline stays: it **MUST NOT** start a park (§7.6).
+  on any card. Memory torch only caches is not the pipeline's: it **MUST** be handed back before
+  the measurement, or the render's leftovers unload a camera that had room to stay.
+
+  The park itself is decided there by size, before the render: her model **MUST** be lent when
+  Metal's whole budget is less than the camera's resident floor plus `SELFIE_WARM_HEADROOM_GIB`.
+  It **MUST NOT** be decided by free memory, for the reason above: a render left beside her model
+  on a 16 GB Mac took sixteen minutes, about ninety seconds of it steps. `SELFIE_LLM_PARK=false`
+  still turns every park off. Such a render takes minutes, so a caller at the `ParkGate`, a
+  person's turn included, **MUST** wait for it rather than go through at the card's ninety-second
+  cap and load her model back beside it; the wait keeps a cap of its own (thirty minutes) for a
+  render that never ends.
+
+  A turn held at the gate **MUST** say so through `busy` (§2.6): "taking a photo", or that another
+  character's picture has the GPU. When a render ends, her next prompt **MUST** be offered to the
+  read-ahead (§2.4), because a loan closes her in-process model and the prompt it had kept.
 
   A pipeline that did stay warm **MUST** still be dropped after `SELFIE_UNLOAD_AFTER_S` of no
   renders (default 3600). The same hosted-brain case that answers the headroom test "yes forever"

@@ -616,7 +616,62 @@ def test_shared_memory_is_measured_where_there_is_no_card(cfg):
 
     assert parker(11.8 - 5.0).can_keep_pipeline_warm() is False
     assert parker(26.0 - 5.0).can_keep_pipeline_warm() is True
-    assert parker(6.8).needs_park() is False       # staying warm is all it decides
+
+
+def shared_parker(cfg, budget, **over):
+    made = make_parker(cfg, None, **over)
+    made._shared_budget = lambda: budget
+    return made
+
+
+def test_shared_memory_lends_her_model_when_the_two_cannot_fit(cfg):
+    """By size, not by what is free: macOS swaps to make room, so a 16 GB Mac
+    always "had" some, and the render beside her model took sixteen minutes."""
+    assert shared_parker(cfg, 11.8).needs_park() is True
+    assert shared_parker(cfg, 26.0).needs_park() is False
+    assert shared_parker(cfg, None).needs_park() is False     # no such GPU
+    assert shared_parker(cfg, 11.8, selfie_llm_park=False).applicable() is False
+
+
+def test_a_card_is_still_measured_by_what_is_free(cfg):
+    p = make_parker(cfg, 14.0)
+    p._shared_budget = lambda: 1.0
+    assert p.needs_park() is False
+    assert p.patience_s == 0.0
+
+
+def test_a_shared_memory_render_is_waited_out(cfg, spied):
+    """Ninety seconds is a card's park. Going through then loads her model back
+    beside a render that has minutes to go."""
+    p = shared_parker(cfg, 11.8)
+    p.gate.timeout_s = 0.02                      # the cap a card would have
+
+    async def scenario():
+        p.gate.bind(asyncio.get_running_loop())
+        p.gate.close(p, patience_s=p.patience_s)
+        turn = asyncio.create_task(p.gate.wait())
+        background = asyncio.create_task(p.gate.wait(timeout_s=0.02))
+        await asyncio.sleep(0.1)
+        assert not turn.done() and not background.done()
+        p.gate.open(p)
+        assert await asyncio.wait_for(asyncio.gather(turn, background), 1) == [True, True]
+        p.gate.close()                           # nobody patient: the old cap
+        assert await p.gate.wait() is False
+
+    asyncio.run(scenario())
+
+
+def test_what_torch_only_caches_is_not_the_cameras(monkeypatch):
+    """The render's leftover cache goes back before the pipeline is measured."""
+    torch = pytest.importorskip("torch")
+    from yurios.world import vram
+    held = [17 * 1024**3]
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
+    monkeypatch.setattr(torch.mps, "recommended_max_memory", lambda: 22 * 1024**3)
+    monkeypatch.setattr(torch.mps, "driver_allocated_memory", lambda: held[0])
+    monkeypatch.setattr(torch.mps, "empty_cache",
+                        lambda: held.__setitem__(0, 7 * 1024**3))
+    assert vram._torch_shared_gib() == pytest.approx(15.0)
 
 
 def test_the_tight_memory_rule_can_be_turned_off(cfg):

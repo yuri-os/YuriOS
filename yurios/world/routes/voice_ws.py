@@ -193,7 +193,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
         # waits on that counter (§7.6, world/vram.py).
         await safe_send({"type": "processing", "client_id": client_id})
         await rt.model_ready()                     # her model waking (§2.4)
-        await rt.park_gate.wait()
+        await rt.camera_done()
         rt.turn_started(proactive=proactive)       # the mind (§15.3)
         spoken: list[str] = []                     # the draft
         committed_message: dict | None = None

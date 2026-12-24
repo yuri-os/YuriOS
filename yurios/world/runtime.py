@@ -128,6 +128,9 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
                     quiet=rt.wait_turns_idle,
                     situation=rt.visual_situation,
                     signal=rt.post_signal,
+                    # a loan closes her model, and what it had kept of her
+                    # prompt goes with it: read it again before she is asked
+                    after=lambda: rt.readahead.nudge(),
                     unload_after_s=cfg.selfie_unload_after_s)
     return lab, status
 

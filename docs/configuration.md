@@ -365,7 +365,7 @@ reliably goes wrong when you point her at an instance you already run.
 | `SELFIE_LOCAL_HIRES` / `_SCALE` / `_DENOISE` | `true` / `1.5` / `0.35` | the second pass |
 | `SELFIE_LOCAL_CPU_OFFLOAD` | `false` | ~2× slower, much less VRAM |
 | `SELFIE_KREA2_STEPS` / `_CFG` | `0` / `-1` | `0`/`-1` = read it off the checkpoint |
-| `SELFIE_LLM_PARK` | `true` | lend the LLM's VRAM to a local render |
+| `SELFIE_LLM_PARK` | `true` | lend the LLM's VRAM to a local render when the two don't fit together; on a Mac she can't answer until the picture is done |
 | `SELFIE_WARM_HEADROOM_GIB` | `7.5` | VRAM her brain needs beside a warm render pipeline; below it the pipeline is dropped after each render |
 | `SELFIE_UNLOAD_WHEN_TIGHT` | `true` | drop the render pipeline after a shot when it leaves her brain less than that room — free VRAM on a card, Metal's memory budget on a Mac. `false` keeps it loaded however little is left |
 | `SELFIE_UNLOAD_AFTER_S` | `3600` | idle timeout for a warm local pipeline; 0 = drop after every render, negative = keep it loaded |

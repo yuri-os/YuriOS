@@ -456,10 +456,13 @@ class ToolTagParser:
     #: Property names in schema order, keyed by tool. Positional
     #: `read_note("path")` zips onto these; unknown tools still drop.
     arg_names: Mapping[str, Sequence[str]] = field(default_factory=dict)
-    #: Whether to parse DeepSeek DSML native call markup (`<|DSML|invoke ...>`).
-    #: Enabled only for DeepSeek models in `ToolBrain` so other models quoting
-    #: untrusted text containing DSML markup cannot trigger tools.
+    #: Whether DeepSeek's native call markup (`<|DSML|invoke ...>`) runs as a
+    #: call. Only for DeepSeek models in `ToolBrain`, so another model quoting
+    #: untrusted text cannot trigger tools. It is held back from speech either
+    #: way: the local 9B writes it too, and it was shown to the user as code.
     allow_native: bool = True
+    #: Native blocks that named a call and were not run, as written.
+    refused: list[str] = field(default_factory=list)
     #: Calls recovered by `finish` from a marker that never closed — the caller
     #: has already left its streaming loop by then, so they are handed over here
     #: rather than through `push`.
@@ -557,7 +560,7 @@ class ToolTagParser:
                 continue
             if ch == "[":
                 self._hold = "["
-            elif ch == "<" and self.allow_native:
+            elif ch == "<":
                 self._angle = "<"
             else:
                 out += ch
@@ -594,6 +597,10 @@ class ToolTagParser:
         if found is None:
             log.warning("native call markup with no call in it: %r", block[:80])
             self.dropped += 1
+            return None
+        if not self.allow_native:
+            log.info("held back a %s call in another model's markup", found[0])
+            self.refused.append(block)
             return None
         log.info("read a %s call from native markup", found[0])
         return ToolCall(*found)

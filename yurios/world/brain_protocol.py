@@ -103,6 +103,10 @@ class AutonomousBrain(ConversationalBrain, Protocol):
         """The discovered hands (SPEC §7.2). None or empty means no hands here."""
         ...
 
+    def set_hands_boot(self, settled: Any) -> None:
+        """Tool discovery's answer (SPEC §7.2): an event, set once it is in."""
+        ...
+
     def set_hands_policy(self, permits: Any) -> None:
         """The one rule (SPEC §26.1): `(tool) -> bool`, asked per call."""
         ...

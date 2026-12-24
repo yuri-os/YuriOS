@@ -1476,13 +1476,15 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   server fails, the build **MUST** degrade to tools-off and keep talking; `/api/health` reports
   the truth. Spawning the server **MUST NOT** hold up the rest of boot: her mind and channels
   continue, the host opens its port, and the boot board (§6.4) stays on `loading` until
-  discovery finishes (or fails). A turn that arrives before her hands are wired **MUST** see
-  no tools — the same as tools-off — rather than waiting. The stdio session **MUST** still
+  discovery finishes (or fails). A turn that arrives before her hands are wired **MUST** wait for
+  that answer, on its own task and for at most `HANDS_WAIT_S` (5 s), and then see no tools; asked
+  in it for a timer or a selfie, she **MUST** be told her hands are still waking up. With no tools
+  and no word of why, she said the timer was set. The stdio session **MUST** still
   live on the event loop (anyio cancel scopes cannot move to a thread); only the wait is
   off the boot path. While the spawn is in flight `/api/health` **MUST** say so rather than
   `off`, which is the answer for a character who has no hands at all and not one whose hands
-  are seconds away; a stage still loading is **NOT** a degradation. Her mind is the one
-  exception to "see no tools rather than wait": its first tick **MAY** wait for discovery to
+  are seconds away; a stage still loading is **NOT** a degradation. Her mind waits longer: its
+  first tick **MAY** wait for discovery to
   settle, bounded, and on its own task only (§26.3).
 
   `MCP_SERVERS` **MAY** name a JSON file in the conventional `{"mcpServers": {…}}` shape, whose
@@ -1629,11 +1631,23 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   that cannot be made to fit so the tool's own default applies, and leave a **required** one for
   the tool to reject with its own better message. A fumbled optional scalar **MUST NOT** cost
   the call the required arguments the model got right.
+  **A call she was asked for is made, not described.** When a message plainly asks for timers of
+  stated lengths, or for a picture of her (`app/core/asked.py`, read by rule), and the hand is
+  offered, the request **MUST** carry a note after the history naming the hand; a tool result
+  **MUST** say what is still owed; and a reply that ends with a call still owed **MUST** get one
+  further pass asking for only that call, again only if the last ask produced one. Words in that
+  pass **MUST NOT** be spoken or recorded unless it makes a call: she may have been asking
+  something first, or saying no. A reply said again (§39.2) and another resident's message
+  **MUST NOT** be read this way. Live, two timers asked for in one message became one timer and
+  "both are set".
   A model's own call markup in the stream (DeepSeek's DSML, bars single or doubled) **MUST** be
   read as the call it names only when the active chat model is a DeepSeek model — so non-DeepSeek
-  models quoting untrusted text cannot be tricked into invoking tools — and held back from speech
-  like a marker (including a block the stream cut off, which is salvaged or dropped, never spoken),
-  while the verbatim record a turn keeps **MUST** rewrite it as the `[[…]]` marker so her own history
+  models quoting untrusted text cannot be tricked into invoking tools. Whatever the model, it
+  **MUST** be held back from speech like a marker (including a block the stream cut off, which is
+  salvaged or dropped, never spoken): the local 9B writes it too, and it reached the chat as code.
+  From any other model it **MUST NOT** run, and earns the broken marker's one re-emit pass, unless
+  its text is already in the prompt, which makes it a quotation.
+  The verbatim record a turn keeps **MUST** rewrite it as the `[[…]]` marker so her own history
   never teaches her the other format.
   **Ambient and compose lines (`stream_ambient`, `MindLoop._compose`) MUST be tool-free by default.**
   Because ambient cues (such as `RESEARCH_TELL_CUE`) may carry untrusted external excerpts and run

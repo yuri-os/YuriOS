@@ -57,8 +57,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Protocol, Sequence
+from typing import Collection, Protocol, Sequence
 
+from yurios.app.core import asked
 from yurios.app.core.soul import LoreEntry, Soul, apply_macros
 from yurios.app.core.untrusted import (UNTRUSTED_DATA_NOTE, frame_untrusted, is_labelled,
                                        mend)
@@ -498,6 +499,8 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
               goals: Sequence[str] = (),
               goals_complete: bool = True,
               goal_creation_available: bool = False,
+              hands: Collection[str] = (),
+              hands_starting: bool = False,
              reply_length: str = "natural", style: str = "",
              system_budget_tokens: int = 8000,
              lorebook_budget_tokens: int = 400,
@@ -638,6 +641,8 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
             goals, complete=goals_complete and dropped_goals == 0)
     if goal_creation_available and is_goal_mutation_request(user_msg):
         after += "\n\n" + goal_creation_note()
+    # …and a timer or a picture, for the same reason (§7.4)
+    after += asked.read(user_msg).note(hands, starting=hands_starting)
     # how long to answer (§38) — after the history for the same reason as the
     # limits, and before them so the limits stay the very last word
     if style:

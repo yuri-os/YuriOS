@@ -31,6 +31,7 @@ import re
 from typing import AsyncIterator, Callable, Optional
 
 from yurios.app.core import assemble as asm
+from yurios.app.core import asked
 from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.providers.reasoning import PassHead
 from yurios.app.providers.thoughts import CURRENT
@@ -194,6 +195,24 @@ CONTINUATION_CUE = (
     "this turn, so if you have already said your piece, end.")
 
 
+def _wrote_herself(refused: list[str], messages: list[dict]) -> bool:
+    """Whether a call in another model's markup was hers, not a quotation: text
+    already in the prompt must not talk her into making it (§7.4)."""
+    seen = "".join("".join(str(m.get("content")).split()) for m in messages)
+    return any("".join(block.split()) not in seen for block in refused)
+
+
+#: How long a reply waits for a tool server that is still starting (§7.2). It
+#: normally takes about a second; the reply itself takes many.
+HANDS_WAIT_S = 5.0
+
+#: The extra pass for a call she was asked for and didn't make (§7.4).
+OWED_CUE = (
+    "((Not finished: {owed}. Reply with ONLY that call and no other words, exactly "
+    "as the TOOLS block shows. If you were asking them something first, or saying "
+    "no, reply with NONE.))")
+
+
 class ToolBrain(BrainAdapter):
     """BrainAdapter + the in-stream MCP tool loop (SPEC §7)."""
 
@@ -222,6 +241,7 @@ class ToolBrain(BrainAdapter):
         self._world_dispatch: Optional[Callable[[dict], None]] = None
         self._world_look_around: Optional[Callable[[], dict]] = None
         self._specs: list[ToolSpec] = []
+        self._hands_settled: asyncio.Event | None = None
         self._directives: dict[tuple[str, ...], str] = {}
         #: (tool) -> may she use it right now? The one rule (§26.1): the house
         #: switch, her own switch and the allowlist, asked per call rather than
@@ -282,6 +302,27 @@ class ToolBrain(BrainAdapter):
         self._arg_names = arg_names_from_specs(self._specs)
         self.goal_creation_available = any(
             spec.name == "create_goal" for spec in self._specs)
+
+    def set_hands_boot(self, settled: asyncio.Event) -> None:
+        """Wire tool discovery's answer (§7.2): set once it has wired or failed."""
+        self._hands_settled = settled
+
+    @property
+    def hand_names(self) -> frozenset[str]:
+        return frozenset(spec.name for spec in self.offered())
+
+    @property
+    def hands_starting(self) -> bool:
+        return self._hands_settled is not None and not self._hands_settled.is_set()
+
+    async def _await_hands(self) -> None:
+        """A turn in the second after a restart had no tools in its prompt, and
+        she said the timer was set. Wait for them, briefly (§7.2)."""
+        if self.hands_starting and self._hands_settled is not None:
+            try:
+                await asyncio.wait_for(self._hands_settled.wait(), HANDS_WAIT_S)
+            except asyncio.TimeoutError:
+                log.info("tools still starting; replying without them")
 
     def set_hands_policy(self, permits: Optional[Callable[[str], bool]]) -> None:
         """Wire the one rule (§26.1) — see `permits` in `__init__`."""
@@ -485,6 +526,7 @@ class ToolBrain(BrainAdapter):
                       speaker: dict | None = None) -> AsyncIterator[str]:
         # bookkeeping mirrors BrainAdapter._stream (B2 §2.2), with the tools
         # directive between the assembly and the admission
+        await self._await_hands()
         soul, prompt, turn_index = await self._open(
             session_id, text, again=again, speaker=speaker)
         goal_status = asm.is_goal_status_request(text)
@@ -522,6 +564,8 @@ class ToolBrain(BrainAdapter):
             async for token in self._stream_with_tools(
                     messages, raw, outcomes, said=said, blocked_tools=blocked,
                     pending_choice=bool(choices),
+                    asks=asked.read(text) if not again and not choices
+                    and (speaker or {}).get("is_user", True) else None,
                     goal_about=text, prompt_id=self._pending[session_id].prompt_id,
                     cache_points=prompt.cache_points):
                 yield token
@@ -628,6 +672,7 @@ class ToolBrain(BrainAdapter):
                                   blocked_tools: set[str] | None = None,
                                   pending_choice: bool = False,
                                   goal_about: str = "",
+                                  asks: asked.Asked | None = None,
                                   cache_points: tuple[int, ...] = ()
                                   ) -> AsyncIterator[str]:
         messages = list(messages)
@@ -637,6 +682,11 @@ class ToolBrain(BrainAdapter):
         calls_made = 0
         retried = False                # one re-emit per turn for a broken marker
         prev_spoken = ""               # the last pass's speech, for the echo skip
+        asks = asks or asked.Asked()
+        called: list[str] = []         # every call she made this turn, run or not
+        nudged_at = -1                 # len(called) when she was last asked for one
+        nudging = False                # this pass is that ask: only a call counts
+        before = messages              # the turn as it stood before that ask
         cap = self.cfg.tool_max_calls_per_turn
         turn = self.guard.turn()      # one dedupe scope for this reply (§7.3)
         while True:
@@ -657,6 +707,7 @@ class ToolBrain(BrainAdapter):
             # echo is matched and dropped here (§7.4).
             echo = _EchoSkipper(prev_spoken) if prev_spoken else None
             armed = self.runner is not None and calls_made < cap
+            mark = len(raw), len(said)
             call: ToolCall | None = None
 
             # Every pass keeps the same system message, so the same points
@@ -683,6 +734,8 @@ class ToolBrain(BrainAdapter):
                         # The pass ends at the call, so nothing after it in
                         # this chunk is hers to say yet (tooltags.said_before).
                         speak = speak[:parser.said_before]
+                    if nudging:
+                        speak = ""
                     if speak and echo is not None:
                         speak = echo.push(speak)
                     if speak:
@@ -705,7 +758,9 @@ class ToolBrain(BrainAdapter):
             if call is None:                       # the pass ran to completion
                 said.append(held)
                 tail = parser.finish() + held
-                if echo is not None:
+                if nudging:
+                    tail = ""
+                elif echo is not None:
                     tail = echo.push(tail) + echo.finish()
                 if tail:
                     spoken_this_pass.append(tail)
@@ -715,7 +770,8 @@ class ToolBrain(BrainAdapter):
                     # She closed the object and ran out of brackets. The call is
                     # whole; only the marker wasn't (tooltags.finish).
                     call = parser.salvaged[0]
-                elif parser.dropped and armed and not retried:
+                elif armed and not retried and (
+                        parser.dropped or _wrote_herself(parser.refused, messages)):
                     # She reached for a tool and the marker was junk. Silence here
                     # is how a lost `write_note` became a note she believed she
                     # had written: the broken marker stays in `raw`, so next turn
@@ -723,7 +779,7 @@ class ToolBrain(BrainAdapter):
                     # verbatim record, in the audit log, and to her — and let her
                     # write it once more.
                     retried = True
-                    prev_spoken = "".join(spoken_this_pass)
+                    prev_spoken = prev_spoken if nudging else "".join(spoken_this_pass)
                     raw.append("\n[[the call above did not parse — nothing ran]]\n")
                     said.append(raw[-1])
                     self.guard.audit("(unparsed marker)", {},
@@ -742,11 +798,36 @@ class ToolBrain(BrainAdapter):
                             "space between the brackets.))"},
                     ]
                     continue
-                else:
+                elif nudging:
+                    # She was asking first, or saying no: what she already said
+                    # is the reply, and this pass was never part of it.
+                    del raw[mark[0]:], said[mark[1]:]
                     return
+                else:
+                    owed = asks.missing(called, self.hand_names)
+                    if not (owed and armed and not pending_choice
+                            and len(called) != nudged_at):
+                        if parser.refused:
+                            # The record rewrites it as a marker; say it didn't run.
+                            raw.append("\n[[the call above was not made — nothing ran]]\n")
+                            said.append(raw[-1])
+                        return
+                    nudged_at, nudging, before = len(called), True, messages
+                    prev_spoken = "".join(spoken_this_pass)
+                    log.info("reply ended with a call still owed: %s", owed)
+                    messages = messages + [
+                        {"role": "assistant", "content": prev_spoken},
+                        {"role": "user", "content": OWED_CUE.format(owed=owed)},
+                    ]
+                    continue
 
             calls_made += 1
-            prev_spoken = "".join(spoken_this_pass)
+            called.append(call.tool)
+            if nudging:
+                messages = before      # the ask has been answered; the turn goes on
+            else:
+                prev_spoken = "".join(spoken_this_pass)
+            nudging = False
             blocked = pending_choice or call.tool in blocked_tools
             refused = not blocked and not self._permitted(call.tool)
             if blocked or refused:
@@ -801,11 +882,14 @@ class ToolBrain(BrainAdapter):
                 except ValueError:
                     pass
             trust_note = f" {UNTRUSTED_DATA_NOTE}" if outside else ""
+            owed = asks.missing(called, self.hand_names) if calls_made < cap else ""
+            owed_note = (f" Before you say anything is done: {owed}, now."
+                         if owed else "")
             messages = messages + [
                 {"role": "assistant", "content": prev_spoken},
                 {"role": "user", "content":
                     f"[TOOL RESULT — {call.tool}]\n"
-                    f"(({call.tool} returned: {shown}.{index_warning}{trust_note} "
+                    f"(({call.tool} returned: {shown}.{index_warning}{trust_note}{owed_note} "
                     + CONTINUATION_CUE
                     + (" Your tool budget for this turn is now spent — "
                        "finish in words." if calls_made >= cap else "")

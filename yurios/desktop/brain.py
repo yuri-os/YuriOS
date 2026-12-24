@@ -131,6 +131,16 @@ class BrainAdapter:
         # handed from `_open` to `_admit`, which puts them on the `_Pending`
         self._away: dict[str, tuple[str, ...]] = {}
 
+    @property
+    def hand_names(self) -> frozenset[str]:
+        """The tools she may call in this reply (§7.4): none on this adapter."""
+        return frozenset()
+
+    @property
+    def hands_starting(self) -> bool:
+        """Whether her tools are on their way but not here yet (§7.2)."""
+        return False
+
     def set_prompt_log(self, prompt_log) -> None:
         """Wire the sink that records what she was actually asked (SPEC §24.2)."""
         self.prompt_log = prompt_log
@@ -379,6 +389,10 @@ class BrainAdapter:
             goals=goals,
             goals_complete=goals_complete,
             goal_creation_available=self.goal_creation_available,
+            # Not for a reply said again: what a hand did in the one it
+            # replaces stays done (§39.2), so asking for it twice does it twice.
+            hands=self.hand_names if owner_reply and not leave_out else (),
+            hands_starting=self.hands_starting and owner_reply and not leave_out,
             lore=lore,
             window=self.state.store.prompt_history(window),
             user_msg=text,

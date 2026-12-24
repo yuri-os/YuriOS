@@ -1532,14 +1532,14 @@ class Runtime:
         if runner is not None:
             # Spawn/discover off the rest of boot (SPEC §7.2). The stdio
             # session has to live on this loop — anyio cancel scopes cannot
-            # move to a thread — but the wait for it must not. A turn that
-            # arrives before the board settles sees no hands, the same as
-            # tools-off, rather than holding the host's port closed.
+            # move to a thread — but the wait for it must not. Only a turn
+            # that arrives before the board settles waits, briefly, on its own.
             self.boot.start("tools", detail=self.cfg.tools_backend)
             # …and say so, rather than "off" — which is what /api/health and
             # `yurios status` reported for the seconds a spawn takes, about a
             # character whose hands were on their way.
             self.tools_status = "loading"
+            self.brain.set_hands_boot(self.tools_settled)
             self._tool_runner = runner
             self._tasks.append(asyncio.create_task(
                 self._start_tools(runner), name="tools-boot"))

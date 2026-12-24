@@ -19,7 +19,7 @@ import asyncio
 
 import pytest
 
-from yurios.app.providers.admission import inference_admission
+from yurios.app.providers.admission import inference_admission, person_waiting
 from yurios.mind import handed
 from yurios.mind.loop import WAITS_FOR_CHAT
 from yurios.mind.policy import DORMANT, ENGAGED, IDLE
@@ -338,3 +338,28 @@ async def test_work_off_the_tick_is_not_taken_back(cfg, seeded_vault):
     utility.release.set()
     assert await asyncio.wait_for(call, 5) == THOUGHT
     assert utility.cancelled == 0
+
+
+@pytest.mark.parametrize("turn_begun", [True, False])
+async def test_a_call_that_waited_out_a_render_lets_whoever_wrote_meanwhile_go_first(
+        cfg, seeded_vault, turn_begun):
+    """Live, 25 Dec 2026: both queued behind one selfie, and a promise review
+    held her model for 25 seconds before the reply could start."""
+    from yurios.world.vram import ParkGate
+    gate = ParkGate()
+    utility = HeldUtility(muse=(THOUGHT,))
+    rig = rig_for(cfg, seeded_vault, utility=utility, park_gate=gate)
+    quiet(rig)
+    gate.close("render")
+    tick = asyncio.create_task(rig.mind.tick())
+    await asyncio.sleep(0.2)
+    assert not tick.done() and not utility.started.is_set(), "it waits for the render"
+
+    async with person_waiting():
+        if turn_begun:                  # through the door, and not at her model yet
+            rig.mind.turn_started()
+        gate.open("render")
+        trace = await asyncio.wait_for(tick, 5)
+
+    assert not utility.started.is_set(), "her thinking took the model first"
+    assert trace["acted"]["result"] == f"yielded: {WAITS_FOR_CHAT}"

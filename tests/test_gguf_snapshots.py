@@ -501,3 +501,43 @@ def test_a_read_ahead_that_fails_still_generates_nothing_and_the_next_call_is_a_
     assert not snaps.kept
     snaps.plan(text, cuts)
     assert snaps.prepare(render(text, "hi")) is False
+
+
+# ---- closed for a render, and built again (SPEC §7.6a) ------------------------
+
+def test_the_context_after_a_render_starts_from_what_the_one_before_it_kept():
+    text, cuts = system()
+    ctx, _, snaps = rig()
+    turn(ctx, snaps, text, cuts, "hello")
+    aside = snaps.set_aside()
+    assert snaps.kept == []
+
+    after, state, again = rig()
+    again.take_back(aside)
+    tokens = turn(after, again, text, cuts, "are you back?")
+    assert state.loads == 1
+    assert after.read == len(tokens) - where(tokens, text, cuts[-1])
+    assert after.memory == tokens                   # as a fresh read would leave it
+    assert again.token_seconds is not None          # its measurements came along
+
+
+def test_only_the_last_used_is_set_aside_when_not_all_of_it_fits():
+    text, cuts = system()
+    ctx, _, snaps = rig()
+    turn(ctx, snaps, text, cuts, "hello")
+    assert len(snaps.kept) == 2
+    newest = max(snaps.kept, key=lambda k: k.used)
+    aside = snaps.set_aside(newest.size + 1)
+    assert [k.tokens for k in aside.kept] == [newest.tokens]
+
+
+def test_what_is_set_aside_does_not_hold_the_closed_context():
+    import gc
+    import weakref
+    text, cuts = system()
+    ctx, state, snaps = rig()
+    turn(ctx, snaps, text, cuts, "hello")
+    aside, gone = snaps.set_aside(), weakref.ref(ctx)
+    del ctx, state, snaps
+    gc.collect()
+    assert aside.kept and gone() is None

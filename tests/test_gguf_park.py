@@ -65,6 +65,7 @@ def card(monkeypatch, tmp_path):
     monkeypatch.setattr(gguf, "_models", {})
     monkeypatch.setattr(gguf, "_registry", {})
     monkeypatch.setattr(gguf, "_probed", {})
+    monkeypatch.setattr(gguf, "_aside", {})
     monkeypatch.setattr(gguf, "_parked", False, raising=False)
     gguf._load_gate.set()
     yield state
@@ -128,3 +129,86 @@ def test_the_gate_never_wedges_a_caller_forever(cfg, card, monkeypatch):
     gguf.park()                                 # ...and never unpark
     assert _get(cfg) is not None
     assert card.resident == 1
+
+
+# ---- the prompt she had read, kept through the render (SPEC §7.6a) -----------
+
+class _Prompts:
+    """`PromptSnapshots`, as far as a park touches it."""
+
+    def __init__(self, kept=()):
+        self.kept = list(kept)
+        self.given = None
+
+    def set_aside(self):
+        kept, self.kept = self.kept, []
+        return gguf.gguf_snapshots.Aside(kept, 0.004, 1e-9, 1e-9, 7)
+
+    def take_back(self, aside):
+        self.given = aside
+
+
+def _kept(n):
+    return gguf.gguf_snapshots._Kept(list(range(n)), b"state", 5, 1)
+
+
+def _with_prompts(monkeypatch, options=None):
+    """Every context built from here on keeps prompts; the second and later
+    ones can be given other options."""
+    built = []
+    stub = gguf._LoadedModel
+
+    class Prompted(stub):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.snapshots = _Prompts([_kept(700)] if not built else [])
+            if built and options is not None:
+                self.options = options
+            built.append(self)
+
+    monkeypatch.setattr(gguf, "_LoadedModel", Prompted)
+    return built
+
+
+def test_the_prompt_she_had_read_outlives_the_park(cfg, card, monkeypatch):
+    built = _with_prompts(monkeypatch)
+    _get(cfg)
+    handles = gguf.park()
+    assert built[0].llama is None                   # the context itself is gone
+    gguf.unpark(handles)
+    assert [len(k.tokens) for k in built[1].snapshots.given.kept] == [700]
+    assert gguf._aside == {}
+
+
+def test_a_model_that_comes_back_with_other_options_reads_it_again(cfg, card, monkeypatch):
+    """`auto` sizes the offload and context afresh; a state fits only its own."""
+    other = gguf._Options(context_length=4096, gpu_layers=-1, threads=0, flash_attn=True)
+    built = _with_prompts(monkeypatch, other)
+    _get(cfg)
+    gguf.unpark(gguf.park())
+    assert built[1].snapshots.given is None
+    assert gguf._aside == {}
+
+
+def test_a_file_written_over_meanwhile_reads_it_again(cfg, card, monkeypatch):
+    built = _with_prompts(monkeypatch)
+    _get(cfg)
+    path = next(iter(gguf._models))[0]
+    handles = gguf.park()
+    path.write_bytes(b"GGUF, another one")
+    gguf.unpark(handles)
+    assert built[1].snapshots.given is None
+
+
+def test_a_model_that_does_not_come_back_leaves_nothing_held(cfg, card, monkeypatch):
+    _with_prompts(monkeypatch)
+    _get(cfg)
+    handles = gguf.park()
+    assert gguf._aside
+
+    def refuse(*_a, **_kw):
+        raise RuntimeError("no room")
+
+    monkeypatch.setattr(gguf, "_LoadedModel", refuse)
+    gguf.unpark(handles)
+    assert gguf._aside == {}

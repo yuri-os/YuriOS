@@ -80,6 +80,9 @@ _probed: dict[tuple, "_Options"] = {}                # key → preflight that pa
 _load_gate = threading.Event()                       # clear = parked; loads wait
 _load_gate.set()
 _parked = False                                      # authoritative; _models_cv guards it
+#: Her prompt as each parked context had kept it, until that model is loaded
+#: again (SPEC §7.6a): key → what it was read with, and the states.
+_aside: dict[tuple, tuple[tuple, gguf_snapshots.Aside]] = {}
 # How long a load will hold for a render before going through anyway. A park
 # window is evict + render + re-pin; past this something is wedged, and a late
 # reply beats a mute companion (world/vram.py's ParkGate makes the same trade).
@@ -982,6 +985,48 @@ def _keep_prompts(llama, budget: int) -> None:
         log.warning("GGUF: no kept prompt states for this model", exc_info=True)
 
 
+def _reads_alike(key: tuple, loaded: _LoadedModel) -> tuple:
+    """What has to match for one context's state to mean the same in another:
+    the options it ran with, and the very file (a path can be written over)."""
+    try:
+        stat = key[0].stat()
+        return loaded.options, stat.st_size, stat.st_mtime_ns
+    except OSError:
+        return loaded.options, None, None
+
+
+def _set_prompts_aside(key: tuple, loaded: _LoadedModel) -> None:
+    """Before a park closes her context: hold on to the prompt it had read.
+    Called with the context's lock held. Never stands in the way of the close."""
+    try:
+        snapshots = getattr(loaded.llama, "snapshots", None)
+        if snapshots is None or not snapshots.kept:
+            return
+        aside = snapshots.set_aside()
+        if aside.kept:
+            _aside[key] = (_reads_alike(key, loaded), aside)
+    except Exception:  # noqa: BLE001 — her prompt is read again, as it was
+        log.warning("GGUF park: her kept prompt could not be set aside", exc_info=True)
+
+
+def _take_prompts_back(key: tuple, loaded: _LoadedModel) -> None:
+    """The other half: the context built after a render starts from it."""
+    alike, aside = _aside.pop(key, (None, None))
+    if aside is None:
+        return
+    snapshots = getattr(loaded.llama, "snapshots", None)
+    if snapshots is None:
+        return
+    if alike != _reads_alike(key, loaded):
+        log.info("GGUF unpark: her model came back with other options, so her "
+                 "prompt is read again")
+        return
+    snapshots.take_back(aside)
+    log.info("GGUF unpark: her prompt was kept through the render (%d tokens, %.0f MB)",
+             max(len(k.tokens) for k in aside.kept),
+             sum(k.size for k in aside.kept) / 1e6)
+
+
 def _snapshot_bytes(cfg) -> int:
     return max(0, int(getattr(cfg, "gguf_prompt_snapshot_mb", 0) or 0)) * 1024 * 1024
 
@@ -1136,6 +1181,7 @@ def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Opt
                 _probed.pop(probe_key, None)
                 _preflight_forget(store, probe_key)
             raise
+        _take_prompts_back(key, loaded)
         _models[key] = loaded
         return loaded, (key, options)
 
@@ -1525,6 +1571,7 @@ def park() -> list[tuple[str, object]]:
         try:
             with loaded.lock:            # wait out an in-flight completion
                 loaded.closed = True     # stale holders reload instead of crashing
+                _set_prompts_aside(key, loaded)
                 close = getattr(loaded.llama, "close", None)
                 if callable(close):
                     close()
@@ -1576,6 +1623,8 @@ def unpark(handles: list[tuple[str, object]]) -> None:
                     _preflight_forget(store, k)
             except Exception:
                 pass
+    # What no reload claimed is memory held for a model that did not come back.
+    _aside.clear()
 
 
 def _without_thinking(messages: list[dict]) -> list[dict]:

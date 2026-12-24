@@ -27,6 +27,7 @@ from contextvars import ContextVar
 from yurios.app.memory import governance, policy as gov
 from yurios.app.core.assemble import soul_preamble
 from yurios.app.core.untrusted import reading_rules
+from yurios.app.providers.admission import inference_admission
 from yurios.app.providers.usage import spending
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
@@ -195,6 +196,11 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
     # that order, or the park's quiet wait would be waiting for a call
     # that is waiting for the park.
     await loop.park_gate.wait(timeout_s=PATIENT_WAIT_S)
+    # Asked again: a render is minutes, and whoever wrote during it is let in
+    # by the same door at the same moment. Their turn may not have reached her
+    # model yet, so a person waiting counts as well as a turn under way.
+    if yields and (loop.chat_has_model() or inference_admission().persons_waiting):
+        raise YieldedToChat
     async with loop.park_gate.hold():
         if loop.governed() and loop.budget.spent():
             raise BudgetSpent               # the last thing before the call

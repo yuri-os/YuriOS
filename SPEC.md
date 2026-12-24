@@ -1857,7 +1857,11 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 
   A turn held at the gate **MUST** say so through `busy` (§2.6): "taking a photo", or that another
   character's picture has the GPU. When a render ends, her next prompt **MUST** be offered to the
-  read-ahead (§2.4), because a loan closes her in-process model and the prompt it had kept.
+  read-ahead (§2.4). A loan closes her in-process model, so the prompt states it had kept
+  **MUST** be set aside in memory, the last used first and at most 512 MiB of them, and given to
+  the context that replaces it when that one has the same file and the same options; otherwise
+  they are dropped. They **MUST NOT** keep the closed context alive, and none may be held once her
+  model's reload has been tried.
 
   A pipeline that did stay warm **MUST** still be dropped after `SELFIE_UNLOAD_AFTER_S` of no
   renders (default 3600). The same hosted-brain case that answers the headroom test "yes forever"
@@ -3005,6 +3009,8 @@ as a design driver: an always-on mind is affordable only because it is almost al
   2. A user turn **MUST** cancel the tick's model call in flight, and a step **MUST NOT** start
      another call once the turn has begun. Cancelling the request releases the inference slot to
      her reply, and a local server stops generating. A proactive turn of her own takes nothing back.
+     A call that waited out a render at the `ParkGate` (§7.6a) **MUST** ask again once it is through:
+     a person who wrote meanwhile comes in by the same door, and the call would take the model first.
   3. A step given up this way is not a failure:
      - the tick traces it as `yielded`;
      - the goal's history does not record it, and neither its consider cooldown nor the free-time

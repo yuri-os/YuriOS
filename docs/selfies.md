@@ -240,6 +240,8 @@ when the memory Metal allows the GPU can't hold the camera (~11 GiB) and her mod
 (`SELFIE_WARM_HEADROOM_GIB`) together. That is a property of the Mac, so other open apps don't
 change it: a 16 GB Mac lends her model for every selfie. She can't answer while the picture
 renders. A message you send then waits for it, and the room says she is taking a photo.
+The prompt she had already read is kept through the render (up to 512 MiB), so her reply
+afterwards doesn't start by reading it all again.
 
 The loan covers whatever chat model LM Studio has loaded, not only hers. A character whose brain
 runs on OpenRouter still parks another character's local model when it is the one filling the

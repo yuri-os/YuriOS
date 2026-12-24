@@ -94,7 +94,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 - **A Mac that can't hold both unloads her model while a selfie renders,** as a
   graphics card already did, instead of swapping the two for the whole render. A
   message you send meanwhile waits for the picture, and the room says she is
-  taking a photo. `SELFIE_LLM_PARK=false` turns it off.
+  taking a photo. The prompt she had read is kept meanwhile, so her next reply
+  starts from it, and her own background thinking no longer takes the model
+  ahead of a message that waited. `SELFIE_LLM_PARK=false` turns it off.
 
 ### Memory and ownership
 

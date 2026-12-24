@@ -50,6 +50,10 @@ MEASURE_MIN_TOKENS = 64
 #: llama.cpp's own micro-batches, so stopping costs no speed. 2.5 s on an M4,
 #: and what was read by then is the start of the turn that asked.
 AHEAD_BATCH = 512
+#: The most that is held on to while her model is closed for a render
+#: (`set_aside`): her card, hands and notes at YuriCore's size. The render is
+#: short of the same memory on a Mac, so not the whole budget.
+ASIDE_BYTES = 512 * 1024 * 1024
 
 
 class _Stopped(Exception):
@@ -126,6 +130,18 @@ class _Kept:
     used: int
 
 
+@dataclass
+class Aside:
+    """What outlives a context: its kept states, and the rates it measured.
+    Nothing here points back at the context, whose buffers are the gigabytes
+    closing it is meant to free."""
+    kept: list[_Kept]
+    token_seconds: float | None
+    save_per_byte: float | None
+    restore_per_byte: float | None
+    uses: int
+
+
 class PromptSnapshots:
     """The kept states of one context, and the one call that uses them.
 
@@ -199,6 +215,29 @@ class PromptSnapshots:
     def clear(self) -> None:
         self.kept.clear()
         self._plan = None
+
+    # ---- a context closed for a render, and built again (SPEC §7.6a) ----------
+
+    def set_aside(self, budget: int = ASIDE_BYTES) -> Aside:
+        """Give up the kept states, the last used first, up to `budget` bytes."""
+        chosen: list[_Kept] = []
+        room = min(budget, self.budget)
+        for kept in sorted(self.kept, key=lambda k: k.used, reverse=True):
+            if kept.size <= room:
+                chosen.append(kept)
+                room -= kept.size
+        self.clear()
+        return Aside(chosen, self.token_seconds, self.save_per_byte,
+                     self.restore_per_byte, self._uses)
+
+    def take_back(self, aside: Aside) -> None:
+        """Start from what the context before this one kept. Only for the same
+        weights under the same options: a state fits nothing else."""
+        self.kept = list(aside.kept)
+        self.token_seconds = aside.token_seconds
+        self.save_per_byte = aside.save_per_byte
+        self.restore_per_byte = aside.restore_per_byte
+        self._uses = aside.uses
 
     # ---- the work ------------------------------------------------------------
 

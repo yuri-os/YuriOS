@@ -1,10 +1,10 @@
 ---
-title: Where we are
+title: From new to long-known
 description: >
-  The partner model's own early → mid → late arc, as a block you can see and
-  steer: mid when she knows {{user}}'s name or has a picture of their days,
-  late only with your OK. It moves the phase line in WHO YOU ARE TO HER and
-  nothing else — no overlays, so any card can carry it.
+  A simple three-step arc, early, mid and late, for how much history you two
+  share. She reaches mid once she knows {{user}}'s name or what {{user}}'s
+  days are like, and late only with your OK. It sets the line that says where you
+  two are and never touches her persona, so it suits any character.
 enabled: true
 trigger:
   turns: 10

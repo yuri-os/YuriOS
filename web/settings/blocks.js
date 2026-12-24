@@ -4,9 +4,11 @@
  * all, import, copy to another character — over the house's routes, so it
  * works with her stopped. Two things are this tab's own:
  *
- *  - From library: the presets that ship. Adding one is the consent (§41.5):
- *    a preset that changes who she is runs inside its declared writes from
- *    then on, so the list says which ones do before you press anything.
+ *  - The library: the presets that ship, each a card that says what it does,
+ *    when it runs and what it may change (`block-library.js` reads that off the
+ *    preset itself). Adding one is the consent (§41.5): a preset that changes
+ *    who she is runs inside its declared writes from then on, so those sit in a
+ *    group that says so before you press anything.
  *  - The owner switches. A block's file can ask for neither; only you, here,
  *    can let its soul proposals apply without asking, or let the chat's panel
  *    show where she is in it. They live in her state, which no card carries.
@@ -15,6 +17,7 @@
  * (Blocks section), which this tab links to rather than duplicates.
  */
 import { api, button, confirmButton, el, pickFiles, section, status } from "./ui.js";
+import { changes, groups, plain, setup, splitDescription, standing, steps, when } from "./block-library.js";
 
 const enc = encodeURIComponent;
 
@@ -41,6 +44,34 @@ How she carries herself at ${value}.
 `;
 }
 
+const AUTHOR = { house: "from the library", card: "from her card", you: "yours", her: "her own" };
+
+/** What a block does, drawn the same for a preset and for one she has: where
+ *  she can be in it (and is, given `now`), when it runs, what it may change. */
+function explain(spec, name, now) {
+  const arc = steps(spec, name);
+  const rows = [];
+  if (arc) {
+    rows.push(el("dt", { textContent: arc.path ? "The steps" : "The options" }),
+      el("dd", {}, el(arc.path ? "ol" : "ul", { className: "block-steps" },
+        ...arc.values.map((v) => {
+          const here = now === v.value;
+          const item = el("li", { className: here ? "here" : "" },
+            el("strong", { textContent: v.label }),
+            v.line ? el("span", { textContent: v.line }) : null,
+            here ? el("em", { textContent: "now" })
+              : now === undefined && v.start ? el("em", { textContent: "starts here" }) : null,
+            v.asks ? el("em", { className: "asks", textContent: "asks you first" }) : null);
+          if (here) item.setAttribute("aria-current", "step");
+          return item;
+        }))));
+  }
+  rows.push(el("dt", { textContent: "When it runs" }), el("dd", { textContent: when(spec) }),
+    el("dt", { textContent: "What it does" }),
+    el("dd", {}, el("ul", {}, ...changes(spec).map((text) => el("li", { textContent: text })))));
+  return el("dl", { className: "block-facts" }, ...rows);
+}
+
 const ORDER = (a, b) => (a === "BLOCK.md" ? -1 : b === "BLOCK.md" ? 1 : a.localeCompare(b));
 
 export async function renderBlocks(container, character, characters) {
@@ -54,10 +85,14 @@ export async function renderBlocks(container, character, characters) {
   const nameBox = el("input", { className: "set-input inline-input", placeholder: "new-block-name",
     maxLength: 64, spellcheck: false, autocomplete: "off", ariaLabel: "New block name" });
   const replace = el("input", { type: "checkbox", className: "set-check" });
-  const library = el("select", { className: "set-input inline-select", ariaLabel: "Library preset" });
+  const split = el("div", { className: "job-split" }, list, editor);
+  const none = el("p", { className: "placeholder", hidden: true,
+    textContent: `${character.name} has no blocks yet. Pick one from the library below.` });
+  const shelf = el("div", { className: "block-library" });
   let data = { blocks: [], running: false };
   let presets = [];
   let current = "";
+  let opened = "";   // the library card whose details are showing
 
   async function run(action) {
     note.say("");
@@ -70,18 +105,17 @@ export async function renderBlocks(container, character, characters) {
 
   function meta(row) {
     if (!row.ok) return "does not load";
-    const parts = [row.author, row.identity ? "changes who she is" : "desk"];
-    if (!row.enabled) parts.push("off");
+    const parts = [row.enabled ? "" : "off", AUTHOR[row.author] || row.author];
     if (row.state?.pending) parts.push(`waiting for your OK: ${row.state.pending.to}`);
     const v = row.spec?.gate_var || row.spec?.overlays_by;
-    if (v && row.enabled) parts.push(String(row.state?.values?.[v] ?? ""));
+    if (v && row.enabled) parts.push(String(row.state?.values?.[v] ?? "").replaceAll("-", " "));
     return parts.filter(Boolean).join(" · ");
   }
 
   function drawList() {
     list.replaceChildren(...data.blocks.map((row) => {
       const item = el("button", { type: "button", className: "job-item" },
-        el("span", { className: "job-name", textContent: row.name }),
+        el("span", { className: "job-name block-title", textContent: row.spec?.title || row.name }),
         el("span", { className: "job-meta", textContent: meta(row) }));
       item.classList.toggle("on", row.name === current);
       item.setAttribute("aria-pressed", String(row.name === current));
@@ -90,15 +124,22 @@ export async function renderBlocks(container, character, characters) {
     }));
   }
 
+  /** Hers, or the line that says there are none — never an empty split. */
+  function showSplit(on) {
+    split.hidden = !on;
+    none.hidden = on;
+  }
+
   async function load(select = current) {
     data = await api(base);
     drawList();
+    drawShelf();
+    showSplit(data.blocks.length > 0);
     const row = data.blocks.find((b) => b.name === select) || data.blocks[0];
     if (row) await open(row.name);
     else {
       current = "";
-      editor.replaceChildren(el("p", { className: "placeholder", textContent:
-        "No blocks yet. Add one from the library, start a new one, or import a .zip." }));
+      editor.replaceChildren();
     }
   }
 
@@ -127,6 +168,7 @@ export async function renderBlocks(container, character, characters) {
 
   function edit(name, files, row, { fresh = false } = {}) {
     current = fresh ? "" : name;
+    showSplit(true);
     drawList();
     const draft = { ...files };
     let path = "BLOCK.md" in draft ? "BLOCK.md" : Object.keys(draft).sort(ORDER)[0];
@@ -199,28 +241,31 @@ export async function renderBlocks(container, character, characters) {
     }));
 
     const head = el("div", { className: "job-editor-head" },
-      el("h3", { textContent: `${name}/` }),
-      fresh ? el("span", { className: "sec-count", textContent: "not saved yet" }) : null,
-      row && !fresh ? el("span", { className: "sec-count", textContent:
-        `${row.spec?.trigger || ""} · writes ${(row.writes_words || []).join(", ")}` }) : null);
+      el("h3", { className: "block-title", textContent: row?.spec?.title || name }),
+      el("span", { className: "sec-count", textContent: fresh ? "not saved yet" : `${name}/` }));
 
     const facts = [];
     if (row && !row.ok) {
       facts.push(el("p", { className: "sec-status error", textContent: row.error }));
     }
     if (row?.ok && !fresh) {
+      const arc = steps(row.spec, character.name);
+      if (row.spec.description) {
+        facts.push(el("p", { className: "sec-text",
+          textContent: plain(row.spec.description, character.name) }));
+      }
       if (row.identity) {
-        facts.push(el("p", { className: "sec-text", textContent: row.author === "card"
-          ? "This block came with her card and changes who she is over time. It arrived "
-            + "switched off: switching it on is your yes."
-          : "This block changes who she is over time (persona overlays, her phase line or "
-            + "soul proposals). Adding it was the consent; a stage that waits for you still asks." }));
+        facts.push(el("p", { className: "sec-text warn", textContent:
+          "This one can change who she is. Switch it off to stop it; a step marked "
+          + "“asks you first” still waits for you." }));
       }
       if (row.state?.pending) {
         facts.push(el("p", { className: "sec-status warn", textContent:
           `She thinks she has reached ${row.state.pending.to}. It waits for you — answer it in `
           + "the chat's inner-life panel or on the mind page." }));
       }
+      facts.push(explain(row.spec, character.name,
+        arc ? row.state?.values?.[arc.variable] ?? null : undefined));
       const switches = [];
       if ((row.spec?.writes || []).includes("soul_proposals")) {
         switches.push(ownerSwitch(row, "auto_apply", "Apply its soul proposals without asking me",
@@ -252,17 +297,106 @@ export async function renderBlocks(container, character, characters) {
     const mindLink = !fresh ? el("a", { className: "text-link",
       href: `/characters/${enc(id)}/mind#/blocks`, textContent: "Run, preview or set its state on the mind page" }) : null;
 
-    editor.replaceChildren(head, ...facts,
+    const textPart = el("details", { className: "block-files" },
+      el("summary", { textContent: "Edit its text" }),
+      el("p", { className: "sec-text", textContent: "BLOCK.md holds its rules, then the "
+        + "instructions it runs. Each overlays/ file is the persona text used at that step." }),
       el("div", { className: "row-actions" }, pick, overlayPick, addOverlay),
       box,
-      el("div", { className: "row-actions" }, save, toggle, removeFile,
-        fresh ? null : el("a", { className: "button button-quiet", href: `${blockUrl(name)}/export`,
+      el("div", { className: "row-actions" }, save, removeFile));
+    // Closed for a block that reads well above; open when the text is the point:
+    // a new one, one that does not load, or a template still to be filled in.
+    textPart.open = fresh || !row?.ok
+      || (!row.enabled && presets.some((p) => p.name === name && p.enabled === false));
+
+    editor.replaceChildren(...[head, ...facts,
+      fresh ? null : el("div", { className: "row-actions" }, toggle, mindLink),
+      textPart,
+      fresh ? null : el("div", { className: "row-actions" },
+        el("a", { className: "button button-quiet", href: `${blockUrl(name)}/export`,
           download: `${name}.zip`, textContent: "Download .zip" }),
-        others.length && !fresh ? el("span", { className: "inline-group" },
+        others.length ? el("span", { className: "inline-group" },
           el("span", { className: "mini-label", textContent: "copy to" }), target, copy) : null,
-        remove),
-      mindLink);
+        remove)].filter(Boolean));
   }
+
+  /** Bring what just happened into view: the library sits below her blocks. */
+  const reveal = () => mine.scrollIntoView?.({ block: "start" });
+
+  const add = (preset) => run(async () => {
+    try {
+      const res = await api(`${base}/install`, { method: "POST", body: { library: preset.name } });
+      const todo = setup(preset);
+      opened = "";
+      await load(res.name);
+      note.say(`Added “${preset.title || preset.name}”. ${todo.after}`, todo.before ? "warn" : "ok");
+    } finally {
+      reveal();
+    }
+  });
+
+  const makeCharacter = (preset) => run(async () => {
+    try {
+      const res = await api(`/api/blocks/library/${enc(preset.name)}/character`,
+        { method: "POST", body: { start: false } });
+      note.say(`Made ${res.character.name}, a new character with “${preset.title || preset.name}”. `
+        + "She is on the switchboard, not started yet.", "ok");
+    } finally {
+      reveal();
+    }
+  });
+
+  /** A press that holds its button until the server has answered. */
+  const once = (text, action, className) => {
+    const node = button(text, async () => {
+      node.disabled = true;
+      try { await action(); } finally { node.disabled = false; }
+    }, className);
+    return node;
+  };
+
+  function presetCard(preset) {
+    const title = preset.title || preset.name;
+    const { lead, rest } = splitDescription(plain(preset.description, character.name));
+    const { added, rival } = standing(preset, data.blocks);
+    const { before } = setup(preset);
+    const isOpen = opened === preset.name;
+    const details = button(isOpen ? "Hide details" : "Details", () => {
+      opened = isOpen ? "" : preset.name;
+      drawShelf();
+      shelf.querySelector(`[data-details="${preset.name}"]`)?.focus();
+    });
+    details.dataset.details = preset.name;
+    details.setAttribute("aria-expanded", String(isOpen));
+    details.setAttribute("aria-label", `${details.textContent}: ${title}`);
+    const actions = added
+      ? [button("Open", () => run(async () => { await open(preset.name); reveal(); }))]
+      : preset.card
+        ? [once("Make a new character", () => makeCharacter(preset), "button"),
+          once(`Add to ${character.name} anyway`, () => add(preset), "button button-quiet")]
+        : [once(`Add to ${character.name}`, () => add(preset), "button")];
+    return el("article", { className: `block-card${isOpen ? " is-open" : ""}` },
+      el("header", {}, el("h4", { textContent: title }),
+        added ? el("span", { className: "block-added", textContent: "added" }) : null,
+        el("code", { textContent: preset.name })),
+      el("p", { textContent: isOpen && rest ? `${lead} ${rest}` : lead }),
+      before && !added ? el("p", { className: "block-before", textContent: before }) : null,
+      rival ? el("p", { className: "block-before", textContent: `${character.name} already has “${rival}”, `
+        + "which also tracks where you two are. Only one of them can set that, so use one or the other." }) : null,
+      isOpen ? explain(preset, character.name) : null,
+      el("div", { className: "block-card-actions" }, ...actions, details));
+  }
+
+  function drawShelf() {
+    shelf.replaceChildren(...groups(presets).map((g) => el("section", { className: "block-group" },
+      el("h3", { textContent: g.title }),
+      el("p", { textContent: g.text }),
+      el("div", { className: "block-grid" }, ...g.presets.map(presetCard)))));
+    if (!presets.length) {
+      shelf.replaceChildren(el("p", { className: "placeholder", textContent: libraryNote }));
+    }
+  }
+  let libraryNote = "loading…";
 
   const create = button("New block", () => {
     const name = nameBox.value.trim().toLowerCase();
@@ -276,23 +410,8 @@ export async function renderBlocks(container, character, characters) {
     }
     note.say("");
     edit(name, { "BLOCK.md": blockTemplate(name) }, null, { fresh: true });
+    reveal();
   });
-
-  const addPreset = button("Add from library", () => run(async () => {
-    const preset = library.value;
-    if (!preset) throw new Error("choose a preset");
-    const res = await api(`${base}/install`, { method: "POST", body: { library: preset } });
-    // A preset that ships its own soul (slow-burn) was written against that
-    // soul: a stage-neutral one that can start at stranger. Laid over a card
-    // whose constitution is already devoted, it fights the card (§41.4) — so
-    // say so, rather than let the arc read as broken.
-    const ownSoul = presets.find((p) => p.name === preset)?.card;
-    note.say(ownSoul
-      ? `Added ${res.name}. It was written for a soul of its own — check her at each stage `
-        + "on the mind page (Preview her), or make a character from it on the switchboard."
-      : `Added ${res.name} from the library — on, and hers from now.`, ownSoul ? "warn" : "ok");
-    await load(res.name);
-  }));
 
   const importBlocks = button("Import .zip / .md", () => run(async () => {
     const files = await pickFiles({ accept: ".md,.zip,text/markdown,application/zip", multiple: true });
@@ -307,37 +426,47 @@ export async function renderBlocks(container, character, characters) {
     for (const r of res.refused) parts.push(`${r.file}: ${r.reason}`);
     note.say(parts.join(" · ") || "nothing imported", res.refused.length ? "warn" : "ok");
     await load(res.imported[0] || current);
+    reveal();
   }));
 
-  container.replaceChildren(section("Her blocks", [
-    el("p", { className: "sec-text", textContent: "A block is a small rule-bound job she "
-      + "runs on herself: it watches something, keeps state, and may change a declared set of "
-      + "things because of it — how close you two are, the weather between you, a habit worth "
-      + "a skill. Each one is a folder in her Vault: BLOCK.md (frontmatter over the prompt it "
-      + "runs) and overlays/<value>.md for the sections of her soul that change at that value. "
-      + "Export carries the design, never where she is in it." }),
-    el("div", { className: "row-actions toolbar" },
-      nameBox, create, library, addPreset, importBlocks,
-      el("label", { className: "switch-label" }, replace,
-        el("span", { textContent: "imports replace blocks with the same name" })),
-      el("a", { className: "button button-quiet", href: `${base}/export`,
-        download: `${id}-blocks.zip`, textContent: "Export all (.zip)" })),
-    note.node,
-    el("div", { className: "job-split" }, list, editor),
-  ]));
+  const own = el("details", { className: "sec" },
+    el("summary", { className: "sec-head" }, el("h2", { textContent: "Write, import or export" })),
+    el("div", { className: "sec-body" },
+      el("p", { className: "sec-text", textContent: "A block is a folder of text files, so you can "
+        + "write your own or bring one from elsewhere. An export carries the design, never "
+        + "where she is in it." }),
+      el("div", { className: "row-actions" }, nameBox, create),
+      el("div", { className: "row-actions" }, importBlocks,
+        el("label", { className: "switch-label" }, replace,
+          el("span", { textContent: "replace blocks with the same name" }))),
+      el("div", { className: "row-actions" },
+        el("a", { className: "button button-quiet", href: `${base}/export`,
+          download: `${id}-blocks.zip`, textContent: "Export all (.zip)" }))));
+
+  const mine = section(`${character.name}'s blocks`, [
+    el("p", { className: "sec-text", textContent: "A block is a small job she runs on herself "
+      + "between conversations. It looks back at what you two said, keeps track of one thing, "
+      + "and changes only what it says it will." }),
+    note.node, none, split,
+  ]);
+  mine.classList.add("block-hers");
+  container.replaceChildren(mine,
+    section("Block library", [shelf]),
+    own);
+  split.hidden = true;
+  drawShelf();
 
   try {
     presets = (await api("/api/blocks/library")).blocks || [];
-  } catch {
-    presets = [];
+    libraryNote = "The library is empty.";
+  } catch (error) {
+    libraryNote = `Couldn't load the library: ${error.message}`;
   }
-  library.replaceChildren(el("option", { value: "", textContent: "library…" }),
-    ...presets.filter((p) => !p.error).map((p) => el("option", { value: p.name,
-      textContent: `${p.title || p.name}${p.identity ? " — changes who she is" : ""}`
-        + (p.card ? " (ships its own soul)" : "") })));
+  drawShelf();
   try {
     await load();
   } catch (error) {
+    showSplit(true);
     editor.replaceChildren(el("p", { className: "placeholder error", textContent: error.message }));
   }
 }

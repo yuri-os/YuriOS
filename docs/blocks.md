@@ -105,9 +105,13 @@ rewrite a block somebody else wrote.
 
 ## Where to find them
 
-- **Settings → her page → Blocks.** List, add from the library, new, edit, delete, switch on and
-  off, import and export (`.zip` or a bare `BLOCK.md`), copy to another character, and the two owner
-  switches. Works with her stopped.
+- **Settings → her page → Blocks.** Her blocks at the top, the library under them. Each library card
+  says what the block does; **Details** shows its steps, when it runs and what it may change, before
+  you add it. The ones that change who she is are in a group of their own. A block she has opens on
+  the same explanation, with where she is in it now; **Edit its text** holds the files. Switch on and
+  off, delete, copy to another character and the two owner switches are there too, and writing your
+  own, import and export (`.zip` or a bare `BLOCK.md`) are under **Write, import or export**. Works
+  with her stopped.
 - **The studio → Growth.** Where a card's author designs an arc: a stage at a time, each stage's
   gate and overlay, the evaluation prompt, the preview and the audit. What you write here travels
   on the card.

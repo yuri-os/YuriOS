@@ -508,3 +508,48 @@ table.grid-table tr:last-child td { border-bottom: 0; }
   white-space: pre-wrap; font: 12.5px/1.5 var(--font-mono);
   border: 1px solid var(--rule); border-radius: 6px; color: var(--soft);
 }
+
+/* --- Blocks: hers, then the library as cards (SPEC §11.4.5) ------------------------ */
+.job-split[hidden], .placeholder[hidden], .block-files [hidden] { display: none; }
+.block-hers { scroll-margin-top: 84px; }   /* clear of the sticky top bar */
+.job-name.block-title, .job-editor-head .block-title { font-family: var(--font-sans); font-weight: 600; }
+.job-name.block-title { font-size: 12.5px; }
+.job-editor-head .block-title { font-size: 15px; }
+.job-editor .block-facts { margin: 16px 18px 4px; }
+.job-editor .block-owner { margin: 14px 18px 0; }
+.job-editor .text-link { font-size: 12.5px; }
+.block-files { margin: 0 18px; border: 1px solid var(--rule); border-radius: 10px; }
+.block-files > summary { padding: 11px 14px; color: var(--soft); font-size: 12.5px; cursor: pointer; }
+.block-files > summary:hover { color: var(--ink); }
+.block-files > .sec-text { padding: 0 14px; }
+.block-files > .row-actions { padding: 12px 14px; }
+.block-files > .job-box { width: calc(100% - 28px); margin: 0 14px; }
+
+.block-library { display: flex; flex-direction: column; gap: 26px; padding: 18px; }
+.block-group > h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.block-group > p { margin: 5px 0 14px; max-width: 80ch; color: var(--soft); font-size: 12.5px; line-height: 1.6; }
+.block-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.block-card {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px;
+  border: 1px solid var(--rule); border-radius: 11px; background: var(--ground);
+}
+.block-card.is-open { grid-column: 1 / -1; border-color: var(--acid-dark); }
+.block-card header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+.block-card h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.block-card header code { flex-basis: 100%; color: var(--dim); font-size: 11px; }
+.block-card p { margin: 0; max-width: 80ch; color: var(--soft); font-size: 12.5px; line-height: 1.6; }
+.block-card .block-before { color: var(--amber); }
+.block-added { color: var(--mint); font-size: 11.5px; }
+.block-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+
+.block-facts { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px 16px; margin: 4px 0; font-size: 12.5px; line-height: 1.6; }
+.block-facts dt { color: var(--dim); }
+.block-facts dd { margin: 0; color: var(--soft); }
+.block-facts ul, .block-facts ol { margin: 0; padding-left: 18px; }
+.block-steps li { padding: 1px 0; }
+.block-steps li::marker { color: var(--dim); }
+.block-steps strong { margin-right: 8px; color: var(--ink); font-weight: 600; }
+.block-steps em { margin-left: 8px; color: var(--mint); font-size: 11.5px; font-style: normal; }
+.block-steps em.asks { color: var(--amber); }
+.block-steps .here strong { color: var(--acid); }
+@media (max-width: 560px) { .block-facts { grid-template-columns: minmax(0, 1fr); gap: 3px; } .block-facts dd { margin-bottom: 10px; } }

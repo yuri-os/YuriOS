@@ -2691,7 +2691,12 @@ Below the house pages the rail lists every character on the node. Her page has f
   another character, and the owner-only switches (§41.5), through host routes under
   `/api/characters/<id>/blocks` that work while she is stopped. A block is validated whole before
   any byte lands; an import refuses one block at a time and is bounded by the bytes it actually
-  reads. Every change is a person's edit, committed `now=True`.
+  reads. Every change is a person's edit, committed `now=True`. Adding a preset is the consent
+  §41.5 asks for, so the page **MUST** say, before the press, what each one does, and whether it
+  changes who she is; when it runs, its steps and what it may change **MUST** be readable there
+  without adding it. All of it is read off the preset's own declaration. A preset that ships its
+  own soul (§41.8) offers a character of its own first, and one that would compete for the phase
+  line (§41.4) with a block she has switched on says so.
 
 ### §11.5 — Checkpoints from Civitai, for her local camera
 

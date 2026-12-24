@@ -1,10 +1,10 @@
 ---
 title: Learning from what went wrong
 description: >
-  A nightly look for the moments the day went badly between them — a
+  A nightly look for the moments the day went badly between you — a
   misunderstanding, a tool that failed, a thing she got wrong twice — and,
   when one would go better with a written-down way of doing it, a skill she
-  keeps for next time. Desk only: it changes what she knows how to do, never
+  keeps for next time. It changes what she knows how to do, never
   who she is.
 enabled: true
 trigger:

@@ -3,8 +3,8 @@ title: A standing check
 description: >
   A blank to fill in: once a week she reads what was said about one topic and
   keeps a running note on it. Change the title and the prompt to the topic —
-  their running, a project, how they've been sleeping — and it is a block.
-  Desk only, so it starts at once.
+  their running, a project, how they've been sleeping — then switch it on.
+  It only keeps notes.
 enabled: false
 trigger:
   every: 7d

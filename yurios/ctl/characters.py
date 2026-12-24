@@ -52,6 +52,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     approve_p = csub.add_parser("approve", help="accept an imported card's review and start her")
     approve_p.add_argument("id", help="character id")
+    approve_p.add_argument("--chat-only", action="store_true",
+                           help="start her with her hands off: she talks, and uses no tools")
     add_json(approve_p)
     approve_p.set_defaults(func=command_approve)
 
@@ -259,8 +261,9 @@ def command_export(host, args: argparse.Namespace) -> int:
 
 @_run
 def command_approve(host, args: argparse.Namespace) -> int:
-    result = host.json("POST", character_path(args.id, "approve"))
-    text = f"approved {args.id}"
+    result = host.json("POST", character_path(args.id, "approve"),
+                       **({"json": {"hands": False}} if args.chat_only else {}))
+    text = f"approved {args.id}" + (", chat only" if args.chat_only else "")
     if result.get("started"):
         text += " and started"
     elif result.get("error"):

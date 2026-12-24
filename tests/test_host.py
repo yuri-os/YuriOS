@@ -380,6 +380,43 @@ def test_approve_clears_review_and_starts_the_runtime(tmp_path, monkeypatch):
     assert (saved.review_required, saved.enabled, saved.autostart) == (False, True, True)
 
 
+def test_approving_chat_only_starts_her_with_her_hands_off(tmp_path, monkeypatch):
+    """The narrower yes (SPEC §30.3): both hands switches default to on, so a
+    plain approval hands a stranger's card this machine's tools."""
+    registry = CharacterRegistry(tmp_path)
+    for name in ("virelle", "mika"):
+        parked = record(tmp_path, name, enabled=False, autostart=False)
+        parked.lifecycle.review_required = True
+        registry.add(parked)
+    granted = {}
+
+    def app_for(cfg, **kwargs):
+        app = fake_character_app(cfg, **kwargs)
+        start = app.state.rt.start_async
+
+        async def start_async():
+            granted[app.state.rt.name] = app.state.rt.hands_granted    # before her first tick
+            await start()
+
+        app.state.rt.start_async = start_async
+        return app
+
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", app_for)
+    app = create_host_app(Config(data_dir=tmp_path), registry)
+    with TestClient(app) as client:
+        assert client.post("/api/characters/virelle/approve",
+                           json={"hands": "no"}).status_code == 422
+        assert registry.require("virelle").lifecycle.review_required     # refused whole
+        body = client.post("/api/characters/virelle/approve", json={"hands": False}).json()
+        assert body["started"] is True
+        assert body["character"]["loops"]["hands"] is False
+        client.post("/api/characters/mika/approve")
+
+    assert registry.require("virelle").loops.hands is False
+    assert registry.require("mika").loops.hands is True
+    assert granted == {"Virelle": False, "Mika": True}
+
+
 def test_approve_reports_a_failed_start_without_reverting_the_approval(tmp_path, monkeypatch):
     """Approved and running are two facts. A runtime that will not come up is
     hers to report — re-parking her behind review would only hide it."""

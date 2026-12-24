@@ -105,6 +105,7 @@ yurios character import ~/cards/mika.png
 # imported mika (Mika)
 # under review — yurios character approve mika
 yurios character approve mika
+yurios character approve mika --chat-only    # …with her hands off: no tools
 ```
 
 Read and write one field. `yurios character get <id>` with no field lists the

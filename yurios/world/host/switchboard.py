@@ -537,7 +537,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         return {"character": host.summary(record), "tags": list(record.display.tags)}
 
     @app.post("/api/characters/{character_id}/approve")
-    async def approve(character_id: str):
+    async def approve(character_id: str, body: dict[str, Any] | None = None):
         """Say out loud what saving her settings has always said quietly.
 
         A card written elsewhere imports parked (SPEC §28) and the only way out
@@ -545,14 +545,27 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         named the act. This does the one thing and nothing else: review cleared,
         enabled, autostart on, runtime up. A start that fails leaves her approved
         and reports why, because "she is allowed to run" and "she ran" are two
-        different facts and the dashboard shows both."""
+        different facts and the dashboard shows both.
+
+        `{"hands": false}` is the narrower yes (SPEC §30.3): she runs, and her
+        `hands` switch is off before her first tick, so somebody else's card gets
+        to talk without also getting this machine's tools. Left out, the switch
+        stays as her record has it."""
+        hands = (body or {}).get("hands")
+        if hands is not None and not isinstance(hands, bool):
+            raise HTTPException(422, "hands is true or false")
         record = copy.deepcopy(require(character_id))
+        if hands is not None:
+            record.loops.hands = hands
         record.lifecycle.review_required = False
         record.lifecycle.enabled = True
         record.lifecycle.autostart = True
         registry.upsert(record)
         started, detail = True, None
-        if host.runtime(character_id) is None:
+        running = host.runtime(character_id)
+        if running is not None:
+            running.set_hands_enabled(record.loops.hands)
+        else:
             try:
                 await host.start(character_id)
             except Exception as exc:                       # already logged by start()

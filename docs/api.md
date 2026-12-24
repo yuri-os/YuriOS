@@ -71,7 +71,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `POST /api/characters/{id}/portrait` | adopt a face: `{selfie}` or `{image}` (base64) |
 | `GET /api/characters/{id}/profile` | `{settings: {…}}` |
 | `PATCH /api/characters/{id}/profile` | edit; also accepts the review |
-| `POST /api/characters/{id}/approve` | accept the review and start her: `{character, started, error}` |
+| `POST /api/characters/{id}/approve` | accept the review and start her: `{character, started, error}`. Optional body `{"hands": false}` starts her chat only, with her `hands` switch off |
 | `PATCH /api/characters/{id}/loop` | `{"enabled": bool}` — her mind, live |
 | `PATCH /api/characters/{id}/controls` | `{"mind"?, "utility"?, "dream"?, "hands"?, "notify"?}` — `mind` and `hands` apply live; `utility`, `dream` and `notify` restart her |
 | `GET /api/characters/{id}/portrait` | PNG, `Cache-Control: no-cache` |

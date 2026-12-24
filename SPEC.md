@@ -4827,7 +4827,11 @@ Vaults remain isolated.
   `review_required` set regardless of that marker: her capabilities do not run, no mind wakes,
   and no utility-model refinement runs before review. Saving her profile once (§30.4) or approving
   explicitly is the human act that accepts the review and starts her. The switchboard **MUST**
-  show a character under review as needing attention.
+  show a character under review as needing attention. Approval **MUST** say that it also lets her
+  use tools, and **MUST** offer the narrower yes beside it: *chat only*
+  (`POST …/approve {"hands": false}`) turns `LoopSwitches.hands` off (§26.1) before her first tick.
+  Both switches in that series default to on, so without the offer reading a card and trusting its
+  author with this machine's tools were one click.
 - §30.4 **The SOUL files are authoritative; the card is the interchange format.** Editing a
   character's profile writes `card.json` *and* rewrites the corresponding SOUL sections in her
   Vault (`description`/`system_prompt`/`post_history_instructions` → `CONSTITUTION.md`,

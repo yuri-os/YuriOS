@@ -191,3 +191,18 @@ def test_clone_posts_the_host_route(tmp_path, monkeypatch, capsys):
     install_host(monkeypatch, handler, tmp_path)
     assert cli_main(["character", "clone", "yuri", "--name", "Yuri"]) == 0
     assert "yuri_v2" in capsys.readouterr().out
+
+
+def test_approve_chat_only_asks_for_her_hands_off(tmp_path, monkeypatch, capsys):
+    bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(200, json={"character": {"id": "mika"}, "started": True,
+                                         "error": None})
+
+    install_host(monkeypatch, handler, tmp_path)
+    assert cli_main(["character", "approve", "mika"]) == 0
+    assert cli_main(["character", "approve", "mika", "--chat-only"]) == 0
+    assert bodies[0] == b"" and json.loads(bodies[1]) == {"hands": False}
+    assert "approved mika, chat only and started" in capsys.readouterr().out

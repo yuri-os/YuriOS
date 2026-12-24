@@ -101,6 +101,10 @@ They arrive switched on, as the card ships them, and nothing runs until you appr
 the import lists every one that would touch her soul, ticked: leave it to let it run, or untick it
 to switch it off.
 
+Approving her also lets her use tools, in a reply and on her own, because both switches that allow
+it start on. **Approve, chat only** turns her `hands` switch off before she starts: she talks,
+remembers and thinks between turns, and can't touch a tool until you turn `hands` on from her tile.
+
 The import dialog also lists the cards that ship in the install's `cards/` folder, ten to a page:
 the canonical Yuri, the slow-burn Yuri that carries her arc, and anything else you put there. Each
 one's **Import** is the same import as dropping that PNG, so she arrives under review too.

@@ -52,7 +52,9 @@ export const charactersApi = Object.freeze({
     method: "PATCH",
     body: JSON.stringify(overrides),
   }),
-  approve: (id) => request(characterPath(id, "/approve"), { method: "POST" }),
+  // `hands: false` is "chat only": approved, with her tools off before her first tick
+  approve: (id, { hands } = {}) => request(characterPath(id, "/approve"), {
+    method: "POST", ...(hands === undefined ? {} : { body: JSON.stringify({ hands }) }) }),
   desktop: (id) => request(characterPath(id, "/desktop"), { method: "POST" }),
   body: (id, { signal } = {}) => request(characterPath(id, "/body"), { signal }),
   archive: (id) => request(characterPath(id, "/archive"), { method: "POST" }),

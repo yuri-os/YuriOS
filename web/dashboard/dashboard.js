@@ -1764,11 +1764,12 @@ async function showCardBlocks(id, slot) {
     }));
 }
 
-async function approveCharacter(id, { button, errorSlot, goTo = null, blocksSlot = null } = {}) {
+async function approveCharacter(id, { button, siblings = [], errorSlot, goTo = null, blocksSlot = null, hands } = {}) {
   const character = state.characters.find((item) => item.id === id);
   if (!character) return;
   errorSlot.textContent = "";
   setBusy(button, true, "Starting...");
+  for (const other of siblings) other.disabled = true;
   try {
     // only the boxes you changed, before she starts: so her first prompt
     // already carries what you chose, and an untouched block is left alone
@@ -1777,7 +1778,7 @@ async function approveCharacter(id, { button, errorSlot, goTo = null, blocksSlot
         await charactersApi.enableBlock(id, box.dataset.block, box.checked);
       }
     }
-    const response = await charactersApi.approve(character.id);
+    const response = await charactersApi.approve(character.id, { hands });
     const updated = normalizeCharacter(response?.character ?? response);
     if (updated?.id === character.id) Object.assign(character, updated);
     renderCharacters();
@@ -1789,7 +1790,7 @@ async function approveCharacter(id, { button, errorSlot, goTo = null, blocksSlot
       toast(`${character.name} approved — start failed.`, "error");
       return;
     }
-    toast(`${character.name} approved and running.`);
+    toast(`${character.name} approved and running${hands === false ? ", chat only" : ""}.`);
     if (state.selectedId === character.id) loadDetail(state.tab, true);
     // She is up, and the click that opened this was on her way in — finish it.
     if (goTo) {
@@ -1800,6 +1801,7 @@ async function approveCharacter(id, { button, errorSlot, goTo = null, blocksSlot
     errorSlot.textContent = errorMessage(error);
   } finally {
     setBusy(button, false, "Starting...");
+    for (const other of siblings) other.disabled = false;
   }
 }
 
@@ -2392,11 +2394,20 @@ function wireEvents() {
   drawerDesktop.hidden = !ON_THIS_MACHINE;
   drawerDesktop.addEventListener("click", (event) =>
     floatOnDesktop(event, selectedCharacter(), drawerDesktop));
-  elements.approve.addEventListener("click", () => approveCharacter(state.selectedId, {
-    button: elements.approve, errorSlot: elements.approveError, blocksSlot: $("#review-blocks") }));
-  elements.reviewDialogApprove.addEventListener("click", () => approveCharacter(state.reviewId, {
-    button: elements.reviewDialogApprove, errorSlot: elements.reviewDialogError,
-    goTo: state.pendingRoom, blocksSlot: $("#review-dialog-blocks") }));
+  // Each way of saying yes: `hands` left alone, or off ("chat only").
+  const drawerApprovePair = [elements.approve, $("#approve-chat-only")];
+  for (const [button, hands] of [[drawerApprovePair[0]], [drawerApprovePair[1], false]]) {
+    const siblings = drawerApprovePair.filter((b) => b !== button);
+    button.addEventListener("click", () => approveCharacter(state.selectedId, {
+      button, siblings, errorSlot: elements.approveError, blocksSlot: $("#review-blocks"), hands }));
+  }
+  const dialogApprovePair = [elements.reviewDialogApprove, $("#review-dialog-chat-only")];
+  for (const [button, hands] of [[dialogApprovePair[0]], [dialogApprovePair[1], false]]) {
+    const siblings = dialogApprovePair.filter((b) => b !== button);
+    button.addEventListener("click", () => approveCharacter(state.reviewId, {
+      button, siblings, errorSlot: elements.reviewDialogError,
+      goTo: state.pendingRoom, blocksSlot: $("#review-dialog-blocks"), hands }));
+  }
   $("#shipped-prev").addEventListener("click", () =>
     loadShipped(Math.max(0, shipped.offset - SHIPPED_PAGE)));
   $("#shipped-next").addEventListener("click", () => loadShipped(shipped.offset + SHIPPED_PAGE));

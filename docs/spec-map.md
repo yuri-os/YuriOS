@@ -40,7 +40,7 @@ a section are folded into it.
 | **§27** — Tests (the hard gate) | `scripts/live_check.py`<br>`yurios/kernel/clock.py`<br>`yurios/world/host/hosting.py`<br>`yurios/world/tools/client.py`<br>*+4 more* | `tests/conftest.py`<br>`tests/test_doctor.py`<br>`tests/test_forge_diffusers.py`<br>*+3 more* |
 | **§28** — Extends to | `web/dashboard/dashboard.js`<br>`yurios/world/host/hosting.py`<br>`web/dashboard/model.js`<br>`web/studio/growth.js`<br>*+10 more* | `tests/test_card_roundtrip.py`<br>`tests/test_characters_exporter.py`<br>`tests/test_host.py` |
 | **§29** — The host and the character registry | `yurios/characters/backup.py`<br>`yurios/world/host/switchboard.py`<br>`yurios/world/host/app.py`<br>`web/dashboard/model.js`<br>*+12 more* | `tests/test_character_backup.py`<br>`tests/test_host.py`<br>`tests/test_voice_handshake.py` |
-| **§30** — Character cards: import, review, edit, export | `web/dashboard/dashboard.js`<br>`yurios/world/host/studio.py`<br>`scripts/bench_cards.py`<br>`web/dashboard/api.js`<br>*+5 more* | `tests/test_studio_routes.py`<br>`tests/test_shipped_cards.py` |
+| **§30** — Character cards: import, review, edit, export | `web/dashboard/dashboard.js`<br>`yurios/world/host/studio.py`<br>`scripts/bench_cards.py`<br>`web/dashboard/api.js`<br>*+7 more* | `tests/test_studio_routes.py`<br>`tests/test_host.py`<br>`tests/test_shipped_cards.py` |
 | **§31** — Connections and per-character bindings | `yurios/world/host/hosting.py`<br>`yurios/world/main.py`<br>`yurios/world/host/switchboard.py`<br>`web/dashboard/dashboard.js`<br>*+18 more* | `tests/test_host.py`<br>`tests/conftest.py`<br>`tests/test_character_overrides.py`<br>*+6 more* |
 | **§32** — The switchboard | `yurios/world/host/hosting.py`<br>`yurios/world/host/pages.py`<br>`web/dashboard/dashboard.js`<br>`web/dashboard/model.js`<br>*+2 more* | `tests/test_host.py`<br>`tests/test_raw_assets.py` |
 | **§33** — The 0.1 → 0.2 migration | `yurios/migrate.py` | — |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2046 citation sites over 202 sections.*
+*2049 citation sites over 203 sections.*

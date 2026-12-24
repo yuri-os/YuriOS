@@ -231,10 +231,13 @@
       <p class="eyebrow">Imported card</p>
       <p>Nothing is running behind her rooms yet. Read her card through — the studio shows
         every field — then approve her to enable the character and start her runtime.</p>
+      <p class="form-note">Approving also lets her use tools — in chat and on her own — such as files, the timer and
+        the camera. <b>Chat only</b> starts her with them off; the <b>hands</b> switch turns them on later.</p>
       <div class="review-actions">
         <button id="approve-open" class="button button-primary" type="button">
           <svg><use href="#i-check"></use></svg><span>Approve and start</span>
         </button>
+        <button id="approve-chat-only" class="button button-quiet" type="button">Approve, chat only</button>
         <a id="review-studio" class="button button-quiet" href="#"><svg><use href="#i-card"></use></svg>Read in studio</a>
       </div>
     </section>
@@ -336,11 +339,14 @@
       <p class="archive-copy">She was imported from a card this node did not write, so she stays parked
         until someone has read her through — her rooms would open onto nothing. Approving enables her,
         starts her runtime and takes you in.</p>
+      <p class="form-note">Approving also lets her use tools — in chat and on her own — such as files, the timer and
+        the camera. <b>Chat only</b> starts her with them off; the <b>hands</b> switch turns them on later.</p>
       <div id="review-dialog-blocks" class="review-blocks" hidden></div>
       <div id="review-dialog-error" class="form-error" role="alert"></div>
       <footer class="modal-actions">
         <button class="button button-quiet modal-close" type="button">Close</button>
         <a id="review-dialog-studio" class="button button-quiet" href="#"><svg><use href="#i-card"></use></svg>Read in studio</a>
+        <button id="review-dialog-chat-only" class="button button-quiet" type="button">Approve, chat only</button>
         <button id="review-dialog-approve" class="button button-primary" type="button"><svg><use href="#i-check"></use></svg><span>Approve and start</span></button>
       </footer>
     </div>

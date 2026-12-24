@@ -150,6 +150,31 @@ OVERRIDES: dict = {
 }
 
 
+@contextlib.contextmanager
+def _journal_on(clock: Clock):
+    """Date what a turn files, and how old recall says it is, by the rig's clock.
+
+    `memory/store.py` reads the machine's clock for both. That is right in a
+    house and wrong for a scenario that lives through several days: they would
+    all be filed under this afternoon, and anything reading the journal since
+    yesterday (§41.3) would be shown an empty one."""
+    from yurios.app.memory import store
+
+    class Shifted(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.datetime.fromtimestamp(clock.now(), tz)
+
+    class Module:
+        datetime = Shifted
+
+        def __getattr__(self, name):
+            return getattr(datetime, name)
+
+    with patch.object(store, "datetime", Module()):
+        yield
+
+
 async def _stop_heartbeat(rt: Runtime) -> None:
     """Cancel the task running `MindLoop.run` and leave her mind up.
 
@@ -2406,6 +2431,65 @@ Decide whether {{char}} has become warm with {{user}}, from what they said.
 """
 
 
+async def scenario_rituals(rig: Rig) -> str:
+    """The library's rituals, days and affection style on her real models (SPEC §41.7).
+
+    The offline tests hold the gates with a model that says whatever they like.
+    What they cannot see is the real one: that it answers these three prompts in
+    a shape the guards accept, and that what comes of it reaches her prompt."""
+    from yurios import blocks
+    from yurios.world import blockfiles
+    vault = Path(rig.rt.cfg.vault_dir)
+    names = ("affection-style", "days-together", "small-rituals")
+    labels = [blocks.get(vault, n).spec.inject.label
+              for n in names
+              if blockfiles.save(vault, n, blocks.library_files(n), now=rig.clock.now(),
+                                 author="house", mind=rig.mind) is not None]
+    want(len(labels) == 3, f"not all three installed: {labels!r}")
+
+    def values(name: str) -> dict:
+        return blocks.read_state(vault, blocks.get(vault, name).spec)["values"]
+
+    seen: list[dict] = []
+    with _journal_on(rig.clock):
+        _, _, prompts = await _turn(rig, "morning! coffee before work, sit with me?")
+        sys_ = prompts[0][0]["content"]
+        want(not any(label in sys_ for label in labels),
+             "a block with nothing to say yet put its heading in her prompt")
+        for day, follow_up in ((1, "morning coffee with you again, before work"),
+                               (2, None)):
+            for name in ("small-rituals", "days-together"):
+                run = await rig.mind.blocks.run(blocks.get(vault, name), lane="day")
+                want(not run.failed, f"{name} failed on day {day}: {run.result}")
+            now = values("small-rituals")
+            seen.append(now)
+            want(now["days"] <= day and now["ritual"] != "ours",
+                 f"she called it a ritual after {day} day(s): {now!r}")
+            want(values("days-together")["mark"] == "none-yet",
+                 f"a milestone on day {day}: {values('days-together')!r}")
+            if follow_up is not None:
+                rig.later(24 * 3600)
+                await _turn(rig, follow_up)
+        style_run = await rig.mind.blocks.run(blocks.get(vault, "affection-style"),
+                                              lane="manual")
+        want(not style_run.failed, f"affection-style failed: {style_run.result}")
+        want(values("affection-style")["style"] != "possessive",
+             f"affection-style picked possessive unasked: {values('affection-style')!r}")
+
+    rig.mind.blocks.set_state("affection-style", {"style": "reserved"})
+    rig.mind.blocks.set_state("small-rituals", {"ritual": "forming",
+                                                "what": "coffee before work"})
+    said, _, prompts = await _turn(rig, "I'm home")
+    sys_ = prompts[0][0]["content"]
+    want("you seldom say it outright" in sys_, "the style's line did not reach her prompt")
+    want("the coat by the door" in sys_ and "Take the blue coat" in sys_,
+         "the style's manner and examples did not stand in for hers")
+    want("coffee before work — it has happened on more than one day" in sys_,
+         "the ritual did not reach her prompt")
+    want(bool(said.strip()), "she said nothing")
+    return f"two mornings read as {seen!r}; the style and the ritual are in her prompt"
+
+
 async def scenario_blocks(rig: Rig) -> str:
     """A slow-burn arc through her real runtime: prompt, run, hands (SPEC §41).
 
@@ -2784,6 +2868,7 @@ SCENARIOS = {
     "world": scenario_world,
     "worldsocial": scenario_world_social,
     "blocks": scenario_blocks,
+    "rituals": scenario_rituals,
     "research": scenario_research,
 }
 

@@ -10,7 +10,7 @@ import pytest
 from yurios import blocks
 from yurios.app.memory import partner
 from yurios.blocks import rules
-from yurios.blocks.state import env
+from yurios.blocks.state import env, judge
 from yurios.blocks.stats import user_stats
 from yurios.blocks.template import render
 from yurios.characters.soulfiles import parse_md_text, split_sections
@@ -18,8 +18,8 @@ from yurios.characters.soulfiles import parse_md_text, split_sections
 from .conftest import FakeUtility, make_mind
 from .test_blocks_mind import talk
 
-PRESETS = ["mood-weather", "periodic-check", "self-review", "skill-from-friction",
-           "slow-burn", "stock-arc"]
+PRESETS = ["affection-style", "days-together", "mood-weather", "periodic-check",
+           "self-review", "skill-from-friction", "slow-burn", "small-rituals", "stock-arc"]
 
 
 def test_every_preset_loads():
@@ -161,3 +161,119 @@ def test_slow_burn_devoted_keeps_unlocked_lore_entries(tmp_path):
         block_values={"slow-burn": {"stage": "devoted"}})
     names = {e.name for e in soul.lorebook}
     assert {"The echoes", "The backlash"} <= names
+
+
+# ---- rituals, days and the way she shows it -----------------------------------
+
+SAID = "THEM: morning! coffee before work again, same as always"
+
+
+def preset(name: str):
+    return blocks.parse_block(blocks.library_files(name)["BLOCK.md"], name)
+
+
+def look(spec, values: dict, patch: dict, **stats) -> dict:
+    """One run's answer, through the real guards."""
+    full = {f"stats.{k}": v for k, v in stats.items()}
+    return judge(spec, values, {"evidence": [SAID[6:]], **patch},
+                 stats=full, material=SAID)
+
+
+@pytest.mark.parametrize("name", ["affection-style", "days-together", "small-rituals"])
+def test_a_fresh_one_adds_nothing_to_her_prompt(tmp_path, name):
+    vault = tmp_path / "vault"
+    blocks.install(vault, name, blocks.library_files(name), author="house", now=0)
+    assert blocks.injects(vault) == []
+
+
+def test_a_ritual_takes_four_days_whatever_the_model_says():
+    spec = preset("small-rituals")
+    assert spec.trigger.min_gap >= 20 * 3600 and spec.max_runs_per_day == 1
+    values = {"ritual": "none-yet", "what": "", "days": 0}
+    stages = []
+    for day in range(1, 9):
+        j = look(spec, values, {"ritual": "ours", "what": "coffee before work", "days": 60},
+                 days_together=day)
+        values = j.values
+        stages.append(values["ritual"])
+        assert values["days"] == day                       # one a day, not sixty
+    # two days to start, and a week of knowing each other before it is theirs
+    assert stages == ["none-yet"] + ["forming"] * 5 + ["ours"] * 2
+    assert render(spec.inject.template, spec, values) == (
+        "coffee before work — a small ritual of yours, and you both count on it")
+    # named on the first day, it is only something they did
+    assert render(spec.inject.template, spec,
+                  {**values, "ritual": "none-yet"}) == "coffee before work"
+    # …and one that has stopped is let go
+    assert look(spec, values, {"ritual": "forming"}, days_together=9).values["ritual"] == "forming"
+
+
+@pytest.mark.parametrize("days,mark", [
+    (9, "none-yet"), (10, "ten-days"), (99, "thirty-days"), (100, "a-hundred-days"),
+    (240, "two-hundred-days"), (400, "a-year-of-days")])
+def test_she_is_never_early_with_a_milestone(days, mark):
+    """The gates count; a model that asks for the last one gets the one reached,
+    and somebody she has known for months gets one message, not five."""
+    j = look(preset("days-together"), {"mark": "none-yet"},
+             {"mark": "a-year-of-days", "tell": "a whole year"}, days_together=days)
+    assert j.values["mark"] == mark
+    assert len(j.moves) == (0 if mark == "none-yet" else 1)
+
+
+def test_a_style_stands_in_for_her_manner_and_examples_and_nothing_else():
+    """One line in the prompt did not change how the house model wrote; her own
+    examples outweighed it. The overlay replaces those, and only those, so any
+    card keeps its looks, history, scenario and limits — and `her-own` has no
+    overlay at all."""
+    files = blocks.library_files("affection-style")
+    styles = set(preset("affection-style").state["style"].values) - {"her-own"}
+    assert {f for f in files if f != "BLOCK.md"} == {f"overlays/{s}.md" for s in styles}
+    for style in styles:
+        text = files[f"overlays/{style}.md"]
+        heads = [line for line in text.splitlines() if line.startswith("## ")]
+        assert heads[0] == "## Manner"
+        assert all(h.startswith("## EXAMPLES.md#Example") for h in heads[1:])
+        assert not text.startswith("---")                  # her personality stays the card's
+        # each one shows itself dropping the act for a bad day
+        assert "today was awful" in text
+
+
+def test_possessive_is_only_ever_yours_to_choose():
+    spec = preset("affection-style")
+    assert spec.trigger.manual and not (spec.trigger.turns or spec.trigger.every
+                                        or spec.trigger.night)
+    for frm in ("her-own", "playful"):
+        j = look(spec, {"style": frm}, {"style": "possessive"})
+        assert j.values["style"] == "her-own" and j.pending["to"] == "possessive"
+    # the others are hers to pick when you run it, and none passes through it
+    for frm in ("her-own", "reserved", "possessive"):
+        j = look(spec, {"style": frm}, {"style": "playful"})
+        assert j.values["style"] == "playful" and not j.pending
+
+
+def test_affection_style_replaces_slow_burn_manner_and_examples_cleanly(tmp_path):
+    """With both slow-burn and affection-style active, the chosen style stands
+    in for Manner and EXAMPLES.md without concatenating the two voices, while
+    slow-burn's inner life and lore stay intact — and `her-own` restores them."""
+    from yurios.app.core.soul import SoulLoader
+    from yurios.characters.creator import create_from_preset
+    from yurios.characters.registry import CharacterRegistry
+    rec = create_from_preset(CharacterRegistry(tmp_path), "slow-burn",
+                             initialize_git=False)
+    blocks.install(rec.paths.vault, "affection-style",
+                   blocks.library_files("affection-style"), author="house", now=0)
+    loader = SoulLoader(rec.paths.vault / "soul", user_name="Sam")
+
+    styled = loader.load(block_values={"slow-burn": {"stage": "close"},
+                                       "affection-style": {"style": "reserved"}})
+    assert "the coat by the door" in styled.backbone
+    assert "affectionate in words and small gestures" not in styled.backbone
+    assert "Take the blue coat" in styled.examples
+    assert "Her whole face eases" not in styled.examples      # no mixed voices
+    assert {"The echoes", "The backlash"} <= {e.name for e in styled.lorebook}
+
+    restored = loader.load(block_values={"slow-burn": {"stage": "close"},
+                                         "affection-style": {"style": "her-own"}})
+    assert "affectionate in words and small gestures" in restored.backbone
+    assert "Her whole face eases" in restored.examples
+    assert "Take the blue coat" not in restored.examples

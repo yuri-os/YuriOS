@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from yurios.app.providers.openrouter import LiteLLMChatModel, LiteLLMUtilityModel
-from yurios.app.providers.usage import spending
+from yurios.app.providers.usage import SPEND, spending
 from yurios.mind import prompts
 from yurios.mind.loop import WAITS_FOR_TOKENS, DreamInProgress
 from yurios.mind.policy import DORMANT, DREAM, IDLE, ActivityController
@@ -255,6 +255,53 @@ async def test_a_timeout_is_debited_and_a_refusal_is_not(monkeypatch):
     assert await spent_on(monkeypatch, [litellm.RateLimitError("no", **kw)]) == []
     away = litellm.APIConnectionError(message="refused", **kw)
     assert await spent_on(monkeypatch, [away]) == []
+
+
+# ---- a model on this machine -------------------------------------------------
+
+def reports(*requests):
+    """A utility model whose one call makes these requests: (tokens, local)."""
+    class Reporting(FakeUtility):
+        async def complete(self, messages, **params):
+            for tokens, local in requests:
+                SPEND.get().note(messages, prompt_tokens=tokens, completion_tokens=0,
+                                 text="", local=local)
+            return "{}"
+    return Reporting()
+
+
+@pytest.mark.parametrize("count, counted, beside", [(False, 300, 5000), (True, 5300, 0)])
+async def test_a_local_model_is_counted_only_if_asked(cfg, seeded_vault, count, counted, beside):
+    rig = make_mind(cfg.model_copy(update={"mind_count_local_tokens": count}), seeded_vault,
+                    utility=reports((5000, True), (300, False)))
+    await rig.mind._utility(ASKED)
+    ledger = rig.mind.budget.snapshot()
+    assert ledger["spent_tokens"] == counted and ledger.get("local_tokens", 0) == beside
+    assert ledger["calls"] == 2
+
+
+async def test_a_character_on_this_machine_never_runs_out(cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault,
+                    utility=reports((cfg.mind_daily_tokens * 3, True)))
+    for _ in range(2):                          # the second would be refused
+        await rig.mind._utility(ASKED)
+    assert rig.mind.budget.pressure() == 0.0 and not rig.mind.budget.spent()
+    assert rig.mind.budget.reset()["spent_tokens"] == 0
+    assert "local_tokens" not in rig.mind.budget.snapshot()
+
+
+@pytest.mark.parametrize("model, local", [
+    ("lm_studio/qwen", True), ("ollama/qwen", True),
+    ("some/model", False), ("openai_compatible/qwen", False), ("openai/gpt", False)])
+async def test_the_provider_says_which_it_was(monkeypatch, model, local):
+    async def fake(**_call):
+        return answer("ok", completion=1)
+    monkeypatch.setattr("litellm.acompletion", fake)
+    billed: list[int] = []
+    free: list[int] = []
+    with spending(billed.append, free.append):
+        await LiteLLMUtilityModel(model).complete(ASKED)
+    assert (free, billed) == (([1001], []) if local else ([], [1001]))
 
 
 async def test_a_call_given_up_half_way_is_debited(monkeypatch, cfg, seeded_vault):

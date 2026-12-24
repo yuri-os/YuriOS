@@ -38,6 +38,7 @@ from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
                                    DreamRunner, load_job_files,
                                    validate_job_file)
 from yurios.mind.workspace import DeskFull, OutsideTheDesk, SKILL_NAME_RE, SkillStore
+from yurios.security import json_object
 
 from .hosting import CharacterHost
 
@@ -279,7 +280,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.put("/api/characters/{character_id}/dream-jobs/{name}")
     async def save_dream_job(character_id: str, name: str, request: Request):
         record = require(character_id)
-        body = await request.json()
+        body = await json_object(request)
         text = body.get("text") if isinstance(body, Mapping) else None
         if not isinstance(text, str) or not text.strip():
             raise HTTPException(422, "text must be the whole file: YAML frontmatter "
@@ -416,7 +417,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def parse_selfie_templates(request: Request):
         """A YAML library as the studio's rows — for an import to replace hers or
         merge into it through the ordinary PUT. Refuses what the camera would."""
-        body = await request.json()
+        body = await json_object(request)
         text = body.get("text") if isinstance(body, Mapping) else None
         if not isinstance(text, str) or not text.strip():
             raise HTTPException(422, "send the YAML file's text")

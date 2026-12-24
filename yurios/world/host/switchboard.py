@@ -40,7 +40,8 @@ from yurios.characters.connections import (MODEL_KEY_ENV_PREFIX, is_model_key_en
 from yurios.app.providers.catalog import SERVER_URL_FIELDS, provider_for_route
 from yurios.envfile import remove_env, update_env
 from yurios.models import same_provider_origin, validate_provider_url
-from yurios.security import is_direct_local, owner_or_loopback, require_json
+from yurios.security import (is_direct_local, json_object, owner_or_loopback, require_json,
+                             sent)
 
 from .. import rewire
 from ..desktop_windows import WindowUnavailable
@@ -189,9 +190,10 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         if not owner_or_loopback(request):
             raise HTTPException(403, "owner access required")
         require_json(request)
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "connection profile must be a JSON object")
+        body = await json_object(request)
+        if not {"api_key", "api_key_env", "backend", "endpoint"}.intersection(body):
+            raise HTTPException(422, "nothing to save: send the profile's endpoint, "
+                                     "backend, api_key_env or api_key")
         api_key = _typed_key(body)
         key_env = key_env_for_profile(profile_name) if api_key \
             else str(body.get("api_key_env") or "").strip()
@@ -235,9 +237,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             raise HTTPException(403, "owner access required")
         require_json(request)
         record = require(character_id)
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "a key must be sent as a JSON object")
+        body = await json_object(request)
         api_key = _typed_key(body)
         chosen = str(body.get("api_key_env") or "").strip()
         house = body.get("house_key") is True       # the house's key: none of its own
@@ -379,9 +379,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.patch("/api/characters/{character_id}/profile")
     async def save_settings(character_id: str, request: Request):
         current = require(character_id)
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "character profile must be a JSON object")
+        body = await json_object(request)
         forbidden = {"endpoint", "api_key_env"}.intersection(body)
         if forbidden:
             field = sorted(forbidden)[0]
@@ -510,7 +508,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         card.json, and soul.yaml without restarting a running character or
         approving a parked one."""
         current = require(character_id)
-        body = await request.json()
+        body = await json_object(request)
         if not isinstance(body, Mapping) or "tags" not in body:
             raise HTTPException(400, "send a JSON object with a 'tags' field")
         try:
@@ -645,10 +643,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def clone(character_id: str, request: Request):
         """Duplicate the whole companion under a new id (SPEC §36.3)."""
         require(character_id)
-        body = await request.json() if await request.body() else {}
-        if body and not isinstance(body, Mapping):
-            raise HTTPException(400, "clone request must be a JSON object")
-        body = body or {}
+        body = await json_object(request, optional=True)
         async with app.state.lifecycle_lock:
             host._busy[character_id] = "cloned"
             was_running = host.runtime(character_id) is not None
@@ -704,7 +699,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.patch("/api/characters/{character_id}/loop")
     async def set_loop(character_id: str, request: Request):
         record = copy.deepcopy(require(character_id))
-        enabled = bool((await request.json()).get("enabled"))
+        enabled = sent(await json_object(request), "enabled", bool, "true or false")
         record.loops.mind = enabled
         registry.upsert(record)
         rt = host.runtime(character_id)
@@ -718,11 +713,11 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.patch("/api/characters/{character_id}/controls")
     async def controls(character_id: str, request: Request):
         record = copy.deepcopy(require(character_id))
-        body = await request.json()
+        body = await json_object(request)
         restart = False
         for key in ("mind", "utility", "dream", "hands"):
             if key in body:
-                value = bool(body[key])
+                value = sent(body, key, bool, "true or false")
                 # `hands` reaches a running mind live (`set_hands_enabled`), so
                 # it is not a reason to take her conversation down — and it must
                 # not be, because revoking it is the kill switch and a kill
@@ -737,7 +732,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         # the house switch off no channel is built either way, so the toggle —
         # live then too (SPEC §18.4.6) — only records her answer.
         if "notify" in body:
-            value = bool(body["notify"])
+            value = sent(body, "notify", bool, "true or false")
             restart = restart or (base.notify_enabled and value != record.notify.enabled)
             record.notify.enabled = value
         registry.upsert(record)
@@ -776,10 +771,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             raise HTTPException(400, "not an archive name") from None
         if not source.is_dir():
             raise HTTPException(404, f"no archive called {name}")
-        body = await request.json() if await request.body() else {}
-        if body and not isinstance(body, Mapping):
-            raise HTTPException(400, "restore request must be a JSON object")
-        body = body or {}
+        body = await json_object(request, optional=True)
         snapshot = archive_model.read_snapshot(source)
         default_id = parsed[0]
         if snapshot and isinstance(snapshot.get("record"), Mapping):

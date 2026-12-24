@@ -41,6 +41,7 @@ from fastapi import FastAPI, HTTPException, Request
 from yurios import envfile
 from yurios.forge import civitai
 from yurios.forge.backends.sniff import verify_local_checkpoint
+from yurios.security import json_object
 
 from .hosting import CharacterHost
 from .house import _configured, _env_path, _require_local, _resolve
@@ -112,8 +113,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     @app.post("/api/house/checkpoints/search")
     async def search(request: Request):
         _require_local(request)
-        payload = await request.json()
-        query = civitai.normalize_query((payload or {}).get("query"))
+        payload = await json_object(request)
+        query = civitai.normalize_query(payload.get("query"))
         if len(query) < civitai.QUERY_MIN:
             raise HTTPException(422, "type at least two letters to search Civitai")
         try:
@@ -130,8 +131,10 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     @app.put("/api/house/civitai-key")
     async def save_key(request: Request):
         _require_local(request)
-        payload = await request.json()
-        key = (payload or {}).get("key")
+        payload = await json_object(request)
+        if "key" not in payload:
+            raise HTTPException(422, "send key: your Civitai API key, or null to remove it")
+        key = payload["key"]
         if key is not None:
             key = str(key).strip()
             if not key or any(c.isspace() for c in key):
@@ -150,9 +153,9 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     @app.post("/api/house/checkpoints/downloads")
     async def download(request: Request):
         _require_local(request)
-        payload = await request.json()
+        payload = await json_object(request)
         try:
-            version_id = int((payload or {}).get("version_id") or "")
+            version_id = int(payload.get("version_id") or "")
         except (TypeError, ValueError):
             raise HTTPException(422, "version_id must be a Civitai model version id") from None
         catalog = await asyncio.to_thread(store.load) or {}
@@ -161,7 +164,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         if card is None:
             raise HTTPException(404, "that version is not in the cached list — refresh it")
         variants = civitai.variants_of(card)
-        want = (payload or {}).get("file") or variants[0]["file"]
+        want = payload.get("file") or variants[0]["file"]
         variant = next((v for v in variants if v["file"] == want), None)
         if variant is None:
             raise HTTPException(404, f"{want} is not one of that version's files")
@@ -190,8 +193,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     @app.post("/api/house/checkpoints/use")
     async def use(request: Request):
         _require_local(request)
-        payload = await request.json()
-        name = civitai.safe_name((payload or {}).get("file", ""))
+        payload = await json_object(request)
+        name = civitai.safe_name(payload.get("file", ""))
         if not name:
             raise HTTPException(422, "name a .safetensors file in the checkpoint folder")
         path = folder() / name

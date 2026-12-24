@@ -21,6 +21,7 @@ from typing import Any
 from yurios.characters.bodylib import BodyLibrary
 from yurios.sim.registry import PRESET_BY_ID
 from yurios.kernel.clock import Clock
+from yurios.models import model_is_local
 from yurios.sim import (
     ArbiterConfig,
     TurnArbiter,
@@ -393,7 +394,8 @@ class WorldBridge:
                     est_tokens = max(16, prompt_tokens + (len(text) + len(spoken_text)) // 4)
                     # Her mind chose to answer, so her own day pays for it too (§17).
                     if rt.mind is not None:
-                        rt.mind.budget.debit_tokens(est_tokens)
+                        rt.mind.budget.debit_tokens(
+                            est_tokens, local=model_is_local(rt.cfg.chat_model))
                 arbiter.release_floor(
                     character_id,
                     spoken_text=spoken_text,

@@ -41,7 +41,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from yurios import daemon, envfile, support
 from yurios.characters import selfiebook
 from yurios.private_state import write_settings
-from yurios.security import is_direct_local, owner_or_loopback, require_json
+from yurios.security import (is_direct_local, json_object, owner_or_loopback, require_json,
+                             sent)
 
 from .hosting import CharacterHost
 
@@ -306,9 +307,11 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
 
         _require_direct_local(request)
         require_json(request)
-        payload = await request.json()
+        payload = await json_object(request)
         try:
-            servers = check_servers((payload or {}).get("servers"))
+            # {} removes them all, so a body without the field is not that.
+            servers = check_servers(sent(payload, "servers", dict,
+                                         "every server, by name, or {} for none"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         raw, path = mcp_paths()
@@ -332,10 +335,10 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
 
         _require_direct_local(request)
         require_json(request)
-        payload = await request.json()
-        name = str((payload or {}).get("name") or "test")
+        payload = await json_object(request)
+        name = str(payload.get("name") or "test")
         try:
-            checked = check_servers({name: (payload or {}).get("server")})
+            checked = check_servers({name: payload.get("server")})
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         _, path = mcp_paths()
@@ -375,8 +378,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     async def save_selfie_overlay(request: Request):
         _require_local(request)
         require_json(request)
-        payload = await request.json()
-        text = str((payload or {}).get("text") or "")
+        payload = await json_object(request)
+        text = sent(payload, "text", str, "the whole file, or \"\" to empty it")
         try:
             selfiebook.parse_text(text)
         except ValueError as exc:

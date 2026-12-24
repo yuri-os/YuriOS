@@ -32,6 +32,7 @@ from yurios.app.providers.admission import (
 )
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.sampling import sampling_params, utility_sampling
+from yurios.models import model_is_local
 from yurios.app.providers.usage import (SPEND, StreamTally, chunk_prompt_tokens,
                                         chunk_text)
 
@@ -315,7 +316,7 @@ class LiteLLMChatModel:
                 raise
             finally:
                 if spend is not None and billed:
-                    tally.charge(spend, messages)
+                    tally.charge(spend, messages, local=model_is_local(self.model))
 
 
 class LiteLLMUtilityModel:
@@ -512,7 +513,7 @@ class LiteLLMUtilityModel:
             response = await litellm.acompletion(**call)
         except BaseException as exc:          # a cancel among them (§17.4)
             if spend is not None and _was_billed(exc):
-                spend.note(call["messages"])
+                spend.note(call["messages"], local=model_is_local(call["model"]))
             raise
         choices = getattr(response, "choices", None) or []
         message = choices[0].message if choices else None
@@ -524,7 +525,8 @@ class LiteLLMUtilityModel:
                        (getattr(message, "content", "") or "")
                        + (thought if isinstance(thought, str) else ""),
                        prompt_tokens=getattr(usage, "prompt_tokens", 0),
-                       completion_tokens=getattr(usage, "completion_tokens", 0))
+                       completion_tokens=getattr(usage, "completion_tokens", 0),
+                       local=model_is_local(call["model"]))
         choice = response.choices[0]
         return (choice.message.content or "", {
             "reasoning_chars": len(thought) if isinstance(thought, str) else 0,

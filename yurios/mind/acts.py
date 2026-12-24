@@ -29,6 +29,7 @@ from yurios.app.memory.partner import restates
 from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
+from yurios.world.vram import PATIENT_WAIT_S
 
 
 from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echoes,
@@ -50,9 +51,15 @@ from .workspace import desk_words
 
 log = logging.getLogger("mind.acts")
 
+#: A timer counts time and knows nothing else. Told that "check the oven" was
+#: done, she said she had checked it and it was fine; told that it had "just
+#: finished", she called one three minutes late "on the dot". Said as what is
+#: left to do, not as a list of what she may not claim: a small model reads such
+#: a list out loud.
 ANNOUNCE_CUE = (
-    "((The timer for “{label}” just finished. Tell {user} it's done — one "
-    f"short spoken line, nothing else. {OWN_VOICE}))")
+    "((The timer for “{label}” is up. Tell {user} it's time to see to it — neither "
+    "of you has yet. One short spoken line, nothing else. "
+    f"{OWN_VOICE}))")
 
 #: A reminder they asked for (§22.1a) is not a thing that finished: told that
 #: "ring the vet" was done, she said it was.
@@ -66,9 +73,9 @@ REMIND_CUE = (
 #: countdown that ended in the night is the one thing that would make the
 #: whole feature read as broken rather than as diligent.
 LATE_ANNOUNCE_CUE = (
-    "((The timer for “{label}” finished {ago}, while you were away — it's "
-    "only reaching {user} now. Tell them it's done and that you're late with "
-    "it, without making a production of the apology — one short spoken "
+    "((The timer for “{label}” was up {ago}, and it is only reaching {user} now. "
+    "Tell them it's time to see to it — neither of you has yet — and that you're "
+    "late with it, without making a production of the apology. One short spoken "
     f"line, nothing else. {OWN_VOICE}))")
 
 #: A reading somebody asked for in the chat, finished with nobody to speak it
@@ -170,16 +177,16 @@ def research_tell_cue(item: dict, user: str) -> str:
         found=frame_untrusted("web research excerpts", found))
 
 
-#: Under this a timer is simply "finished": the poll runs a minute apart and
-#: the announcement may queue a while for somebody to tell, so a small gap is
-#: the ordinary path and not a lateness worth narrating.
-LATE_ANNOUNCE_AFTER_S = 300.0
+#: Under this a timer is simply up: her model takes some seconds to say anything.
+#: From here on it is late, and she says so.
+LATE_ANNOUNCE_AFTER_S = 60.0
 
 
 def _ago(seconds: float) -> str:
     """How long ago, in the roundness a person would actually say it."""
     if seconds < 5400:                                  # under an hour and a half
-        return f"about {max(1, round(seconds / 60))} minutes ago"
+        minutes = max(1, round(seconds / 60))
+        return "about a minute ago" if minutes == 1 else f"about {minutes} minutes ago"
     if seconds < 79200:                                 # under about a day
         return f"about {round(seconds / 3600)} hours ago"
     return f"about {max(1, round(seconds / 86400))} days ago"
@@ -396,7 +403,8 @@ async def file_reminder(loop, candidate: PromiseCandidate, *, user_text: str, re
             if all(t.id != timer["id"] for t in loop.timers.pending()):
                 loop.timers.add(id=timer["id"], label=timer["label"], seconds=when - now,
                                 every=every)
-    if settled_by_her_hands(candidate.text, tool_outcomes):
+    if settled_by_her_hands(candidate.text, tool_outcomes,
+                            (loop.cfg.user_name, loop.cfg.companion_name)):
         # Her `create_goal` filed it already, with the time only in its words.
         goal = next((g for g in (loop.goals.get(i) for i in _filed_ids(tool_outcomes))
                      if is_open(g) and g.kind == "reach_out"), None)
@@ -529,7 +537,8 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
         return ({"what": "promise_review", "result": "ungrounded goal discarded"}, {}, [])
     settled = settled_by_her_hands(
         decision.text, review.get("tool_outcomes")
-        if isinstance(review.get("tool_outcomes"), list) else [])
+        if isinstance(review.get("tool_outcomes"), list) else [],
+        (loop.cfg.user_name, loop.cfg.companion_name))
     if settled:
         log.info("promise review: %s — not filed again", settled)
         return ({"what": "promise_review", "result": f"already kept: {settled}"}, {}, [])
@@ -563,6 +572,28 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
                        "matched an existing goal"}, {}, [note] if note else [])
 
 
+def _late_by(loop, timer: dict) -> float:
+    """How late a landed timer is now — not when the tick noticed it, which may be
+    minutes and a whole conversation ago."""
+    due = timer.get("due")
+    if due is None:
+        return float(timer.get("late_s") or 0.0)
+    return max(0.0, loop.clock.now() - float(due))
+
+
+def _announce_cue(loop, timer: dict, late: float) -> str:
+    user, is_late = loop.cfg.user_name, late >= LATE_ANNOUNCE_AFTER_S
+    if str(timer.get("id") or "").startswith(REMINDER_ID):
+        return REMIND_CUE.format(
+            label=timer.get("label", "it"), user=user,
+            late=f", and say you are late with it: it was due {_ago(late)}"
+            if is_late else "")
+    label = timer.get("label", "your timer")
+    if is_late:
+        return LATE_ANNOUNCE_CUE.format(label=label, user=user, ago=_ago(late))
+    return ANNOUNCE_CUE.format(label=label, user=user)
+
+
 async def announce(loop) -> tuple[dict, dict, list[str]]:
     """A landed timer — a promise, so it is delivered, not dropped (SPEC §7.5).
 
@@ -584,18 +615,11 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         _complete_timer_promises(loop, t)
         return ({"what": "noted", "result": "timer already announced"}, {}, [])
     loop.controller.set_expression("surprised", 0.6, reset_ms=4000)
-    late = float(t.get("late_s") or 0.0)
-    if str(t.get("id") or "").startswith(REMINDER_ID):
-        cue = REMIND_CUE.format(
-            label=t.get("label", "it"), user=loop.cfg.user_name,
-            late=f", and say you are late with it: it was due {_ago(late)}"
-            if late >= LATE_ANNOUNCE_AFTER_S else "")
-    elif late >= LATE_ANNOUNCE_AFTER_S:
-        cue = LATE_ANNOUNCE_CUE.format(label=t.get("label", "your timer"),
-                                       user=loop.cfg.user_name, ago=_ago(late))
-    else:
-        cue = ANNOUNCE_CUE.format(label=t.get("label", "your timer"),
-                                  user=loop.cfg.user_name)
+    # A render can hold her model for minutes. Waited out here, before she is told
+    # how late it is, not inside the call that says it.
+    await loop.park_gate.wait(timeout_s=PATIENT_WAIT_S)
+    late = _late_by(loop, t)
+    cue = _announce_cue(loop, t, late)
     with correlate.scope(kind=correlate.AMBIENT):
         spoken = await loop.say_aloud(cue)
     if spoken:
@@ -604,6 +628,10 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         return ({"what": "speak", "result": "announced the timer"}, {},
                 [f"told them the “{t.get('label')}” timer finished"])
     text = await loop._compose(cue)
+    if (late < LATE_ANNOUNCE_AFTER_S <= _late_by(loop, t)) and text:
+        # It came up late while she was writing that it was up. Once more, and
+        # what she has already written stands if there is no second line.
+        text = await loop._compose(_announce_cue(loop, t, _late_by(loop, t))) or text
     if not text:
         # Only a failed compose lands here now — an empty house is delivered
         # below — so the trace must not say nobody was home.
@@ -1015,7 +1043,8 @@ def file_from_step(loop, contract: str, *, goal_id: str) -> str:
     # Against every open goal but the one filing it: a part of a goal quotes
     # the goal, and the rewording test would fold it back into its parent —
     # the trap `already_carrying` describes for follow-ups.
-    echo = echoes(text, [g for g in loop.goals.open_goals() if g.id != parent.id])
+    echo = echoes(text, [g for g in loop.goals.open_goals() if g.id != parent.id],
+                  (loop.cfg.user_name, loop.cfg.companion_name))
     if echo is not None:
         return json.dumps({"status": "existing", "id": echo.id, "text": echo.text,
                            "kind": echo.kind, "state": echo.state,
@@ -1093,7 +1122,7 @@ def _file_decided(loop, args: dict, *, provenance: str, own: bool,
     if night_owned(text):
         return said("denied", "the night already does that; it isn't a goal")
     open_goals = list(loop.goals.open_goals())
-    echo = echoes(text, open_goals)
+    echo = echoes(text, open_goals, (loop.cfg.user_name, loop.cfg.companion_name))
     if echo is not None:
         return said("ok", json.dumps(
             {"status": "existing", "id": echo.id, "text": echo.text,

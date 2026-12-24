@@ -20,6 +20,7 @@ from yurios.app.providers.catalog import PROVIDERS, provider_models
 from yurios.app.providers import gguf, gguf_fit
 from yurios.desktop.routes.settings import (ENV_PATH, _as_saved, _config,
                                             _require_local)
+from yurios.security import json_object
 from yurios.models import (NONE, PROVIDER_PREFIXES, PROVIDER_SETTINGS,
                            download_gguf, gpu_summary, yuricore_choices,
                            gguf_connection_defaults, huggingface_gguf_model,
@@ -126,7 +127,7 @@ async def onboarding_models(request: Request):
 
     _require_local(request)
     require_json(request)
-    payload = await request.json() or {}
+    payload = await json_object(request)
     provider = str(payload.get("provider") or "").strip()
     if provider not in PROVIDER_SETTINGS:
         return {"models": [], "error": "nothing to list for this choice — type the id"}
@@ -146,7 +147,7 @@ async def choose_model(request: Request):
 
     _require_local(request)
     require_json(request)
-    payload = await request.json() or {}
+    payload = await json_object(request)
     model, connection, cfg = _connect(request, payload)
     state = _state(request)
     if state["state"] == "downloading":

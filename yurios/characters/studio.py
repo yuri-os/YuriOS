@@ -20,6 +20,7 @@ is the feature people will screenshot, and it costs one `git log` per soul file.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 from dataclasses import dataclass, field
@@ -97,8 +98,28 @@ class Draft:
         return data
 
     @classmethod
-    def from_dict(cls, value: Mapping[str, Any]) -> "Draft":
-        draft = cls()
+    def from_sent(cls, value: Any, base: "Draft | None" = None) -> "Draft":
+        """`from_dict` for a draft that came over the wire: ValueError on a value of
+        the wrong type, or on one that names no field at all, instead of saving
+        whatever it could be read as."""
+        if not isinstance(value, Mapping):
+            raise ValueError("a draft must be a JSON object")
+        blank = cls()
+        named = [name for name in cls.__slots__ if name in value]
+        if base is not None and not named:
+            raise ValueError("nothing to save: the draft names none of her card's fields")
+        for name in named:
+            was, now = getattr(blank, name), value[name]
+            if now is not None and not isinstance(now, type(was)):
+                wants = ("text" if isinstance(was, str) else
+                         "a list" if isinstance(was, list) else "an object")
+                raise ValueError(f"{name} must be {wants}")
+        return cls.from_dict(value, base)
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any], base: "Draft | None" = None) -> "Draft":
+        """`value` over `base`, or over a blank draft."""
+        draft = copy.deepcopy(base) if base is not None else cls()
         for name in cls.__slots__:
             if name not in value:
                 continue

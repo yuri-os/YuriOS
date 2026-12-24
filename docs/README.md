@@ -24,7 +24,8 @@ What stands between you and that:
   advertised to her at all — she can't call what she can't see.
 - **`MIND_DAILY_TOKENS` stops her own thinking, not your spending.** Once the day's tokens are
   gone, her goals, free time and nights make no more model calls until midnight. It counts tokens
-  rather than money, it never gates conversation, it does not abort a read already in flight, and
+  rather than money, a model on this machine isn't counted unless `MIND_COUNT_LOCAL_TOKENS` is
+  on, it never gates conversation, it does not abort a read already in flight, and
   it does not stand between a tool call and the run it starts.
 - **The inner-life tab is the meter.** Every run, the document being read right now, its passage
   and model-call counts, and a stop button that keeps what she has already read.

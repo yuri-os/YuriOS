@@ -1665,7 +1665,11 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   best-effort, the inbox's rules — a board that cannot be saved is still a board). A timer's
   `due` is an absolute wall epoch, not a countdown, so one that elapsed while the host was down
   is simply already due and lands on the first poll with no catch-up path; the `timer` signal
-  **MUST** carry `late_s` so that announcement does not describe itself as punctual. A timer
+  **MUST** carry `late_s`, how late it was noticed. How late it *is* **MUST** be measured from `due`
+  as she is asked for the line, after any wait for her model, and from a minute on she **MUST** be
+  told it; a line written while it came to that is written again, once. A timer that is not late
+  **MUST NOT** be described to her as prompt, and no announcement may tell her that the thing it is
+  for is done: a timer counts time, and she has neither done nor checked it. A timer
   more than a day past due — longer than `TIMER_MAX_MINUTES`' own ceiling, so no longer a
   promise anyone is still waiting on — **MUST** be dropped on the way in rather than announced.
   Landing is not delivery: a timer that has elapsed **MUST** stay on the file until its
@@ -2795,6 +2799,14 @@ explicit format allowlist before opening the input; existing pixel/header limits
 EXIF orientation, metadata removal and output normalization still apply. These are
 resource limits, not an operating-system security sandbox.
 
+A route that takes a JSON body **MUST** refuse one that is not valid JSON, or not an object,
+with a `400` that says so, never a server error (`security.json_object`). Where an empty value
+deletes, clears or switches something off — where she is, her loop switches, goals of her own, a
+ruling on an edit she proposed, the MCP servers, the house's selfie scenes, a camera wording, the
+Civitai key — a body that leaves the field out, or sends the wrong type, **MUST** be refused with
+a `422` and change nothing (`security.sent`). A studio save **MUST** keep every card field its
+draft does not name.
+
 Main HTML pages **MUST** send CSP with same-origin scripts, hashes for their inline
 bootstraps, no object embeds, no framing, and `nosniff`; direct static HTML paths **MUST NOT**
 bypass those headers, and served user/world assets (uploaded Live2D rig files and `/worlds/*/world/*`)
@@ -3022,7 +3034,12 @@ as a design driver: an always-on mind is affordable only because it is almost al
   format or schema retried, §2.4), and one that timed out, broke or was cancelled after it was
   sent. A request the server turned away with a 4xx, or that never reached it, is not. A retry
   made below the provider, inside its HTTP client, is not seen. One call can carry the day past
-  the cap; the next is not made. The
+  the cap; the next is not made. **A model on this machine is not counted**: tokens a `gguf/`,
+  `ollama/` or `lm_studio/` route answered go into the ledger beside the day (`local_tokens`), add
+  no pressure, and are shown as not counted; `MIND_COUNT_LOCAL_TOKENS=true` debits them like any
+  other. Which it was is the provider's to say, request by request, so a character with a local
+  chat model and a hosted utility model pays for the hosted half. An `openai_compatible/` server
+  counts wherever it is, because nothing says what stands behind it. The
   ledger (`state/budget.json`) rolls at local midnight on the injected clock and is rendered by the
   dashboard. The governor holds the ledger in memory and saves it through the state writer
   (§15.4): a debit follows every model call, on the event loop. The user **MAY** zero the current day's ledger by hand (`POST /api/mind/budget/reset`,
@@ -3890,8 +3907,16 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   judgement** (`strategy:<day>`) — the night's stock-take (§21.2) already asks her for the one thing
   worth doing next, and MAY file it — a goal step's (`goal:<id>`, §22.1c), and her free time's
   (`muse:<day>`, §22.7). A companion whose every intention traces back to something the
-  user said is a queue with a voice. Near-duplicate open goals **MUST** merge, not multiply —
-  **except a goal that names a parent** (`followup:<id>`, the news half of a kept promise). That
+  user said is a queue with a voice. Near-duplicate open goals **MUST** merge, not multiply, and
+  what counts as one depends on what a wrong merge costs. **A promise merges only into an open goal
+  that already says all of it** (`restated`): every word of the new one that carries meaning,
+  numbers, days and names among them, is in the old one, both or neither are negated, and the new
+  one covers at least three quarters of the old. Two promises with different countdowns (`timer_id`)
+  **MUST NOT** merge. A promise kept twice is a line to let go of; one folded into an unrelated goal
+  is lost and nobody is told: *"ask Sam about Mika on the way"* once vanished into a goal that
+  shared "ask", "way" and the user's name. A name, theirs or hers, **MUST NOT** count towards any
+  judgement that a promise is already filed or kept. Goals of her own go by the looser rewording
+  test (§22.1b). The rule has one exception, **a goal that names a parent** (`followup:<id>`, the news half of a kept promise). That
   one is a second act about content she already has a goal for, so its words are the wrong test:
   it quotes its parent in order to say what it is about, scores a total overlap against it, and is
   merged back into the goal it exists to report on. Four of the first seven promises she kept were
@@ -3922,7 +3947,9 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   The cap bounds how many she may hold, **not how many times she may hold the same one**, so she
   **MUST NOT** file a goal she is already carrying under another wording — measured against every
   open goal, whatever filed it, because where the first copy came from does not change that she has
-  it. Left unenforced this is not a rare edge: four consecutive nights against a real vault spent
+  it. The rewording test (`echoes`) compares words that tell one goal from another, so their names
+  and the words most goals are made of ("write", "feel", "tonight") **MUST NOT** count.
+  Left unenforced this is not a rare edge: four consecutive nights against a real vault spent
   all three slots on one idea reworded four ways, which `goals.md`'s exact-text merge cannot see.
   She **MUST NOT** file DREAM's own work as a daytime desk task. Consolidation writes
   `memory/semantic/facts.md`; `workspace/diary/` is a separate night job; there is no
@@ -4418,7 +4445,8 @@ The product half of autonomy: what converts an always-on process from creepy to 
 Extends §11 (`yurios/world/config.py`); every knob has a default and the default stack still needs no
 key. `MIND_ENABLED` (off = the reactive body minus ambient life); `MIND_SEED`; the two dials
 `MIND_ACT_THRESHOLD` / `MIND_INTERRUPT_THRESHOLD` and the hard cap `MIND_MAX_INTERRUPTS_PER_DAY`;
-`MIND_CONSIDER_COOLDOWN_S`; `MIND_DAILY_TOKENS`, `MIND_DREAM_TICK_TOKENS`; the cadences and drift
+`MIND_CONSIDER_COOLDOWN_S`; `MIND_DAILY_TOKENS`, `MIND_COUNT_LOCAL_TOKENS`,
+`MIND_DREAM_TICK_TOKENS`; the cadences and drift
 timeouts `MIND_{ENGAGED,IDLE,DORMANT,DREAM}_CADENCE_S`, `MIND_ENGAGED_TIMEOUT_S`, `MIND_IDLE_TIMEOUT_S`,
 `MIND_DREAM_START_HOUR`/`END_HOUR`; and the reflex windows `IDLE_SETTLE_S`, `IDLE_ACT_MIN/MAX_S`,
 `IDLE_TALK_MIN/MAX_S` (§15.5). Her desk (§34): `WORKSPACE_ENABLED`, `WORKSPACE_DIGEST_FILES`,

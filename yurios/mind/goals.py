@@ -57,6 +57,24 @@ not no nor now just about into over under before after again more most one two
 three what which who whom when where why how all any both each few other some
 such only own same than too very
 """.split())
+#: Words half of all goals are made of. Two goals of hers that share only these,
+#: or somebody's name, share nothing: "ask Sam about Mika on the way" was once
+#: taken for an unrelated goal on the strength of "ask", "way" and "Sam".
+_ECHO_COMMON = frozenset("""
+ask tell say know think feel feels feeling like want wants need make get give go
+going come keep let put see look find take read write way thing things something
+anything someone time day today tonight tomorrow morning evening night week first
+next new still really back good
+""".split())
+#: What the exact test below may ignore: articles, prepositions, auxiliaries.
+#: Not the words that change what is asked for — a number, "before", "him".
+_RESTATE_STOP = (_ECHO_STOP | {"me", "please"}) - frozenset("""
+not no nor one two three before after under over again more most he him his she
+her hers all each other few only same
+""".split())
+_NEGATIONS = frozenset("not no nor never without don won doesn didn shouldn".split())
+#: How much of the open goal the new one has to cover to be the same goal.
+RESTATE_COVER = 0.75
 
 
 @dataclass
@@ -229,9 +247,47 @@ def night_owned(text: str) -> bool:
     return False
 
 
-def echoes(text: str, existing: Iterable[Goal]) -> Goal | None:
-    """Return the open goal that expresses the same content, if one exists."""
-    words = _echo_words(text)
+def restated(text: str, existing: Iterable[Goal]) -> Goal | None:
+    """The open goal that already says all of this, if one exists.
+
+    The test for filing what somebody was promised. Merging two different
+    promises loses one of them, silently and for good; keeping one twice is a line
+    she lets go of. So it merges only when nothing the new one says is missing
+    from the old: "send Sam the harbour photo" is not "send Sam the lighthouse
+    photo", however many words they share, and Monday's call is not Friday's.
+    """
+    def said(s: str) -> set[str]:
+        # "timetables" loses "es" and "timetable" nothing: the last "e" goes too.
+        return {_stem(w).rstrip("e") or w for w in re.findall(r"[a-z]+|\d+(?:[:.]\d+)*", (s or "").lower())
+                if w not in _RESTATE_STOP and (len(w) > 1 or w.isdigit())}
+
+    plain, words = " ".join((text or "").lower().split()), said(text)
+    for goal in existing:
+        if " ".join(goal.text.lower().split()) == plain:
+            return goal
+        theirs = said(goal.text)
+        if (len(words) >= 3 and words <= theirs
+                and len(words) / len(theirs) >= RESTATE_COVER
+                and words & _NEGATIONS == theirs & _NEGATIONS):
+            return goal
+    return None
+
+
+def _apart(text: str, names: Iterable[str]) -> set[str]:
+    """`_echo_words` that tell one goal from another: no names, no common words."""
+    return _echo_words(text) - _ECHO_COMMON - _echo_words(" ".join(names))
+
+
+def echoes(text: str, existing: Iterable[Goal], names: Iterable[str] = ()) -> Goal | None:
+    """The open goal that a goal *of her own* rewords, if one exists.
+
+    Loose on purpose, and only for what she thought of herself (§22.1b): there a
+    wrong match costs one idea she can have again, and a miss fills her slots with
+    one thought. What she promised anybody goes by `restated`. `names` are hers
+    and the user's, which are in most of her goals and say nothing about any.
+    """
+    names = tuple(names)
+    words = _apart(text, names)
     for goal in existing:
         if getattr(goal, "text", "").strip().lower() == (text or "").strip().lower():
             return goal
@@ -240,7 +296,7 @@ def echoes(text: str, existing: Iterable[Goal]) -> Goal | None:
     if len(words) < 2:
         return None
     for goal in existing:
-        theirs = _echo_words(getattr(goal, "text", ""))
+        theirs = _apart(getattr(goal, "text", ""), names)
         if len(theirs) < 2:
             continue
         shared = words & theirs
@@ -330,7 +386,7 @@ def already_carrying(text: str, provenance: str,
 
     For these the honest question is whether this parent already has one —
     which is an exact test, and idempotent. Everything else asks the original
-    question: is this the same intention, rephrased (`echoes`)?
+    question: does an open goal already say this (`restated`)?
 
     A message she decided to send from a goal step (`told:<id>`, §18.2b) is
     the same shape for the same reason: it quotes the goal it came from, and
@@ -343,7 +399,7 @@ def already_carrying(text: str, provenance: str,
     """
     if provenance.startswith(PARENTED):
         return next((g for g in existing if g.provenance == provenance), None)
-    return echoes(text, existing)
+    return restated(text, existing)
 
 
 
@@ -470,10 +526,16 @@ class GoalStore:
         goals = self.all()
         open_goals = [g for g in goals
                       if g.state in ("pending", "active", "waiting")]
-        existing = already_carrying(text, provenance, open_goals)
+        meta = dict(meta or {})
+        # Two countdowns are two things to say, however alike: the pills at nine
+        # in the morning and the pills at nine at night.
+        timer_id = str(meta.get("timer_id") or "")
+        existing = already_carrying(
+            text, provenance,
+            [g for g in open_goals if not timer_id or
+             str(g.meta.get("timer_id") or timer_id) == timer_id])
         if isinstance(existing, Goal):
             return existing
-        meta = dict(meta or {})
         filed = filed_by()
         if filed:
             meta.setdefault(FILED_BY, filed)
@@ -1051,14 +1113,14 @@ def promise_decision_grounded(decision: PromiseDecision, candidates: list[dict],
 
 def _stems(text: str) -> set[str]:
     """`_echo_words` with the plural and -ing/-ed endings off ("calling" is "call")."""
-    out = set()
-    for word in _echo_words(text):
-        for suffix in ("ing", "ed", "es", "s"):
-            if word.endswith(suffix) and len(word) - len(suffix) >= 3:
-                word = word[:-len(suffix)]
-                break
-        out.add(word)
-    return out
+    return {_stem(word) for word in _echo_words(text)}
+
+
+def _stem(word: str) -> str:
+    for suffix in ("ing", "ed", "es", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            return word[:-len(suffix)]
+    return word
 
 
 _EDIT_WORDS = frozenset({"edit", "persona", "soul", "patch", "propos", "propose",
@@ -1074,7 +1136,8 @@ _ANOTHER_WORDS = frozenset({"another", "next", "new", "more", "tomorrow", "tonig
                             "every", "each", "daily", "weekly", "morning"})
 
 
-def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict]) -> str:
+def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict],
+                         names: Iterable[str] = ()) -> str:
     """Why a promise found in her reply is already kept by a call that same turn, or "".
 
     The commitment review sees the turn's tool outcomes, yet live it refiled
@@ -1085,9 +1148,11 @@ def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict]) -> str:
     came back as a task to "apply the persona edit", and goal work proposed it
     a second time. Both are the same commitment, so they are checked against
     the same turn's calls here, more loosely than `echoes` checks the whole
-    list: the call and the promise come from one reply about one thing.
+    list: the call and the promise come from one reply about one thing. `names`
+    are hers and the user's: sharing one is not sharing a subject.
     """
-    words = _stems(text)
+    named = _stems(" ".join(names))
+    words = _stems(text) - named
     for outcome in tool_outcomes or ():
         if not isinstance(outcome, dict) or outcome.get("verdict") != "ok":
             continue
@@ -1095,7 +1160,7 @@ def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict]) -> str:
         args: dict = raw if isinstance(raw, dict) else {}
         tool = outcome.get("tool")
         if tool == "create_goal":
-            theirs = _stems(str(args.get("text", "")))
+            theirs = _stems(str(args.get("text", ""))) - named
             shared = words & theirs
             if (len(shared) >= 2 and theirs and words
                     and len(shared) / min(len(words), len(theirs)) >= 0.4):
@@ -1123,12 +1188,15 @@ _SETTING_WORDS = frozenset({"set", "remind", "nudge", "file", "ping", "poke", "t
                             "find", "make", "put", "keep", "note", "let", "wake", "call"})
 
 
-def same_reminder(text: str, reminders: Iterable[str]) -> bool:
+def same_reminder(text: str, reminders: Iterable[str], names: Iterable[str] = ()) -> bool:
     """Whether her "I'll set nine o'clock for the vet" is a reminder they asked for
-    in the same breath, which is filed already with its time."""
+    in the same breath, which is filed already with its time. A name the two share
+    does not make them one: "I'll find Sam a recipe" is not "call Sam's mum"."""
     said = re.findall(r"[a-z]+", text.lower())
-    return bool(said) and said[0] in _SETTING_WORDS and any(
-        _stems(text) & _stems(reminder) for reminder in reminders)
+    if not said or said[0] not in _SETTING_WORDS:
+        return False
+    common = _stems(" ".join(names)) | {_stem(word) for word in _ECHO_COMMON}
+    return any((_stems(text) & _stems(reminder)) - common for reminder in reminders)
 
 
 #: Telling verbs: the promise whose whole substance is that *they* hear it.

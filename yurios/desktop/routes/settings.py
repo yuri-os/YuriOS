@@ -38,7 +38,7 @@ from yurios import envfile, pairing
 from yurios.app.providers.catalog import provider_models
 from yurios.security import (PAIRING_CODE_SECONDS, boundary_for, external_request_origin,
                              generate_owner_token, issue_session_cookie,
-                             is_direct_local, is_loopback, owner_or_loopback,
+                             is_direct_local, is_loopback, json_object, owner_or_loopback,
                              request_is_https)
 
 router = APIRouter()
@@ -275,7 +275,7 @@ async def post_settings(request: Request):
 
     _require_local(request)
     require_json(request)
-    payload = await request.json()
+    payload = await json_object(request)
     if isinstance(payload, dict):
         restricted = [k for k in payload if k in envfile.DIRECT_LOCAL_ONLY_KEYS]
         if restricted and not is_direct_local(request):
@@ -375,7 +375,7 @@ async def gguf_download_start(request: Request):
     _require_local(request)
     from yurios.app.providers import gguf
 
-    model = str((await request.json() or {}).get("model") or "")
+    model = str((await json_object(request)).get("model") or "")
     if not model.startswith("gguf/"):
         raise HTTPException(400, "a gguf/<owner/name>[:quant] model is required")
     try:
@@ -420,7 +420,7 @@ async def yuricore_choose(request: Request):
     _require_local(request)
     from yurios.models import YURICORE_QUANTS, gguf_connection_defaults, yuricore_model
 
-    quant = str((await request.json() or {}).get("quant") or "")
+    quant = str((await json_object(request)).get("quant") or "")
     if quant not in {q.quant for q in YURICORE_QUANTS}:
         raise HTTPException(400, f"YuriCore comes as {', '.join(q.quant for q in YURICORE_QUANTS)}")
     model = yuricore_model(quant)

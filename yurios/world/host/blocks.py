@@ -24,6 +24,7 @@ from yurios.app.core import stage_preview
 from yurios.blocks.report import describe, panel_rows
 from yurios.blocks.spec import BlockError
 from yurios.characters import CharacterRecord
+from yurios.security import json_object
 
 from .. import blockfiles
 from .hosting import CharacterHost
@@ -63,9 +64,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         return block
 
     async def body_of(request: Request) -> Mapping:
-        body = await request.json() if await request.body() else {}
-        if not isinstance(body, Mapping):
-            raise HTTPException(422, "send a JSON object")
+        body = await json_object(request, optional=True)
         return body
 
     @app.get("/api/blocks/library")

@@ -129,7 +129,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `PUT /api/characters/{id}/tags` | `{tags: […]}` — her user-defined tags, written to the registry, `card.json` and `soul.yaml` without restarting or approving her |
 | `POST\|DELETE /api/characters/{id}/desktop` | float her on this machine's desktop, or close that window: `{id, opened, already_open}` / `{id, closed}`. **Direct local only** — the window opens on the host's screen. `409` while she is under review or not running |
 | `GET /api/characters/{id}/selfies/{name}/thumb` | a small WebP of one selfie, for the face picker |
-| `GET\|PUT /api/characters/{id}/setting` | where she is (`vault/world/setting.md`): `{setting}`. A PUT saves your words as authored, commits at once, and reaches her next prompt with no restart; an empty one deletes the file so a fresh one is derived at her next start |
+| `GET\|PUT /api/characters/{id}/setting` | where she is (`vault/world/setting.md`): `{setting}`. A PUT saves your words as authored, commits at once, and reaches her next prompt with no restart; `""` deletes the file so a fresh one is derived at her next start, and a body without `setting` is a `422` |
 | `POST /api/characters/{id}/setting/derive` | `{model?}` → `{setting, model}` — a better *where she is*, written from her card by the utility model. Proposed, never saved; `502` when the model has nothing |
 
 ### Signing in

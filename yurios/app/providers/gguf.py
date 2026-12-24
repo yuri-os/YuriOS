@@ -1867,7 +1867,7 @@ class GGUFChatModel:
             finally:
                 cancel.set()
                 if spend is not None:
-                    tally.charge(spend, send_messages)
+                    tally.charge(spend, send_messages, local=True)
 
 
     async def read_ahead(self, messages: list[dict], *,
@@ -2068,10 +2068,11 @@ class GGUFUtilityModel:
                 if spend is not None:
                     spend.note(send_messages, content,
                                prompt_tokens=meta.get("prompt_tokens", 0),
-                               completion_tokens=meta.get("completion_tokens", 0))
+                               completion_tokens=meta.get("completion_tokens", 0),
+                               local=True)
             except BaseException:
                 if spend is not None:
-                    spend.note(send_messages)
+                    spend.note(send_messages, local=True)
                 cancel.set()
                 worker.add_done_callback(lambda f: None if f.cancelled() else f.exception())
                 raise

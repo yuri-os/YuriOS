@@ -280,6 +280,7 @@ class Config(VoiceConfig):
     # self-edit lands without waiting this out.
     mind_soul_cache_s: float = 300.0
     mind_daily_tokens: int = 300_000            # the budget governor's cap (§17.3)
+    mind_count_local_tokens: bool = False       # …and whether gguf/, ollama/, lm_studio/ count
     # The house's background lane (SPEC §44): how many characters' own thinking
     # (goal steps, free time, reading, blocks, DREAM) may run at once on this
     # node. 0 = no limit, for a house whose models are all hosted.

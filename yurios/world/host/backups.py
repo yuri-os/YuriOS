@@ -42,6 +42,7 @@ from yurios.characters import CharacterRecord
 from yurios.characters import archive as archive_model
 from yurios.characters import backup as backup_model
 from yurios.characters.models import new_character_id
+from yurios.security import json_object
 
 from .hosting import CharacterHost
 from .switchboard import archive_character
@@ -301,9 +302,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     # ---- the restore itself --------------------------------------------------
 
     async def _json_object(request: Request) -> Mapping[str, Any]:
-        body = await request.json() if await request.body() else {}
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "restore request must be a JSON object")
+        body = await json_object(request, optional=True)
         return body
 
     async def _restore(source: Path, manifest: backup_model.Manifest,

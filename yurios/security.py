@@ -22,6 +22,7 @@ import sys
 import time
 from collections.abc import Mapping
 from http.cookies import SimpleCookie
+from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -909,3 +910,33 @@ def require_json(request: Request) -> None:
     if ctype != "application/json":
         raise HTTPException(status_code=415,
                             detail="Content-Type must be application/json")
+
+
+async def json_object(request: Request, *, optional: bool = False) -> dict[str, Any]:
+    """The request's body as a JSON object, or a 400 that says what was wrong.
+
+    `optional`: an empty body is an empty object. Every route reads its body
+    here (SPEC §11.6): read bare, a malformed one was a 500, and a list where an
+    object belongs was either another or, behind `(body or {}).get`, a blank.
+    """
+    if optional and not await request.body():
+        return {}
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "the request body is not valid JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "the request body must be a JSON object")
+    return body
+
+
+def sent(body: Mapping[str, Any], field: str, kind: type, what: str) -> Any:
+    """`body[field]`, which must be there and be a `kind`, or a 422 saying `what`.
+
+    For a save where the empty value means something: "" deletes her setting and
+    False switches her mind off, so a field left out **MUST NOT** read as either.
+    """
+    value = body.get(field)
+    if not isinstance(value, kind):
+        raise HTTPException(422, f"send {field}: {what}")
+    return value

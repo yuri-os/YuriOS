@@ -524,7 +524,10 @@ import { detailMessage, request } from '../shared/http.js';
       (state.dream_backlog.length
         ? ` · ${state.dream_backlog.length} day(s) to dream on` : '') +
       `</p><p class="il-budget">budget: ${state.budget.spent_tokens} / ` +
-      `${state.budget.daily_tokens} tokens today</p></details>`);
+      `${state.budget.daily_tokens} tokens today` +
+      (state.budget.local_tokens
+        ? ` · ${state.budget.local_tokens} more on this machine, not counted` : '') +
+      '</p></details>');
 
     const timers = timerSection(timerState);
     let nowHtml = '';

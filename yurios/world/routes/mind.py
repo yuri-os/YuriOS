@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, StrictInt, field_validator
 
 from yurios.app import vaultgit
 from yurios.mind import questions
-from yurios.security import owner_or_loopback, require_json
+from yurios.security import json_object, owner_or_loopback, require_json, sent
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.characters.soulfiles import RETIRED_BOOTSTRAP, SoulReader
 from yurios.mind.dreamjobs import (BUILTIN_NAMES, JOB_KINDS, JOB_NAME_RE,
@@ -296,7 +296,7 @@ async def workspace_file(request: Request, path: str = "") -> dict:
 @router.put("/api/mind/workspace/file")
 async def workspace_write(request: Request) -> dict:
     """Replace one desk document, then tell every connected surface it changed."""
-    body = await request.json()
+    body = await json_object(request)
     path = str(body.get("path") or "")
     text = body.get("text")
     if not isinstance(text, str):
@@ -500,7 +500,7 @@ async def reading_stop(request: Request) -> dict:
     rt = request.app.state.rt
     research = getattr(rt, "research", None)
     mind = getattr(rt, "mind", None)
-    run_id = str(body.get("run") or "")
+    run_id = str(body.get("run") or "") if isinstance(body, dict) else ""
     if run_id:
         if research is None or not research.stop(run_id):
             raise HTTPException(404, f"no run {run_id} still going")
@@ -517,7 +517,7 @@ async def reading_resume(request: Request) -> dict:
     It goes back to being pending work, and the loop picks it up on a tick like
     any other doc on the shelf — carrying on from the passage it stopped at.
     """
-    body = await request.json()
+    body = await json_object(request)
     doc = str(body.get("doc") or "")
     mind = _mind(request)
     if not mind.knowledge.resume(doc):
@@ -686,7 +686,7 @@ async def dream_job_write(name: str, request: Request) -> dict:
     exactly the kind of change worth reading back. So this commits, and the
     first edit to a seeded job reads as a diff.
     """
-    body = await request.json()
+    body = await json_object(request)
     text = body.get("text")
     if not isinstance(text, str) or not text.strip():
         raise HTTPException(422, "text must be the whole file: YAML "
@@ -744,11 +744,11 @@ async def decide_edit(edit_id: str, request: Request) -> dict:
     rule her proposal passed, so a rewrite that would stop her starting is
     refused to you now (422) rather than dropped on a tick you aren't watching.
     """
-    body = await request.json()
+    body = await json_object(request)
     mind = _mind(request)
     if not any(p["id"] == edit_id for p in mind.selfedit.pending()):
         raise HTTPException(404, f"no pending edit {edit_id}")
-    approve = bool(body.get("approve"))
+    approve = sent(body, "approve", bool, "true to apply it, false to reject it")
     decision = {"id": edit_id, "approve": approve}
     content = body.get("content")
     if approve and content is None:
@@ -802,9 +802,9 @@ async def set_goal_filing(request: Request) -> dict:
     property that makes the hands' kill switch a switch — it works without a
     restart — has to hold here. Nothing already filed is touched.
     """
-    body = await request.json()
+    body = await json_object(request)
     mind = _mind(request)
-    enabled = bool(body.get("enabled"))
+    enabled = sent(body, "enabled", bool, "true or false")
     mind.set_goal_filing_enabled(enabled)
     return {"enabled": enabled}
 

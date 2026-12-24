@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from yurios.characters import CharacterRecord, ResidenceBinding
+from yurios.security import json_object
 from yurios.sim import (
     CLOCK_MODES,
     HOME_PRESET,
@@ -195,9 +196,7 @@ def register(
 
     @app.post("/api/worlds")
     async def create_world(request: Request):
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         name = str(body.get("name") or "").strip()
         if not name:
             raise HTTPException(400, "world name is required")
@@ -293,9 +292,7 @@ def register(
 
     @app.post("/api/worlds/jobs")
     async def create_world_job(request: Request):
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         kind = str(body.get("kind") or "city").strip()
         name = str(body.get("name") or "").strip()
         if not name:
@@ -340,9 +337,7 @@ def register(
     @app.patch("/api/worlds/{wid}")
     async def patch_world(wid: str, request: Request):
         record = _require_world(wid)
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         if "name" in body:
             name = str(body["name"]).strip()
             if not name:
@@ -431,9 +426,7 @@ def register(
     async def arrive_in_world(wid: str, request: Request):
         """Place the user's walking avatar at a resident's unit arrival spot (SPEC §40.7)."""
         _require_world(wid)
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         actor_id = str(body.get("actor_id") or "").strip() or None
         unit_id = str(body.get("unit_id") or "").strip() or None
         if not actor_id and not unit_id:
@@ -447,9 +440,7 @@ def register(
     async def focus_in_world(wid: str, request: Request):
         """Focus a resident in the running World (SPEC §40.7)."""
         _require_world(wid)
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         raw = body.get("actor_id")
         actor_id = str(raw).strip() if isinstance(raw, str) and raw.strip() else None
         if bridge is None:
@@ -473,7 +464,7 @@ def register(
     @app.put("/api/worlds/{wid}/residents")
     async def put_world_residents(wid: str, request: Request):
         _require_world(wid)
-        body = await request.json()
+        body = await json_object(request)
         entries = body.get("residents") if isinstance(body, dict) else None
         if not isinstance(entries, list):
             raise HTTPException(400, "'residents' must be a list")
@@ -555,9 +546,7 @@ def register(
     @app.put("/api/characters/{character_id}/residence")
     async def set_character_residence(character_id: str, request: Request):
         record: CharacterRecord = require(character_id)
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         await _move_in(record, str(body.get("world") or "").strip(), str(body.get("unit") or "").strip())
         return {
             "character_id": character_id,
@@ -826,9 +815,7 @@ def register(
         _require_world(wid)
         if asset_service is None:
             raise HTTPException(503, "asset generation service unavailable")
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "body must be a JSON object")
+        body = await json_object(request)
         from yurios.sim.assets import AssetGenerationError
 
         asset_id = str(body.get("assetId") or body.get("asset_id") or "").strip()

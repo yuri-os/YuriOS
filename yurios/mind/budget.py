@@ -12,24 +12,32 @@ midnight on the injected clock.
 Not a bill. Each request is debited in the server's own token counts where it
 gave them and chars/4 where it did not, and one call can carry the day past the
 cap: it stops the next call, not the one in flight.
+
+A model on this machine costs nothing by the token, so its tokens are written
+down beside the day (`local_tokens`) and not held against it, unless
+`MIND_COUNT_LOCAL_TOKENS` says to.
 """
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from pathlib import Path
 
+from yurios.app.providers.usage import Spend, spending
 from yurios.kernel.clock import Clock
 
 from .util import StateFile, day_of, estimate_tokens, iso_of
 
 
 class BudgetGovernor:
-    def __init__(self, state_dir: Path, clock: Clock, *, daily_tokens: int):
+    def __init__(self, state_dir: Path, clock: Clock, *, daily_tokens: int,
+                 count_local: bool = False):
         # Held here and written by the mind's state writer (§15.4): a debit
         # follows every model call, on the event loop, and a write there fsyncs.
         self.file = StateFile(state_dir / "budget.json")
         self.path = self.file.path
         self.clock = clock
         self.daily_tokens = max(1, daily_tokens)
+        self.count_local = count_local
         self._st: dict = self.file.load(None) or {}
 
     def _state(self) -> dict:
@@ -42,18 +50,22 @@ class BudgetGovernor:
             self.file.save(self._st)
         return self._st
 
-    def debit(self, prompt_text: str, reply_text: str = "") -> None:
-        st = self._state()
-        st["spent_tokens"] += estimate_tokens(prompt_text) + estimate_tokens(reply_text)
-        st["calls"] += 1
-        self.file.save(st)
+    def meter(self) -> AbstractContextManager[Spend]:
+        """Debit every model call made inside, each as it ends (§17.3)."""
+        return spending(self.debit_tokens, lambda n: self.debit_tokens(n, local=True))
 
-    def debit_tokens(self, tokens: int) -> None:
+    def debit(self, prompt_text: str, reply_text: str = "", *, local: bool = False) -> None:
+        self.debit_tokens(estimate_tokens(prompt_text) + estimate_tokens(reply_text),
+                          local=local)
+
+    def debit_tokens(self, tokens: int, *, local: bool = False) -> None:
         """Debit a size already counted — one request as its provider reported
         it (providers/usage.py), or a conversation turn she took on her own, such as an answer to another resident (SPEC §40.9), whose prompt the
-        context meter measured rather than one this side holds as text."""
+        context meter measured rather than one this side holds as text. `local`:
+        a model on this machine answered it."""
         st = self._state()
-        st["spent_tokens"] += max(0, int(tokens))
+        column = "local_tokens" if local and not self.count_local else "spent_tokens"
+        st[column] = st.get(column, 0) + max(0, int(tokens))
         st["calls"] += 1
         self.file.save(st)
 
@@ -68,6 +80,7 @@ class BudgetGovernor:
         st = self._state()
         st.update(reset_at=iso_of(self.clock.now()), reset_from=st["spent_tokens"],
                   spent_tokens=0, calls=0)
+        st.pop("local_tokens", None)
         self.file.save(st)
         return self.snapshot()
 

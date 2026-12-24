@@ -42,7 +42,7 @@ from yurios import blocks as blocks_pkg
 from yurios.app import vaultgit
 from yurios.app.conversation import drawn
 from yurios.app.providers.gguf import ModelNotReady
-from yurios.app.providers.usage import spending
+from yurios.models import model_is_local
 from yurios.kernel import correlate
 from yurios.world.avatar.controller import VrmController
 from yurios.world.brain_protocol import AutonomousBrain
@@ -248,7 +248,8 @@ class MindLoop:
         self.activity = ActivityController(state_dir, clock, cfg,
                                            trace_dir=cfg.trace_dir)
         self.budget = BudgetGovernor(state_dir, clock,
-                                     daily_tokens=cfg.mind_daily_tokens)
+                                     daily_tokens=cfg.mind_daily_tokens,
+                                     count_local=cfg.mind_count_local_tokens)
         self.trace = TickTrace(cfg.trace_dir, clock, max_bytes=cfg.mind_trace_max_bytes)
         # Set by the runtime once tool discovery has answered (set_hands_boot);
         # None means nobody is spawning anything for her, so nothing to wait on.
@@ -466,12 +467,12 @@ class MindLoop:
         reach-out finds no page open to speak through (SPEC §18.3)."""
         out: list[str] = []
         with (correlate.scope(kind=correlate.COMPOSE),
-              spending(self.budget.debit_tokens) as spend):
+              self.budget.meter() as spend):
             async for tok in self.brain.stream_ambient(self._brain_session(), cue):
                 out.append(tok)
         text = "".join(out).strip()
         if not spend.calls:                 # a provider that reports nothing
-            self.budget.debit(cue, text)
+            self.budget.debit(cue, text, local=model_is_local(self.cfg.chat_model))
         # A compose call carries no tools, and DeepSeek answers a cue it
         # wants a hand for in its own call markup — which is not a line she
         # can say. Nothing is better than that (acts.py posts only a line).
@@ -482,10 +483,10 @@ class MindLoop:
 
     async def say_aloud(self, cue: str, *, origin: str | None = None) -> bool:
         """`speak`, on her own day's tokens like any line she composes (§17.3)."""
-        with spending(self.budget.debit_tokens) as spend:
+        with self.budget.meter() as spend:
             spoken = await self.speak(cue, origin=origin)
         if spoken and not spend.calls:
-            self.budget.debit(cue)
+            self.budget.debit(cue, local=model_is_local(self.cfg.chat_model))
         return spoken
 
     # ---- notifications from the voice route (same surface the idle machine had)
@@ -622,7 +623,8 @@ class MindLoop:
             t = self.timers.due.get_nowait()
             # `late_s` is ~0 for a timer that landed while she was up, and the
             # real gap for one restored across a restart (§7.5) — the
-            # announcement must not call that one punctual.
+            # announcement must not call that one punctual. It is how late the
+            # timer was *noticed*; what she says is measured as she says it.
             # `due` rides along so the announcement can `ack` exactly this
             # countdown once it is delivered (§7.5).
             self.bus.post("timer", {"label": t.label, "id": t.id, "due": t.due,
@@ -671,13 +673,14 @@ class MindLoop:
                         and await questions.hear(self, user_text, sig.id, sig.ts)):
                     reflect_notes.append("resumed a goal after their choice")
                     continue
+                names = (self.cfg.user_name, self.cfg.companion_name)
                 candidates = discover_promise_candidates(reply, user_text)
                 explicit = [candidate for candidate in candidates
                             if candidate.confidence == "explicit"]
                 assistant = [candidate for candidate in candidates
                              if candidate.confidence != "explicit"
                              and not same_reminder(candidate.text,
-                                                   [c.text for c in explicit])]
+                                                   [c.text for c in explicit], names)]
                 for candidate in explicit:
                     note = await acts.file_reminder(
                         self, candidate, user_text=user_text, reply=reply,
@@ -711,7 +714,7 @@ class MindLoop:
                         self._persist()
                 elif assistant:
                     for candidate in fallback_promises(assistant):
-                        if settled_by_her_hands(candidate.text, tool_outcomes):
+                        if settled_by_her_hands(candidate.text, tool_outcomes, names):
                             continue
                         timer = timer_for_promise(
                             tool_outcomes, candidate.text, candidate.source,

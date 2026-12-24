@@ -174,7 +174,9 @@ function ofCap(budget) {
  *  the button is there but off, and says why. */
 function spentTile(budget, running) {
   const node = tile("Spent today", number(budget.spent_tokens ?? 0),
-    [ofCap(budget), budget.date ? `on ${budget.date}` : null,
+    [ofCap(budget),
+     budget.local_tokens ? `${number(budget.local_tokens)} more on this machine, not counted` : null,
+     budget.date ? `on ${budget.date}` : null,
      `${number(budget.calls ?? 0)} calls`].filter(Boolean).join(" · "));
   if (budget.reset_at) {
     node.append(element("div", { className: "tile-sub", text:

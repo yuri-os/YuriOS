@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse
 
 from yurios.characters import CharacterRecord, bodylib, vrmbody
 from yurios.characters.bodylib import BodyLibrary
+from yurios.security import json_object
 
 from .. import live2d_vendor
 from .hosting import CharacterHost
@@ -216,9 +217,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         know is refused rather than saved, so a typo cannot quietly put her in
         the default. A new VRM is put on in her open rooms at once.
         """
-        body = await request.json()
-        if not isinstance(body, dict):
-            raise HTTPException(400, "expected an object")
+        body = await json_object(request)
         record = require(character_id)
         before = record.body.vrm
         if "backend" in body:

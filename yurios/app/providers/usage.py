@@ -63,17 +63,22 @@ class Spend:
     """One payer's meter. Debits as it is told, never at the end: a call given
     up half way has still cost what it cost."""
 
-    def __init__(self, debit: Callable[[int], None]):
+    def __init__(self, debit: Callable[[int], None],
+                 local: Callable[[int], None] | None = None):
         self._debit = debit
+        self._local = local or debit
         self.calls = 0
 
     def note(self, messages: list[dict], text: str = "", *,
-             prompt_tokens: int = 0, completion_tokens: int = 0) -> None:
+             prompt_tokens: int = 0, completion_tokens: int = 0,
+             local: bool = False) -> None:
         """One request, in the server's own counts where it gave them and
-        ~4 characters a token where it did not."""
+        ~4 characters a token where it did not. `local`: a model on this
+        machine answered it, which the payer may keep apart."""
         self.calls += 1
-        self._debit((_int(prompt_tokens) or _estimate(messages))
-                    + (_int(completion_tokens) or round(len(text) / 4)))
+        (self._local if local else self._debit)(
+            (_int(prompt_tokens) or _estimate(messages))
+            + (_int(completion_tokens) or round(len(text) / 4)))
 
 
 #: Who pays for the model calls this task makes, or None: a conversation's are
@@ -82,9 +87,11 @@ SPEND: ContextVar[Spend | None] = ContextVar("model_spend", default=None)
 
 
 @contextmanager
-def spending(debit: Callable[[int], None]) -> Iterator[Spend]:
-    """Every request made inside is reported to `debit`."""
-    spend = Spend(debit)
+def spending(debit: Callable[[int], None],
+             local: Callable[[int], None] | None = None) -> Iterator[Spend]:
+    """Every request made inside is reported to `debit`, or to `local` where one
+    is given and the request went to a model on this machine."""
+    spend = Spend(debit, local)
     token = SPEND.set(spend)
     try:
         yield spend
@@ -208,11 +215,11 @@ class StreamTally:
                 _field(usage, "completion_tokens_details"), "reasoning_tokens")) \
                 or self.reasoning_tokens
 
-    def charge(self, spend: Spend, messages: list[dict]) -> None:
+    def charge(self, spend: Spend, messages: list[dict], *, local: bool = False) -> None:
         """What this stream cost, to whoever is paying (SPEC §17.3)."""
         written = round((self.text_chars + self.reasoning_chars) / 4)
         spend.note(messages, prompt_tokens=self.prompt_tokens,
-                   completion_tokens=self.completion_tokens or written)
+                   completion_tokens=self.completion_tokens or written, local=local)
 
     def reason(self) -> str:
         """Why it said nothing, as a person would want it said; "" if it spoke."""

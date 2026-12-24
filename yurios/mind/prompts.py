@@ -28,7 +28,7 @@ from yurios.app.memory import governance, policy as gov
 from yurios.app.core.assemble import soul_preamble
 from yurios.app.core.untrusted import reading_rules
 from yurios.app.providers.admission import GaveWay, inference_admission, waited_on
-from yurios.app.providers.usage import spending
+from yurios.models import model_is_local
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
 
@@ -217,7 +217,7 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
                 # Debited request by request, as each one ends (providers/usage.py):
                 # a retry inside the provider is a second bill, and so is a call
                 # that timed out or was given up half way.
-                with spending(loop.budget.debit_tokens) as spend:
+                with loop.budget.meter() as spend:
                     if yields:
                         text = await _yielding(loop, utility.complete(messages, **params))
                     elif waits and not waited_on():
@@ -227,7 +227,8 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
                         text = await utility.complete(messages, **params)
                 if not spend.calls:             # a provider that reports nothing
                     loop.budget.debit("".join(str(m.get("content") or "")
-                                              for m in messages), text)
+                                              for m in messages), text,
+                                      local=model_is_local(loop.cfg.utility_model))
             break
         except GaveWay:
             log.info("background work gave the model to a person's turn")

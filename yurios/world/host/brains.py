@@ -23,6 +23,7 @@ from yurios.characters import (
     CharacterRecord,
 )
 from yurios.characters import overrides as model_overrides
+from yurios.security import json_object
 
 from .. import rewire
 from .hosting import (CharacterHost, _env_values, brain_overrides,
@@ -108,9 +109,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.patch("/api/characters/{character_id}/brain")
     async def save_brain(character_id: str, request: Request):
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "brain settings must be a JSON object")
+        body = await json_object(request)
         return await _save_brain(require(character_id), body)
 
     @app.get("/api/brain")
@@ -119,7 +118,5 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.patch("/api/brain")
     async def save_primary_brain(request: Request):
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "brain settings must be a JSON object")
+        body = await json_object(request)
         return await _save_brain(_require_primary(), body)

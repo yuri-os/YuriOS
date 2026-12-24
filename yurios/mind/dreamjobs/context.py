@@ -593,7 +593,8 @@ class DreamContext:
         # same intention twice, and where the first copy came from does not
         # change that — a promise she made you out loud is as much a thing she
         # is already doing as an idea she had at 4am.
-        echo = echoes(text, open_goals)
+        echo = echoes(text, open_goals, (getattr(self.cfg, "user_name", ""),
+                                         getattr(self.cfg, "companion_name", "")))
         if echo is not None:
             self.goal_refusal = "echo"
             self.note_call("file_goal", {"text": text[:200]},

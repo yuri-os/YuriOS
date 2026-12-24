@@ -34,6 +34,7 @@ from yurios.characters.exporter import ExportOptions, build_export, preview_expo
 from yurios.characters.optimize import CardOptimizeError, optimize_draft
 from yurios.characters.privacy import CardExportError
 from yurios.app.providers.catalog import provider_models
+from yurios.security import json_object, sent
 
 from .hosting import (_IMAGE_LIMITS, MAX_OPTIMIZER_DRAFT_BYTES,
                       MAX_OPTIMIZER_INSTRUCTIONS, SELFIE_PAGE, CharacterHost, _image_field,
@@ -165,6 +166,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         except CardExportError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    def _sent_draft(value: Any, base: studio_model.Draft | None = None
+                    ) -> studio_model.Draft:
+        try:
+            return studio_model.Draft.from_sent(value, base)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     def _refused(exc: CardExportError) -> HTTPException:
         return HTTPException(422, exc.to_dict())
 
@@ -184,7 +192,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def export_card_configured(character_id: str, request: Request):
         record = require(character_id)
         try:
-            options = _options(await request.json())
+            options = _options(await json_object(request))
             result = await asyncio.to_thread(build_export, record, options,
                                              user_name=base.user_name)
         except CardExportError as exc:
@@ -198,7 +206,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         """Everything the review pane renders, and no file."""
         record = require(character_id)
         try:
-            options = _options(await request.json())
+            options = _options(await json_object(request))
             result = await asyncio.to_thread(preview_export, record, options,
                                              user_name=base.user_name)
         except CardExportError as exc:
@@ -226,9 +234,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.post("/api/studio/optimize")
     async def studio_optimize(request: Request):
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "optimizer request must be a JSON object")
+        body = await json_object(request)
         try:
             draft_size = len(json.dumps(body.get("draft") or {}, ensure_ascii=False).encode())
         except (TypeError, ValueError) as exc:
@@ -273,8 +279,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     @app.post("/api/characters")
     async def create(request: Request):
-        body = await request.json()
-        draft = studio_model.Draft.from_dict(body.get("draft") or {})
+        body = await json_object(request)
+        draft = _sent_draft(body.get("draft") or {})
         portrait = None
         if body.get("portrait"):
             portrait = _image_field(body["portrait"], "portrait")
@@ -324,8 +330,10 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.put("/api/characters/{character_id}/setting")
     async def save_setting(character_id: str, request: Request):
         record = require(character_id)
-        body = await request.json()
-        place = str((body or {}).get("setting") or "").strip()
+        body = await json_object(request)
+        # "" is a deletion, so a body without the field is not one.
+        place = sent(body, "setting", str, "the text, or \"\" to go back to "
+                                           "the one from her card").strip()
         try:
             if place:
                 # Saved without the derived marker: you wrote it, so no later
@@ -352,9 +360,9 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     async def derive_setting(character_id: str, request: Request):
         """A better room, from her card — proposed, never saved."""
         record = require(character_id)
-        body = await request.json() if await request.body() else {}
+        body = await json_object(request, optional=True)
         cfg = host.effective_config(record)
-        model = str((body or {}).get("model") or "").strip() or cfg.utility_model
+        model = str(body.get("model") or "").strip() or cfg.utility_model
         from yurios.app.main import model_api_base, model_api_key
         from yurios.app.providers.openrouter import LiteLLMUtilityModel
         utility = LiteLLMUtilityModel(
@@ -372,9 +380,12 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.patch("/api/characters/{character_id}/studio")
     async def studio_save(character_id: str, request: Request):
         record = copy.deepcopy(require(character_id))
-        body = await request.json()
-        draft = studio_model.Draft.from_dict(body.get("draft") or body)
+        body = await json_object(request)
         try:
+            # What a PATCH leaves out stays as it is: read over a blank draft, a
+            # save of one field emptied every other section of her card.
+            current, _ = await asyncio.to_thread(studio_model.read_draft, record)
+            draft = _sent_draft(body.get("draft", body), current)
             touched = await asyncio.to_thread(studio_model.apply_draft, record, draft)
         except CardExportError as exc:
             raise _refused(exc) from exc
@@ -440,7 +451,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.put("/api/characters/{character_id}/selfie-templates")
     async def save_selfie_templates(character_id: str, request: Request):
         record = require(character_id)
-        body = await request.json()
+        body = await json_object(request)
         book = selfiebook.normalise(body.get("book") if isinstance(body, Mapping)
                                     else None)
         if not any(book["slots"].values()):
@@ -525,12 +536,11 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         from yurios.forge import prompts
 
         record = require(character_id)
-        body = await request.json()
-        if not isinstance(body, Mapping):
-            raise HTTPException(400, "send {scope, profile}")
+        body = await json_object(request)
         path = _wording_path(record, str(body.get("scope") or ""))
+        wording = sent(body, "profile", dict, "the whole wording profile, as an object")
         try:
-            profile = prompts.parse(body.get("profile"), strict=True)
+            profile = prompts.parse(wording, strict=True)
             prompts.write(path, profile)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -550,7 +560,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         from yurios.characters.importer import _sanitize_portrait
 
         record = require(character_id)
-        body = await request.json()
+        body = await json_object(request)
         if body.get("selfie"):
             base_dir = record.paths.selfies.resolve()
             path = (base_dir / str(body["selfie"])).resolve()

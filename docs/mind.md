@@ -94,6 +94,7 @@ stale reactions, and never thirty good-mornings.
 
 ```ini
 MIND_DAILY_TOKENS=300000
+MIND_COUNT_LOCAL_TOKENS=false     # true = a model on this machine counts too
 ```
 
 Tokens spent today are held against a daily cap, debited by every utility call she makes and every
@@ -107,8 +108,13 @@ job. What she owes you still arrives as well: timers, reminders, and the message
 interrupt limit allows. The ledger rolls at local midnight and is rendered in the inner-life tab.
 
 Requests are counted in the server's own token numbers when it reports them, so a reasoning
-model's thinking counts, and so do retries, timeouts and calls cut short. On a free local model
-the cap only paces her; raise it if she goes quiet earlier in the day than you like.
+model's thinking counts, and so do retries, timeouts and calls cut short.
+
+**Local models don't count.** Tokens answered by a direct GGUF, Ollama or LM Studio are free, so
+they are only shown beside the budget, and a character who runs entirely on this machine never
+reaches the cap. Set `MIND_COUNT_LOCAL_TOKENS=true` (House settings → Budget) to count them too, if
+you want the cap to pace her. An OpenAI-compatible server always counts: YuriOS can't tell whether
+it is free.
 
 **It is still not a spend cap**, and the difference matters if she is on a metered API. It counts
 tokens, not money. Your own turns are not in it, nor is what she files after them. One call can
@@ -606,7 +612,10 @@ Four things keep that from turning the list into landfill, and one keeps it hone
   it, and a rewording is refused with `already carrying that one` in the DREAM log. The measure is
   content-word overlap rather than embedding distance, because on `bge-small` those four scored
   0.65–0.83 against each other while two *unrelated* promises scored 0.70 — there is no cosine
-  threshold that catches the first without merging the second.
+  threshold that catches the first without merging the second. Your name, hers, and the words most
+  goals are made of ("write", "tonight") don't count. A *promise* is held to a stricter test: it
+  only merges into a goal that already says all of it, because a wrong merge there loses something
+  she told you she'd do.
 - **Expiry.** Each is filed `open-minded` with a due date a few days out, so the same
   `reconsider()` that drops any stale open-minded goal lets go of one she never advanced. Nothing
   new decays it — this is the existing lifecycle doing its job.
@@ -815,6 +824,7 @@ MIND_SOUL_IN_PROMPTS=full         # full | brief | off — her card in private p
 MIND_SOUL_CACHE_S=300             # reuse her rendered card this long (a self-edit applies at once)
 MIND_COMPACT_FOLLOWUPS=false      # resend the whole step each round. true drops her card and the situation after the first call
 MIND_DAILY_TOKENS=300000
+MIND_COUNT_LOCAL_TOKENS=false     # true = gguf, Ollama and LM Studio count towards it
 MIND_BACKGROUND_SLOTS=1           # house-wide: characters' own thinking at once (0 = no limit)
 MIND_BACKGROUND_MIN_FREE_GB=2     # hold new background work below this much free data disk (0 = never)
 MIND_DREAM_TICK_TOKENS=40000

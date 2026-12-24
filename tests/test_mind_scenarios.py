@@ -9,6 +9,10 @@ from __future__ import annotations
 import datetime
 import json
 
+import pytest
+
+from yurios.mind import acts
+
 from .conftest import SIM_START, ScriptedUtility, make_mind, run_mind
 
 
@@ -224,6 +228,59 @@ async def test_a_timer_restored_across_a_restart_is_not_called_punctual(
     assert said and "wake him" in said[0]
     assert "hours ago" in said[0], said[0]
     assert "just finished" not in said[0]
+
+
+async def _announced(rig, *, noticed_after: float, said_after: float) -> str:
+    """The cue for a timer noticed and then said this long after it was up."""
+    rig.timers.add(id="t1", label="check the oven", seconds=60.0)
+    rig.clock.advance(60 + noticed_after)
+    rig.timers.poll()
+    rig.mind._pending_announce.append({
+        "id": "t1", "label": "check the oven", "due": rig.timers._timers[0].due,
+        "late_s": noticed_after})
+    rig.clock.advance(said_after - noticed_after)
+    rig.speak.connected = True
+    await acts.announce(rig.mind)
+    return rig.speak.calls[-1]["cue"]
+
+
+async def test_how_late_a_timer_is_is_measured_as_she_says_it(cfg, seeded_vault):
+    """25 Dec: noticed on time, said over three minutes late, and "on the dot"."""
+    cue = await _announced(make_mind(cfg, seeded_vault), noticed_after=0, said_after=200)
+    assert "about 3 minutes ago" in cue and "late" in cue
+
+
+async def test_a_timer_on_time_is_neither_late_nor_prompt(cfg, seeded_vault):
+    cue = await _announced(make_mind(cfg, seeded_vault), noticed_after=0, said_after=20)
+    assert " ago" not in cue and "just" not in cue and "late" not in cue
+
+
+@pytest.mark.parametrize("late", [0, 600])
+async def test_a_timer_is_not_told_as_the_thing_done(cfg, seeded_vault, late):
+    """"Check the oven" came back as "I checked, and it's fine"."""
+    cue = await _announced(make_mind(cfg, seeded_vault), noticed_after=late, said_after=late)
+    assert "it's done" not in cue and "neither of you has yet" in cue
+
+
+async def test_a_line_that_came_up_late_while_she_wrote_it_is_written_again(
+        cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault)
+    cues = []
+
+    async def slow(cue):
+        cues.append(cue)
+        rig.clock.advance(90)
+        return f"line {len(cues)}"
+
+    rig.mind._compose = slow
+    rig.timers.add(id="t1", label="check the oven", seconds=60.0)
+    rig.clock.advance(60)
+    rig.timers.poll()
+    rig.mind._pending_announce.append(
+        {"id": "t1", "label": "check the oven", "due": rig.timers._timers[0].due})
+    await acts.announce(rig.mind)
+    assert len(cues) == 2 and "ago" not in cues[0] and "ago" in cues[1]
+    assert [m["text"] for m in rig.post.proactive()] == ["line 2"]
 
 
 async def test_a_timer_held_for_announcement_survives_a_restart(

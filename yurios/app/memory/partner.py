@@ -29,6 +29,7 @@ from pathlib import Path
 from yurios.app import vaultgit
 from yurios.app.core.untrusted import reading_rules
 from yurios.characters.soulfiles import H2_RE, parse_md_text, split_sections
+from yurios.kernel.modeljson import closed
 
 QUARANTINE_CONFIDENCE = 0.6   # below this, an op waits for corroboration (§2.1)
 UNSCORED_CONFIDENCE = 0.0     # a claim the model returned with NO confidence must
@@ -201,6 +202,28 @@ class PersonaDelta:
         return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16]
 
 
+def _object(raw: str) -> dict:
+    """The one JSON object in a reply, or {}. A reply whole but for a closing
+    bracket counts: dropped, it took what you had just told her with it."""
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0:
+        return {}
+    try:
+        data = json.loads(raw[start:end + 1])
+    except json.JSONDecodeError:
+        data = closed(raw[start:])
+    return data if isinstance(data, dict) else {}
+
+
+def _confidence(value: object) -> float:
+    """A number, or unscored: `"high"` is not a score, and one odd value must
+    not cost the rest of the reply."""
+    try:
+        return float(value)                                  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return UNSCORED_CONFIDENCE
+
+
 def parse_ops(raw: str) -> list[Op]:
     """Tolerant parse of the utility model's reply (§6.2: malformed output is
     logged and dropped, never fatal to the turn)."""
@@ -208,15 +231,12 @@ def parse_ops(raw: str) -> list[Op]:
     # JSON we want is after it. Strip any think block before hunting for the object.
     raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL | re.IGNORECASE)
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.MULTILINE)
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < 0:
-        return []
-    try:
-        data = json.loads(raw[start:end + 1])
-    except json.JSONDecodeError:
+    data = _object(raw)
+    proposed = data.get("ops")
+    if not isinstance(proposed, list):
         return []
     ops = []
-    for o in data.get("ops", []):
+    for o in proposed:
         if not isinstance(o, dict):
             continue
         if str(o.get("scope", "lasting")).lower() != "lasting" or o.get("roleplay"):
@@ -231,7 +251,7 @@ def parse_ops(raw: str) -> list[Op]:
                       op=o.get("op", "add"),
                       # a missing confidence is treated as UNSCORED (fails safe to
                       # the quarantine), never as certainty (§2.1).
-                      confidence=float(o.get("confidence", UNSCORED_CONFIDENCE)),
+                      confidence=_confidence(o.get("confidence")),
                       basis=o["basis"] if o.get("basis") in ("stated", "inferred") else "",
                       about_her=bool(o.get("about_her", False))))
     return ops
@@ -462,13 +482,7 @@ def parse_labels(raw: str, bullets: list[str]) -> dict[str, str]:
     pass that cannot read its own answer must not refile on a guess.
     """
     raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL | re.IGNORECASE)
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < 0:
-        return {}
-    try:
-        data = json.loads(raw[start:end + 1])
-    except json.JSONDecodeError:
-        return {}
+    data = _object(raw)
     labels = data.get("labels")
     if not isinstance(labels, dict):
         return {}
@@ -571,13 +585,7 @@ def parse_restated(raw: str, lines: list[str]) -> dict[str, str]:
     "She", or spilling over several lines, or running long — is absent, and an
     absent line is restated again next night rather than proposed raw."""
     raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.DOTALL | re.IGNORECASE)
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < 0:
-        return {}
-    try:
-        data = json.loads(raw[start:end + 1])
-    except json.JSONDecodeError:
-        return {}
+    data = _object(raw)
     restated = data.get("lines") if isinstance(data, dict) else None
     if not isinstance(restated, dict):
         return {}

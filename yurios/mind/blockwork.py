@@ -383,7 +383,8 @@ class BlockEngine:
             if preamble:
                 messages = prompts.with_soul(messages, preamble)
         out.system, out.user = messages[0]["content"], material
-        params: dict = {"max_tokens": spec.max_tokens}
+        params: dict = {"max_tokens": spec.max_tokens,
+                        "response_format": bstate.answer_format(spec)}
         if not spec.thinking:
             params["thinking"] = False
         text = await loop._utility(messages, soul=False, **params)

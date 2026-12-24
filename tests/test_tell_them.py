@@ -19,7 +19,7 @@ import json
 from yurios.kernel.clock import VirtualClock
 from yurios.mind import acts
 from yurios.mind.goalwork import takeaway
-from yurios.mind.policy import next_open, quiet_hour, score_interrupt
+from yurios.mind.policy import awake, next_open, quiet_hour, score_interrupt
 from yurios.mind.util import iso_of
 
 from .conftest import SIM_START, ScriptedUtility, make_mind
@@ -173,6 +173,35 @@ async def test_quiet_hours_park_it_until_morning_rather_than_retrying(
     assert rig.post.proactive()[0]["text"] == SAID
     assert rig.mind.goals.get(goal.id).state == "done"
     assert "came back to" not in _journal(seeded_vault)       # a gate opening
+
+
+async def test_a_message_the_night_held_goes_when_they_turn_up_in_it(cfg, seeded_vault):
+    """One waited from October to Christmas: they only ever talked after midnight,
+    and by 09:00 the machine was off."""
+    clock = VirtualClock(start=datetime.datetime(2026, 7, 6, 23, 0).timestamp())
+    utility = ScriptedUtility(
+        f'think goal complete\nuse tell_them {{"text": "{SAID}"}}')
+    rig = make_mind(_cfg(cfg), seeded_vault, clock=clock, utility=utility)
+    goal = rig.mind.goals.add("tell Sam the one thing", kind="task", priority=0.9)
+    await _tick_until(rig, lambda: any(
+        g.meta.get("parked") for g in rig.mind.goals.open_goals()))
+    assert rig.post.proactive() == []
+
+    rig.clock.advance(2 * 3600)                                # 01:00, and here they are
+    rig.mind.bus.post("turn_committed", {"text": "still up", "reply": "Me too."})
+    assert await _tick_until(rig, lambda: rig.post.proactive(), ticks=8)
+    assert rig.post.proactive()[0]["text"] == SAID
+    assert rig.mind.goals.get(goal.id).state == "done"
+    assert quiet_hour(rig.clock.now())
+
+
+def test_awake_is_a_recent_word_and_nothing_else():
+    now = datetime.datetime(2026, 7, 7, 2, 0).timestamp()
+    assert awake(iso_of(now - 60), now) and not awake(iso_of(now - 3600), now)
+    assert not awake(None, now) and not awake("not a time", now)
+    clock = VirtualClock(start=now)
+    assert _gate(clock, decided=True, awake=True).outcome == "SUGGEST"
+    assert _gate(clock, decided=True, awake=True, interrupts_today=3).outcome == "SILENT"
 
 
 async def test_a_message_let_go_before_it_went_frees_the_goal(cfg, seeded_vault):

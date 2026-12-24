@@ -18,7 +18,7 @@ from pathlib import Path
 
 from yurios.kernel.clock import Clock
 
-from .util import StateFile, dt_of, iso_of, jsonl_append
+from .util import StateFile, dt_of, iso_of, jsonl_append, ts_of_iso
 
 ENGAGED, IDLE, DORMANT, DREAM = "ENGAGED", "IDLE", "DORMANT", "DREAM"
 
@@ -188,6 +188,21 @@ def quiet_hour(ts: float) -> bool:
     return not (QUIET_UNTIL <= h < QUIET_FROM)
 
 
+#: They said something this recently: they are up, whatever the hour.
+AWAKE_S = 1800.0
+
+
+def awake(last_user_message: str | None, now: float) -> bool:
+    """Whether they are up and talking to her (SPEC §18.2). Quiet hours are for
+    not waking someone; held against the person she was talking to, they kept
+    her message until a morning when nobody was there, night after night."""
+    try:
+        since = now - ts_of_iso(str(last_user_message))
+    except (TypeError, ValueError):
+        return False
+    return -60.0 <= since <= AWAKE_S
+
+
 def next_open(ts: float) -> float:
     """The next local QUIET_UNTIL o'clock strictly after `ts`.
 
@@ -211,16 +226,19 @@ def score_interrupt(*, clock: Clock,
                     max_interrupts_per_day: int,
                     threshold: float,
                     waiting_hours: float = 0.0,
-                    decided: bool = False) -> InterruptDecision:
+                    decided: bool = False,
+                    awake: bool = False) -> InterruptDecision:
     """Gate 2. `decided` is a message she chose to send from a goal step
     (`tell_them`, SPEC §18.2b): the score no longer rules on it, and the two
-    hard gates — quiet hours and the daily cap — still do."""
+    hard gates — quiet hours and the daily cap — still do. `awake` is them
+    talking to her now, when no hour is a quiet one."""
     now = clock.now()
     hours_since_contact = ((now - last_contact_out) / 3600
                            if last_contact_out else 48.0)
     contact_license = min(1.0, hours_since_contact / 24.0)  # quiet → more license
 
-    availability = 0.15 if quiet_hour(now) else 1.0          # don't ping at 3am
+    # don't ping at 3am — unless they are the one up talking to her at 3am
+    availability = 0.15 if quiet_hour(now) and not awake else 1.0
     welcome = max(0.0, 1.0 - interrupts_today / max(1, max_interrupts_per_day))
 
     # An undated intention otherwise tops out at 0.72, below the default
@@ -252,5 +270,5 @@ def score_interrupt(*, clock: Clock,
         "availability": availability, "welcome": round(welcome, 2),
         "interrupts_today": interrupts_today,
         "waiting_credit": round(waiting_credit, 3),
-        "decided": decided,
+        "decided": decided, "awake": awake,
     })

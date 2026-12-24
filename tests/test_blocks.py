@@ -657,5 +657,33 @@ def test_an_answer_missing_only_a_bracket_is_read(text):
 @pytest.mark.parametrize("text", [
     '{"style": "open", "evidence": ["cut off in the mid', '{"style": ', "open, I think]"])
 def test_an_answer_that_is_not_finished_is_still_a_failed_run(text):
+    _refused(text)
+
+
+@pytest.mark.parametrize("text", [
+    "- style: open\n- why: he said he wants the real me",
+    "I'd go with:\n- style: open", "- style: open\n- evidence: [\"cut off in the"])
+def test_a_list_with_prose_in_it_is_not_an_answer(text):
+    _refused(text)
+
+
+def test_an_answer_given_as_a_plain_list_is_read():
+    """25 Dec, her 9B: the keys came back in the shape the contract lists them."""
+    assert bstate.parse_output('- style: open\n- evidence: ["I\'ll let him see", "even so"]') == {
+        "style": "open", "evidence": ["I'll let him see", "even so"]}
+
+
+def test_the_answer_format_names_what_this_block_may_say():
+    for row in blocks.library():
+        spec = blocks.parse_block(blocks.library_files(row["name"])["BLOCK.md"], row["name"])
+        schema = bstate.answer_format(spec)["json_schema"]["schema"]
+        props = schema["properties"]
+        assert set(spec.state) | {"evidence"} <= set(props)
+        assert ("tell" in props) == ("tell" in spec.writes)
+        assert ("proposal" in props) == ("soul_proposals" in spec.writes)
+        assert "required" not in schema
+
+
+def _refused(text):
     with pytest.raises(ValueError):
         bstate.parse_output(text)

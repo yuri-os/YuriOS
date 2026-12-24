@@ -31,6 +31,7 @@ mind at two cadences; the loop owns everything between turns.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
 import weakref
@@ -54,7 +55,7 @@ from .budget import BudgetGovernor
 from .dream import DreamConsolidator
 from .dreamjobs import DreamRunner
 from .goals import (OWN_JUDGEMENT, Goal, GoalStore, discover_promise_candidates,
-                    settled_by_her_hands, solicited,
+                    same_reminder, settled_by_her_hands, solicited,
                     fallback_promises, timer_for_promise, told_of, trim)
 from .hands import (Hands, build_guard, stands_down_while_talking,
                     strip_native_calls)
@@ -631,6 +632,7 @@ class MindLoop:
         # heard back from needs a floor under how long it may strand its goal.
         # Posted as signals rather than slept on, so `signals.jsonl` still
         # answers "what woke her at 3am" for this reason too.
+        acts.open_the_night(self, now)
         for goal_id, at in sorted(self.wakeups.items(), key=lambda kv: kv[1]):
             if now >= float(at):
                 self.wakeups.pop(goal_id, None)
@@ -671,20 +673,22 @@ class MindLoop:
                 explicit = [candidate for candidate in candidates
                             if candidate.confidence == "explicit"]
                 assistant = [candidate for candidate in candidates
-                             if candidate.confidence != "explicit"]
+                             if candidate.confidence != "explicit"
+                             and not same_reminder(candidate.text,
+                                                   [c.text for c in explicit])]
                 for candidate in explicit:
-                    if settled_by_her_hands(candidate.text, tool_outcomes):
-                        continue
-                    timer = timer_for_promise(
-                        tool_outcomes, candidate.text, candidate.source,
-                        user_text, reply)
-                    # Filing writes goals.md, which fsyncs: a worker (§15.4).
-                    note = await asyncio.to_thread(
-                        acts.file_promise_candidate,
+                    note = await acts.file_reminder(
                         self, candidate, user_text=user_text, reply=reply,
-                        timer=timer)
+                        tool_outcomes=tool_outcomes, ref=sig.id[-8:])
                     if note:
                         reflect_notes.append(note)
+                # What was just filed is not owed twice: her "I'll set nine o'clock
+                # for the vet" is the same promise.
+                tool_outcomes += [
+                    {"tool": "create_goal", "verdict": "ok",
+                     "args": {"text": f"remind {self.cfg.user_name} to {c.text}",
+                              "kind": "reach_out"},
+                     "result": json.dumps({"status": "created"})} for c in explicit]
                 if assistant and acts.promise_review_available(self):
                     known = {str(review.get("signal_id", ""))
                              for review in self.promise_reviews}
@@ -740,6 +744,9 @@ class MindLoop:
                     if question := goal.meta.get("question"):
                         self.hub.publish("goal_question", {"id": question["id"], "settled": True})
                     self.wakeups.pop(goal.id, None)
+                    timer_id = str(goal.meta.get("timer_id") or "")
+                    if timer_id.startswith(acts.REMINDER_ID):
+                        self.timers.cancel(timer_id)    # its only countdown
                     reflect_notes.append(
                         f"you let go of: {goal.text}")
                     # A message she decided to send, let go before it went:

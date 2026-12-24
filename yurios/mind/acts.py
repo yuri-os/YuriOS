@@ -33,13 +33,13 @@ from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echo
                     PROMISE_REVIEW_RESPONSE_FORMAT, PromiseCandidate,
                     PromiseReviewError, parse_promise_review,
                     promise_decision_grounded, promise_kind,
-                    promise_review_messages, settled_by_her_hands,
+                    promise_review_messages, remind_due, settled_by_her_hands,
                     solicited, timer_for_promise)
 from . import questions
 from .interests import suggestion
 from .topics import murmur_subject
 from .hands import FILE_GOAL, is_outside, strip_native_calls, telling_text
-from .policy import DREAM, next_open, quiet_hour, score_interrupt
+from .policy import DREAM, awake, next_open, quiet_hour, score_interrupt
 from .prompts import Withheld, goal_history
 from .signals import Signal, failure_of
 from .util import day_of, dt_of, iso_of, ts_of_iso
@@ -345,6 +345,63 @@ def file_promise_candidate(loop, candidate: PromiseCandidate, *,
         return ""
     return (f"I promised: {goal.text}" if goal_kind == "reach_out"
             else f"I took that on: {goal.text}")
+
+
+#: A countdown the host set for a reminder, told from one her `set_timer` did.
+REMINDER_ID = "remind-"
+#: How far her own `set_timer` may be from the time asked for and still be it: the
+#: reply took a while to write, and "in twenty minutes" was counted from inside it.
+REMINDER_SLACK_S = 300.0
+
+
+async def file_reminder(loop, candidate: PromiseCandidate, *, user_text: str, reply: str,
+                        tool_outcomes: list[dict], ref: str) -> str:
+    """File what they asked to be reminded of, at the time they said (§22.1a).
+
+    The time is read from their words by rule and counted down by the host's own
+    board. Left to her, "9 tomorrow evening" was a `set_timer` refused for being
+    too long, then a goal she only said she had filed; and one she did file has
+    no time in it for anything to act on.
+    """
+    now = loop.clock.now()
+    timer = timer_for_promise(tool_outcomes, candidate.text, candidate.source,
+                              user_text, reply)
+    when = remind_due(candidate.source, now)
+    set_now = [o for o in tool_outcomes
+               if o.get("tool") == "set_timer" and o.get("verdict") == "ok"]
+    if (when is not None and timer and timer.get("due") is not None and len(set_now) == 1
+            and abs(float(timer["due"]) - when) > REMINDER_SLACK_S
+            and loop.timers.cancel(str(timer["id"])) is not None):
+        timer = None                          # her arithmetic, not their time
+    if when is not None and timer is None:
+        timer = {"id": f"{REMINDER_ID}{ref}-{candidate.index}",
+                 "label": trim(candidate.text, 80), "due": when}
+        if all(t.id != timer["id"] for t in loop.timers.pending()):
+            loop.timers.add(id=timer["id"], label=timer["label"], seconds=when - now)
+    if settled_by_her_hands(candidate.text, tool_outcomes):
+        # Her `create_goal` filed it already, with the time only in its words.
+        goal = next((g for g in (loop.goals.get(i) for i in _filed_ids(tool_outcomes))
+                     if is_open(g) and g.kind == "reach_out"), None)
+        if goal is not None and when is not None and timer:
+            await asyncio.to_thread(loop.goals.update, goal.id,
+                                    due=iso_of(float(timer["due"])),
+                                    meta={"timer_id": str(timer["id"])})
+        return ""
+    # Filing writes goals.md, which fsyncs: a worker (§15.4). The board stays on
+    # the event loop, where its countdown is waiting.
+    return await asyncio.to_thread(file_promise_candidate, loop, candidate,
+                                   user_text=user_text, reply=reply, timer=timer)
+
+
+def _filed_ids(tool_outcomes: list[dict]) -> list[str]:
+    ids = []
+    for outcome in tool_outcomes:
+        if outcome.get("tool") == "create_goal" and outcome.get("verdict") == "ok":
+            try:
+                ids.append(str(json.loads(str(outcome.get("result") or "")).get("id") or ""))
+            except (ValueError, AttributeError):
+                continue
+    return ids
 
 
 def _outcome_shown(outcome: dict) -> dict:
@@ -758,7 +815,8 @@ def queue_telling(loop, args: dict, *, goal_id: str,
         loop.goals.update(parent.id, meta={"offered": child.id})
     now = loop.clock.now()
     when = (f"It's quiet hours, so it reaches them at {_clock_word(next_open(now))}."
-            if quiet_hour(now) else
+            if quiet_hour(now) and not awake(
+                loop.world.snapshot().get("last_user_message"), now) else
             "It reaches them as a message from you on your next moment, unless "
             "today's reach-outs are already used up — then tomorrow morning.")
     # Not audited to `calls.jsonl` like a hand: that audit also draws a tool
@@ -1035,7 +1093,8 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         max_interrupts_per_day=loop.cfg.mind_max_interrupts_per_day,
         threshold=loop.cfg.mind_interrupt_threshold,
         waiting_hours=waiting_hours,
-        decided=bool(say))
+        decided=bool(say),
+        awake=awake(world.get("last_user_message"), loop.clock.now()))
     reason = ("daily cap" if loop.interrupts["count"] >= loop.cfg.mind_max_interrupts_per_day
               else "quiet hours" if decision.factors["availability"] < 0.5
               else "below threshold" if decision.outcome == "SILENT"
@@ -1061,7 +1120,8 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
 
     if q:
         if decision.outcome == "SILENT":
-            loop.goals.update(goal.id, meta={"question": dict(q, retry_at=next_open(loop.clock.now()))})
+            loop.goals.update(goal.id, meta={"question": dict(
+                q, retry_at=next_open(loop.clock.now()), held=reason)})
             return ({"what": None, "result": "choice held"}, interrupt, [])
         entry = loop.post_message("assistant", say, proactive=True, unheard=True, question_id=q["id"])
         loop.goals.update(goal.id, meta={"question": dict(q, sent=iso_of(loop.clock.now()),
@@ -1224,6 +1284,28 @@ async def already_sent(loop, goal: Goal) -> tuple[dict, dict, list[str]] | None:
     notes = await _delivered(loop, goal, _shot(goal))
     return ({"what": "noted", "result": "already sent"}, {},
             [f"I had already reached {loop.cfg.user_name} about {goal.text}", *notes])
+
+
+def open_the_night(loop, now: float) -> None:
+    """Bring forward what quiet hours held, once they turn up in them (§18.2).
+
+    A held message sleeps until morning, which is right for someone asleep. For
+    someone who only ever talks to her at night the morning never comes: the
+    machine is off by nine, and one waited from October to Christmas."""
+    if not quiet_hour(now) or not awake(
+            loop.world.snapshot().get("last_user_message"), now):
+        return
+    for goal in loop.goals.open_goals():
+        if goal.kind != "reach_out" or goal.state != "waiting":
+            continue
+        question = goal.meta.get("question")
+        if question:
+            if (not question.get("sent") and question.get("held") == "quiet hours"
+                    and question.get("retry_at", 0) > now):
+                loop.goals.update(goal.id, meta={"question": dict(question, retry_at=0)})
+        elif (goal.meta.get("parked")
+              and (goal.meta.get("held") or {}).get("reason") == "quiet hours"):
+            loop.wakeups[goal.id] = now
 
 
 def wake_goal(loop, goal_id: str) -> str:

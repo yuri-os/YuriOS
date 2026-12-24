@@ -847,3 +847,29 @@ def test_every_place_a_phase_line_is_written_says_the_same_thing(tmp_path):
     words = " ".join([*partner.PHASE_LINES.values(), partner.MID_NAMED]).lower()
     for manner in ("courtesy", "formal", "thaw", "shy", "reserved", "fear"):
         assert manner not in words, f"a phase line says how she acts: {manner!r}"
+
+
+@pytest.mark.parametrize("raw", [
+    '{"ops": [{"section": "Stable", "text": "Has a cat.", "op": "add", "confidence": 0.9}]',
+    '{"ops": [{"section": "Stable", "text": "Has a cat.", "op": "add", "confidence": 0.9}}',
+    '```json\n{"ops": [{"section": "Stable", "text": "Has a cat.", "op": "add", "confidence": 0.9}\n```'])
+def test_a_reply_missing_only_a_bracket_still_remembers(raw):
+    [op] = partner.parse_ops(raw)
+    assert (op.text, op.confidence) == ("Has a cat.", 0.9)
+
+
+def test_one_odd_confidence_does_not_cost_the_rest():
+    ops = partner.parse_ops(json.dumps({"ops": [
+        {"section": "Stable", "text": "Has a cat.", "confidence": "high"},
+        {"section": "Stable", "text": "Has a dog.", "confidence": None},
+        {"section": "Stable", "text": "Likes rain.", "confidence": 0.9}]}))
+    assert [o.confidence for o in ops] == [0.0, 0.0, 0.9]
+
+
+@pytest.mark.parametrize("raw", ['{"ops": null}', '{"ops": {}}', '{"ops": [{"text": "cut off', "[]", ""])
+def test_a_reply_with_nothing_usable_is_nothing(raw):
+    assert partner.parse_ops(raw) == []
+
+
+def test_the_nightly_passes_read_a_reply_missing_a_bracket():
+    assert partner.parse_restated('{"lines": {"1": "She is bold."}', ["Wants her to be bold."])

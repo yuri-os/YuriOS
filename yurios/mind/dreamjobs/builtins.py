@@ -16,6 +16,8 @@ import logging
 import re
 from dataclasses import dataclass
 
+from yurios.kernel.modeljson import closed
+
 from .context import (JobLedger, JOURNAL_CHARS, PROMPT_OVERHEAD_CHARS, DreamContext, JobReport)
 from ..dream import DreamConsolidator
 from ..goals import trim
@@ -426,8 +428,8 @@ def parse_strategy_decision(raw: str) -> StrategyDecision:
     try:
         value, _end = json.JSONDecoder().raw_decode(body)
     except json.JSONDecodeError:
-        value = None
-        if body.startswith("{"):
+        value = closed(body) if body.startswith("{") else None
+        if value is None and body.startswith("{"):
             return StrategyDecision(reflection="", next=None, unreadable=True)
     if isinstance(value, dict) and set(value) == {"reflection", "next"}:
         reflection = str(value["reflection"] or "").strip()[:2000]
@@ -446,7 +448,7 @@ def parse_strategy_decision(raw: str) -> StrategyDecision:
         try:
             item, _end = json.JSONDecoder().raw_decode(plan)
         except json.JSONDecodeError:
-            item = None
+            item = closed(plan)
         return StrategyDecision(reflection=text[:hit.start()].strip()[:2000],
                                 next=_candidate(item))
     legacy = " ".join(hit.group(1).split())[:240]

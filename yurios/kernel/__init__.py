@@ -19,4 +19,5 @@ reaching sideways.
   correlate.py  `Origin` and one `corr_id` per unit of work
   hub.py        `EventHub` — every host→frontend event, typed, on one bus
   heap.py       `trim_heap` — freed weights back to the OS, for every unloader
+  modeljson.py  `closed` — a model's JSON answer with its missing bracket put back
 """

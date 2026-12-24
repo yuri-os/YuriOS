@@ -8,6 +8,7 @@ this reply — and the points the provider keeps the context at.
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
 import pytest
@@ -276,6 +277,7 @@ async def test_the_prompt_read_ahead_is_the_one_the_next_turn_sends(cfg, seeded_
     brain = make_brain(cfg, seeded_vault, chat, clock, controller)
     brain.set_tools(FakeToolRunner(), list(SPECS))
     session = brain.resolve_session(None)
+    await asyncio.to_thread(brain.state.sessions.flush)      # its writer is mid-rename otherwise
     before = {p: p.read_bytes() for p in seeded_vault.rglob("*")
               if p.is_file() and ".git" not in p.parts}
     assert await brain.read_ahead(session, channel="web")

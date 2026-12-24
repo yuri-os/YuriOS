@@ -27,6 +27,8 @@ import secrets
 from dataclasses import dataclass, field
 from typing import Any
 
+from yurios.kernel.modeljson import closed
+
 from . import rules
 from .spec import BlockSpec, Var
 
@@ -174,6 +176,41 @@ def env(spec: BlockSpec, values: dict, stats: dict) -> dict:
 # ------------------------------------------------------------- the answer
 
 
+def answer_format(spec: BlockSpec) -> dict:
+    """The run's answer as a JSON Schema, for a route that can hold a model to
+    one. Her local engine can, and then the shape is not hers to fumble: no
+    bracket left off, no bulleted list where the object was due. Nothing is
+    required, because leaving a variable out is how she keeps it as it is, and
+    the quotes are few, because two prove what ten do."""
+    props: dict[str, Any] = {}
+    for name, var in spec.state.items():
+        if var.type in ("stage", "choice"):
+            props[name] = {"type": "string", "enum": list(var.values)}
+        elif var.type == "meter":
+            props[name] = {"type": "number"}
+        elif var.type == "flags":
+            props[name] = {"type": "array",
+                           "items": {"type": "string", "enum": list(var.values)}}
+        else:
+            props[name] = {"type": "string"}
+    props["evidence"] = {"type": "array", "items": {"type": "string"}, "maxItems": 4}
+    text = {"type": "string"}
+    for key, write in (("note", "notes"), ("goal", "goals"), ("tell", "tell")):
+        if write in spec.writes:
+            props[key] = text
+    for key, write, fields in (
+            ("skill", "skills", ("name", "description", "content")),
+            ("proposal", "soul_proposals", ("surface", "content", "reason"))):
+        if write in spec.writes:
+            props[key] = {"type": "object", "additionalProperties": False,
+                          "required": list(fields),
+                          "properties": {f: text for f in fields}}
+    return {"type": "json_schema", "json_schema": {
+        "name": "block_run", "strict": False,
+        "schema": {"type": "object", "additionalProperties": False,
+                   "properties": props}}}
+
+
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
@@ -215,49 +252,38 @@ def parse_output(text: str) -> dict:
                         break
             start = chunk.find("{", start + 1)
     for chunk in candidates:
-        obj = _closed(chunk)
+        obj = closed(chunk)
         if obj is not None:
             return obj
+    listed = _listed(raw)
+    if listed:
+        return listed
     raise ValueError("the answer had no JSON object in it")
 
 
-def _closed(chunk: str) -> dict | None:
-    """An answer whole but for a closing bracket, with it put back.
+_ITEM = re.compile(r"""[-*]\s+["'`]?([A-Za-z_][\w-]*)["'`]?\s*:\s*(\S.*)""")
+_WORD = re.compile(r"[\w-]+")
 
-    A small model ends a list of quotes with `"}` or `"]` where both were
-    due, and a run's judgement was thrown away for it. Only brackets are
-    added, and the guards still read the result; an answer cut off inside a
-    string is not finished, and stays a failed run."""
-    start = chunk.find("{")
-    if start < 0:
-        return None
-    out: list[str] = []
-    due: list[str] = []
-    in_str = esc = False
-    for c in chunk[start:]:
-        if in_str:
-            in_str = esc or c != '"'
-            esc = c == "\\" and not esc
-        elif c == '"':
-            in_str = True
-        elif c in "{[":
-            due.append("}" if c == "{" else "]")
-        elif c in "}]":
-            if c not in due:
-                return None
-            while due[-1] != c:
-                out.append(due.pop())
-            due.pop()
-        out.append(c)
-        if not due:
-            break
-    if in_str:
-        return None
-    try:
-        obj = json.loads("".join(out).rstrip() + "".join(reversed(due)))
-    except ValueError:
-        return None
-    return obj if isinstance(obj, dict) else None
+
+def _listed(raw: str) -> dict:
+    """An answer given as nothing but `- key: value` lines, or {}.
+
+    The contract shows the keys as a list, and a small model sometimes answers
+    in the shape it was shown. Each value is JSON or one bare word, and one line
+    that is anything else makes the whole answer prose."""
+    out: dict[str, Any] = {}
+    for line in filter(None, (ln.strip() for ln in raw.splitlines())):
+        hit = _ITEM.fullmatch(line)
+        if hit is None:
+            return {}
+        key, value = hit.groups()
+        try:
+            out[key] = json.loads(value)
+        except ValueError:
+            if not _WORD.fullmatch(value):
+                return {}
+            out[key] = value
+    return out
 
 
 _NORM = re.compile(r"[\W_]+", re.UNICODE)

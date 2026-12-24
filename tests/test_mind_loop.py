@@ -596,6 +596,17 @@ async def test_a_review_does_not_turn_a_queued_soul_edit_into_a_task(
     assert rig.mind.goals.open_goals() == []
 
 
+def test_a_picture_she_started_this_turn_is_not_a_goal():
+    """25 Dec: "Complete the selfie … status started" was filed, and an hour
+    later she wrote to them about a picture they already had."""
+    from yurios.mind.goals import settled_by_her_hands
+    shot = [{"tool": "take_selfie", "verdict": "ok", "args": {"look": "a snowy street"}}]
+    assert settled_by_her_hands("Complete the selfie of Yuri on the snowy street", shot)
+    assert not settled_by_her_hands("send Grant another selfie tomorrow", shot)
+    assert not settled_by_her_hands("write a poem about the photo", shot)
+    assert not settled_by_her_hands("Complete the selfie", [{**shot[0], "verdict": "error"}])
+
+
 def test_settled_by_her_hands_needs_the_same_commitment():
     from yurios.mind.goals import settled_by_her_hands
     filed = [{"tool": "create_goal", "verdict": "ok",

@@ -3049,6 +3049,11 @@ them is precisely the always-interrupting-assistant failure.
   (roughly 22:00–09:00) are SILENT regardless of score, and `MIND_MAX_INTERRUPTS_PER_DAY` zeroes the
   score outright. Both dials are the **user's** (§25) — you cannot tune the dial against someone who
   holds it.
+  Quiet hours are for someone asleep: while the user has spoken to her within the last 30 minutes
+  (`policy.awake`), no hour is a quiet one, and what quiet hours had parked **MUST** come back to
+  Gate 2 then rather than at the morning's open. The daily cap still applies. Without this, a
+  message she had decided to send someone who only ever sat down with her after midnight was held
+  each night until a 09:00 when the machine was off, from October to Christmas.
   An undated reach-out **MUST** earn a bounded waiting credit from its creation time:
   +0.20 linearly over 24 hours, clamped to [0, 0.20], with the total score capped at 1.
   Retry count **MUST NOT** earn credit. Dated goals retain their actual time-sensitivity
@@ -3906,7 +3911,13 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   to say has a moment. "I'll look into that" is a `task` — the content is work, its act is a working
   step (§22.3) which may reach for a hand (§26.2), and it carries **no** due time, because a
   deadline she invented is one `reconsider()` would later hold her to. An explicit `user:remind-me`
-  is always a `reach_out`, however phrased: being told is the whole of what was asked for. Filing
+  is always a `reach_out`, however phrased: being told is the whole of what was asked for. Its time
+  — before the errand ("remind me at 9 tomorrow evening to…") or at the end of it — **MUST** be read
+  from the user's words by rule (`mind/remindwhen.py`), never by a model, and counted down on the
+  timer board (§7.5) under the goal's `timer_id`, with no `TIMER_MAX_MINUTES` ceiling. A countdown
+  she set in the same turn more than five minutes from that time is replaced by it, and a
+  `create_goal` she filed for it takes the time rather than being filed twice. A reminder with no
+  readable time is filed as before. Letting the goal go cancels its countdown. Filing
   every promise as a `reach_out` — which is what this did before — meant nothing in the store was
   ever a `task`, so goal work and her hands had no subject and she talked about work she had not
   done. **A `task` she finishes on her own promise MUST file the news half** (`followup:<goal>`,
@@ -3916,7 +3927,9 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   **MUST** receive the tool outcomes from the completed turn and **MUST NOT** accept narration as
   proof of an action: `list_notes` proves an index, `read_note` proves only its returned path and
   range, and a quantified claim requires outcomes covering its scope. Errors and denials prove no
-  work completed; a `status: started` result proves dispatch, not the eventual product. Pending
+  work completed; a `status: started` result proves dispatch, not the eventual product. A picture
+  she started that turn is nonetheless not owed: the host posts it when it lands (§7.6), so
+  finishing, sending or showing it **MUST NOT** be filed as a goal. Pending
   reviews **MUST** retain this evidence across retry and restart. A promise whose future delivery
   is owned by a successful `set_timer` call **MUST** retain that timer id (and its real due time)
   and becomes `done` when §7.5 delivers the timer announcement, not when REFLECT files it or the
@@ -6236,6 +6249,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   it declares (the journal since it last looked, relabelled ME/THEM; `USER.md`; its state; its
   notes; the statistics) and an answer contract, calls the utility model once (correlate kind
   `block`, so the prompt log, the trace and the Context view join it), and parses one JSON object.
+  The call carries that object's JSON Schema, built from the block's variables and `writes`, for a
+  route that can hold a model to one. Where none does, an answer missing only closing brackets, or
+  given as nothing but `- key: value` lines, is still read; one cut off mid-string or written as
+  prose is a failed run.
   Six guards apply in order, each recorded as a verdict: **schema** (a value of the wrong type or
   outside the variable is dropped), **step** (a meter moves at most `step`; a stage at most one
   value), **regress** (no stage moves back unless the variable allows it), **gates** (each stage on

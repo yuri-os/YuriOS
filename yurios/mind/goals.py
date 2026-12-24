@@ -36,6 +36,7 @@ from yurios.app import vaultgit
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 
+from . import remindwhen
 from .util import iso_of, new_id, ts_of_iso
 from .vaultio import MindVault
 
@@ -732,7 +733,23 @@ PROMISE_RES = (
     # "I'm going to sit with that"
     re.compile(r"\bI(?:'m| am) going to\s+(.{4,100}?)(?:[.!?\n]|$)", re.I),
 )
-REMIND_RE = re.compile(r"\bremind me to\s+(.{4,100}?)(?:[.!?\n]|$)", re.I)
+#: "remind me to ring the vet", and with the time where people put it: "remind me at
+#: 9 tomorrow evening to ring the vet". Read without it, the second was no reminder at
+#: all, and she had said it was filed. A full stop inside "p.m." ends nothing.
+REMIND_RE = re.compile(rf"\bremind me(?:\s+(?P<when>{remindwhen.CLOCK_WORDS}))?,?\s+to\s+"
+                       r"(?P<what>.{4,100}?)(?:\.(?!m\b)|[!?\n]|$)", re.I)
+#: "…, would you?" is manners, not part of the errand.
+_MANNERS = re.compile(r"(?:,?\s+(?:please|thanks|thank you)|,\s*(?:would|could|can|will) you"
+                      r"(?:\s+please)?|,\s*ok(?:ay)?)\s*$", re.I)
+
+
+def remind_due(source: str, now: float) -> float | None:
+    """When an explicit reminder asked to be said, or None if it named no time."""
+    hit = REMIND_RE.search(source or "")
+    if hit is None:
+        return None
+    return remindwhen.due(hit.group("when") or remindwhen.tail(
+        _MANNERS.sub("", hit.group("what"))), now)
 
 #: What the opener may not be followed by. `not`/`never` invert the promise;
 #: the modal "have to"/"had to" turns "I can" into a report rather than an offer.
@@ -812,7 +829,9 @@ tool outcome proves only what that tool returned: `list_notes` proves an index o
 and sizes, not that any file was read; `read_note` proves only the returned file and
 line range; and quantified work such as "read them all" requires outcomes covering the
 claimed scope. An error or denial proves nothing completed. A result whose status is
-`started` proves dispatch, not that the resulting work finished.
+`started` proves dispatch, not that the resulting work finished — but a picture or a
+reading that was started finishes and arrives in the chat by itself. Waiting for it,
+completing it or showing it is not work she owes: return null for it.
 
 Return exactly one JSON object and no prose:
 {"goal": null}
@@ -887,7 +906,8 @@ def discover_promise_candidates(reply: str, user_msg: str) -> list[PromiseCandid
     # Explicit reminders are already decisions by the user. They remain first
     # for compatibility with the old three-item cap and bypass model review.
     for match in REMIND_RE.finditer(user_msg or ""):
-        take(match.start(), match.group(1), "user:remind-me", match.group(0),
+        take(match.start(), _MANNERS.sub("", match.group("what")), "user:remind-me",
+             match.group(0),
              "explicit")
 
     patterns = (
@@ -1053,6 +1073,15 @@ _EDIT_WORDS = frozenset({"edit", "persona", "soul", "patch", "propos", "propose"
                          "constitution", "manner", "card"})
 
 
+#: What a promise to deliver a picture opens with, what it calls the picture, and
+#: what says it means a different one from the picture she has just started.
+_DELIVER_WORDS = frozenset({"complete", "finish", "deliver", "send", "show", "share", "post",
+                            "take", "render", "generate", "wait"})
+_PICTURE_WORDS = frozenset({"selfie", "photo", "picture", "pic", "portrait", "render", "image"})
+_ANOTHER_WORDS = frozenset({"another", "next", "new", "more", "tomorrow", "tonight", "later",
+                            "every", "each", "daily", "weekly", "morning"})
+
+
 def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict]) -> str:
     """Why a promise found in her reply is already kept by a call that same turn, or "".
 
@@ -1079,6 +1108,14 @@ def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict]) -> str:
             if (len(shared) >= 2 and theirs and words
                     and len(shared) / min(len(words), len(theirs)) >= 0.4):
                 return "her create_goal this turn already filed it"
+        elif tool in ("take_selfie", "show_picture"):
+            # The host posts it when the render lands (§7.6). Refiled as work,
+            # "complete the selfie" had her write to them about a picture they
+            # had been looking at for hours.
+            said = re.findall(r"[a-z]+", text.lower())
+            if (said and said[0] in _DELIVER_WORDS and _PICTURE_WORDS.intersection(said)
+                    and not _ANOTHER_WORDS.intersection(said)):
+                return "the picture she started this turn arrives by itself"
         elif tool == "propose_edit" and words & _EDIT_WORDS:
             # The promise has to be ABOUT an edit. `replace` can be a whole
             # paragraph of persona, and two words shared with it alone ("read",
@@ -1088,6 +1125,18 @@ def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict]) -> str:
             if len(words & theirs) >= 2:
                 return "her propose_edit this turn is already waiting on review"
     return ""
+
+
+_SETTING_WORDS = frozenset({"set", "remind", "nudge", "file", "ping", "poke", "tell", "come",
+                            "find", "make", "put", "keep", "note", "let", "wake", "call"})
+
+
+def same_reminder(text: str, reminders: Iterable[str]) -> bool:
+    """Whether her "I'll set nine o'clock for the vet" is a reminder they asked for
+    in the same breath, which is filed already with its time."""
+    said = re.findall(r"[a-z]+", text.lower())
+    return bool(said) and said[0] in _SETTING_WORDS and any(
+        _stems(text) & _stems(reminder) for reminder in reminders)
 
 
 #: Telling verbs: the promise whose whole substance is that *they* hear it.

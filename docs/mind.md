@@ -176,7 +176,8 @@ is not mistaken for completed work or a delivered message.
 
 Two things are **hard gates, not weights**:
 
-- quiet hours (roughly 22:00–09:00) are silent regardless of score, and
+- quiet hours (roughly 22:00–09:00) are silent regardless of score, unless you have spoken to her
+  in the last half hour: then you are up, and anything the hour was holding comes to you now, and
 - `MIND_MAX_INTERRUPTS_PER_DAY` (3) zeroes the score outright.
 
 Three outcomes, in ascending imposition:
@@ -578,7 +579,7 @@ Goals come from five designed sources:
 
 | Provenance | Where it came from |
 |---|---|
-| `user:remind-me` | your explicit asks, scanned from your turns |
+| `user:remind-me` | your explicit asks, scanned from your turns. A time you name ("at 9 tomorrow evening", "on Friday", "in 20 minutes") is read by rule and counted down on her timer board, however far off |
 | `promise:her-own-words` | **her own promises** — REFLECT scans every committed reply for first-person commitments ("I'll look into that") and files each as a reach-out goal with a due time |
 | maintenance | DREAM backlog, shelf drops |
 | `strategy:<day>` | **her own judgement** — the night's stock-take, below |

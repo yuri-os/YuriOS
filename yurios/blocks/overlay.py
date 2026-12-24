@@ -46,18 +46,18 @@ class OverlaySet:
 
     def merge_sections(self, fname: str, sections: dict[str, str]) -> dict[str, str]:
         out = dict(sections)
-        examples_replaced = False
         for a in self.active:
             mine = [(h, t) for (f, h), t in a.overlay.sections.items() if f == fname]
             if not mine:
                 continue
-            if fname == "EXAMPLES.md" and not examples_replaced:
-                # Example voice is replaced whole while a stage is active: a
-                # stranger's exchanges beside a close friend's teach the model
-                # an average of the two.
+            if fname == "EXAMPLES.md" and any(
+                h.lower().startswith("example") for h, _ in mine
+            ):
+                # Example voice is replaced whole by whichever overlay wins: a
+                # stranger's exchanges (or a lower-priority overlay's) beside
+                # the active one teach the model an average of the two.
                 out = {h: t for h, t in out.items()
                        if not h.lower().startswith("example")}
-                examples_replaced = True
             for heading, text in mine:
                 out[heading] = text
         return out

@@ -24,7 +24,7 @@ import re
 
 from .avatar.controller import VrmController
 from ..kernel.clock import Clock
-from .tools.timers import TimerBoard
+from .tools.timers import TimerBoard, how_often
 
 # The embodiment truth (SPEC §2.5), in three parts: the body, the place, and the
 # law. Only the middle one is hers — the other two are true of every character
@@ -284,7 +284,8 @@ def render_situation(clock: Clock, *, controller: VrmController,
     pending = timers.pending()
     if pending:
         parts = ", ".join(
-            f'"{t.label}" ({_left(t.due - clock.now())} left)'
+            f'"{t.label}" ({_left(t.due - clock.now())} left'
+            + (f", {how_often(t.every)}" if getattr(t, "every", "") else "") + ")"
             for t in pending[:4])
         lines.append(f"Timers you have running: {parts}.")
     else:

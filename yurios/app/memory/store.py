@@ -23,6 +23,7 @@ import datetime
 import json
 import logging
 import math
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Awaitable, Callable, Protocol
@@ -461,7 +462,8 @@ class FileMemoryStore:
                       "message": record.message_id, "hashes": gov.hashes(record.user_msg, record.reply),
                       "speaker": speaker}
             apply_now, quarantined = await asyncio.to_thread(
-                self._file_ops, ops, exchange, source, prior)
+                self._file_ops, ops, exchange, source, prior,
+                record.reply if partner.asks_to_forget(record.user_msg) else None)
             # transparency sidecar: what the model proposed and how triage
             # handled it — makes "why did this fact land?" answerable (§2.1)
             if self.utility_log is not None:
@@ -479,10 +481,13 @@ class FileMemoryStore:
 
     def _file_ops(
         self, ops: list[partner.Op], exchange: str, source: dict | None = None,
-        prior: str = "",
+        prior: str = "", forgetting: str | None = None,
     ) -> tuple[list[partner.Op], list[partner.Op]]:
         """Triage the extracted ops and write what lands: the quarantine,
-        USER.md and the persona delta. Blocking: `remember` runs it on a worker."""
+        USER.md and the persona delta. Blocking: `remember` runs it on a worker.
+
+        `forgetting` is her reply when they asked her to forget something: its
+        removals land at once, and are decisions rather than edits (§6.7)."""
         with vaultgit.file_lock(self.user_md_path):
             # Forget may have run while the model was reading the exchange.
             stones = self.tombstones()
@@ -498,7 +503,13 @@ class FileMemoryStore:
             ops = [op for op in ops if not any(
                 partner.same_slot(op.text, t, loose=op.op != "add", names=self.names)
                 for t in pinned)]
+            if forgetting is not None:
+                for op in ops:
+                    if op.op == "remove":
+                        op.confidence = 1.0          # asked for, not inferred
             apply_now, quarantined = self.quarantine.triage(ops)
+            gone = [op.text for op in apply_now if op.op == "remove" and op.text]
+            sources = gov.ledger(self.vault)["sources"] if forgetting is not None else {}
             if apply_now:
                 new_md = partner.apply_ops(
                     before, apply_now, self.names,
@@ -506,9 +517,67 @@ class FileMemoryStore:
                 new_md = governance.preserve(self.vault, before, new_md)
                 vaultgit.atomic_write(self.user_md_path, new_md)
                 governance.extracted(self.vault, before, new_md, source, apply_now)
-                self.on_change()
                 self._record_persona_delta(new_md, apply_now)
+                if forgetting is not None and gone:
+                    after = {t for _, t in governance.profile(new_md)}
+                    self._forget_claims(
+                        gone, [t for _, t in governance.profile(before) if t not in after],
+                        sources, forgetting, source or {})
+                self.on_change()
         return apply_now, quarantined
+
+    def _forget_claims(self, asked: list[str], removed: list[str], sources: dict,
+                       reply: str, exchange: dict) -> None:
+        """Make a forget said in chat hold as the review page's does (§6.7, §42.4).
+
+        Taking the line out of USER.md was all it did, so the conversation that
+        taught it was still recalled, she repeated it back, and the promise she
+        had made to remember it was filed as a goal minutes later. Recorded as a
+        decision, it keeps the claim and the exchanges that carry it out of every
+        prompt. The request itself stays: it is what they said, and they may need
+        to say it again."""
+        claims = list(dict.fromkeys([*removed, *asked]))
+
+        def says(text: str) -> bool:
+            return any(partner.restates(text, c, self.names) for c in claims)
+
+        facts = gov.read(self.facts_path)
+        retired = list(dict.fromkeys(
+            [*claims, *(t for _, _, t in gov.facts(facts) if says(t))]))
+        spoken = [sources[k]["hashes"] for t in removed
+                  if (k := gov.key("profile", t)) in sources and sources[k].get("hashes")]
+        for chunk in self.index.all():
+            head, cut, tail = chunk.text.partition(f"\n{self.char_name}: ")
+            if chunk.kind == "turn" and cut and says(chunk.text):
+                spoken.append(gov.hashes(head.partition(": ")[2], tail))
+        spoken = [h for h in spoken if h != exchange.get("hashes")]
+        if says(reply):
+            spoken.append(gov.hashes(reply))
+        date = datetime.datetime.fromtimestamp(self.clock.now()).astimezone().isoformat(
+            timespec="seconds")
+        data = gov.ledger(self.vault)
+        for i, hashes in enumerate(dict.fromkeys(map(tuple, spoken or [()]))):
+            data["history"].append(dict(
+                id=gov.key("chat-forget", f"{date}{i}{claims[0]}"), fingerprint="",
+                action="forget", date=date, old=claims[0], target="",
+                retired=retired if i == 0 else [], hashes=list(hashes), replacement=""))
+        gov.save(self.vault, data)
+        kept = "".join(line for n, line in enumerate(facts.splitlines(keepends=True), 1)
+                       if n not in {i for i, _, t in gov.facts(facts) if t in retired})
+        if kept != facts:
+            vaultgit.atomic_write(self.facts_path, kept)
+        summary = self.vault / "memory" / "summary.md"
+        if summary.exists():
+            text = summary.read_text(encoding="utf-8")
+            told = "\n".join(" ".join(s for s in re.split(r"(?<=[.!?])\s+", line) if not says(s))
+                             for line in text.split("\n"))
+            if told != text:
+                vaultgit.atomic_write(summary, told)
+        governance.withdraw(self.vault, retired)
+        policy = gov.Policy(self.vault)
+        self.filter_quarantine(policy)
+        self.index.remove_blocked(policy.blocked)
+        vaultgit.commit(self.vault, "memory: forget at owner request", now=True)
 
     def _record_persona_delta(self, user_md: str, ops: list[partner.Op]) -> None:
         """Preferences about *her* wait in state/persona_delta.json for the

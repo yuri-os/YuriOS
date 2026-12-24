@@ -40,7 +40,8 @@ failure leaves her line as it was. What a tool did in the reply being replaced s
 
 If her turn on a line of yours fails, the line stays with two controls: **resend** (a fresh turn
 at the bottom, which takes the old line off as the new one lands) or **× delete** (gone from the
-conversation and every room).
+conversation and every room). The same goes for a line YuriOS was still answering when it was
+closed or crashed.
 
 ## Steering a conversation
 

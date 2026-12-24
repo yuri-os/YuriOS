@@ -9,7 +9,7 @@ model-agnostic runtime (→ ch. 07; → ch. 26, the consistency machinery is gen
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Optional
+from typing import Callable, Optional
 
 from ..types import Capabilities, EditRequest, GenRequest, ImageResult
 
@@ -23,6 +23,18 @@ class ImageBackend(ABC):
     # means the backend isn't a resident local GPU model (mock, openrouter,
     # off) — the parker never engages for it.
     RESIDENT_FREE_GIB: Optional[float] = None
+
+    # Called on the render's own thread between two steps, by a backend that
+    # `can_pause`. It may `set_down()` the weights, wait, and `pick_up()` them
+    # again, or raise to end the render there (SPEC §7.6a).
+    on_step: Optional[Callable[[], None]] = None
+    can_pause: bool = False
+
+    def set_down(self) -> None:
+        """Free the weights of a render that is standing still between steps."""
+
+    def pick_up(self) -> None:
+        """Load them again, so that render goes on from the same step."""
 
     @abstractmethod
     def generate(self, req: GenRequest) -> ImageResult:

@@ -326,6 +326,8 @@ class MindLoop:
             if timer_id
         ] if isinstance(delivered_timers, list) else []
         self.hands.load(st)
+        #: The memory decisions last looked at (`acts.let_go_of_forgotten`).
+        self.forgotten_as_of = 0
 
         self._recover_questions = True
         #: What is not reaching the disk, and why (§15.4). Empty when all is well.
@@ -796,6 +798,7 @@ class MindLoop:
             else:
                 actionable.append(sig)
 
+        reflect_notes += await acts.let_go_of_forgotten(self)
         if self._recover_questions:
             await questions.recover(self)
             self._recover_questions = False

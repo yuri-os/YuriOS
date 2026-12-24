@@ -1,6 +1,12 @@
 """The timer board (SPEC §7.5) — host-side scheduling, in sim time (§13)."""
 from __future__ import annotations
 
+import datetime
+
+import pytest
+
+from yurios.world.tools.timers import how_often, next_due
+
 
 def test_timer_lands_on_the_due_queue_when_the_clock_passes_it(clock, timers):
     timers.add(id="t1", label="tea", seconds=600)
@@ -258,3 +264,38 @@ def test_cancelling_a_timer_lets_go_of_the_promise_it_owned(tmp_path, clock):
     assert goals.get(owned.id).meta["completed_by"] == "timer_cancelled"
     assert goals.get(other.id).state == "pending"
     assert abandon_timer_goals(None, "t-hi") == []
+
+
+# ---- the ones that repeat (SPEC §7.5) ----------------------------------------
+
+def test_a_repeat_goes_back_on_the_board_as_it_lands(tmp_path, clock):
+    timers = board(tmp_path, clock)
+    first = timers.add(id="pills", label="pills", seconds=60, every="days:0123456")
+    clock.advance(61)
+    [landed] = timers.poll()
+    [again] = timers.pending()
+    assert (again.id, again.due) == ("pills", first.due + 86400)
+    # a restart before it was said: said once, and still one run
+    restarted = board(tmp_path, clock)
+    assert [t.due for t in restarted.poll()] == [landed.due]
+    assert [t.due for t in restarted.pending()] == [again.due]
+    assert restarted.ack("pills", landed.due) and len(restarted.pending()) == 1
+
+
+def test_days_away_owe_one_reminder_and_never_end_the_run(tmp_path, clock):
+    timers = board(tmp_path, clock)
+    due = timers.add(id="pills", label="pills", seconds=60, every="days:0123456").due
+    clock.advance(5 * 86400)
+    back = board(tmp_path, clock)
+    assert back.poll() == [] and [t.due for t in back.pending()] == [due + 5 * 86400]
+
+
+@pytest.mark.parametrize("every, hours, said", [
+    ("days:0123456", 24, "every day"), ("days:01234", 24, "every weekday"),
+    ("every:7200", 2, "every 2 hours"), ("every:172800", 48, "every 2 days"),
+    ("every:0", None, "every week"), ("nonsense", None, "")])
+def test_when_a_repeat_comes_round(every, hours, said):
+    monday = datetime.datetime(2026, 7, 6, 9, 0).timestamp()
+    assert next_due(every, monday, monday) == (hours and monday + hours * 3600)
+    if hours or not said:
+        assert how_often(every) == said

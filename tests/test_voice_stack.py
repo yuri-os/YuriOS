@@ -412,3 +412,34 @@ def test_a_warm_stack_never_shuts_the_composer(cfg):
             # The session id comes first and alone: no notice means the composer
             # is never shut, which is the whole point of only warning when cold.
             assert ws.receive_json()["type"] == "session"
+
+
+def test_a_voice_that_fell_back_to_a_fake_is_not_called_ready(cfg):
+    """25 Dec: torch 2.16 broke kokoro and silero. Both fell back to silence and
+    the log read "ready — she can hear and speak", with health all clear."""
+    from types import SimpleNamespace
+
+    from yurios.world.routes.health import _degradations
+    wants = cfg.model_copy(update={"tts_backend": "kokoro", "stt_backend": "fake",
+                                   "vad_backend": "silero"})
+    stack = VoiceStack(cfg, BootBoard())
+    assert stack.missing() == [] and VoiceStack(wants, BootBoard()).missing() == []
+    # what `get_*` hands back when the real one will not load, at the asked-for name
+    asyncio.run(stack.acquire())
+    assert stack.missing() == [], "a fake somebody chose is not missing"
+    stack.cfg = wants
+    assert stack.missing() == ["her voice", "turn-taking"]
+    rt = SimpleNamespace(model_configured=True, voice=stack)
+    said = [line for line in _degradations(_Anything(rt)) if line.startswith("voice:")]
+    assert said == ["voice: her voice could not load — `yurios doctor` says why",
+                    "voice: turn-taking could not load — `yurios doctor` says why"]
+
+
+class _Anything:
+    """A runtime with only what is asked about; everything else is absent."""
+
+    def __init__(self, rt):
+        self.__dict__.update(vars(rt))
+
+    def __getattr__(self, name):
+        return None

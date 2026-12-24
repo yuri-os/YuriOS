@@ -341,7 +341,7 @@ claiming a body on a screen.
 | `avatar` | expression, gaze, posture, visemes, `rain` — the puppet lane |
 | `journal` | a new `[she]` journal line |
 | `mind` | activity/budget/goal updates for the inner-life tab |
-| `timers` | complete `{timers: [{id, label, due}]}` pending-countdown state; sticky and re-published on add or landing |
+| `timers` | complete `{timers: [{id, label, due}]}` pending-countdown state, with `every` on one that repeats; sticky and re-published on add or landing |
 | `context` | current `{used, limit, limit_source, reserve, exact, pct}` context-meter snapshot; sticky |
 | `selfie_status` | `{id, state, client_id?}` for asynchronous camera work: `started`, `done`, `cancelled`, or `error` |
 | `workspace` | a desk file was written (`{action: "write", path, …}`) |
@@ -400,7 +400,8 @@ waits ~20 s for the models rather than being answered by a stand-in.
 | `POST /api/connection/start` | start her local model server (LM Studio through `lms`, or `ollama serve`), as the banner's button does. Owner or loopback |
 
 `degraded` lists what is wrong with her in words, including anything she cannot save to disk
-(`her state is not being saved: …`); `ok` is false while it has an entry.
+(`her state is not being saved: …`) and a voice backend that could not load; `ok` is false while
+it has an entry.
 
 Backends degrade rather than fail, so `/api/health` is where "why is she silent / why won't she
 set a timer?" gets answered without reading logs.
@@ -453,7 +454,7 @@ Set `X-Room-Session` for session-specific conversation controls.
 | `POST /api/mind/questions/{id}` | Owner sends `goal`, `value` and optionally `cancel: true`. A stale or mismatched question returns 409. |
 | `POST /api/mind/interests/{id}/aside` | Send `{}` as the owner to set aside a current interest. |
 | `GET /api/mind` | Owner interests and pending questions, activity state, cadence, budget, goals (each with its `desk` path), shelf, pending self-edits, `goal_filing` (the switch, plus how many of her own goals are open against the cap), `handed` (documents handed to her desk: `path`, `name`, `at`, `state` `waiting`/`read`/`gone`, and once read `read_at`, `outcome`, `goal`) and `inbox_wake` |
-| `GET /api/timers` | due-ordered `{timers: [{id, label, due}]}` pending countdowns; runtime state available even when the mind is off |
+| `GET /api/timers` | due-ordered `{timers: [{id, label, due}]}` pending countdowns, with `every` (`days:0123456`, Monday 0, or `every:7200` seconds) on one that repeats; runtime state available even when the mind is off |
 | `POST /api/timers/{id}/cancel` | take one countdown off her board now, and let go of the goal mirroring it; publishes `timers`. `404` for one that is not running |
 | `POST /api/mind/budget/reset` | zero today's token ledger (SPEC §17.3). It does not move her up the ladder |
 | `GET /api/mind/soul` · `…/soul/file?path=` | her SOUL documents, listed with sizes and what each supplies, and one read-only preview (`truncated` past the preview size) |

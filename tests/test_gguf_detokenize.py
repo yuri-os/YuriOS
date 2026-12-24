@@ -301,3 +301,28 @@ def test_prompt_stats_count_prefill_and_suffix_but_no_generated_tokens():
     model.prompt_stats = stats
     assert model._create_completion(prompt="text") == ["fallback"]
     assert stats.evaluated_tokens == 5
+
+
+def test_a_cancel_is_heard_while_the_prompt_is_still_being_read():
+    """A background call that gave way kept the model until its whole prompt was
+    read, and the person it gave way to waited for all of it (SPEC §2.4)."""
+    from yurios.app.providers import gguf_stream
+
+    class Library:
+        def __init__(self):
+            self.read = []
+
+        def eval(self, tokens):
+            self.read.append(len(tokens))
+
+    llama = gguf_stream.llama_class(
+        SimpleNamespace(Llama=Library, __version__="0.3.38"), LibraryTokenizer)()
+    llama.eval(range(1300))
+    assert llama.read == [1300]                  # nobody to ask: as the library does
+    llama.read, llama.given_up = [], lambda: len(llama.read) == 2
+    with pytest.raises(gguf_stream.GivenUp):
+        llama.eval(range(5000))
+    assert llama.read == [512, 512]
+    llama.read, llama.given_up = [], lambda: False
+    llama.eval(range(1300))
+    assert llama.read == [512, 512, 276]

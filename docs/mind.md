@@ -579,7 +579,7 @@ Goals come from five designed sources:
 
 | Provenance | Where it came from |
 |---|---|
-| `user:remind-me` | your explicit asks, scanned from your turns. A time you name ("at 9 tomorrow evening", "on Friday", "in 20 minutes") is read by rule and counted down on her timer board, however far off |
+| `user:remind-me` | your explicit asks, scanned from your turns. A time you name ("at 9 tomorrow evening", "on Friday", "in 20 minutes") is read by rule and counted down on her timer board, however far off. "Every day at 9", "on weekdays" and "every two hours" repeat until you cancel them |
 | `promise:her-own-words` | **her own promises** — REFLECT scans every committed reply for first-person commitments ("I'll look into that") and files each as a reach-out goal with a due time |
 | maintenance | DREAM backlog, shelf drops |
 | `strategy:<day>` | **her own judgement** — the night's stock-take, below |

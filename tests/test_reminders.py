@@ -115,3 +115,106 @@ async def test_the_goal_she_filed_for_it_takes_the_time(cfg, seeded_vault):
     rig.mind.bus.post("goal_decision", {"id": goal.id, "abandon": True}, source="user")
     await rig.mind.tick()
     assert rig.timers.pending() == []
+
+
+# ---- the other ways of asking, and the ones that repeat ----------------------
+
+@pytest.mark.parametrize("said, heard", [
+    ("remind me about the meeting at 3pm", [("the meeting at 3pm", "25 15:00", "")]),
+    ("remind me that the gas man comes tomorrow at 3",
+     [("the gas man comes tomorrow at 3", "26 15:00", "")]),
+    ("set a reminder for 9pm to lock the door", [("lock the door", "25 21:00", "")]),
+    ("wake me up at 7", [("wake up", "25 07:00", "")]),
+    ("wake me in 20 minutes", [("wake up", "25 04:58", "")]),
+    ("don’t let me forget to call the bank", [("call the bank", None, "")]),
+    ("remind me on the 3rd to pay rent", [("pay rent", "03 09:00", "")]),
+    ("remind me January 5th to file taxes", [("file taxes", "05 09:00", "")]),
+    ("remind me on the 31st to pay", [("pay", "31 09:00", "")]),
+    ("remind me next week to book flights", [("book flights", "01 09:00", "")]),
+    ("remind me at half past eight to eat", [("eat", "25 08:30", "")]),
+    ("remind me at quarter to 9 to go", [("go", "25 08:45", "")]),
+    ("remind me in an hour and a half to stir it", [("stir it", "25 06:08", "")]),
+    ("remind me in 1.5 hours to stir it", [("stir it", "25 06:08", "")]),
+    ("remind me when I get home to take the bins out",
+     [("take the bins out when I get home", None, "")]),
+    ("remind me to call Dr. Smith at 3pm. Thanks!", [("call Dr. Smith at 3pm", "25 15:00", "")]),
+    ("remind me to call mom at 5 and to buy milk at 6",
+     [("call mom at 5", "25 05:00", ""), ("buy milk at 6", "25 06:00", "")]),
+    ("remind me at 5pm to call mom and at 6pm to buy milk",
+     [("call mom", "25 17:00", ""), ("buy milk", "25 18:00", "")]),
+    ("remind me to buy rice and beans", [("buy rice and beans", None, "")]),
+    ("remind me every day at 9am to take my pills",
+     [("take my pills", "25 09:00", "days:0123456")]),
+    ("every day at 9 remind me to stretch", [("stretch", "25 09:00", "days:0123456")]),
+    ("remind me to take my pills every morning",
+     [("take my pills every morning", "25 09:00", "days:0123456")]),
+    ("remind me every monday and thursday at 6 to put the bins out",
+     [("put the bins out", "28 18:00", "days:03")]),
+    ("remind me on weekdays at 7:30 to leave", [("leave", "25 07:30", "days:01234")]),
+    ("remind me every two hours to stretch", [("stretch", "25 06:38", "every:7200")]),
+    ("remind me every other day to water it", [("water it", "25 09:00", "every:172800")]),
+    # talk about reminding, and being asked to tell them now
+    ("do you remember when you said you'd remind me to smile?", []),
+    ("you remind me that life is good at 5pm", []), ("she reminds me of home", []),
+    ("don't remind me to eat", []), ("can you remind me about our plan?", []),
+    ("wake me gently", [])])
+def test_it_is_heard_however_they_ask(said, heard):
+    found = remindwhen.reminders(said)
+    assert [(r.what, _at(r.when), remindwhen.every(r.when)) for r in found] == heard
+    for r in found:                     # kept as `source`, and read again from it
+        [again] = remindwhen.reminders(r.source)
+        assert (again.what, _at(again.when)) == (r.what, _at(r.when))
+
+
+async def _run_until(rig, due):
+    rig.clock.advance(due + 1 - rig.clock.now())
+    rig.timers.poll()
+    for _ in range(4):
+        await rig.mind.tick()
+        rig.clock.advance(20)
+
+
+async def test_one_that_repeats_is_said_each_time_until_it_is_cancelled(cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault)                         # Monday 09:00
+    goal = rig.mind.goals.add("Remind Sam every day at 6pm to take his pills",
+                              kind="reach_out", provenance="user:chat")
+    rig.say("remind me every day at 6pm to take my pills", reply="It's set.", tool_outcomes=[
+        {"tool": "create_goal", "verdict": "ok", "args": {"text": goal.text, "kind": "reach_out"},
+         "result": json.dumps({"status": "created", "id": goal.id})}])
+    await rig.mind.tick()
+    for day in (6, 7, 8):
+        [timer] = rig.timers.pending()
+        assert timer.due == datetime.datetime(2026, 7, day, 18, 0).timestamp()
+        await _run_until(rig, timer.due)
+        assert rig.mind.goals.get(goal.id).state != "done"
+    said = [line for day in (rig.mind.vault.vault / "memory/episodic").glob("*.md")
+            for line in day.read_text().splitlines() if "take my pills” timer" in line]
+    assert len(said) == 3
+
+    rig.mind.bus.post("goal_decision", {"id": goal.id, "abandon": True}, source="user")
+    await rig.mind.tick()
+    assert rig.timers.pending() == []
+
+
+async def test_asking_twice_does_not_double_a_repeat(cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault)
+    for _ in range(2):
+        rig.say("remind me every day at 6pm to take my pills", reply="Set.")
+        await rig.mind.tick()
+    assert len(rig.timers.pending()) == 1
+
+
+async def test_a_reminder_is_not_called_done(cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault)
+    rig.say("remind me at 5pm to ring the vet", reply="Five.")
+    await rig.mind.tick()
+    cues = []
+
+    async def heard(cue):
+        cues.append(cue)
+        return True
+
+    rig.mind.say_aloud = heard
+    await _run_until(rig, rig.timers.pending()[0].due)
+    [cue] = [c for c in cues if "ring the vet" in c]
+    assert "have not done it yet" in cue and "finished" not in cue and "late" not in cue

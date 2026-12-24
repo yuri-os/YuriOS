@@ -18,11 +18,14 @@ means importing `MindLoop`, and `tests/test_layering.py` reads a
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import logging
 
 from yurios.app.conversation import drawn
 from yurios.app.core.assemble import OWN_VOICE
+from yurios.app.memory import policy as memory_policy
+from yurios.app.memory.partner import restates
 from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
@@ -33,9 +36,9 @@ from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echo
                     PROMISE_REVIEW_RESPONSE_FORMAT, PromiseCandidate,
                     PromiseReviewError, parse_promise_review,
                     promise_decision_grounded, promise_kind,
-                    promise_review_messages, remind_due, settled_by_her_hands,
+                    promise_review_messages, remind_when, settled_by_her_hands,
                     solicited, timer_for_promise)
-from . import questions
+from . import questions, remindwhen
 from .interests import suggestion
 from .topics import murmur_subject
 from .hands import FILE_GOAL, is_outside, strip_native_calls, telling_text
@@ -50,6 +53,13 @@ log = logging.getLogger("mind.acts")
 ANNOUNCE_CUE = (
     "((The timer for “{label}” just finished. Tell {user} it's done — one "
     f"short spoken line, nothing else. {OWN_VOICE}))")
+
+#: A reminder they asked for (§22.1a) is not a thing that finished: told that
+#: "ring the vet" was done, she said it was.
+REMIND_CUE = (
+    "((It is time for what {user} asked you to remind them of: “{label}”. Remind "
+    "them now{late} — they have not done it yet, and nor have you. One short "
+    f"spoken line, nothing else. {OWN_VOICE}))")
 
 #: The same promise, kept late — a timer set before a restart and restored off
 #: the board (§7.5). She must not call it punctual: "just finished" about a
@@ -366,18 +376,26 @@ async def file_reminder(loop, candidate: PromiseCandidate, *, user_text: str, re
     now = loop.clock.now()
     timer = timer_for_promise(tool_outcomes, candidate.text, candidate.source,
                               user_text, reply)
-    when = remind_due(candidate.source, now)
+    said = remind_when(candidate.source)
+    when, every = remindwhen.due(said, now), remindwhen.every(said)
     set_now = [o for o in tool_outcomes
                if o.get("tool") == "set_timer" and o.get("verdict") == "ok"]
-    if (when is not None and timer and timer.get("due") is not None and len(set_now) == 1
-            and abs(float(timer["due"]) - when) > REMINDER_SLACK_S
-            and loop.timers.cancel(str(timer["id"])) is not None):
-        timer = None                          # her arithmetic, not their time
-    if when is not None and timer is None:
-        timer = {"id": f"{REMINDER_ID}{ref}-{candidate.index}",
-                 "label": trim(candidate.text, 80), "due": when}
-        if all(t.id != timer["id"] for t in loop.timers.pending()):
-            loop.timers.add(id=timer["id"], label=timer["label"], seconds=when - now)
+    async with loop.timers.off_loop():
+        if (when is not None and timer and timer.get("due") is not None and len(set_now) == 1
+                and (every or abs(float(timer["due"]) - when) > REMINDER_SLACK_S)
+                and loop.timers.cancel(str(timer["id"])) is not None):
+            timer = None                          # her arithmetic, not their time
+        if when is not None and timer is None and every:
+            # Asked for twice is still one reminder: a repeat would double for good.
+            same = next((t for t in loop.timers.pending() if (t.every, t.due) == (every, when)
+                         and t.label == trim(candidate.text, 80)), None)
+            timer = same and {"id": same.id, "label": same.label, "due": same.due}
+        if when is not None and timer is None:
+            timer = {"id": f"{REMINDER_ID}{ref}-{candidate.index}",
+                     "label": trim(candidate.text, 80), "due": when}
+            if all(t.id != timer["id"] for t in loop.timers.pending()):
+                loop.timers.add(id=timer["id"], label=timer["label"], seconds=when - now,
+                                every=every)
     if settled_by_her_hands(candidate.text, tool_outcomes):
         # Her `create_goal` filed it already, with the time only in its words.
         goal = next((g for g in (loop.goals.get(i) for i in _filed_ids(tool_outcomes))
@@ -413,6 +431,44 @@ def _outcome_shown(outcome: dict) -> dict:
         f"tool {outcome.get('tool')}", str(outcome.get("result") or ""))}
 
 
+def _since_forgotten(loop, review: dict) -> bool:
+    """Whether they asked her to forget the exchange this promise came from: her
+    "I'll keep it safe" about it is not owed any more (§6.7)."""
+    return memory_policy.Policy(loop.vault.vault).exchange_blocked(
+        str(review.get("user_text", "")), str(review.get("reply", "")))
+
+
+async def let_go_of_forgotten(loop) -> list[str]:
+    """Drop the open goals that only restate what they asked her to forget (§6.7).
+
+    Read when the decision record changes, so an ordinary tick costs one stat. A
+    goal made after the decision is a new thing they said, and stays."""
+    path = loop.vault.vault / memory_policy.LEDGER
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return []
+    if stamp == loop.forgotten_as_of:
+        return []
+    loop.forgotten_as_of = stamp
+    data = await asyncio.to_thread(memory_policy.ledger, loop.vault.vault)
+    names = (loop.cfg.companion_name, loop.cfg.user_name)
+    forgotten = [(datetime.datetime.fromisoformat(event["date"]).timestamp(), claim)
+                 for event in data["history"] if event.get("action") == "forget"
+                 for claim in event.get("retired", [])]
+    notes = []
+    for goal in list(loop.goals.open_goals()):
+        if any(ts_of_iso(goal.created) <= when and restates(goal.text, claim, names)
+               for when, claim in forgotten):
+            await asyncio.to_thread(loop.goals.set_state, goal.id, "abandoned")
+            loop.wakeups.pop(goal.id, None)
+            timer_id = str(goal.meta.get("timer_id") or "")
+            if timer_id.startswith(REMINDER_ID):
+                loop.timers.cancel(timer_id)
+            notes.append("let go of something they asked me to forget")
+    return notes
+
+
 async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
     now = loop.clock.now()
     index = next((index for index, review in enumerate(loop.promise_reviews)
@@ -420,6 +476,8 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
     if index < 0:
         return ({"what": "promise_review", "result": "review is backing off"}, {}, [])
     review = loop.promise_reviews.pop(index)
+    if await asyncio.to_thread(_since_forgotten, loop, review):
+        return ({"what": "promise_review", "result": "they asked her to forget it"}, {}, [])
     candidates = review.get("candidates", [])
     messages = promise_review_messages(
         user_text=str(review.get("user_text", "")),
@@ -463,6 +521,8 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
 
     if decision is None:
         return ({"what": "promise_review", "result": "no unresolved promise"}, {}, [])
+    if await asyncio.to_thread(_since_forgotten, loop, review):     # …while it thought
+        return ({"what": "promise_review", "result": "they asked her to forget it"}, {}, [])
     if not promise_decision_grounded(
             decision, candidates, str(review.get("user_text", ""))):
         log.warning("promise review returned an ungrounded objective; discarded")
@@ -525,7 +585,12 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         return ({"what": "noted", "result": "timer already announced"}, {}, [])
     loop.controller.set_expression("surprised", 0.6, reset_ms=4000)
     late = float(t.get("late_s") or 0.0)
-    if late >= LATE_ANNOUNCE_AFTER_S:
+    if str(t.get("id") or "").startswith(REMINDER_ID):
+        cue = REMIND_CUE.format(
+            label=t.get("label", "it"), user=loop.cfg.user_name,
+            late=f", and say you are late with it: it was due {_ago(late)}"
+            if late >= LATE_ANNOUNCE_AFTER_S else "")
+    elif late >= LATE_ANNOUNCE_AFTER_S:
         cue = LATE_ANNOUNCE_CUE.format(label=t.get("label", "your timer"),
                                        user=loop.cfg.user_name, ago=_ago(late))
     else:
@@ -596,6 +661,13 @@ def _complete_timer_promises(loop, timer: dict) -> None:
     due = timer.get("due")
     loop.timers.ack(timer_id, float(due) if due is not None else None)
     if not timer_id:
+        return
+    again = next((t for t in loop.timers.pending() if t.id == timer_id), None)
+    if again is not None:
+        # One that repeats (§7.5): this one is kept, and the promise is not over.
+        for goal in loop.goals.open_goals():
+            if str(goal.meta.get("timer_id") or "") == timer_id:
+                loop.goals.update(goal.id, due=iso_of(again.due))
         return
     if timer_id not in loop.delivered_timers:
         loop.delivered_timers.append(timer_id)

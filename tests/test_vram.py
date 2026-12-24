@@ -73,7 +73,7 @@ def gguf_spied(monkeypatch):
     state = SimpleNamespace(calls=[], resident=1)
     monkeypatch.setattr(gguf, "resident_count", lambda: state.resident)
     monkeypatch.setattr(gguf, "park",
-                        lambda: state.calls.append(("gguf-park",)) or [("m", "cfg")])
+                        lambda **_: state.calls.append(("gguf-park",)) or [("m", "cfg")])
     monkeypatch.setattr(gguf, "unpark",
                         lambda handles: state.calls.append(
                             ("gguf-unpark", tuple(handles))))

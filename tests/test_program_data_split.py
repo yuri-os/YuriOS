@@ -508,7 +508,7 @@ def test_the_server_reads_its_installation_not_the_launch_folder(tmp_path, monke
         return real(*args, **kwargs)
     monkeypatch.setattr(entry, "Config", config)
     monkeypatch.setattr(doctor, "collect", lambda cfg: [])
-    monkeypatch.setattr(doctor, "report", lambda rows: 0)
+    monkeypatch.setattr(doctor, "report", lambda rows, **_: 0)
     with pytest.raises(SystemExit):
         entry.main(["--check"])
     assert built_in == [house.resolve()]

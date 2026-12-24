@@ -42,6 +42,12 @@ anywhere in that stretch kept it zero times. Now `poll` only marks it `landed`
 the first poll lands it again. A crash between delivering and `ack` announces it
 twice, which is a small window and the better failure than never.
 
+**Some promises repeat.** `every` is how ("every day at nine", read from their own
+words by `mind/remindwhen.py`): `days:` and the weekdays it falls on, or `every:`
+and the seconds between. The next one goes on the board as this one lands, under
+the same id, so neither a delivery that waits nor a restart can end the run; only
+cancelling it does. One that was missed is said once, never once per day away.
+
 **And a promise can be taken back.** `cancel` takes a still-running countdown
 off the board — from her `cancel_timer` hand (the host resolves which one with
 `match`, world/brain.py) or the room's button (`POST /api/timers/{id}/cancel`).
@@ -52,10 +58,13 @@ on her list owed by a countdown that no longer exists.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import logging
+import threading
 import math
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -69,12 +78,57 @@ log = logging.getLogger("world.timers")
 #: overtaken by a timer you could have set from scratch since.
 STALE_AFTER_S = 86400.0
 
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
 GITIGNORE = (
     "# pending countdowns, not memory: scheduling state that changes every time\n"
     "# a timer is set or lands. What she *said* when one finished is already in\n"
     "# the journal and the corpus — committing this would put one entry per\n"
     "# countdown in the Vault's history.\n"
     "timers.json\n")
+
+
+def next_due(every: str, due: float, now: float) -> float | None:
+    """The first time after `now` that a timer due at `due` comes round again, at
+    the same hour of the day whatever the clocks did between. None: it does not."""
+    kind, _, value = every.partition(":")
+    if not value.isdigit():
+        return None
+    at = datetime.datetime.fromtimestamp(due)
+    if kind == "days":
+        ahead = max(0, (datetime.datetime.fromtimestamp(now).date() - at.date()).days)
+        for n in range(ahead, ahead + 9):
+            t = at + datetime.timedelta(days=n)
+            if str(t.weekday()) in value and t.timestamp() > max(now, due):
+                return t.timestamp()
+        return None
+    step = int(value)
+    if kind != "every" or step <= 0:
+        return None
+    turns = max(1, math.floor((now - due) / step))
+    while True:
+        later = ((at + datetime.timedelta(seconds=turns * step)).timestamp()
+                 if step % 86400 == 0 else due + turns * step)
+        if later > now:
+            return later
+        turns += 1
+
+
+def how_often(every: str) -> str:
+    """`every` as she would say it."""
+    kind, _, value = every.partition(":")
+    if kind == "days":
+        named = {"0123456": "every day", "01234": "every weekday", "56": "every weekend"}
+        return named.get(value) or "every " + " and ".join(
+            _WEEKDAYS[int(d)] for d in value if d in "0123456")
+    if kind != "every" or not value.isdigit():
+        return ""
+    seconds = int(value)
+    for size, unit in ((604800, "week"), (86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds % size == 0:
+            n = seconds // size
+            return f"every {unit}" if n == 1 else f"every {n} {unit}s"
+    return f"every {seconds} seconds"
 
 
 def abandon_timer_goals(goals, timer_id: str) -> list:
@@ -107,6 +161,11 @@ class Timer:
     #: On the announcement queue, not yet delivered — kept on the file, left out
     #: of the snapshot. Never written: a restored one simply lands again.
     landed: bool = False
+    every: str = ""                  # how it repeats, or "" (`next_due`)
+
+    def row(self) -> dict:
+        return {"id": self.id, "label": self.label, "due": self.due,
+                **({"every": self.every} if self.every else {})}
 
 
 @dataclass
@@ -123,6 +182,8 @@ class TimerBoard:
     #: Ids taken off the board by `cancel`, newest last, bounded — the join
     #: REFLECT reads so a mirrored promise is not filed for a timer already gone.
     cancelled: list[str] = field(default_factory=list)
+    _held: bool = False                 # `off_loop` will write it, not `_save`
+    _writing: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
         self.vault = Path(self.vault) if self.vault else None
@@ -130,8 +191,8 @@ class TimerBoard:
 
     # ---- the countdown -------------------------------------------------------
 
-    def add(self, *, id: str, label: str, seconds: float) -> Timer:
-        t = Timer(id=id, label=label, due=self.clock.now() + seconds)
+    def add(self, *, id: str, label: str, seconds: float, every: str = "") -> Timer:
+        t = Timer(id=id, label=label, due=self.clock.now() + seconds, every=every)
         self._timers.append(t)
         self._save()
         self._wake.set()             # re-plan the sleep: a nearer deadline may exist
@@ -145,8 +206,7 @@ class TimerBoard:
 
     def snapshot(self) -> dict:
         """The public, character-scoped countdown state (SPEC §7.5, §10)."""
-        return {"timers": [{"id": t.id, "label": t.label, "due": t.due}
-                           for t in self.pending()]}
+        return {"timers": [t.row() for t in self.pending()]}
 
     def poll(self) -> list[Timer]:
         """Move every elapsed timer onto the announcement queue. Deterministic —
@@ -160,6 +220,13 @@ class TimerBoard:
             # restart before the mind got to say it.
             t.landed = True
             self.due.put_nowait(t)
+            again = next_due(t.every, t.due, now) if t.every else None
+            if again is not None:
+                # Before this one is even said. It hands the repeat on, or a
+                # restart that lands it a second time would start a second run.
+                self._timers.append(Timer(t.id, t.label, again, every=t.every))
+                t.every = ""
+                self._save()
         if landed:
             self._changed()
         return landed
@@ -270,20 +337,36 @@ class TimerBoard:
                 continue
             if not math.isfinite(due):
                 continue
+            every = str(row.get("every") or "")
+            if due < floor and every:
+                # Days late is not worth saying, but the run is not over.
+                due = next_due(every, due, self.clock.now()) or due
             if due < floor:
                 log.info("dropping a timer %.0fh past due: %r",
                          (self.clock.now() - due) / 3600.0, row.get("label"))
                 continue
             out.append(Timer(id=str(row.get("id") or ""),
-                             label=str(row.get("label") or ""), due=due))
+                             label=str(row.get("label") or ""), due=due, every=every))
         return out
+
+    @asynccontextmanager
+    async def off_loop(self) -> AsyncIterator[None]:
+        """What is changed in here is on the file when this returns, written by
+        a worker: a tick may not sync a disk on the event loop (§15.4). Nothing
+        in the block may await."""
+        self._held = True
+        try:
+            yield
+        finally:
+            self._held = False
+            await asyncio.to_thread(self._save)
 
     def _save(self) -> None:
         """Best-effort, like the inbox's: a board that cannot be written is
         still a board, and a timer you can't persist is better than a refused
         `set_timer`."""
         path = self.path
-        if path is None:
+        if path is None or self._held:
             return
         try:
             state = path.parent
@@ -294,9 +377,9 @@ class TimerBoard:
                 # Append rather than overwrite: `state/` already carries the
                 # inbox's and the conversation's lines (world/inbox.py).
                 vaultgit.atomic_write(ignore, existing + GITIGNORE)
-            vaultgit.atomic_write(path, json.dumps(
-                {"timers": [{"id": t.id, "label": t.label, "due": t.due}
-                            for t in sorted(self._timers, key=lambda t: t.due)]},
-                indent=1))
+            with self._writing:            # the last to write reads the newest
+                vaultgit.atomic_write(path, json.dumps(
+                    {"timers": [t.row() for t in sorted(list(self._timers), key=lambda t: t.due)]},
+                    indent=1))
         except OSError:
             log.warning("couldn't save the timer board to %s", path, exc_info=True)

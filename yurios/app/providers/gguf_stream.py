@@ -15,6 +15,15 @@ import uuid
 from collections.abc import Iterator
 
 
+#: How much of a prompt is read between two looks at whether anybody still wants
+#: the answer: llama.cpp's own physical batch, so looking costs no speed.
+STOP_BATCH = 512
+
+
+class GivenUp(Exception):
+    """The call was cancelled while its prompt was still being read."""
+
+
 def llama_class(module, tokenizer_type):
     """Keep other versions and custom tokenizers on their own completion loop."""
     if getattr(module, "__version__", None) != "0.3.38":
@@ -24,13 +33,24 @@ def llama_class(module, tokenizer_type):
         #: `_create_completion` hands the prompt to `self.snapshots`, when set.
         prepares_prompts = True
         prompt_stats = None
+        #: Asked between batches whether the caller has gone, when set.
+        given_up = None
 
         def eval(self, tokens):
-            # Count the actual batches, including the suffix generate() reads
-            # and any retry from scratch after a failed restore.
-            super().eval(tokens)
-            if self.prompt_stats is not None:
-                self.prompt_stats.evaluated_tokens += len(tokens)
+            # A cancel used to be seen only at the first token written, so a
+            # background call that had given way kept the model until its whole
+            # prompt was read: most of a minute, with a person waiting. What was
+            # read stays in the context, so stopping here leaves it sound.
+            step = len(tokens) if self.given_up is None else STOP_BATCH
+            for start in range(0, len(tokens), step or 1):
+                if self.given_up is not None and self.given_up():
+                    raise GivenUp
+                part = tokens[start:start + step]
+                super().eval(part)
+                # Count the actual batches, including the suffix generate()
+                # reads and any retry from scratch after a failed restore.
+                if self.prompt_stats is not None:
+                    self.prompt_stats.evaluated_tokens += len(part)
 
         def _create_completion(self, *args, **kw):
             prompt = kw.get("prompt")

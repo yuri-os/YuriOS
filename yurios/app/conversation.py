@@ -397,6 +397,30 @@ class ConversationLog:
         if message_id:
             self._append({"unwind": message_id})
 
+    def unwind_interrupted(self) -> list[str]:
+        """Unwind the lines whose reply died with the process (§2.6).
+
+        A turn that fails unwinds its own line; one that was killed never got
+        to, and the line then read as answered for good — no "no reply", and
+        resend refused. Only the newest line of yours in each session can be
+        one. For the boot, before any turn runs: later, it is being answered."""
+        with self._lock:
+            newest: dict[str, dict | None] = {}
+            for row in self._fold():
+                session, role = str(row.get("session_id") or ""), row.get("role")
+                speaker = row.get("speaker")
+                if role == "user":
+                    peer = isinstance(speaker, dict) and speaker.get("is_user") is False
+                    newest[session] = row if row.get("d") and not peer else None
+                elif role == "assistant" and (row.get("w") or not (
+                        row.get("proactive") or row.get("image_url"))):
+                    newest[session] = None      # her reply, admitted or only drawn
+            cut = [str(row["id"]) for row in newest.values()
+                   if row is not None and row.get("id") and not row.get("unwound")]
+            for message_id in cut:
+                self.unwind(message_id)
+        return cut
+
     def add_swipe(self, message_id: str, text: str, reasoning: dict | None = None) -> None:
         """Another reply in place of `message_id`'s, drawn and standing (§39).
         Its model half arrives later through `attach_raw`, exactly as a first

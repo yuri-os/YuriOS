@@ -52,6 +52,30 @@ def test_a_discarded_line_is_gone_and_stays_gone_through_compaction(tmp_path):
     assert [r["id"] for r in log.entries()] == ["u2"]
 
 
+def test_a_line_whose_reply_died_with_the_process_can_be_sent_again(tmp_path):
+    """Killed mid-reply, nothing unwound the line: it read as answered for good."""
+    log = ConversationLog(tmp_path)
+
+    def says(id, role, session="s", **kw):
+        log.add({"id": id, "role": role, "text": id, "session_id": session, **kw})
+
+    says("old", "user")                                  # not the newest: left alone
+    says("u1", "user")
+    log.attach_raw("u1", None)
+    says("h1", "assistant")                              # drawn, never admitted
+    says("u2", "user")                                   # …and this one was cut off
+    says("m1", "assistant", proactive=True)              # a murmur answers nothing
+    says("p1", "assistant", image_url="/selfies/a.png")  # nor does a photo landing
+    says("t1", "user", "other")
+    says("t2", "assistant", "other")
+    says("peer", "user", "world", speaker={"is_user": False, "name": "Mei"})
+
+    log = ConversationLog(tmp_path)
+    assert log.unwind_interrupted() == ["u2"]
+    assert [r["id"] for r in log.entries() if unanswered(r)] == ["u2"]
+    assert log.unwind_interrupted() == []
+
+
 # ---- the whole path, over the real brain -------------------------------------
 
 @pytest.fixture
@@ -186,3 +210,17 @@ def test_a_failure_after_her_reply_is_drawn_is_not_your_line_unanswered(room, mo
         c.post("/api/chat", json={"text": "hello", "channel": "web"})
         assert not any(t == "unanswered" for t, _ in events)
         assert not any(m.get("unanswered") for m in c.get("/api/history").json()["messages"])
+
+
+def test_a_crash_mid_reply_is_found_at_the_next_start(room, cfg, seeded_vault):
+    log = ConversationLog(seeded_vault)
+    log.add({"id": "cut", "role": "user", "text": ASK, "session_id": "s"})
+    _app, brain, chat, _events = room
+    again = create_app(cfg.model_copy(update={
+        "vault_dir": seeded_vault, "embed_dim": FakeEmbedder.dim,
+        "tools_backend": "off", "mind_enabled": False}), brain=brain)
+    with TestClient(again) as c:
+        [row] = [m for m in c.get("/api/history").json()["messages"] if m["id"] == "cut"]
+        assert row["unanswered"] is True
+        sent = c.post("/api/chat/resend", json={"id": "cut", "channel": "web"})
+        assert sent.status_code == 200 and sent.json()["message"]["text"] == "It took."

@@ -221,8 +221,36 @@ def torch_pair_mismatch() -> str:
             f"PyPI\n(CUDA). kokoro and silero-vad load torchaudio's extension, so they "
             f"will fail\nat runtime and fall back to the fakes. Take the pair from one "
             f"index:\n\n"
-            "  pip install torch torchaudio --index-url "
+            "  pip install 'torch<2.16' torchaudio --index-url "
             "https://download.pytorch.org/whl/cpu\n")
+
+
+def torch_too_new_for_voice(cfg) -> str:
+    """The third: a torch without the calls her voice and turn-taking are built on.
+
+    torch 2.16 removed `torch.jit.script` (kokoro's phonemiser needs it) and
+    `torch.jit.load` (silero-vad does). Both packages still install and import
+    beside it, so the rows say ok and she is silent. pyproject caps it now; this
+    is for the venv that resolved a newer one first."""
+    wants = [name for name, on in (
+        ("kokoro", getattr(cfg, "tts_backend", "") == "kokoro"),
+        ("silero-vad", getattr(cfg, "vad_backend", "") == "silero")) if on]
+    if not wants:
+        return ""
+    try:
+        from importlib.metadata import version
+
+        from packaging.version import Version
+        found = Version(version("torch"))
+    except Exception:           # no torch at all — the rows above already say MISSING
+        return ""
+    if found.release < (2, 16):
+        return ""
+    return (f"\ntorch {found} is too new for {' and '.join(wants)}: 2.16 dropped the "
+            f"torch.jit calls\nthey need, so she falls back to fakes and is silent. "
+            f"Take a supported one\n(on CPU-only Linux, add --index-url "
+            f"https://download.pytorch.org/whl/cpu):\n\n"
+            "  pip install 'torch<2.16'\n")
 
 
 def mcp_api_mismatch() -> str:
@@ -448,10 +476,11 @@ def _optional_line(skipped: list[Check]) -> str:
     return f"Optional, not installed (fine to ignore): {names}"
 
 
-def report(checks: list[Check], *, network: list[str] | None = None, out=None) -> int:
+def report(checks: list[Check], *, network: list[str] | None = None, out=None,
+           cfg=None) -> int:
     """Print the table + the fix. Returns the number of missing *required* seams
-    (advisory ones are listed but never counted — see Check.advisory; the torch pair
-    and mcp API warnings are printed but not counted either: in both, everything the
+    (advisory ones are listed but never counted — see Check.advisory; the torch
+    and mcp API warnings are printed but not counted either: in each, everything the
     table asks about IS installed).
 
     `out` resolves at call time, not as a default argument: binding sys.stdout at
@@ -469,7 +498,8 @@ def report(checks: list[Check], *, network: list[str] | None = None, out=None) -
 
     # Printed either way: these are invisible in the table above by construction —
     # every module they need IS installed, just not in a combination that runs.
-    broken = [w for w in (torch_pair_mismatch(), mcp_api_mismatch()) if w]
+    broken = [w for w in (torch_pair_mismatch(), torch_too_new_for_voice(cfg),
+                          mcp_api_mismatch()) if w]
     for warning in broken:
         print(warning, file=out)
 
@@ -511,7 +541,7 @@ def report(checks: list[Check], *, network: list[str] | None = None, out=None) -
             print("On Linux those pull torch, and PyPI's wheel bundles CUDA: 4.5 GB on\n"
                   "disk, vs 747 MB for the CPU build. Unless you're running a GPU\n"
                   "backend, fetch CPU torch first and the extras reuse it:\n\n"
-                  "  pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu\n"
+                  "  pip install 'torch<2.16' torchaudio --index-url https://download.pytorch.org/whl/cpu\n"
                   f"  pip install -e \".[{','.join(extras)}]\"\n", file=out)
         print("Or install nothing and set the fakes/hosted routes in .env — see the\n"
               "note beside each seam above.\n", file=out)
@@ -524,7 +554,8 @@ def main(*, probe_models: bool = False) -> int:
     from yurios.world.config import Config      # the same config the server reads
     cfg = Config()
     missing = report(collect(cfg),
-                     network=search_lines(cfg) + engine_lines() + network_lines(cfg))
+                     network=search_lines(cfg) + engine_lines() + network_lines(cfg),
+                     cfg=cfg)
     for line in permission_lines(Path.cwd(), cfg):
         print(line)
     probe_failed = False

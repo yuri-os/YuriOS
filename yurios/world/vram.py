@@ -131,6 +131,10 @@ _SHARED_GATE_WAIT_S = 1800.0
 # through mid-render costs the render. Long enough for a whole queue of selfies
 # to drain, short enough that a wedged gate can't hang the loop forever.
 PATIENT_WAIT_S = 900.0
+# How long nobody has written before a paused render takes the GPU back. Each
+# pause costs a reload of both models, so a conversation is not made to pay it
+# again for every line of it.
+PAUSE_SETTLE_S = 45.0
 # How long a park waits for an off-turn model call to finish before evicting
 # under it. Generous — a big local model with a thinking budget answers in
 # minutes, not seconds — but bounded, because a wedged call must not mean no
@@ -364,6 +368,8 @@ class ParkGate:
         # the no-op every path out of a park relies on.
         # Each with how long its render is worth waiting for (`close`).
         self._closers: dict = {}
+        self._asking = 0                  # people held at the door (`asking`)
+        self._turns = 0                   # turns that ever came through
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
     def bind(self, loop: asyncio.AbstractEventLoop) -> None:
@@ -374,6 +380,31 @@ class ParkGate:
     def is_open(self) -> bool:
         """Recheck the door after waiting for another resource."""
         return self._open.is_set()
+
+    @contextmanager
+    def asking(self):
+        """A person is held at this door, waiting for her to answer them. A
+        render that can pause does, for as long as they need her (§7.6a)."""
+        self._asking += 1
+        try:
+            yield
+        finally:
+            self._asking -= 1
+
+    @property
+    def wanted(self) -> bool:
+        """Is somebody at the door? Read from the render's thread."""
+        return self._asking > 0
+
+    async def lull(self, settle_s: float = PAUSE_SETTLE_S) -> None:
+        """Return once nobody has needed her for `settle_s`: how long a paused
+        render leaves her with the person it paused for."""
+        while True:
+            await self.settled()           # counted from the end of her reply
+            seen = self._turns
+            await asyncio.sleep(settle_s)
+            if self._turns == seen and not self._asking:
+                return
 
     async def wait(self, *, timeout_s: Optional[float] = None) -> bool:
         """Hold this caller until the render gives her brain back. True = the
@@ -419,7 +450,7 @@ class ParkGate:
         finally:
             self.leave()
 
-    def enter(self) -> None:
+    def enter(self, *, turn: bool = False) -> None:
         """One caller is now talking to an LLM on the card. `hold()`'s body,
         and `Runtime.turn_started`'s second counter: the door is process-wide,
         so this is the one count of *every* character's live turns — a park
@@ -427,6 +458,7 @@ class ParkGate:
         out from under the neighbour's reply. Same rule as `hold()`: after
         `wait()`, never before. Loop-thread only."""
         self._holders += 1
+        self._turns += turn
         self._idle.clear()
 
     def leave(self) -> None:
@@ -602,6 +634,8 @@ class LLMParker:
         # Process-wide, not per-parker: the thing being serialised is the card,
         # and every character's camera renders on the same one.
         self._lock = _PARK_LOCK
+        # What `lend` took off the card and `give_back` owes it.
+        self._lent: Optional[tuple[list[str], dict[str, int], list]] = None
 
     def _ids(self) -> list[str]:
         """Her LM Studio models, as the server names them (empty list when her
@@ -767,56 +801,72 @@ class LLMParker:
             yield False
             return
         with self._lock:
-            from yurios.app.providers.lmstudio import ensure_resident, evict
-            from yurios.app.providers import gguf
-            cfg = self.cfg
-            ids = self._ids()
-            # Read once, inside the lock: what gets lent is exactly what gets
-            # given back, in the window it was in.
-            others = self._neighbours()
-            free = self._free()
-            before = free or 0.0
-            log.info("park: lending the GPU to one render — LM Studio %s, "
-                     "%d in-process GGUF (%s, floor %.0f)",
-                     ids + list(others), self._gguf_resident(),
-                     "shared memory" if free is None else f"{before:.1f} GiB free",
-                     self.floor)
-            # usually already shut by the lab; idempotent
-            self.gate.close(self, patience_s=self.patience_s)
-            if ids or others:
-                evict(cfg.lmstudio_base_url, ids + list(others),
-                      api_key=getattr(cfg, "lmstudio_api_key", ""))
-            # Also runs with nothing resident: it drops the in-process load
-            # gate for the whole render window, so no turn or mind tick can
-            # start loading her brain onto the card the render is filling.
-            handles = gguf.park()
-            self._await_free(before)
             try:
+                self.lend()
                 yield True
             finally:
-                # Her brain comes back even if the render died — and the reload
-                # is the same pinned, TTL-free residency the boot path builds.
-                log.info("park: restoring her brain (LM Studio %s, %d GGUF)",
-                         ids + list(others), len(handles))
-                try:
-                    timeout = getattr(cfg, "lmstudio_load_timeout_s", 600.0)
-                    key = getattr(cfg, "lmstudio_api_key", "")
-                    if ids:
-                        ensure_resident(
-                            cfg.lmstudio_base_url, ids,
-                            context_length=getattr(cfg, "context_length", 0),
-                            timeout=timeout, api_key=key)
-                    # A neighbour's model comes back in its own window, one
-                    # load each, so one that won't fit can't take the rest down.
-                    for other, ctx in others.items():
-                        ensure_resident(cfg.lmstudio_base_url, [other],
-                                        context_length=ctx, timeout=timeout,
-                                        api_key=key)
-                finally:
-                    try:
-                        gguf.unpark(handles)
-                    finally:
-                        # Even a failed restore opens the door: the next turn
-                        # reloads her (LM Studio's JIT, gguf's lazy _load) —
-                        # the fallback the gate exists to postpone, not prevent.
-                        self.gate.open(self)
+                self.give_back()
+
+    def lend(self) -> None:
+        """Take every chat model off the card. Only inside `parked()`, which is
+        also what gives them back; a render that pauses calls the pair again."""
+        from yurios.app.providers import gguf
+        from yurios.app.providers.lmstudio import evict
+        cfg = self.cfg
+        ids = self._ids()
+        # Read once, inside the lock: what gets lent is exactly what gets
+        # given back, in the window it was in.
+        others = self._neighbours()
+        free = self._free()
+        before = free or 0.0
+        log.info("park: lending the GPU to one render — LM Studio %s, "
+                 "%d in-process GGUF (%s, floor %.0f)",
+                 ids + list(others), self._gguf_resident(),
+                 "shared memory" if free is None else f"{before:.1f} GiB free",
+                 self.floor or 0.0)
+        # usually already shut by the lab; idempotent
+        self.gate.close(self, patience_s=self.patience_s)
+        self._lent = (ids, others, [])
+        if ids or others:
+            evict(cfg.lmstudio_base_url, ids + list(others),
+                  api_key=getattr(cfg, "lmstudio_api_key", ""))
+        # Also runs with nothing resident: it drops the in-process load
+        # gate for the whole render window, so no turn or mind tick can
+        # start loading her brain onto the card the render is filling.
+        self._lent = (ids, others, gguf.park(patience_s=self.patience_s))
+        self._await_free(before)
+
+    def give_back(self) -> None:
+        """Her brain comes back even if the render died — and the reload is the
+        same pinned, TTL-free residency the boot path builds. Idempotent."""
+        from yurios.app.providers import gguf
+        from yurios.app.providers.lmstudio import ensure_resident
+        if self._lent is None:
+            self.gate.open(self)
+            return
+        (ids, others, handles), self._lent = self._lent, None
+        cfg = self.cfg
+        log.info("park: restoring her brain (LM Studio %s, %d GGUF)",
+                 ids + list(others), len(handles))
+        try:
+            timeout = getattr(cfg, "lmstudio_load_timeout_s", 600.0)
+            key = getattr(cfg, "lmstudio_api_key", "")
+            if ids:
+                ensure_resident(
+                    cfg.lmstudio_base_url, ids,
+                    context_length=getattr(cfg, "context_length", 0),
+                    timeout=timeout, api_key=key)
+            # A neighbour's model comes back in its own window, one
+            # load each, so one that won't fit can't take the rest down.
+            for other, ctx in others.items():
+                ensure_resident(cfg.lmstudio_base_url, [other],
+                                context_length=ctx, timeout=timeout,
+                                api_key=key)
+        finally:
+            try:
+                gguf.unpark(handles)
+            finally:
+                # Even a failed restore opens the door: the next turn
+                # reloads her (LM Studio's JIT, gguf's lazy _load) —
+                # the fallback the gate exists to postpone, not prevent.
+                self.gate.open(self)

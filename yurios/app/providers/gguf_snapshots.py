@@ -34,6 +34,8 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from yurios.app.providers.gguf_stream import GivenUp
+
 log = logging.getLogger(__name__)
 
 #: Before the rates are measured, a restore has to skip at least this many
@@ -202,6 +204,8 @@ class PromptSnapshots:
         except _Stopped:
             log.debug("GGUF prompt: stopped reading ahead at %d tokens",
                       self.llama.n_tokens)
+        except GivenUp:
+            raise                            # cancelled, not broken: keep it all
         except Exception:
             log.warning("GGUF prompt snapshots: failed, so this prompt is read "
                         "whole and what was kept is dropped", exc_info=True)

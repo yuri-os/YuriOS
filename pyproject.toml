@@ -87,8 +87,14 @@ dependencies = [
 #   [gpu]          6.4 GB   everything, on PyPI's CUDA torch — the old default
 #
 stt = ["faster-whisper"]                     # ears (B2 §3.2) — CTranslate2, torch-free
-tts = ["kokoro", "soundfile"]                # the DEFAULT voice: CPU, GPU-free, fast
-vad = ["silero-vad"]                         # turn-taking (B2 §3.4)
+#
+# torch is CAPPED for the voice: 2.16 dropped `torch.jit.script` and `torch.jit.load`.
+# kokoro's phonemiser (misaki → spaCy's curated-transformers) calls the first and
+# silero-vad the second, and neither says so in its metadata — an uncapped install
+# resolves cleanly, the doctor finds both modules, and she is silent. Raise it when
+# both have moved; packaging/ pins its own torch below the same line.
+tts = ["kokoro", "soundfile", "torch<2.16"]  # the DEFAULT voice: CPU, GPU-free, fast
+vad = ["silero-vad", "torch<2.16"]           # turn-taking (B2 §3.4)
 # TTS_BACKEND=qwen3_tts — the designed persona voice, and the only extra that really
 # wants a CUDA GPU (QWEN_DEVICE=cuda:0). Deliberately NOT in [voice] or [all]: it
 # drags transformers + accelerate + gradio + pandas for a backend nothing defaults to.
@@ -106,7 +112,7 @@ tts-qwen = ["qwen-tts", "soundfile", "numba>=0.61"]
 # TTS_BACKEND=gpt_sovits — an HTTP client for a GPT-SoVITS server you run yourself,
 # so there is no model here at all: just the audio decode. Nothing CUDA in-process.
 tts-sovits = ["soundfile"]
-tts-kokoro = ["kokoro", "soundfile"]         # alias of [tts], kept for older docs
+tts-kokoro = ["kokoro", "soundfile", "torch<2.16"]         # alias of [tts], kept for older docs
 # `--window`: float her on the desktop (§6.5, world/window.py). Installs the Qt
 # engine (QtWebEngine = Chromium), which the vendored launcher prefers: WebKitGTK
 # caps rAF at ~30fps and needs NVIDIA quirks — a full 3D body suffers more than
@@ -186,7 +192,7 @@ yurios = "yurios.cli:main"
 #
 # Install the CPU build FIRST and the extras below reuse it (747 MB, not 4.5 GB):
 #
-#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+#   pip install 'torch<2.16' torchaudio --index-url https://download.pytorch.org/whl/cpu
 #   pip install -e ".[voice,test]"
 #
 # torchAUDIO has to be on that line too, not just torch: kokoro and silero-vad load its

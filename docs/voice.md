@@ -98,7 +98,9 @@ the fake, and she is silent for the rest of the session. That is what the pin pr
 landed rather than what you asked for. The room captions *her voice didn't load — she's answering
 in text only* the moment the socket opens on a fake; `curl localhost:8768/api/health` says the
 same in `voice.tts` (while somebody is in the room — the stack is unloaded when nobody is); and
-`.yurios/yurios.log` carries the reason, one WARNING at the load that failed.
+`.yurios/yurios.log` carries the reason, one WARNING at the load that failed. `yurios doctor` names
+the usual one: torch 2.16 removed something kokoro and silero-vad need, so the voice wants an
+older torch. Running `./install.sh --voice` again puts one in.
 
 ### qwen3_tts
 

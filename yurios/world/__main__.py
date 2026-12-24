@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = Config()
     if args.check:
         from yurios.doctor import collect, report
-        raise SystemExit(1 if report(collect(cfg)) else 0)
+        raise SystemExit(1 if report(collect(cfg), cfg=cfg) else 0)
     # The heavy backends are opt-in extras and the seams degrade to fakes rather
     # than refusing to boot (§3), so say up front which ones .env selected but
     # can't have — one line before the log fills with warmup chatter. Cheap:

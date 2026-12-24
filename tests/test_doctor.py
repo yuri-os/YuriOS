@@ -228,6 +228,31 @@ def test_the_mcp_cap_matches_the_module_the_tool_server_imports(monkeypatch, cap
     assert "mcp 2.0.0" in out and "Fix what's flagged above" in out
 
 
+def test_a_torch_too_new_for_the_voice_is_named(monkeypatch, capsys):
+    """torch 2.16 dropped `torch.jit.script`/`load`: kokoro and silero-vad install
+    beside it and die on loading, and every row said "ok" over a silent companion."""
+    from types import SimpleNamespace
+
+    from yurios import doctor
+    voiced = SimpleNamespace(tts_backend="kokoro", vad_backend="silero")
+    silent = SimpleNamespace(tts_backend="fake", vad_backend="fake")
+    for found, broken in (("2.15.0+cpu", False), ("2.16.0", True), ("2.17.1+cu130", True)):
+        monkeypatch.setattr("importlib.metadata.version", lambda pkg, v=found: v)
+        assert bool(doctor.torch_too_new_for_voice(voiced)) is broken
+        assert doctor.torch_too_new_for_voice(silent) == ""
+    report([Check("embeddings", "EMBED_BACKEND", "lm_studio", "", "")], cfg=voiced)
+    out = capsys.readouterr().out
+    assert "too new for kokoro and silero-vad" in out and "Nothing to do" not in out
+
+    # …and every place that picks a torch for the voice holds the same line.
+    root = Path(__file__).resolve().parent.parent
+    project = (root / "pyproject.toml").read_text()
+    for extra in ("tts", "tts-kokoro", "vad"):
+        [row] = re.findall(rf"^{extra} = (\[.*?\])", project, re.M)
+        assert '"torch<2.16"' in row
+    assert '"torch<2.16"' in (root / "install.sh").read_text()
+
+
 def test_install_sh_default_installs_what_env_example_selects():
     """`./install.sh` with no flags must cover every backend the .env it writes selects.
 

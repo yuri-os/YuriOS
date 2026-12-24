@@ -733,23 +733,17 @@ PROMISE_RES = (
     # "I'm going to sit with that"
     re.compile(r"\bI(?:'m| am) going to\s+(.{4,100}?)(?:[.!?\n]|$)", re.I),
 )
-#: "remind me to ring the vet", and with the time where people put it: "remind me at
-#: 9 tomorrow evening to ring the vet". Read without it, the second was no reminder at
-#: all, and she had said it was filed. A full stop inside "p.m." ends nothing.
-REMIND_RE = re.compile(rf"\bremind me(?:\s+(?P<when>{remindwhen.CLOCK_WORDS}))?,?\s+to\s+"
-                       r"(?P<what>.{4,100}?)(?:\.(?!m\b)|[!?\n]|$)", re.I)
-#: "…, would you?" is manners, not part of the errand.
-_MANNERS = re.compile(r"(?:,?\s+(?:please|thanks|thank you)|,\s*(?:would|could|can|will) you"
-                      r"(?:\s+please)?|,\s*ok(?:ay)?)\s*$", re.I)
+
+def remind_when(source: str) -> str:
+    """The clock words of an explicit reminder, or "" when it named no time."""
+    found = remindwhen.reminders(source or "")
+    return found[0].when if found else ""
 
 
 def remind_due(source: str, now: float) -> float | None:
     """When an explicit reminder asked to be said, or None if it named no time."""
-    hit = REMIND_RE.search(source or "")
-    if hit is None:
-        return None
-    return remindwhen.due(hit.group("when") or remindwhen.tail(
-        _MANNERS.sub("", hit.group("what"))), now)
+    return remindwhen.due(remind_when(source), now)
+
 
 #: What the opener may not be followed by. `not`/`never` invert the promise;
 #: the modal "have to"/"had to" turns "I can" into a report rather than an offer.
@@ -905,10 +899,8 @@ def discover_promise_candidates(reply: str, user_msg: str) -> list[PromiseCandid
 
     # Explicit reminders are already decisions by the user. They remain first
     # for compatibility with the old three-item cap and bypass model review.
-    for match in REMIND_RE.finditer(user_msg or ""):
-        take(match.start(), _MANNERS.sub("", match.group("what")), "user:remind-me",
-             match.group(0),
-             "explicit")
+    for asked in remindwhen.reminders(user_msg or ""):
+        take(asked.start, asked.what, "user:remind-me", asked.source, "explicit")
 
     patterns = (
         (PROMISE_RES[0], "strong"),

@@ -494,7 +494,7 @@ and the GPU belongs to your LLM anyway. Install the CPU build first and YuriOS r
 `./install.sh` does this for you unless you ask for a GPU backend; by hand it is:
 
 ```bash
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+pip install 'torch<2.16' torchaudio --index-url https://download.pytorch.org/whl/cpu
 pip install -e ".[test,llm,voice]"
 ```
 

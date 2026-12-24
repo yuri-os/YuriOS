@@ -27,11 +27,12 @@ from contextvars import ContextVar
 from yurios.app.memory import governance, policy as gov
 from yurios.app.core.assemble import soul_preamble
 from yurios.app.core.untrusted import reading_rules
-from yurios.app.providers.admission import inference_admission
+from yurios.app.providers.admission import GaveWay, inference_admission, waited_on
 from yurios.app.providers.usage import spending
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
 
+from .hands import stands_down_while_talking
 from .withheld import BudgetSpent, Withheld as Withheld, YieldedToChat
 
 log = logging.getLogger("mind.prompts")
@@ -186,33 +187,50 @@ async def utility(loop, messages: list[dict], *, soul: bool = False,
     if messages and messages[0].get("role") == "system":
         messages = [{**messages[0], "content": reading_rules(
             messages[0]["content"], material)}, *messages[1:]]
-    # A selfie may be holding her brain's VRAM right now (§7.6). Wait at
-    # the door rather than JIT-loading the chat model back onto a card the
-    # render hasn't finished with — the OOM that killed half of one night's
-    # dreamt selfies, because the DREAM selfie job starts a render and then
-    # immediately asks the model about the next day. Patiently: nothing
-    # here is a person waiting for an answer. Then `hold`, so a park that
-    # starts now waits for this call instead of evicting under it — and in
-    # that order, or the park's quiet wait would be waiting for a call
-    # that is waiting for the park.
-    await loop.park_gate.wait(timeout_s=PATIENT_WAIT_S)
-    # Asked again: a render is minutes, and whoever wrote during it is let in
-    # by the same door at the same moment. Their turn may not have reached her
-    # model yet, so a person waiting counts as well as a turn under way.
-    if yields and (loop.chat_has_model() or inference_admission().persons_waiting):
-        raise YieldedToChat
-    async with loop.park_gate.hold():
-        if loop.governed() and loop.budget.spent():
-            raise BudgetSpent               # the last thing before the call
-        # Debited request by request, as each one ends (providers/usage.py): a
-        # retry inside the provider is a second bill, and so is a call that
-        # timed out or was given up half way.
-        with spending(loop.budget.debit_tokens) as spend:
-            call = utility.complete(messages, **params)
-            text = await (_yielding(loop, call) if yields else call)
-        if not spend.calls:                 # a provider that reports nothing
-            loop.budget.debit("".join(str(m.get("content") or "")
-                                      for m in messages), text)
+    # Work a button started or handed off has nobody to take a yield back to,
+    # so it waits for the person instead, and asks again if one arrives (§17.4).
+    # Not when it is part of their own turn: that would wait for itself.
+    waits = not yields and stands_down_while_talking(loop.cfg)
+    gate = inference_admission()
+    while True:
+        if waits and not waited_on():
+            await gate.quiet()
+        # A selfie may be holding her brain's VRAM right now (§7.6). Wait at
+        # the door rather than JIT-loading the chat model back onto a card the
+        # render hasn't finished with — the OOM that killed half of one night's
+        # dreamt selfies, because the DREAM selfie job starts a render and then
+        # immediately asks the model about the next day. Patiently: nothing
+        # here is a person waiting for an answer. Then `hold`, so a park that
+        # starts now waits for this call instead of evicting under it — and in
+        # that order, or the park's quiet wait would be waiting for a call
+        # that is waiting for the park.
+        await loop.park_gate.wait(timeout_s=PATIENT_WAIT_S)
+        # Asked again: a render is minutes, and whoever wrote during it is let in
+        # by the same door at the same moment. Their turn may not have reached her
+        # model yet, so a person waiting counts as well as a turn under way.
+        if yields and (loop.chat_has_model() or gate.persons_waiting):
+            raise YieldedToChat
+        try:
+            async with loop.park_gate.hold():
+                if loop.governed() and loop.budget.spent():
+                    raise BudgetSpent           # the last thing before the call
+                # Debited request by request, as each one ends (providers/usage.py):
+                # a retry inside the provider is a second bill, and so is a call
+                # that timed out or was given up half way.
+                with spending(loop.budget.debit_tokens) as spend:
+                    if yields:
+                        text = await _yielding(loop, utility.complete(messages, **params))
+                    elif waits and not waited_on():
+                        text = await gate.gives_way(
+                            lambda: utility.complete(messages, **params))
+                    else:
+                        text = await utility.complete(messages, **params)
+                if not spend.calls:             # a provider that reports nothing
+                    loop.budget.debit("".join(str(m.get("content") or "")
+                                              for m in messages), text)
+            break
+        except GaveWay:
+            log.info("background work gave the model to a person's turn")
     origin = correlate.current()
     prompt_id = loop.prompt_log.record(
         kind=(origin.kind if origin and origin.kind != correlate.TICK

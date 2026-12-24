@@ -16,6 +16,7 @@ These tests pin the way out:
 from __future__ import annotations
 
 import asyncio
+import contextvars
 
 import pytest
 
@@ -363,3 +364,66 @@ async def test_a_call_that_waited_out_a_render_lets_whoever_wrote_meanwhile_go_f
 
     assert not utility.started.is_set(), "her thinking took the model first"
     assert trace["acted"]["result"] == f"yielded: {WAITS_FOR_CHAT}"
+
+
+# ---- work a button started ---------------------------------------------------
+
+class Nightly(ScriptedUtility):
+    """Answers at once, except while the test holds it."""
+
+    def __init__(self):
+        super().__init__()
+        self.began, self.free, self.finished = 0, asyncio.Event(), 0
+
+    async def complete(self, messages, **params):
+        async with inference_admission().slot():
+            self.began += 1
+            await self.free.wait()
+            self.finished += 1
+            return "a page"
+
+
+async def test_a_night_run_by_hand_stands_aside_and_asks_again(cfg, seeded_vault):
+    """25 Dec, live: a night started from the page put a 1,752-token call between
+    her timer and the sentence about it, and a one-minute timer took 230 s."""
+    utility = Nightly()
+    rig = rig_for(cfg, seeded_vault, utility=utility)
+    ask = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+
+    async def by_hand():
+        with rig.mind.by_hand():
+            return await rig.mind._utility(ask)
+
+    async with asyncio.timeout(5):
+        async with person_waiting():
+            held = asyncio.create_task(by_hand(), context=contextvars.Context())
+            await asyncio.sleep(0.02)
+            assert utility.began == 0               # not between two of her rounds
+        while not utility.began:
+            await asyncio.sleep(0.002)
+        async with person_waiting():
+            await asyncio.sleep(0.02)
+            assert inference_admission().active == 0    # taken back mid-answer
+            utility.free.set()
+            await asyncio.sleep(0.02)
+            assert not held.done()
+        assert await held == "a page"
+    assert (utility.began, utility.finished) == (2, 1)
+
+
+async def test_a_call_that_is_part_of_the_turn_does_not_wait_for_it(cfg, seeded_vault):
+    utility = Nightly()
+    utility.free.set()
+    rig = rig_for(cfg, seeded_vault, utility=utility)
+    async with asyncio.timeout(5), person_waiting():
+        assert await rig.mind._utility([{"role": "user", "content": "u"}]) == "a page"
+
+
+async def test_a_hosted_model_has_room_for_both(cfg, seeded_vault):
+    utility = Nightly()
+    utility.free.set()
+    rig = rig_for(cfg, seeded_vault, utility=utility, model=HOSTED)
+    async with asyncio.timeout(5), person_waiting():
+        call = asyncio.create_task(rig.mind._utility([{"role": "user", "content": "u"}]),
+                                   context=contextvars.Context())
+        assert await call == "a page"

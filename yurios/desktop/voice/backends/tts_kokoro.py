@@ -31,7 +31,7 @@ _INSTALL_HINT = (
     "Kokoro not installed. `pip install -e '.[tts]'` and install espeak-ng "
     "(apt-get install espeak-ng / brew install espeak-ng). Kokoro is CPU-only, so "
     "on Linux get the CPU torch build first and save ~4 GB of unused CUDA: "
-    "`pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu`. "
+    "`pip install 'torch<2.16' torchaudio --index-url https://download.pytorch.org/whl/cpu`. "
     "Or run against the fake voice: TTS_BACKEND=fake.")
 
 _ESPEAK_HINT = (

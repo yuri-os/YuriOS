@@ -44,6 +44,11 @@ as “Tea” leaves longer statements like “Drinks green tea at work” in use
 message can also remove the second detail from recall. Matching wording in other messages
 can be excluded too. Independently phrased memories may need their own corrections.
 
+You can also just ask her: "forget what I told you about my sister". She drops what she had saved
+about it and stops being shown the messages that said it, and the decision appears under
+**History** like one made here. Check there if it matters: she can miss a detail that was worded
+differently.
+
 You can reveal a decision under **History**. Earlier text can remain in conversations,
 journals, Vault history, logs and backups. A hosted provider may already have received it.
 Personal backups can include these records and the character’s private memory decisions.

@@ -315,7 +315,7 @@ def doctor_text(cfg: Any) -> str:
     try:
         doctor.report(doctor.collect(cfg),
                       network=doctor.search_lines(cfg) + doctor.engine_lines()
-                      + doctor.network_lines(cfg), out=out)
+                      + doctor.network_lines(cfg), out=out, cfg=cfg)
     except Exception as exc:  # noqa: BLE001 — a bundle with a broken doctor still ships
         out.write(f"\n(doctor failed: {exc!r})\n")
     return out.getvalue()

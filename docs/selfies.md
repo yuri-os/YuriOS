@@ -238,8 +238,12 @@ even if the render fails.
 On a Mac the GPU shares the machine's RAM, so there is no free VRAM to read. Her model is lent
 when the memory Metal allows the GPU can't hold the camera (~11 GiB) and her model
 (`SELFIE_WARM_HEADROOM_GIB`) together. That is a property of the Mac, so other open apps don't
-change it: a 16 GB Mac lends her model for every selfie. She can't answer while the picture
-renders. A message you send then waits for it, and the room says she is taking a photo.
+change it: a 16 GB Mac lends her model for every selfie.
+
+Write to her while a picture renders on a Mac and she stops at the next step, answers you, and
+goes on with it once you have been quiet for 45 seconds. Her model has to load again first, so
+that reply takes longer than usual, and the room says she is taking a photo until then. The
+picture is the same one, later.
 The prompt she had already read is kept through the render (up to 512 MiB), so her reply
 afterwards doesn't start by reading it all again.
 

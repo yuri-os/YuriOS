@@ -384,6 +384,29 @@ def _containment(a: str, b: str, names=()) -> float:
     return len(ta & tb) / min(len(ta), len(tb))
 
 
+#: Being asked, out loud, to forget something. "Forget it" and "don't forget" are
+#: neither; and it only ever acts beside a `remove` the extractor proposed.
+_FORGET = re.compile(
+    r"(?:^|[.!?,;:\n]\s*|\b(?:please|now|and|just|can you|could you|would you|will you|"
+    r"you can|you should|you to)\s+)(?:(?:please|just)\s+)*forget\s+"
+    r"(?!(?:about\s+)?it\s*(?:$|[.!?,]))\w"
+    r"|\bstop remembering\b"
+    r"|\b(?:delete|erase|remove|wipe|clear)\b[^.!?\n]{0,60}\b(?:memory|memories|"
+    r"what you (?:know|remember))\b", re.I)
+
+
+def asks_to_forget(message: str) -> bool:
+    return bool(_FORGET.search(message or ""))
+
+
+def restates(text: str, claim: str, names=()) -> bool:
+    """Whether `text` says `claim` again in other words: most of the claim's own
+    words are in it, and at least two of them. Names are nobody's own words."""
+    said, claimed = _content_tokens(text, names), _content_tokens(claim, names)
+    shared = len(said & claimed)
+    return shared >= 2 and shared / len(claimed) >= 0.6
+
+
 def same_slot(a: str, b: str, *, loose: bool = False, names=()) -> bool:
     """Do these two bullets occupy the same slot?
 

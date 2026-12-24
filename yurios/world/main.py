@@ -25,7 +25,7 @@ import logging
 import re
 import threading
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable
 
@@ -54,6 +54,7 @@ from .brain_protocol import AutonomousBrain
 from .channels.manager import ChannelManager
 from yurios.app.config import REPLY_LENGTHS
 from yurios.app.providers import gguf
+from yurios.app.providers.admission import waited_on
 from yurios.app.conversation import (INTERNAL_FIELDS, RECORD_ROLES, ConversationLog, swipeable,
                                     unanswered)
 from yurios.app.corpus import CorpusLogger, UnratableLine
@@ -247,6 +248,9 @@ class Runtime:
         # what the page drew and what the model produced — because they are one
         # line, and keeping two files in step was a bug waiting to happen.
         self.chatlog = ConversationLog(cfg.vault_dir)
+        if cut := self.chatlog.unwind_interrupted():
+            log.warning("%d line(s) of theirs lost her reply when she last went down; "
+                        "they can be sent again", len(cut))
         self.activities = Activities(cfg.vault_dir, self.clock)
         self._transcript_lock = threading.RLock()
         self.transcript: list[dict] = self.chatlog.tail(RING_SIZE)
@@ -1243,7 +1247,7 @@ class Runtime:
         # Counted on the process-wide door too: a neighbour's camera may lend
         # out the model this turn is streaming from (§7.6a), and it waits on
         # the door's count, not on this runtime's.
-        self.park_gate.enter()
+        self.park_gate.enter(turn=True)
         if self.mind:
             self.mind.turn_started(proactive=proactive)
 
@@ -1389,12 +1393,16 @@ class Runtime:
         Before `turn_started`, always — the park waits on that counter."""
         if self.park_gate.is_open:
             return
-        hers = bool(self.selfies is not None and self.selfies.active_ids())
+        lab = self.selfies
+        hers = lab is not None and bool(lab.active_ids())
+        pauses = hers and lab is not None and lab.can_pause() and waited_on()
         async with self.busy(
                 "taking a photo" if hers else "waiting for the camera",
+                "she'll answer you first, then finish it" if pauses else
                 "she'll answer when it's done" if hers else
                 "another character's picture has the GPU"):
-            await self.park_gate.wait()
+            with self.park_gate.asking() if waited_on() else nullcontext():
+                await self.park_gate.wait()
 
     def turn_ended(self) -> None:
         if self._turns_in_flight > 0:      # a stray end must not spend a

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from yurios.forge.prompts import PromptSources
 
 import asyncio
+import concurrent.futures
 import logging
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
@@ -345,6 +346,10 @@ def wording_for(cfg) -> "PromptSources":
         character=appearance.parent / CHARACTER_FILE if appearance else None)
 
 
+class RenderStopped(Exception):
+    """A cancelled render ended at a step instead of running to the end."""
+
+
 class SelfieLab:
     """Owns the render tasks. `start()` is the §7.5 host-side realisation."""
 
@@ -377,6 +382,9 @@ class SelfieLab:
         # (3600). 0 = drop after every render; negative = keep it loaded.
         self.unload_after_s = unload_after_s
         self._kept_warm = False
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._stopping = False                 # the render under way was cancelled
+        self._pause: Optional[concurrent.futures.Future] = None
         self._tasks: set[asyncio.Task] = set()
         self._task_ids: dict[asyncio.Task, str] = {}
         self._contracts: dict[asyncio.Task, dict] = {}
@@ -453,13 +461,20 @@ class SelfieLab:
                 self._kept_warm = self._resident
             return result
         result = error = None
+        backend = getattr(self.forge, "backend", None)
         with self.parker.parked() as borrowed:
             try:
+                if getattr(backend, "can_pause", False):
+                    backend.on_step = lambda: self._between_steps(bool(borrowed))
                 result = self._compose(kind, kw)
+            except RenderStopped as exc:
+                error = exc.with_traceback(None)
             except Exception as exc:           # not BaseException: cancellation
                 log.exception("%s render failed on the card", kind)
                 error = _lightweight(exc)
             finally:
+                if getattr(backend, "can_pause", False):
+                    backend.on_step = None
                 # A failed render always gives the pipeline back, whatever the
                 # card looks like: the likeliest way to get here is OOM, and a
                 # half-run pipeline is the last thing worth keeping warm.
@@ -470,6 +485,54 @@ class SelfieLab:
         if error is not None:
             raise error
         return result
+
+    def can_pause(self) -> bool:
+        """Will a render that has her model give it back to answer somebody?
+        Only where a render takes minutes; on a card it is over sooner than
+        two models could change places (§7.6a)."""
+        return bool(getattr(getattr(self.forge, "backend", None), "can_pause", False)
+                    and getattr(self.parker, "patience_s", 0.0) > 0)
+
+    def _between_steps(self, borrowed: bool) -> None:
+        """On the render's thread, after every step: stop here if it was
+        cancelled, and stand still while a person at the door needs her.
+
+        The picture so far is kept and the camera's weights are not, so her
+        model comes back to the memory it left. Both go the other way when
+        nobody has written for a while, and the render goes on where it was."""
+        if self._stopping:
+            raise RenderStopped("the render was cancelled")
+        gate = self._gate()
+        if not (borrowed and gate is not None and gate.wanted
+                and self._loop is not None and self.can_pause()):
+            return
+        backend = self.forge.backend
+        log.info("selfie: somebody is waiting for her — pausing the render")
+        backend.set_down()
+        self.parker.give_back()
+        self._pause = asyncio.run_coroutine_threadsafe(self._lull(gate), self._loop)
+        try:
+            if self._stopping:                 # cancelled as the pause began
+                self._pause.cancel()
+            self._pause.result()
+        except concurrent.futures.CancelledError:
+            raise RenderStopped("the render was cancelled") from None
+        finally:
+            self._pause = None
+        log.info("selfie: going on with the render")
+        self.parker.lend()
+        backend.pick_up()
+
+    async def _lull(self, gate) -> None:
+        """Until nobody needs her; the door is shut again as this returns."""
+        while True:
+            await gate.lull()
+            gate.close(self.parker, patience_s=self.parker.patience_s)
+            if self.quiet is not None:
+                await self.quiet()
+            if not gate.wanted:
+                return
+            gate.open(self.parker)             # her model never left: no reload
 
     def _ready(self) -> None:
         """Refuse the shot when the configured camera can't run (SPEC §7.6).
@@ -692,13 +755,18 @@ class SelfieLab:
                     gate.close(self.parker, patience_s=getattr(
                         self.parker, "patience_s", 0.0))
                 await self.quiet()
+            self._loop, self._stopping = asyncio.get_running_loop(), False
             worker = asyncio.create_task(asyncio.to_thread(
                 self._render, kind, save=False, **kw))
             try:
                 result = await asyncio.shield(worker)
             except asyncio.CancelledError:
                 # A Python worker thread cannot be killed. Keep the VRAM gate
-                # closed until it actually exits, even if Stop is pressed twice.
+                # closed until it actually exits, even if Stop is pressed twice:
+                # at its next step, or now if it is paused.
+                self._stopping = True
+                if self._pause is not None:
+                    self._pause.cancel()
                 while not worker.done():
                     try:
                         await asyncio.shield(worker)

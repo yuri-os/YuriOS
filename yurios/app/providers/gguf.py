@@ -40,6 +40,7 @@ from yurios.app.providers import (gguf_audit, gguf_fit, gguf_room, gguf_snapshot
 from yurios.app.providers.admission import (
     CHAT_PRIORITY, IDLE_PRIORITY, UTILITY_PRIORITY, inference_admission,
 )
+from yurios.app.providers.gguf_stream import GivenUp
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.providers.sampling import sampling_params, utility_sampling
 from yurios.app.providers.usage import SPEND, StreamTally
@@ -87,6 +88,9 @@ _aside: dict[tuple, tuple[tuple, gguf_snapshots.Aside]] = {}
 # window is evict + render + re-pin; past this something is wedged, and a late
 # reply beats a mute companion (world/vram.py's ParkGate makes the same trade).
 _PARK_WAIT_SECONDS = 180.0
+#: The same for the park under way. Where the GPU shares the machine's memory a
+#: render takes minutes, and a load let through at 180 s swapped against it.
+_park_patience = _PARK_WAIT_SECONDS
 _THINKING_CONDITION = re.compile(
     r"enable_thinking\s+is\s+defined\s+and\s+enable_thinking\s+is\s+false")
 
@@ -1098,11 +1102,15 @@ def _load_model(model: str, cfg) -> _LoadedModel:
 
 def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Options] | None]:
     """Her model, and — when this call is the one that loaded it — its key and options."""
-    deadline = time.monotonic() + _PARK_WAIT_SECONDS
+    started = time.monotonic()
+
+    def left() -> float:
+        return max(0.0, started + max(_PARK_WAIT_SECONDS, _park_patience) - time.monotonic())
+
     # Outside the cache lock: a parked render holds this gate for its whole
     # window, and a load that queues here must not freeze every other reader.
     # Cheap and advisory — the binding check is `_parked`, under the lock below.
-    _load_gate.wait(max(0.0, deadline - time.monotonic()))
+    _load_gate.wait(left())
     path = resolve_model_file(model, cfg)
     key = _key_for(path, cfg)
     with _models_cv:
@@ -1117,12 +1125,12 @@ def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Opt
         if _parked:
             log.info("GGUF: a load is waiting for the render to give the card "
                      "back (%s)", model)
-            while _parked and time.monotonic() < deadline:
-                _models_cv.wait(max(0.0, deadline - time.monotonic()))
+            while _parked and left() > 0:
+                _models_cv.wait(left())
             if _parked:
                 log.warning("GGUF: still parked after %.0fs — loading %s anyway "
                             "(it may take VRAM the render is using)",
-                            _PARK_WAIT_SECONDS, model)
+                            time.monotonic() - started, model)
             loaded = _models.get(key)
             if loaded is not None:
                 return loaded, None            # unpark() reloaded it while we waited
@@ -1539,7 +1547,7 @@ def resident_count() -> int:
         return len(_models)
 
 
-def park() -> list[tuple[str, object]]:
+def park(*, patience_s: float = 0.0) -> list[tuple[str, object]]:
     """Close every resident llama context so the card belongs to the camera.
 
     The in-process half of world/vram.py's loan: LM Studio models are evicted
@@ -1549,11 +1557,15 @@ def park() -> list[tuple[str, object]]:
     render is filling. Each context's own lock waits out a generation already
     in flight before its weights are freed.
 
+    `patience_s` is how long a render on this machine may take: a load that
+    slipped the ParkGate waits at least that long before it goes ahead.
+
     Returns the (model, cfg) registrations `unpark()` reloads. Never raises:
     a context that will not close cleanly is dropped all the same, and the
     render keeps its offload fallback.
     """
-    global _parked
+    global _parked, _park_patience
+    _park_patience = max(_PARK_WAIT_SECONDS, patience_s)
     _load_gate.clear()
     with _models_cv:
         # Declared under the lock, so a load that is mid-decision either sees it
@@ -1678,6 +1690,14 @@ class _Claim:
         self.abandoned = False
 
 
+def _hears_a_cancel(loaded, cancelled) -> None:
+    """Have the context ask `cancelled` while it reads a prompt (gguf_stream).
+    Only under `loaded.lock`, and taken off again before that is released."""
+    llama = getattr(loaded, "llama", None)
+    if llama is not None:
+        llama.given_up = cancelled
+
+
 async def _take(lock) -> None:
     """`lock.acquire()` on a worker thread, safe to cancel.
 
@@ -1790,6 +1810,7 @@ class GGUFChatModel:
                 try:
                     if stats is not None:
                         loaded.llama.prompt_stats = stats
+                    _hears_a_cancel(loaded, cancel.is_set)
                     if snapshots is not None:
                         snapshots.plan(system, cache_points)
                     response = (handler(llama=loaded.llama, **args)
@@ -1805,6 +1826,7 @@ class GGUFChatModel:
                 finally:
                     if stats is not None:
                         loaded.llama.prompt_stats = None
+                    _hears_a_cancel(loaded, None)
                     if snapshots is not None:
                         snapshots.plan(None)     # a call that never reached it
                     close = getattr(response, "close", None)
@@ -1977,6 +1999,7 @@ class GGUFUtilityModel:
                 try:
                     if cancel.is_set():
                         return "", {}
+                    _hears_a_cancel(loaded, cancel.is_set)
                     raw = (handler(llama=loaded.llama, **args)
                            if use_no_think
                            else loaded.llama.create_chat_completion(**args))
@@ -2019,7 +2042,10 @@ class GGUFUtilityModel:
                         "total_tokens": total_tokens or (prompt_tokens + completion_tokens),
                         "reasoning_tokens": 0,
                     }
+                except GivenUp:
+                    return "", {}               # nobody is left to read it
                 finally:
+                    _hears_a_cancel(loaded, None)
                     close = getattr(raw, "close", None)
                     if callable(close):
                         try:

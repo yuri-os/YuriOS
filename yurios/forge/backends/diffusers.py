@@ -151,8 +151,7 @@ class DiffusersBackend(ImageBackend):
                 "(only .safetensors files are loaded to avoid pickle deserialization)")
         self._prepare_env()
         import torch
-        from diffusers import (DPMSolverMultistepScheduler,
-                               StableDiffusionXLPipeline)
+        from diffusers import DPMSolverMultistepScheduler
 
         accel = self._accelerator(self.device, torch.cuda.is_available(),
                                   self._has_mps(torch))
@@ -186,8 +185,7 @@ class DiffusersBackend(ImageBackend):
         # there is a smaller way to try again.
         self._offloading = offload
         self._accel = accel
-        pipe = StableDiffusionXLPipeline.from_single_file(
-            self.model_path, torch_dtype=dtype, use_safetensors=True)
+        pipe = self._read_checkpoint(dtype)
         # DPM++ 2M is dpmsolver++'s default algorithm; Karras is the sigmas.
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(
             pipe.scheduler.config, use_karras_sigmas=True)
@@ -206,8 +204,68 @@ class DiffusersBackend(ImageBackend):
             pipe.vae.enable_tiling()            # the low-VRAM decode: hires-fix
         except Exception:                       # resolutions OOM without it
             pass
+        if accel == "mps":
+            # One default tile of a hires picture peaked at 19.7 GiB on a 16 GB
+            # Mac whose limit is 20.1, and a finished render died there. A
+            # quarter of the tile peaks at 13.5, and decodes in half the time.
+            pipe.vae.tile_sample_min_size = self.MPS_TILE_PX
+            pipe.vae.tile_latent_min_size = self.MPS_TILE_PX // 8
         self._pipe = pipe
         return pipe
+
+    def _read_checkpoint(self, dtype):
+        from diffusers import StableDiffusionXLPipeline
+        return StableDiffusionXLPipeline.from_single_file(
+            self.model_path, torch_dtype=dtype, use_safetensors=True)
+
+    # ---- standing still between steps (SPEC §7.6a) ---------------------------
+    # The picture so far is a few MiB of latents in the pipeline's own frame.
+    # The gigabytes are the weights, which are on disk too: so a paused render
+    # keeps its frame, and its modules, and lets go of their tensors.
+
+    can_pause = True
+
+    MPS_TILE_PX = 512
+
+    def _step_done(self, pipe, step, timestep, tensors) -> dict:
+        if self.on_step is not None:
+            if self._accel == "mps":
+                # Metal only queues a step: thirty were "done" in a second, and
+                # the minutes they take came afterwards, with nobody asking.
+                import torch
+                torch.mps.synchronize()
+            self.on_step()
+        return {}                               # nothing of the step's is changed
+
+    def _modules(self, pipe) -> dict:
+        return {name: part for name, part in pipe.components.items()
+                if callable(getattr(part, "parameters", None))}
+
+    def set_down(self) -> None:
+        import gc
+
+        import torch
+        if self._pipe is None:
+            return
+        for part in self._modules(self._pipe).values():
+            for p in part.parameters():
+                p.data = torch.empty(0, dtype=p.dtype, device=p.device)
+        gc.collect()
+        if self._accel == "cuda":
+            torch.cuda.empty_cache()
+        elif self._accel == "mps":
+            torch.mps.empty_cache()
+        trim_heap()
+
+    def pick_up(self) -> None:
+        if self._pipe is None:
+            return
+        held = self._modules(self._pipe)
+        dtype = next(held["unet"].parameters()).dtype
+        for name, part in self._modules(self._read_checkpoint(dtype)).items():
+            fresh = dict(part.named_parameters())
+            for key, p in held[name].named_parameters():
+                p.data = fresh.pop(key).data.to(device=p.device, dtype=p.dtype)
 
     #: Headroom a *resident* pipeline needs on top of its own weights, for
     #: activations and the VAE decode. Measured against free VRAM while the
@@ -351,6 +409,7 @@ class DiffusersBackend(ImageBackend):
             num_inference_steps=steps,
             guidance_scale=cfg,
             generator=gen,
+            callback_on_step_end=self._step_done,
         ).images[0]
 
         did_hires = False
@@ -368,6 +427,7 @@ class DiffusersBackend(ImageBackend):
                 num_inference_steps=steps,
                 guidance_scale=cfg,
                 generator=self._make_generator(seed),
+                callback_on_step_end=self._step_done,
             ).images[0]
             did_hires = True
 

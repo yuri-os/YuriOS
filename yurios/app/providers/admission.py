@@ -57,6 +57,10 @@ class _Waiting:
         self._open = True
         self.handed_off = False
 
+    @property
+    def open(self) -> bool:
+        return self._open
+
     def follow(self, task: asyncio.Task) -> None:
         """Transfer the mark to a voice pump created in this context.
 
@@ -262,6 +266,12 @@ async def person_waiting(waiting: bool = True) -> AsyncIterator[_Waiting | None]
         if not mark.handed_off:
             mark.release()
         _WAITING.reset(token)
+
+
+def waited_on() -> bool:
+    """Is a person waiting for the reply this context is making?"""
+    mark = _WAITING.get()
+    return mark is not None and mark.open
 
 
 def reply_given() -> None:

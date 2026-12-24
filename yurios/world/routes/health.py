@@ -19,9 +19,8 @@ def _degradations(rt) -> list[str]:
     `ok` used to be the literal `True` — it said the route was mounted, which
     the 200 already said. A companion with no model, or with her channels dead,
     is up and not working, and the endpoint that exists to answer "why is she
-    silent?" has to be the one that admits it. Fallbacks (fake voice, mock
-    selfies) are not degradations: those are working, in the degraded-but-alive
-    way §3 asks for, and they already report themselves by name below.
+    silent?" has to be the one that admits it. A fake somebody *chose* is not a
+    degradation; a real voice that was asked for and fell back to one is.
     """
     out: list[str] = []
     if not rt.model_configured:
@@ -39,6 +38,10 @@ def _degradations(rt) -> list[str]:
         text = str(status or "")
         if "failed" in text:
             out.append(f"{label}: {text}")
+    voice = getattr(rt, "voice", None)
+    if voice is not None:
+        out.extend(f"voice: {what} could not load — `yurios doctor` says why"
+                   for what in voice.missing())
     # Working from memory: a restart would lose what is listed here (§15.4).
     mind = getattr(rt, "mind", None)
     for what, why in (getattr(mind, "unsaved", None) or {}).items():

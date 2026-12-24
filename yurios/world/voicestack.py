@@ -240,6 +240,15 @@ class VoiceStack:
     def loaded(self) -> bool:
         return self._loaded
 
+    def missing(self) -> list[str]:
+        """What `.env` asks for that fell back to a fake when it loaded. A fake
+        somebody chose is not missing, and nothing is before the stack loads."""
+        return [what for what, asked, got in (
+            ("her voice", self.cfg.tts_backend, self.tts_name),
+            ("her ears", self.cfg.stt_backend, self.stt_name),
+            ("turn-taking", self.cfg.vad_backend, self.vad_name))
+            if got == "fake" and asked != "fake"]
+
     def _stage(self, key: str, what: str, backend: str, build):
         log.info("voice: loading %s (%s)…", what, backend)
         self.boot.start(key, detail=backend)
@@ -303,8 +312,15 @@ class VoiceStack:
                 if landed:
                     self.loads += 1
                     self.ready.set()           # never leave a connection hanging
-                    log.info("voice: ready — she can hear and speak (%.1fs total)",
-                             time.perf_counter() - t0)
+                    missing = self.missing()
+                    if missing:
+                        log.warning("voice: loaded without %s — %s (%.1fs total)",
+                                    " or ".join(missing), "she is silent" if "her voice" in
+                                    missing else "she can still speak",
+                                    time.perf_counter() - t0)
+                    else:
+                        log.info("voice: ready — she can hear and speak (%.1fs total)",
+                                 time.perf_counter() - t0)
                 else:
                     self._release_held()
                     self.tts = self.stt = self.vad = None

@@ -502,7 +502,12 @@ question, and answering the second one let every guarded caller through into the
 guard exists to avoid. That failure **MUST** also reach `/api/health`, as a degradation and
 in a `memory` field: the boot board carries it, but the enter
 gate no longer waits on that line (§6.4) and the panel leaves with the gate, so a companion who
-talks and never remembers would otherwise be a log line that scrolled past.
+talks and never remembers would otherwise be a log line that scrolled past. Her voice is the
+same: a speech backend that was asked for and fell back to its fake **MUST** be a degradation, and
+the start's line **MUST** say which are missing, not that she can hear and speak. A fake that was
+chosen is neither. `yurios doctor` **MUST** name a torch the voice cannot load: 2.16 removed
+`torch.jit.script` and `load`, which kokoro and silero-vad need, so every voice extra and
+`install.sh` hold `torch<2.16`.
 
 **Model residency.** Sharing one server has a cost that is not obvious: LM Studio JIT-loads
 whatever model a request names, and by default unloads the previously JIT-loaded one to do it.
@@ -1064,7 +1069,8 @@ a murmur and another resident's
 line mark nobody. While anyone is marked,
 the post-turn write's model calls — the partner-model extraction and the summary — **MUST** give
 way (`InferenceAdmission.gives_way`): one in flight, queued or generating, is cancelled, which
-stops a local model within a token and frees the slot; one not yet started does not start. The
+stops a local model within a token, or within one batch (512 tokens) while it is still reading the
+prompt, and frees the slot; one not yet started does not start. The
 journal line and the index row need no model and never wait. Work given up this way is **owed**,
 not failed: the turn finishes without it, and the work is done again outside the turn, under the
 Vault lock, at the next moment nobody on the node is waiting — giving way again if someone
@@ -1135,7 +1141,10 @@ row from every reader. Both publish `message_removed {id}`, and either leaves he
 the newest line again, so it may be asked again (§39). A line that was answered **MUST** be
 refused (409): only a line nothing else holds — no memory, no corpus record, no window line — may
 be forgotten. A line that never reached the host at all is the page's own: resend says it again
-from the composer and delete simply takes it off. A reply you had her say again (§39) stays one line: its
+from the composer and delete simply takes it off. A process that dies mid-reply unwinds nothing,
+so the host **MUST** look when it opens the conversation: the newest line of yours in a session,
+with no reply of hers after it, is unanswered. A murmur or a photo that landed is not a reply to it.
+Until 25 Dec 2026 such a line read as answered for good, and sending it again was refused. A reply you had her say again (§39) stays one line: its
 alternatives ride the row, and the fold hands every reader the one that stands. `GET /api/history?before=<message id>&limit=` walks back
 through it, which the chat surface **MUST** offer as a single control at the top of the column
 loading **six** older lines a press, holding the reader's scroll position across the insert.
@@ -1677,7 +1686,12 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   `POST /api/timers/{id}/cancel` is the room's door, and the inner-life panel's timers list
   **MUST** carry a cancel control on every row. Either door removes the timer from the board at
   once (not on the next tick), saves the file and publishes the snapshot. A landed timer is
-  past cancelling: it has already gone off and its announcement is on its way. A goal mirroring
+  past cancelling: it has already gone off and its announcement is on its way.
+  A timer **MAY** repeat (`every`: `days:` and the weekdays, Monday 0, at one time of day, or
+  `every:` and seconds; a public row carries it only when set). As one occurrence lands, the next
+  **MUST** go on the board under the same id, before the first is said. Occurrences missed while
+  the host was down are owed once, not each, and never end the run. A goal mirroring it stays open,
+  with its due time moved on, until it is cancelled. A goal mirroring
   the cancelled timer (`meta.timer_id`) **MUST** be abandoned rather than left owed by a
   countdown that no longer exists — directly from her hand, as a `goal_decision` from the
   room's — and a promise REFLECT files after its timer was cancelled is filed abandoned.
@@ -1853,7 +1867,19 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   still turns every park off. Such a render takes minutes, so a caller at the `ParkGate`, a
   person's turn included, **MUST** wait for it rather than go through at the card's ninety-second
   cap and load her model back beside it; the wait keeps a cap of its own (thirty minutes) for a
-  render that never ends.
+  render that never ends. A model load that slipped past the gate waits as long.
+
+  A person **MUST NOT** wait for the whole of such a render. While one is held at the gate it
+  **MUST** pause at its next step: the camera drops its weights and keeps the picture so far, her
+  model comes back, and the gate opens (`SelfieLab._between_steps`, `ImageBackend.set_down` /
+  `pick_up`). It **MUST NOT** hold both models at once. When nobody has written for 45 seconds and
+  no call is under way, the gate shuts, her model is lent again, and the render goes on from the
+  same step to the same picture. Background work at the gate pauses nothing, and neither does a
+  render on a card of its own, which is over sooner than two models change places. A cancelled
+  render **MUST** end at its next step, paused or not. Live, 25 Dec 2026: replies sent during a
+  render took 324 to 358 seconds.
+  On Apple silicon the SDXL camera **MUST** decode in tiles of 512 px: with the library's 1024 the
+  last decode of a hires picture peaked within half a GiB of all a 16 GB Mac allows.
 
   A turn held at the gate **MUST** say so through `busy` (§2.6): "taking a photo", or that another
   character's picture has the GPU. When a render ends, her next prompt **MUST** be offered to the
@@ -3025,8 +3051,12 @@ as a design driver: an always-on mind is affordable only because it is almost al
      - a handed document stays unread;
      - a night keeps the days its jobs finished, and the job it stopped in keeps its day.
 
-  Anything her hands did before the yield stays done. Only calls on the tick's own task are covered.
-  Work already handed off, such as a research run, carries on. Live, 18 Nov: a free-time sitting on
+  Anything her hands did before the yield stays done. Those three cover calls on the tick's own task.
+  Work a button started (a night or a block run by hand) or a tick handed off has no caller to
+  take a yield back to, so its calls to a local model wait instead: none **MAY** start while a person
+  is waiting for a reply (§2.6), and one in flight is taken back and asked again when they have it.
+  A turn's own calls do not wait for that turn. Live, 25 Dec 2026: a night started by hand put a
+  1,752-token call between her timer and the sentence about it, and the reply took 230 s. Live, 18 Nov: a free-time sitting on
   LM Studio was one call into a three-call chain when a message arrived. The hand it reached for was
   refused, but the chain kept going. Its two further calls each took the process's one inference
   slot ahead of the reply, which landed 23 seconds after the message.
@@ -3917,7 +3947,12 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   timer board (§7.5) under the goal's `timer_id`, with no `TIMER_MAX_MINUTES` ceiling. A countdown
   she set in the same turn more than five minutes from that time is replaced by it, and a
   `create_goal` she filed for it takes the time rather than being filed twice. A reminder with no
-  readable time is filed as before. Letting the goal go cancels its countdown. Filing
+  readable time is filed as before. Letting the goal go cancels its countdown. Every ordinary way
+  of asking **MUST** be read, not one phrasing: "remind me about…", "set a reminder for…", "wake me
+  at…", "don't let me forget…", spoken times and dates, a time said first, and two reminders in one
+  sentence. One asked for "every day", "on weekdays" or "every two hours" repeats (§7.5), at least
+  five minutes apart, and asking for the same one twice **MUST NOT** double it. A reminder that
+  comes due is said as the thing to do now, never as a timer that finished. Filing
   every promise as a `reach_out` — which is what this did before — meant nothing in the store was
   ever a `task`, so goal work and her hands had no subject and she talked about work she had not
   done. **A `task` she finishes on her own promise MUST file the news half** (`followup:<goal>`,
@@ -6405,6 +6440,15 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   The current input and visible conversation stay intact. The UI **MUST** explain that other
   wording may need separate review and that chat, journals, decision records, Git history,
   backups and prior provider requests may still hold the original. No action promises erasure.
+  **Asking her in the chat is the same decision.** When a message asks her to forget something and
+  the extraction retires a claim for it, that claim **MUST** be recorded as a Forget: not held for
+  low confidence, and with the exchanges that taught it, or restate it, excluded from her prompt,
+  recall, summary and facts. A restatement shares at least two content words with the claim and 60%
+  of its own. The request itself stays, and so does anything told to her afterwards. A promise she
+  made in such an exchange **MUST NOT** be filed, and an open goal from before it that only restates
+  the claim **MUST** be let go. "Forget it" on its own asks for nothing. Live, 25 Dec 2026: the line
+  left `USER.md`, the conversation went on supplying it, and minutes later she filed a goal to save
+  the fact again.
 - §42.5 **Duration.** New requests can temporarily override a preference. Make temporary also
   retires the selected lasting statement. Make lasting requires explicit confirmation and grants
   no persona approval. `GET /api/memory/requests` lists active requests for the room. Reply and

@@ -633,8 +633,11 @@ install_torch() {
     # --reinstall: an installed torch satisfies the requirement, so uv keeps it.
     [ "$PLATFORM" != "macos" ] || return 0     # macOS wheels are CPU-only anyway
 
-    local packages=(torch)
+    # The voice also caps torch (pyproject's [tts] and [vad] say why). Asked for here
+    # too: left to the extras, uv would swap a too-new CPU build for PyPI's CUDA one.
+    local packages=(torch) too_new=false
     if [ "$INSTALL_VOICE" = true ]; then
+        packages=("torch<2.16")
         packages+=(torchaudio)
     fi
     local current="none"
@@ -652,14 +655,22 @@ install_torch() {
             TORCH_CHOICE="cpu"
         fi
     fi
-    if [ "$current" = "$TORCH_CHOICE" ]; then
+    if [ "$INSTALL_VOICE" = true ] && [ "$current" != "none" ] \
+        && ! "$PYTHON" -c 'import torch; torch.jit.script; torch.jit.load' 2>/dev/null; then
+        too_new=true
+    fi
+    if [ "$current" = "$TORCH_CHOICE" ] && [ "$too_new" = false ]; then
         log "torch ($TORCH_CHOICE build) is already installed"
         return 0
     fi
 
     local reinstall=()
     if [ "$current" != "none" ]; then
-        log "Switching torch from the $current build to $TORCH_CHOICE"
+        if [ "$too_new" = true ]; then
+            log "Replacing torch: the installed version is too new for her voice"
+        else
+            log "Switching torch from the $current build to $TORCH_CHOICE"
+        fi
         reinstall=(--reinstall-package torch)
         if [ "$INSTALL_VOICE" = true ]; then
             reinstall+=(--reinstall-package torchaudio)

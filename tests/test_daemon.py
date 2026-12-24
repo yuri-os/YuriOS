@@ -2,6 +2,7 @@
 and why `yurios status` can always say what went wrong (yurios/daemon.py)."""
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import subprocess
@@ -221,6 +222,53 @@ def test_a_lock_on_a_file_released_under_it_is_retaken_on_the_live_one(tmp_path,
         assert daemon.acquire(tmp_path) is None            # the next start sees her
     finally:
         lock.release()
+
+
+def test_a_disk_error_is_not_reported_as_already_running(tmp_path, monkeypatch, capsys):
+    """A full disk came back from `acquire` as None, the answer that means
+    somebody else holds the lock — so `yurios start` said "already running"
+    about a house with nobody in it."""
+    real = os.fsync
+
+    def full(fd):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="No space left"):
+        daemon.acquire(tmp_path)
+    assert daemon.Supervisor(tmp_path).run() == 1
+    said = capsys.readouterr().err
+    assert "already running" not in said
+    assert "No space left on device" in said and str(daemon.pid_path(tmp_path)) in said
+    assert "No space left on device" in daemon.log_path(tmp_path).read_text(encoding="utf-8")
+
+    monkeypatch.setattr(os, "fsync", real)
+    lock = daemon.acquire(tmp_path)                        # and the failure held nothing
+    assert lock is not None
+    lock.release()
+
+
+def test_detached_start_reports_a_disk_error_without_spawning(tmp_path, monkeypatch, capsys):
+    """Detached `yurios start` sends the supervisor's stderr to /dev/null, and
+    the same full or read-only disk stops the log too — probe the lock first."""
+    from types import SimpleNamespace
+    from yurios import cli, proc
+
+    def full(fd):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    spawned = []
+    monkeypatch.setattr(cli, "_root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_start_search_instance", lambda root: None)
+    monkeypatch.setattr(os, "fsync", full)
+    monkeypatch.setattr(proc, "spawn_detached",
+                        lambda *a, **k: spawned.append(a))
+
+    assert cli.command_start(SimpleNamespace(foreground=False)) == 1
+    said = capsys.readouterr().err
+    assert not spawned
+    assert "already running" not in said
+    assert "No space left on device" in said and str(daemon.pid_path(tmp_path)) in said
 
 
 # ---- restarts and the reason she stopped -----------------------------------

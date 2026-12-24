@@ -1678,7 +1678,11 @@ def command_start(args) -> int:
 
         # The attached run takes the same runtime lock as the daemon: one
         # installation is one server, however it was started.
-        lock = daemon.acquire(root)
+        try:
+            lock = daemon.acquire(root)
+        except OSError as exc:
+            print(daemon.lock_failure(root, exc), file=sys.stderr)
+            return 1
         if lock is None:
             print(f"YuriOS is already running (pid {_read_pid(pid_path)}).", file=sys.stderr)
             return 1
@@ -1688,7 +1692,23 @@ def command_start(args) -> int:
             lock.release()
         return 0
     log_path = daemon.log_path(root)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    # Probe the lock before detaching: on a full or read-only disk the
+    # supervisor's stderr is /dev/null and its log can't be written either, so
+    # `yurios start` would otherwise lose the reason it failed.
+    try:
+        probe = daemon.acquire(root)
+    except OSError as exc:
+        print(daemon.lock_failure(root, exc), file=sys.stderr)
+        return 1
+    if probe is None:
+        failure = _wait_for_ready(cfg)
+        if failure:
+            print(f"YuriOS daemon is not ready: {failure}.", file=sys.stderr)
+            return 1
+        pid = _read_pid(pid_path)
+        print(f"YuriOS is already running and ready{f' (pid {pid})' if pid else ''}.")
+        return 0
+    probe.release()
     # What's launched is the supervisor (yurios/daemon.py), not the server: it
     # owns the pid file, puts her back up when she dies, and leaves the reason
     # on disk when she stays down.

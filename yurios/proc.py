@@ -28,6 +28,7 @@ So every one of them goes through here (SPEC §45.9):
 """
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import subprocess
@@ -73,15 +74,20 @@ if sys.platform == "win32":
 
 def try_lock(fd: int) -> bool:
     """Take this process's exclusive lock on the open file `fd`, without waiting.
-    False when another process holds it. The file position is left at 0."""
+    False when another process holds it; any other failure raises, because a disk
+    that can't lock is not somebody else holding the lock. The file position is
+    left at 0."""
     if sys.platform == "win32":
         import msvcrt
 
         os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
         try:
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        except OSError:
-            return False
+        except OSError as exc:
+            # LK_NBLCK reports a held lock as EACCES (EDEADLOCK from LK_LOCK).
+            if exc.errno in (errno.EACCES, errno.EDEADLK):
+                return False
+            raise
         finally:
             os.lseek(fd, 0, os.SEEK_SET)
         return True
@@ -89,7 +95,7 @@ def try_lock(fd: int) -> bool:
 
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except BlockingIOError:
         return False
     return True
 

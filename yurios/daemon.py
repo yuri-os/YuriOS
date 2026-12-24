@@ -142,6 +142,10 @@ class Lock:
 def acquire(root: Path) -> Lock | None:
     """Take the runtime lock and record this pid, or return None if she's up.
 
+    None means one thing: somebody else holds it. A disk that is full, read-only
+    or can't lock raises its `OSError` instead — it used to come back as None too,
+    and "already running" sends a person looking for a process there isn't.
+
     The lock lives on the pid file itself and is released by the kernel however
     this process dies — crash, SIGKILL, power loss — so a stale file can never
     keep the next start out.
@@ -163,10 +167,15 @@ def acquire(root: Path) -> Lock | None:
             os.write(fd, f"{os.getpid()}\n".encode())
             os.fsync(fd)
         except OSError:
-            os.close(fd)
-            return None
+            os.close(fd)                       # …which lets go of the lock too
+            raise
         return Lock(fd, path)
     return None
+
+
+def lock_failure(root: Path, exc: OSError) -> str:
+    """Why the runtime lock could not be taken, for a person to act on."""
+    return f"YuriOS can't write its lock file {pid_path(root)}: {exc.strerror or exc}."
 
 
 def _still_at(fd: int, path: Path) -> bool:
@@ -190,7 +199,11 @@ def running_pid(path: Path) -> int | None:
     except OSError:
         return None
     try:
-        if proc.try_lock(fd):
+        try:
+            free = proc.try_lock(fd)
+        except OSError:
+            return None                                  # can't be held, then
+        if free:
             proc.unlock(fd)
             return None                                  # stale file, no owner
         # Someone holds it: she's up. The holder writes its pid immediately
@@ -418,7 +431,13 @@ class Supervisor:
                 return child.wait()
 
     def run(self) -> int:
-        lock = acquire(self.root)
+        try:
+            lock = acquire(self.root)
+        except OSError as exc:
+            why = lock_failure(self.root, exc)
+            self._log(why)                     # `yurios start` points here
+            print(why, file=sys.stderr)
+            return 1
         if lock is None:
             pid = running_pid(pid_path(self.root))
             print(f"YuriOS is already running{f' (pid {pid})' if pid else ''}.",

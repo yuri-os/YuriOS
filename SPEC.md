@@ -2322,7 +2322,9 @@ however it was started, and what it claims lives in `.yurios/` (`yurios/daemon.p
   **MUST NOT** leave a runtime that merely looks occupied. The same lock is the **startup lock**:
   concurrent starts (a shell, a login item, an impatient second hand) **MUST** end with one daemon
   and an honest "already running", never two servers over one port, one Vault and one inbox
-  (§10.5). A daemon started before this contract **MAY** still be stopped, but only once its
+  (§10.5). "Already running" **MUST** mean that somebody holds the lock: a pid file that can't be
+  opened, locked or written (a full or read-only disk) is reported as that, with its path and the
+  system's reason. A daemon started before this contract **MAY** still be stopped, but only once its
   command line proves it is hers.
 - **Something MUST put her back up.** `yurios start` runs a supervisor, not the server: when the
   server exits without being asked to — a segfault, an OOM kill, a provider that took the process
@@ -2345,7 +2347,7 @@ however it was started, and what it claims lives in `.yurios/` (`yurios/daemon.p
   (`yurios log`) **MUST** read its end by default rather than all of it.
 - **`ok` means working, not reachable.** `/api/health`'s `ok` **MUST** be false, naming what is
   wrong, when she is up and cannot do her job: no model configured, a channel/tool/mind seam that
-  failed to start. A seam that degraded to its fake (§3) is not a fault and **MUST NOT** read as
+  failed to start, a mind whose loop has since ended without being asked to. A seam that degraded to its fake (§3) is not a fault and **MUST NOT** read as
   one — those already report themselves by name.
 
 ## §11 — Config
@@ -4716,6 +4718,8 @@ Vaults remain isolated.
   is answered as the turn it was. Memory work a turn gave way on (§2.6) is waited out the same
   way once an attempt at it has begun; owed work still waiting for a quiet moment **MUST** be
   dropped at Stop, with a log line naming the turn and what it owed. Stop **MUST**
+  end her mind and her timers before it closes the channels, the camera or the research desk they
+  act through. Stop **MUST**
   prevent new retry attempts and wait for shielded writes that can still enqueue work
   before it discards the queue and closes the index. A request whose turn Stop
   cancelled is answered 503, and an open voice socket is closed with 1012 (service restart), not

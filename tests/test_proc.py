@@ -11,6 +11,8 @@ import signal
 import subprocess
 import sys
 
+import pytest
+
 from yurios import proc
 
 
@@ -75,3 +77,21 @@ def test_listening_for_a_stop_is_a_no_op_where_sigterm_arrives_by_itself():
     proc.listen_for_stop()
     assert proc._listening == []
     assert proc.windowless() == {}
+
+
+def test_a_lock_that_cannot_be_taken_at_all_is_not_somebody_elses(tmp_path, monkeypatch):
+    """A filesystem with no locks answered False, which every caller reads as
+    "another process holds it"."""
+    import errno
+    import fcntl
+
+    def refuse(fd, op):
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    fd = os.open(tmp_path / "yurios.pid", os.O_RDWR | os.O_CREAT)
+    try:
+        with pytest.raises(OSError, match="not supported"):
+            proc.try_lock(fd)
+    finally:
+        os.close(fd)

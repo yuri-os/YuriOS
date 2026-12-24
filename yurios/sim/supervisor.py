@@ -379,6 +379,30 @@ class _WorldSlot:
         self.scene_waiter: asyncio.Future[bool] | None = None
 
 
+async def _end_process_group(proc: asyncio.subprocess.Process, *, grace: float = 5.0) -> None:
+    """End a child started in its own session, and what it started: SIGTERM, then
+    SIGKILL for one that hasn't gone within `grace` seconds."""
+    def send(*, force: bool) -> None:
+        try:
+            if os.name == "posix":
+                os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)
+            elif force:
+                proc.kill()
+            else:
+                proc.terminate()
+        except ProcessLookupError:
+            pass
+
+    if proc.returncode is not None:
+        return
+    send(force=False)
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=grace)
+    except asyncio.TimeoutError:
+        send(force=True)
+        await proc.wait()
+
+
 class WorldSupervisor:
     """Owns all worlds on a YuriOS host: registry, supervision, leases, jobs, and house EventHub."""
 
@@ -832,6 +856,10 @@ class WorldSupervisor:
                     except WorldCapacityError as exc:
                         log.warning("world %s created but not auto-started: %s", wid, exc)
                 self._update_job(job, status="done", progress=1.0, detail="ready")
+            except asyncio.CancelledError:
+                self._update_job(job, status="failed", progress=1.0, detail="failed",
+                                 error="stopped before it finished")
+                raise
             except Exception as exc:
                 self._update_job(job, status="failed", progress=1.0, detail="failed", error=str(exc))
 
@@ -902,22 +930,14 @@ class WorldSupervisor:
         try:
             _, stderr = await asyncio.wait_for(proc.communicate(), timeout=300.0)
         except asyncio.TimeoutError as exc:
-            try:
-                if os.name == "posix" and proc.pid:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                else:
-                    proc.terminate()
-                await asyncio.wait_for(proc.wait(), timeout=5.0)
-            except (ProcessLookupError, asyncio.TimeoutError):
-                try:
-                    if os.name == "posix" and proc.pid:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    else:
-                        proc.kill()
-                except ProcessLookupError:
-                    pass
-                await proc.wait()
+            await _end_process_group(proc)
             raise RuntimeError("map import timed out after 300s") from exc
+        except asyncio.CancelledError:
+            # The host is stopping. The importer runs in a session of its own, so
+            # nothing else will ever end it: it went on fetching tiles and writing
+            # into the World's folder after the house had shut.
+            await _end_process_group(proc)
+            raise
         if proc.returncode != 0:
             raise RuntimeError(
                 f"map import failed (exit {proc.returncode}): "

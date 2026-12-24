@@ -1543,8 +1543,7 @@ class Runtime:
                 self.mind = self._build_mind()
                 self.mind_status = "running"
                 self.boot.done("mind", detail=f"running · {self.mind.activity.state}")
-                self._mind_task = asyncio.create_task(self.mind.run(), name="mind")
-                self._tasks.append(self._mind_task)
+                self._start_mind_task()
                 # a stage parked or an edit queued before the restart is asked
                 # about now, not after her first heartbeat (§41.7)
                 await self._sync_asks()
@@ -1665,6 +1664,14 @@ class Runtime:
             if task not in self._committing:
                 task.cancel()
         await asyncio.gather(*live, return_exceptions=True)
+        # Then her mind and her timers, before anything they reach for closes: a
+        # tick still running here could start a render, a search or a message on
+        # a camera, a desk or a channel that had just been shut.
+        background = list(self._tasks)
+        for t in background:
+            t.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
+        self._tasks.clear()
         await self.connection.stop()
         await self.voice.close()               # cancel a pending unload; free the weights
         await self.channels.stop_all()
@@ -1672,10 +1679,6 @@ class Runtime:
             await self.selfies.close()
         if self.research is not None:
             await self.research.close()
-        for t in self._tasks:
-            t.cancel()
-        await asyncio.gather(*self._tasks, return_exceptions=True)
-        self._tasks.clear()
         if state is not None:
             # Active writes finish before we discard queued work (§2.6).
             await drop_owed(state)
@@ -1855,8 +1858,7 @@ class Runtime:
                     raise RuntimeError("this brain has no autonomy state")
                 self.mind = self._build_mind()
             if self._mind_task is None or self._mind_task.done():
-                self._mind_task = asyncio.create_task(self.mind.run(), name="mind")
-                self._tasks.append(self._mind_task)
+                self._start_mind_task()
             self.mind_status = "running"
             if self._world_driver_cb is not None:
                 self._world_driver_cb(self.world_driver_mode())
@@ -1866,15 +1868,46 @@ class Runtime:
                 self.boot.done("mind", detail=f"running · {self.mind.activity.state}")
             await self._sync_asks()
             return
-        if self._mind_task is not None and not self._mind_task.done():
-            self._mind_task.cancel()
-            await asyncio.gather(self._mind_task, return_exceptions=True)
-        self._mind_task = None
+        # Let go of it before cancelling: `_mind_ended` reads a task that is no
+        # longer hers as one somebody meant to stop.
+        task, self._mind_task = self._mind_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         self.mind_status = "paused"
         if self._world_driver_cb is not None:
             self._world_driver_cb("schedule")
         if "mind" in self.boot:
             self.boot.done("mind", state="skipped", detail="paused")
+
+    def _start_mind_task(self) -> None:
+        """Run her mind as a task, and notice if it ever ends on its own (§15)."""
+        if self.mind is None:
+            raise RuntimeError("no mind to run")
+        self._mind_task = asyncio.create_task(self.mind.run(), name="mind")
+        self._tasks.append(self._mind_task)
+        self._mind_task.add_done_callback(self._mind_ended)
+
+    def _mind_ended(self, task: asyncio.Task) -> None:
+        """Say so when the loop that never returns has returned.
+
+        `MindLoop.run` survives a failed tick, but not a failure around one, and
+        nothing awaited this task before shutdown: a dead mind left
+        `mind_status` on "running", so `/api/health` answered `ok` about a
+        companion who had stopped thinking. Pausing her and stopping her
+        runtime both end the task too, and neither is news."""
+        self._forget_task(task)
+        failure = None if task.cancelled() else task.exception()
+        if self.stopping.is_set() or task is not self._mind_task:
+            return
+        why = (f"{type(failure).__name__}: {failure}" if failure is not None
+               else "cancelled" if task.cancelled() else "her loop ended")
+        self.mind_status = f"failed: {why}"
+        log.error("her mind stopped: %s", why, exc_info=failure)
+        if "mind" in self.boot:
+            self.boot.done("mind", state="failed", detail=why[:80])
+        if self._world_driver_cb is not None:
+            self._world_driver_cb("schedule")
 
     def _build_mind(self) -> MindLoop:
         """The one way a mind is made — at boot and when switched on live.

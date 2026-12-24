@@ -150,6 +150,18 @@ OVERRIDES: dict = {
 }
 
 
+async def _stop_heartbeat(rt: Runtime) -> None:
+    """Cancel the task running `MindLoop.run` and leave her mind up.
+
+    Let go of it first: a mind task that ends while it is still the runtime's
+    own is a mind that died (§10.6), and she would report herself failed."""
+    task, rt._mind_task = rt._mind_task, None
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
 class Rig:
     """One scratch character, alive, with the loop's heartbeat taken out.
 
@@ -195,10 +207,7 @@ class Rig:
         # From here the heartbeat is this file's. Cancelling rather than never
         # starting it keeps `start_async` the real one — the rig must not have
         # its own boot path, or it stops describing the thing it is testing.
-        if self.rt._mind_task is not None:
-            self.rt._mind_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self.rt._mind_task
+        await _stop_heartbeat(self.rt)
         # `_start_tools` is deliberately not awaited by `start_async` (§7.2), so
         # the rig waits where the host doesn't: a selfie dispatched before the
         # server is up is a scenario that fails for the wrong reason.
@@ -1546,11 +1555,7 @@ async def scenario_night(rig: Rig) -> str:
 async def _quiet_heartbeat(rig: Rig) -> None:
     """`set_mind_enabled(True)` starts the loop's own task; take it back out,
     the way `Rig.start` does, so every tick is still one the scenario asked for."""
-    task = rig.rt._mind_task
-    if task is not None:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    await _stop_heartbeat(rig.rt)
 
 
 async def _mind_on(rig: Rig) -> None:
@@ -2158,10 +2163,7 @@ async def scenario_world(rig: Rig) -> str:
     res_cfg = config_for_character(house, res_rec).model_copy(update=world_overrides)
     res_rt = Runtime(res_cfg, clock=rig.clock)
     await res_rt.start_async()
-    if res_rt._mind_task is not None:
-        res_rt._mind_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await res_rt._mind_task
+    await _stop_heartbeat(res_rt)
     await _wait_until(lambda: res_rt.tools_status != "loading", timeout=30.0)
 
     bodies = BodyLibrary(
@@ -2273,10 +2275,7 @@ async def scenario_world_social(rig: Rig) -> str:
     peer_cfg = config_for_character(house, peer_rec).model_copy(update=OVERRIDES)
     peer_rt = Runtime(peer_cfg, clock=rig.clock)
     await peer_rt.start_async()
-    if peer_rt._mind_task is not None:
-        peer_rt._mind_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await peer_rt._mind_task
+    await _stop_heartbeat(peer_rt)
 
     scratch_worlds_root = rig.root / "world-social-check"
     wreg = WorldRegistry(scratch_worlds_root)

@@ -1,4 +1,4 @@
-"""Local Embedder via LM Studio (SPEC §3 — the `EMBED_BACKEND=lm_studio` option).
+"""Local Embedder via LM Studio (SPEC §2.4 — the `EMBED_BACKEND=lm_studio` option).
 
 LM Studio serves embeddings on the same OpenAI-compatible server as its chat
 models (POST {base}/embeddings), so a single local process can back BOTH the mind

@@ -1,4 +1,4 @@
-"""GET /api/health (SPEC §10) — `vault_head` is the current Vault git SHA:
+"""GET /api/health (B1 §10) — `vault_head` is the current Vault git SHA:
 the mind's version, one request away."""
 from __future__ import annotations
 

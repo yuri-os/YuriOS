@@ -1,4 +1,4 @@
-"""Latency masking — instant acknowledgments (SPEC §5, → ch. 24 "Masking latency").
+"""Latency masking — instant acknowledgments (SPEC §9.4, → ch. 24 "Masking latency").
 
 The hardest stage to shrink is time-to-first-audio: STT endpointing + the LLM's
 first tokens + the TTS's first render all stack before she makes a sound. The fix
@@ -15,7 +15,7 @@ Two rules from ch. 24 make it honest, and both are enforced by the caller
     path that kills a reply kills a filler. A filler you can't interrupt is worse
     than the silence it replaced.
 
-Tune the bank to the persona (SPEC §5.1): a warm companion's "mm, let me
+Tune the bank to the persona (SPEC §9.4): a warm companion's "mm, let me
 think…" lands very differently from a deadpan one's clipped "okay." These are a
 persona asset, versioned like any voice clip.
 """
@@ -28,7 +28,7 @@ import numpy as np
 
 from .protocols import TTS, AudioChunk
 
-# Warm-companion bank (SPEC §5.1). Short, content-free, no commitment to an answer.
+# Warm-companion bank (SPEC §9.4). Short, content-free, no commitment to an answer.
 DEFAULT_PHRASES = ("Mm.", "Hm, okay.", "Let me think.", "Mm, one sec.", "Oh—")
 
 
@@ -38,7 +38,7 @@ class FillerBank:
 
     Built once at startup (`prime`), then `pick()` is O(1) and allocation-free —
     it returns already-synthesized audio, so it fires in the tens-of-ms the
-    masking trick needs (SPEC §5)."""
+    masking trick needs (SPEC §9.4)."""
 
     tts: TTS
     phrases: tuple[str, ...] = DEFAULT_PHRASES

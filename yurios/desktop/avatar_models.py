@@ -1,4 +1,4 @@
-"""The Live2D models Build #2 can wear (SPEC §6, §8.2).
+"""The Live2D models Build #2 can wear (SPEC §6.6).
 
 One registry, two consumers:
   - world/live2d_vendor.py fetches each model's runtime into

@@ -1,4 +1,4 @@
-"""The default voice stays off the GPU (SPEC §3.3, ch. 24).
+"""The default voice stays off the GPU (SPEC §9.1, ch. 24).
 
 Kokoro is the default *because* it is 82M params on a CPU: every gigabyte the
 voice eats is a gigabyte the LLM can't have, and on this hardware the LLM is

@@ -321,7 +321,7 @@ def test_the_browser_derives_it_the_same_way():
     }
 
 
-# ---- the retired bootstrap (SPEC §5.4) --------------------------------------
+# ---- the retired bootstrap (SPEC §9.8) --------------------------------------
 
 def retire(registry, character_id: str = "subject") -> Path:
     """What a greeting does once she has met you: move the bootstrap aside."""

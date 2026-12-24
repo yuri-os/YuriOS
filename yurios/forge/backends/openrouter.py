@@ -28,7 +28,7 @@ from .base import ImageBackend
 
 API = "https://openrouter.ai/api/v1/chat/completions"
 
-# No attribution headers (SPEC §3.1): the request names her model and carries her
+# No attribution headers (SPEC §2.4): the request names her model and carries her
 # key, and nothing that files it under an app.
 
 

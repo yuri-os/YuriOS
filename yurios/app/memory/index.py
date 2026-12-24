@@ -1,7 +1,7 @@
-"""The derived retrieval index (SPEC §4.3) — a rebuildable cache, gitignored.
+"""The derived retrieval index (SPEC §2.1) — a rebuildable cache, gitignored.
 
 One SQLite database at `vault/memory/index/chunks.db`, one row per embedded
-chunk, schema exactly as §4.3. Search is a flat numpy cosine scan over the
+chunk, schema exactly as B1 §4.3. Search is a flat numpy cosine scan over the
 stored vectors — the spec's sanctioned FAISS/numpy-flat alternative, which at
 one-user-at-human-cadence scale is instant and dependency-free. `sqlite-vec`
 ANN is a drop-in *inside this class* if a Vault ever grows past that.
@@ -22,7 +22,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunk(
   id          TEXT PRIMARY KEY,
   kind        TEXT,             -- 'turn' | 'summary'
-  source_path TEXT,             -- which .md file it came from (traceability, §4.3)
+  source_path TEXT,             -- which .md file it came from (traceability, B1 §4.3)
   source_span TEXT,             -- line range within that file
   text        TEXT,
   embedding   BLOB,             -- vector(EMBED_DIM), float32

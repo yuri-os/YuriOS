@@ -1,4 +1,4 @@
-"""The real-time loop (SPEC §4) — the one genuinely new thing in Build #2.
+"""The real-time loop (SPEC §9.2) — the one genuinely new thing in Build #2.
 
 Build #1 is the brain; this is the loop that feeds it speech and renders it as
 voice + motion. Everything hard about a voice companion lives in two disciplines,
@@ -18,7 +18,7 @@ and both are in this file (ch. 32):
      (which `aclose()`s the brain's token stream — generation aborts) and stops
      the emit loop. A barged-in turn writes **no** corpus and **no** commit,
      exactly like Build #1's mid-stream failure: a turn that didn't happen leaves
-     no trace (SPEC §4.4).
+     no trace (SPEC §9.6).
 
 The controller is transport-agnostic: it yields `OutEvent`s and the websocket
 route (or a test) serializes them. That seam is why `test_turn_bargein.py` can
@@ -95,7 +95,7 @@ class TurnController:
                  image: str | None = None) -> AsyncIterator[OutEvent]:
         """Drive one turn end to end. Caller has already endpointed + transcribed.
 
-        `persist=False` + a `tokens` override is the greeting path (SPEC §7): she
+        `persist=False` + a `tokens` override is the greeting path (SPEC §9.8): she
         speaks first from `brain.stream_greeting`, but an opener is not a turn the
         user took, so it is not remembered as one. With no override, tokens come
         from `brain.stream_reply` — the normal turn.

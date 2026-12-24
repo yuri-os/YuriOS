@@ -149,7 +149,7 @@ class SessionStore:
         streaming, hers when it commits — so a turn torn down in between (a
         barge-in, a brain failure) leaves an orphaned user line that the next
         prompt reads as an unanswered question. This is the rollback: a turn
-        that didn't happen leaves no trace in the window (SPEC §4.4).
+        that didn't happen leaves no trace in the window (SPEC §9.6).
 
         It takes the line out of the *window*, not off the page. You said it and
         the chat still shows you saying it; what changes is only that the next

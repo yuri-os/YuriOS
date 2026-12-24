@@ -1,4 +1,4 @@
-"""SoulLoader (SPEC §5) — read the persona the way the runtime does.
+"""SoulLoader (SPEC §2.1) — read the persona the way the runtime does.
 
 The SOUL is a folder of `.md` files plus a `soul.yaml` manifest that says which
 source feeds which prompt section ("she reads herself into being", → ch. 19).

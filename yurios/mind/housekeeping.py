@@ -190,7 +190,7 @@ def file_maintenance(loop) -> list[str]:
 
 
 def bootstrap_handoff(loop, now: float) -> list[str]:
-    """The first session's handoff, once (SPEC §5.4, `soul-src/BOOTSTRAP.md`).
+    """The first session's handoff, once (SPEC §9.8, `soul-src/BOOTSTRAP.md`).
 
     The bootstrap file names three things the runtime should be left holding
     when it retires: a seeded `USER.md`, a first `MEMORY.md` line, and one

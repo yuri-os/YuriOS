@@ -1,7 +1,7 @@
-"""Build #2 — the desktop-companion app (SPEC §2, §14).
+"""Build #2 — the desktop-companion app (SPEC §2, §9).
 
 Composes the Build #1 brain (`desktop.brain.BrainAdapter`) with the voice
-backends (behind the §3 seams) and serves the desktop sanctuary + the /ws/voice
+backends (behind the §9.1 seams) and serves the desktop sanctuary + the /ws/voice
 loop. Run:
 
     python -m desktop                      # reads HOST/PORT from .env (§11)

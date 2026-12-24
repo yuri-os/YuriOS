@@ -1,4 +1,4 @@
-"""SOUL → a `.PNG` character card someone else can boot (SPEC §28).
+"""SOUL → a `.PNG` character card someone else can boot (SPEC §28.1).
 
 The importer's mirror. It reads the persona the mind has been living in — and,
 where you approved it at the gate (§23), editing — flattens it through

@@ -1,4 +1,4 @@
-"""POST /api/session + GET /api/session/{id}/history (SPEC §10)."""
+"""POST /api/session + GET /api/session/{id}/history (B1 §10)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request

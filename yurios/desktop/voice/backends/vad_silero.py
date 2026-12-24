@@ -1,4 +1,4 @@
-"""Silero VAD (SPEC §3.4) — turn-taking at the edge.
+"""Silero VAD (SPEC §9.1) — turn-taking at the edge.
 
 ch. 24's named default. Frame-level speech detection, local and cheap, so the mic
 never round-trips a server just to know she should listen or stop talking — the

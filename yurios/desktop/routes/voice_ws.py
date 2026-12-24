@@ -1,11 +1,11 @@
-"""/ws/voice — the full-duplex voice loop (SPEC §4, §10).
+"""/ws/voice — the full-duplex voice loop (SPEC §9, §10).
 
 The websocket is where barge-in has to *land*, so the handler does two things at
 once: it reads inbound messages (audio frames, endpoint, barge-in) while it
 streams outbound events (expression, audio, done) from an in-flight turn. That
 concurrency is the whole reason barge-in works — a `{"type":"bargein"}` message
 can arrive and call `controller.cancel()` mid-reply, tearing down TTS + the
-brain's generation together (SPEC §4.3).
+brain's generation together (SPEC §9.5).
 
 The wire underneath — the connection cap, the hello exchange, the frame
 ceilings, the STT session — is `voice/ws_session.py`, shared with the browser's

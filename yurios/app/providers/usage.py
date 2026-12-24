@@ -1,4 +1,4 @@
-"""Reading one streamed chunk (SPEC §3.1, §11) — text out, token usage teed off.
+"""Reading one streamed chunk (SPEC §2.4, §11) — text out, token usage teed off.
 
 Its own module for two reasons. It is where both hazards of the streaming shape
 live, side by side:

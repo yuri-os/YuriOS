@@ -1,4 +1,4 @@
-"""The espeak-ng guard in front of the default voice (SPEC §3.3).
+"""The espeak-ng guard in front of the default voice (SPEC §9.1).
 
 kokoro phonemises through misaki → phonemizer → espeak-ng, and espeak-ng answers a
 phoneme-data directory it can't read by printing one line and calling exit(1). That is

@@ -1,4 +1,4 @@
-"""GPT-SoVITS TTS (SPEC §3.3) — the canon-voice swap.
+"""GPT-SoVITS TTS (SPEC §9.1) — the canon-voice swap.
 
 The waifu/VTuber standard for cloning a *specific character voice*, and — per this
 project's own testing (→ ch. 24) — the practical real-time pick at ~700 ms to
@@ -14,7 +14,7 @@ same shape the sibling `reference-implementations/gpt-sovits` client proved out)
 
 `ref_audio_path` is a path on the SERVER's filesystem. Build #2 ships its own
 reference — the bundled `assets/designed.wav`, the same clip the Qwen clone uses,
-so identity is one pinned asset across backends (SPEC §3.3, → ch. 24) — and since
+so identity is one pinned asset across backends (SPEC §9.1, → ch. 24) — and since
 the server runs on this machine, its absolute path resolves for both. Point
 SOVITS_REF_AUDIO at another clip (with SOVITS_PROMPT_TEXT = its transcript) to
 swap in the canon voice. Start the server first (see that impl's README).

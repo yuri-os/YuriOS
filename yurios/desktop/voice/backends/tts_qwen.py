@@ -1,4 +1,4 @@
-"""Qwen3-TTS (SPEC §3.3) — the default voice: the "designed" clip, cloned.
+"""Qwen3-TTS (SPEC §9.1) — the default voice: the "designed" clip, cloned.
 
 Qwen3-TTS (QwenLM/Qwen3-TTS, Apache-2.0) is the convergence voice model: a fixed
 preset voice (cf. Kokoro), 3-second zero-shot cloning (cf. GPT-SoVITS), AND
@@ -10,7 +10,7 @@ from that single clip for every utterance.
 Why clone a designed clip instead of re-designing each turn? VoiceDesign samples a
 fresh voice on every call, so designing per sentence makes her timbre drift — the
 filler "mm—" comes out one voice, the reply another. Cloning one frozen reference
-gives ONE identical voice for the fillers and every sentence (SPEC §3.3: one
+gives ONE identical voice for the fillers and every sentence (SPEC §9.1: one
 versioned voice asset, never swapped mid-conversation, → ch. 24). The clip ships
 with the build, so it stays standalone and reproducible.
 

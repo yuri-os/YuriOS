@@ -1,4 +1,4 @@
-"""Emotion tagging (SPEC §6) — the intent-vs-realisation split (→ ch. 02 §1, ch. 25).
+"""Emotion tagging (SPEC §9.7) — the intent-vs-realisation split (→ ch. 02 §1, ch. 25).
 
 The model emits inline expression tags in its reply stream, e.g.
 
@@ -57,7 +57,7 @@ The parser is a **streaming** one: tags and narration can split across token
 boundaries (`[ha` … `ppy]`, `*she` … ` waves*`), so it buffers an open `[` until
 it sees `]` and drops everything between a pair of `*`. Unknown tags are dropped
 silently — a model that invents `[mischievous]` should not leak the literal text
-into her speech (SPEC §6.2, tolerant by contract).
+into her speech (SPEC §9.7, tolerant by contract).
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ _TURN_MARKERS = ("<turn|>", "<|think|>")
 #: Role names a `<|turn>` marker carries — structure, never speech.
 _TURN_ROLES = ("system", "user", "model", "developer", "tool")
 
-# The palette the model is told to use (SPEC §6.1). Names only — the *mapping*
+# The palette the model is told to use (SPEC §3.4). Names only — the *mapping*
 # from name → Live2D parameters lives in web/avatar.js, so the brain stays
 # renderer-agnostic (a VRM avatar in Build #4 consumes the same names).
 PALETTE = (
@@ -95,7 +95,7 @@ PALETTE = (
     "shy", "thinking", "playful", "tender",
 )
 
-# The system directive appended to Build #1's assembled prompt (SPEC §6.1).
+# The system directive appended to Build #1's assembled prompt (SPEC §9.7).
 # Kept tiny and example-led; the model already has the persona from the SOUL.
 EXPRESSION_DIRECTIVE = (
     "Express your feeling with an inline tag in square brackets at the start of "
@@ -107,7 +107,7 @@ EXPRESSION_DIRECTIVE = (
     "still]'). Example: '[happy] There you are. [tender] I missed you.'"
 )
 
-# The voice mode is spoken, not written (SPEC §6, → ch. 24). A chat model narrates
+# The voice mode is spoken, not written (SPEC §9.7, → ch. 24). A chat model narrates
 # by habit — `*she smiles*`, "She tilts her head" — which is right for text chat
 # but wrong out loud: the TTS would read the stage directions. Tell it plainly this
 # is speech. The EmotionParser also strips `*...*` as a safety net, but pure-prose

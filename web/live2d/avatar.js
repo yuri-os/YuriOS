@@ -1,11 +1,11 @@
-/* The body (SPEC §6, §8.2, → ch. 25) — a Live2D avatar driven by the loop.
+/* The body (SPEC §6.6, → ch. 25) — a Live2D avatar driven by the loop.
  *
  * This is the "expression mapping" half of Build #2's new work. The brain emits
  * abstract expression *names* ([happy], [tender] …, → desktop/voice/emotion.py);
  * this file owns the *realisation* — the map from a name to concrete Live2D
  * parameters on the Hiyori rig. Keeping the map here (not in the brain) is what
  * lets Build #4 swap this whole file for a VRM renderer that consumes the exact
- * same names (SPEC §6.1).
+ * same names (SPEC §3.4).
  *
  * Two inputs drive her face:
  *   - expression events  → a parameter preset (mouth shape, eye-smile, brows)
@@ -44,7 +44,7 @@
     retry.hidden = !canRetry;
   }
 
-  // name → target parameter values (SPEC §6.1). Absent params fall back to rest.
+  // name → target parameter values (SPEC §3.4). Absent params fall back to rest.
   // Values are the "intent"; applyExpression() eases toward them so faces glide.
   const PRESETS = {
     neutral:   { ParamMouthForm: 0.3, ParamEyeLSmile: 0, ParamEyeRSmile: 0, ParamBrowLY: 0,   ParamBrowRY: 0 },

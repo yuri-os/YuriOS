@@ -45,15 +45,24 @@ SKIP = ("__pycache__", "node_modules", "/dist/", "/vendor/",
         "test_spec_citations.py")
 
 
+#: A sub-section that lives in its section's body: `- §9.4 **Latency masking.** …`.
+INLINE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?§(\d+(?:\.\d+)*)", re.M)
+
+
 def _spec_sections() -> set[str]:
     """Every section number SPEC.md declares, headings and inline alike.
 
     Inline as well as headings because subsections are not all promoted to a
     heading — §7.6 is cited 33 times and lives in §7's body — and a citation to
     one of those is a good citation.
+
+    *Declares*, not mentions. This used to take any `§n` in the file, so a stale
+    cross-reference inside SPEC.md vouched for the same stale number in the code:
+    `SPEC §5.4`, `§4.3`, `§4.4`, `§8.1` and `§8.3` all passed, and none of them
+    exists. A declaration opens its line.
     """
     text = (ROOT / "SPEC.md").read_text(encoding="utf-8")
-    return set(HEADING.findall(text)) | set(re.findall(r"§(\d+(?:\.\d+)*)", text))
+    return set(HEADING.findall(text)) | set(INLINE.findall(text))
 
 
 def _citations() -> dict[str, list[str]]:
@@ -85,6 +94,17 @@ def test_every_spec_citation_resolves_to_a_real_section():
 #: one-line stub pointing at its successor, because the numbers are never reused.
 SUPERSEDED = re.compile(r"^##\s*§(\d+(?:\.\d+)*)\s*—.*?superseded by §(\d+(?:\.\d+)*)",
                         re.M | re.I)
+
+
+def test_the_specs_own_cross_references_resolve_too():
+    """SPEC.md cites itself in a bare `(§9.6)`, and a reader follows those too."""
+    sections = _spec_sections()
+    dangling = [f"SPEC.md:{n}: §{ref}"
+                for n, line in enumerate((ROOT / "SPEC.md").read_text(
+                    encoding="utf-8").splitlines(), 1)
+                for ref in re.findall(r"§(\d+(?:\.\d+)*)", line)
+                if ref not in sections]
+    assert not dangling, "no such section:\n" + "\n".join(f"  {d}" for d in dangling)
 
 
 def test_nothing_cites_a_section_that_has_been_superseded():

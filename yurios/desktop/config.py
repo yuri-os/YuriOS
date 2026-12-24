@@ -45,12 +45,12 @@ class Config(BrainConfig):
     host: str = "127.0.0.1"
     port: int = 8766                            # +1 off Build #1's 8765
 
-    # --- voice: STT (ears) — SPEC §3.2 ---
+    # --- voice: STT (ears) — SPEC §9.1 ---
     stt_backend: str = "faster_whisper"         # faster_whisper | fake
     stt_model: str = "base.en"                  # tiny/base = latency over accuracy (→ ch. 24)
     stt_compute: str = "int8"                   # CTranslate2 quantization
 
-    # --- voice: TTS (voice) — SPEC §3.3 ---
+    # --- voice: TTS (voice) — SPEC §9.1 ---
     # Kokoro by default: CPU, faster-than-real-time, needs no GPU and leaves the
     # whole GPU for the LLM + avatar (→ ch. 24). A single fixed voice, but it works
     # out of the box on a modest machine. Swap to qwen3_tts (designed persona voice,
@@ -86,10 +86,10 @@ class Config(BrainConfig):
     sovits_prompt_lang: str = "en"                   # language of the reference clip
     sovits_text_lang: str = "en"                     # language to synthesise
 
-    # --- voice: VAD (turn-taking) — SPEC §3.4 ---
+    # --- voice: VAD (turn-taking) — SPEC §9.1 ---
     vad_backend: str = "silero"                 # silero | fake
     vad_threshold: float = 0.5                  # speech-probability gate
-    vad_min_silence_ms: int = 250               # endpointing dead air (§4.2 budget)
+    vad_min_silence_ms: int = 250               # endpointing dead air (B2 §4.2 budget)
     # Debounce (SpeechGate): how many *consecutive* speech frames confirm a turn.
     # A mechanical-keyboard click is a 1–2 frame transient; real speech sustains,
     # so requiring a run of frames rejects "I typed and she stopped" false triggers.
@@ -102,7 +102,7 @@ class Config(BrainConfig):
     # filter still catches punctuation-only hallucinations either way).
     vad_confirm: bool = True
 
-    # --- the real-time loop — SPEC §4 ---
+    # --- the real-time loop — SPEC §9.2 ---
     frame_ms: int = 32                          # audio frame size fed to VAD/STT
     # WebSocket resource bounds. The host shares one connection counter across
     # every character; message/frame/utterance limits remain per socket.

@@ -1,4 +1,4 @@
-"""End-to-end over the REAL brain (SPEC §2, §13), no models, no net.
+"""End-to-end over the REAL brain (SPEC §2, §27), no models, no net.
 
 The unit tests drive the tool loop with a stub state; this one proves the
 actual reuse: `ToolBrain.build` constructs the Build #1 AppState

@@ -1,4 +1,4 @@
-"""Create a Vault from a SOUL folder (SPEC §5.1, §4.1).
+"""Create a Vault from a SOUL folder (SPEC §2.1, §28.1).
 
 Seed ONCE: persona files + soul.yaml → vault/soul/. The two `runtime_only`
 files route to their runtime homes, not soul-prose:

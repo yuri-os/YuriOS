@@ -1,7 +1,7 @@
 """The dependency doctor (`yurios doctor`).
 
 The base install carries the local sentence-transformer embedder; optional heavy
-backends remain lazy imports behind seams that degrade to fakes (SPEC §3). The
+backends remain lazy imports behind seams that degrade to fakes (SPEC §27). The
 doctor is what keeps those optional seams from becoming a silent trap: it reads
 the same Config the server reads and says which selected backends aren't installed,
 plus the extra that installs each one.
@@ -447,7 +447,7 @@ def test_install_sh_offers_a_web_search_flag_pair():
     assert "WEB_SEARCH=false" in script
 
 
-# ---- opt-in model connection probe (SPEC §3) -------------------------------
+# ---- opt-in model connection probe (SPEC §2.4) -------------------------------
 
 def test_probe_lines_fail_doctor_on_a_broken_model_and_skip_an_unset_one(cfg, monkeypatch):
     import httpx

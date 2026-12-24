@@ -1,4 +1,4 @@
-"""Build #1 — the FastAPI app (SPEC §2, §14).
+"""Build #1 — the FastAPI app (SPEC §2).
 
 Wires the pieces together and serves the sanctuary. Run:
 

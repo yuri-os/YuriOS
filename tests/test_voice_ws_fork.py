@@ -1,4 +1,4 @@
-"""The forked /ws/voice route (SPEC §2.2, §8.4, §13) — B2's behaviour preserved
+"""The forked /ws/voice route (SPEC §2.2, §9.9, §27) — B2's behaviour preserved
 (greeting-once, noise-drop, barge-in) plus the one fork: ambient injection.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from yurios.world.main import create_app                              # noqa: E4
 
 
 class AmbientBrain(FakeBrain):
-    """FakeBrain + the stream_ambient seam the fork calls (SPEC §8.3), and an
+    """FakeBrain + the stream_ambient seam the fork calls (SPEC §9.9), and an
     optional mid-reply hold so a test can pin 'a turn is in flight'."""
 
     def __init__(self):

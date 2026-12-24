@@ -1,4 +1,4 @@
-"""GET /api/health — liveness + which backends are wired (SPEC §10)."""
+"""GET /api/health — liveness + which backends are wired (B2 §10)."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Request

@@ -1,4 +1,4 @@
-"""What a model request says about the app sending it: nothing (SPEC §3.1).
+"""What a model request says about the app sending it: nothing (SPEC §2.4).
 
 No route names YuriOS or files its usage under an app page — not the chat and
 utility models on any route, not her camera. And the `openai_compatible/` route

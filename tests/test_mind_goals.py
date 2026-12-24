@@ -310,7 +310,7 @@ async def test_an_offer_waiting_on_an_answer_is_not_a_promise(cfg, seeded_vault)
                 if "tenancy" in g.text]
 
 
-# --- the bootstrap handoff (SPEC §5.4) ------------------------------------------
+# --- the bootstrap handoff (SPEC §9.8) ------------------------------------------
 
 async def test_bootstrap_retirement_files_one_standing_goal(cfg, seeded_vault):
     """`BOOTSTRAP.md` says the runtime should be left holding one standing

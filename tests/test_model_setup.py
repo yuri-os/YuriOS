@@ -1010,7 +1010,7 @@ def test_uninstall_refuses_to_remove_another_global_command(tmp_path, monkeypatc
     assert "Refusing to remove" in capsys.readouterr().err
 
 
-# ---- the connection probe (SPEC §3): doctor --probe-model and configure ----
+# ---- the connection probe (SPEC §2.4): doctor --probe-model and configure ----
 
 def test_model_probe_uses_selected_local_endpoint_and_key(cfg, monkeypatch):
     from yurios.models import probe_model

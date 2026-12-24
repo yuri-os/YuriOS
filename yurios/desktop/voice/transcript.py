@@ -1,4 +1,4 @@
-"""Transcript sanity filter (SPEC §3.2, §4.2) — reject non-speech that leaked past the VAD.
+"""Transcript sanity filter (SPEC §9.1) — reject non-speech that leaked past the VAD.
 
 Even with debounced turn-taking (`speech_gate.SpeechGate`), impulsive noise — a
 mechanical keyboard under the mic while she talks, a cough, a door — occasionally

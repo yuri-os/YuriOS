@@ -1,4 +1,4 @@
-"""ChatModel + UtilityModel over LiteLLM (SPEC §3).
+"""ChatModel + UtilityModel over LiteLLM (SPEC §2.4).
 
 LiteLLM is the router seam: one interface over OpenRouter — which itself fronts
 every frontier and open-weights model, so swapping the reply voice is a
@@ -15,7 +15,7 @@ picks the route:
 For lm_studio/… and openai_compatible/… the server's base url is passed as
 `api_base` (LMSTUDIO_BASE_URL, OPENAI_COMPATIBLE_BASE_URL).
 
-No route names the app (SPEC §3.1): nothing here sends attribution headers, and
+No route names the app (SPEC §2.4): nothing here sends attribution headers, and
 the ones LiteLLM would send on our behalf are blanked (`_NO_ATTRIBUTION`).
 """
 from __future__ import annotations
@@ -90,7 +90,7 @@ def _litellm_api_key(model: str, api_key: str | None) -> str | None:
 # every openrouter/… request, which files her usage on LiteLLM's app page. It
 # merges caller headers over its own and refuses a None value, so the only way
 # to take them off is to send them empty — an empty referer attributes the call
-# to no one (SPEC §3.1).
+# to no one (SPEC §2.4).
 _NO_ATTRIBUTION = {"HTTP-Referer": "", "X-Title": ""}
 
 
@@ -102,7 +102,7 @@ def _headers(model: str) -> dict:
     return {}
 
 
-# Turn a reasoning model's <think> pass OFF for speed (SPEC §3, → ch. 13). The
+# Turn a reasoning model's <think> pass OFF for speed (SPEC §2.4, → ch. 13). The
 # real switch is OpenAI-style `reasoning_effort:"none"`, but it MUST ride in the
 # raw request body — passed as a top-level arg LiteLLM rewrites it and the server
 # never sees it, so it silently keeps thinking (→ empty/slow reply). Forced through

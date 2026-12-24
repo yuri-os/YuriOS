@@ -595,7 +595,7 @@ class CharacterHost:
         self.base = base
         #: The embedding model every character on this node indexes her memory
         #: with, or None to let each build her own. The same seam `create_app`
-        #: has had all along (SPEC §3) — the host is simply the one caller that
+        #: has had all along (SPEC §27) — the host is simply the one caller that
         #: could not reach it, so a test wanting a node had no way to avoid a
         #: cold torch model. Not a house setting: characters share the *model*
         #: only because they share a process, and nothing here is per-character.

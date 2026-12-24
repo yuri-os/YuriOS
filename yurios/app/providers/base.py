@@ -1,4 +1,4 @@
-"""Provider seams (SPEC §3.1) — the only vendor-facing surfaces.
+"""Provider seams (SPEC §2.4) — the only vendor-facing surfaces.
 
 Nothing else in the app imports a model SDK directly. Build #2 swaps the
 hosted chat model for a local one by adding a file here and changing config;

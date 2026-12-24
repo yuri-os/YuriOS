@@ -1,4 +1,4 @@
-"""The episodic journal is written in her time (SPEC §6.2).
+"""The episodic journal is written in her time (SPEC §2.1).
 
 `Record.ts` is aware UTC, which is right for the index — its recency math
 subtracts against `now(UTC)`. It is the wrong clock to *render* with, and

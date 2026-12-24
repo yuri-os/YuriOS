@@ -1,4 +1,4 @@
-"""Rebuild `vault/memory/index/` from the .md files alone (SPEC §4.3).
+"""Rebuild `vault/memory/index/` from the .md files alone (SPEC §2.1).
 
 The markdown is authoritative; the index is a derived cache. Rebuild it after
 hand-editing journals, on a fresh clone of a Vault, or whenever the embedder that

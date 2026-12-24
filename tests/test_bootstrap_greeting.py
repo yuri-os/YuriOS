@@ -1,4 +1,4 @@
-"""BOOTSTRAP.md, consumed once (SPEC §5.4) — on the path she is actually greeted
+"""BOOTSTRAP.md, consumed once (SPEC §9.8) — on the path she is actually greeted
 through.
 
 The cold open used to live only in Build #1's `GET /api/greeting`, a route the

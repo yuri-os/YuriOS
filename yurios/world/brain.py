@@ -555,7 +555,7 @@ class ToolBrain(BrainAdapter):
         await super().persist(session_id, user_text, raw or reply, speaker=speaker)
         return outcomes if pending else []
 
-    # -- ambient speech (SPEC §8.3): the greeting pattern, with any cue ---------
+    # -- ambient speech (SPEC §8, §9.9): the greeting pattern, with any cue ---------
     async def stream_ambient(self, session_id: str, cue: str, *,
                              allow_tools: bool = False) -> AsyncIterator[str]:
         """Self-talk / timer announcements / compose lines. Self-contained like

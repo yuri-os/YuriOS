@@ -1,4 +1,4 @@
-"""GET /api/greeting — the continuity greeting (SPEC §9.3), SSE.
+"""GET /api/greeting — the continuity greeting (SPEC §9.8), SSE.
 
 The DoD headline: close the tab, come back tomorrow, she opens with something
 you told her before — unprompted. First-ever run (empty Vault) uses

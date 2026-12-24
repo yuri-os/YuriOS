@@ -1,7 +1,7 @@
 """The SOUL manifest resolver — one copy, with the privacy jail inside it.
 
 `soul.yaml` says which markdown feeds which prompt section ("she reads herself
-into being", SPEC §5). The reference syntax is tiny:
+into being", SPEC §2.1). The reference syntax is tiny:
 
     FILE.md#Heading   → the prose under that "## Heading"
     FILE.md@key       → a key from the file's YAML frontmatter

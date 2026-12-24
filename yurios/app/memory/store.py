@@ -1,4 +1,4 @@
-"""MemoryStore — the ch. 19 contract, file-backed (SPEC §6).
+"""MemoryStore — the ch. 19 contract, file-backed (SPEC §2.1).
 
 Two homes, two jobs, never conflated:
   * `vault/soul/USER.md` — the partner model: durable, small, always injected whole.

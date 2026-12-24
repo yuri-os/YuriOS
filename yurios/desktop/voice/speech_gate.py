@@ -1,10 +1,10 @@
-"""SpeechGate (SPEC §3.4) — debounced turn-taking over a raw VAD.
+"""SpeechGate (SPEC §9.1) — debounced turn-taking over a raw VAD.
 
 A raw per-frame VAD answers "is *this* 32 ms frame speech?" — but a single
 mechanical keystroke, a mouse click, or a lip-smack is a high-energy transient
 that a plain energy gate (and even a frame-level model, for a frame or two) will
 call speech. Acting on one such frame is the "I typed and she stopped" bug: the
-mic hears the keyboard over her voice and fires a barge-in (SPEC §4.3), or STT
+mic hears the keyboard over her voice and fires a barge-in (SPEC §9.5), or STT
 hallucinates a turn out of the clatter.
 
 The gate fixes it with *hysteresis on the frame count*: it only reports speech

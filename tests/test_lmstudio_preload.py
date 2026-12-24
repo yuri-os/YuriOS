@@ -1,4 +1,4 @@
-"""Keeping both LM Studio models resident (SPEC §3.1) — pinned over MockTransport.
+"""Keeping both LM Studio models resident (SPEC §2.4) — pinned over MockTransport.
 
 The bug these guard against: chat and embeddings share one LM Studio server, and
 its JIT loader unloads the previously JIT-loaded model to serve the next request,

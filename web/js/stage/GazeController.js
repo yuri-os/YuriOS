@@ -1,7 +1,7 @@
 /* Gaze / look-at with idle saccades (SPEC §3.5; CS §5.5) — port of the
  * vrm-viewer GazeController.ts. Modes: 'camera' (eye contact — the default; her
  * eyes find you), 'fixed' (an explicit world point, e.g. the window when she's
- * rain-gazing, SPEC §8.1), 'none' (straight ahead). */
+ * rain-gazing, SPEC §8), 'none' (straight ahead). */
 import { Object3D, Vector3 } from 'three';
 
 export class GazeController {

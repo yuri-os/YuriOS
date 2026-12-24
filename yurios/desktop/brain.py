@@ -1,4 +1,4 @@
-"""The brain seam (SPEC §2, §3.5) — Build #1, reused unchanged, wired for voice.
+"""The brain seam (SPEC §2, §9.2) — Build #1, reused unchanged, wired for voice.
 
 This is where "the brain is Build #1's loop" becomes literal. Nothing in the
 `app` package is copied or edited: `create_app()` builds the *exact* AppState you
@@ -49,7 +49,7 @@ def spoken_params() -> dict:
     origin = correlate.current()
     return {"thinking": False} if origin is not None and origin.spoken else {}
 
-# She speaks first (SPEC §7) — the continuity opener, reusing Build #1's cue idea.
+# She speaks first (SPEC §9.8) — the continuity opener, reusing Build #1's cue idea.
 #: How many of the previous conversation's lines a greeting opens on. Small on
 #: purpose: this is a glance back over her shoulder, not the raw window.
 GREETING_LOOKBACK = 6
@@ -600,7 +600,7 @@ class BrainAdapter:
                       reply: str,
                       speaker: dict | None = None) -> list[dict]:
         """Build #1's post-turn pipeline, verbatim: corpus line, then journal +
-        index + USER.md + summary + exactly one git commit (SPEC §2, §4.4, §40.9).
+        index + USER.md + summary + exactly one git commit (SPEC §2.1, §9.6, §40.9).
 
         `reply` is what the model generated, and only the corpus keeps it
         whole: a reasoning model's pass is part of what it did, and training
@@ -665,14 +665,14 @@ class BrainAdapter:
                         user_msg=user_text, reply=self._said(reply))
         await refile_turn(self.state, record)
 
-    # -- the greeting: she speaks first (SPEC §7) -------------------------------
+    # -- the greeting: she speaks first (SPEC §9.8) -------------------------------
     def _has_history(self) -> bool:
-        """Has she met you yet? The journal knows (file-presence semantics, §5.4)."""
+        """Has she met you yet? The journal knows (file-presence semantics, §9.8)."""
         episodic = self.state.cfg.vault_dir / "memory" / "episodic"
         return episodic.exists() and any(episodic.glob("*.md"))
 
     async def _retire_bootstrap(self) -> None:
-        """Consumed once (§5.4): `git mv soul/BOOTSTRAP.md soul/onboarded/…` and
+        """Consumed once (§9.8): `git mv soul/BOOTSTRAP.md soul/onboarded/…` and
         commit, so file-absence now means "she has met you" and `git log` keeps
         the script that bootstrapped her inspectable. Under the Vault lock and
         off the event loop: it is git, and a turn may be committing beside it."""

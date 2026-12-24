@@ -454,7 +454,7 @@ def _wsl_lmstudio_hint(url: str) -> str:
 def probe_model(cfg, model: str, *, timeout: float = 3.0) -> ModelProbe:
     """Check a model's configured HTTP endpoint without generating a billable turn.
 
-    SPEC §3. The model-list routes prove that a local server is answering and
+    SPEC §2.4. The model-list routes prove that a local server is answering and
     serving the selected id; OpenRouter's authenticated key route proves the
     configured key works (its public model list cannot do that). Never include
     a response body or exception text in the result: either may contain a key.

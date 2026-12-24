@@ -1,4 +1,4 @@
-"""Kokoro TTS (SPEC §3.3) — the default voice.
+"""Kokoro TTS (SPEC §9.1) — the default voice.
 
 The book's pick for a *fixed* companion voice (→ ch. 24 TTS short list): 82M
 params, faster-than-real-time on CPU, Apache-2.0, and — the reason it's the

@@ -1090,7 +1090,7 @@ what follows its *last* `</think>` — dropped every pass but the final one, so 
 note came back the next turn with no read in it. Either half may be written first (a reply is drawn before it is admitted; a
 greeting the other way round), so each patches the row the other made. A row reaches the window
 only when `SessionStore.append_message` admits it: far more is drawn than is prompted with, and
-inferring membership from "has a session" would silently widen the next prompt. The §4.4 rollback
+inferring membership from "has a session" would silently widen the next prompt. The §9.6 rollback
 takes a line *out of the window* and leaves it on the page — you said it, and a chat that deletes
 what you typed is lying about what happened.
 
@@ -1781,7 +1781,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 
   Each picture takes **a score out of ten** (`POST /api/gallery/rate`, `null` clears), and that
   score **MUST** land in an append-only sidecar keyed by file name (`selfies/ratings.jsonl`, last
-  line wins) rather than in the render's provenance — the same separation §8.1's 👍/👎 keeps for a
+  line wins) rather than in the render's provenance — the same separation §37's 👍/👎 keeps for a
   reply: a judgement that arrives long after the thing it judges never edits the record of how
   that thing was made. It is the camera's missing feedback loop — backend, checkpoint, sampler and
   library rows are a dozen knobs with no record of which ones ever took a good photograph, and a
@@ -2023,7 +2023,7 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   avatar); `qwen3_tts` (a designed persona voice, cloned from one frozen clip so the timbre
   can't drift between filler and reply) and `gpt_sovits` (a canon clone) are one-line
   `TTS_BACKEND` swaps. **VAD** (default Silero): the **edge** VAD (barge-in) runs client-side
-  (§6.6/§8.3-parity), the server confirms endpointed utterances. Turn-taking **MUST** be
+  (§6.6), the server confirms endpointed utterances. Turn-taking **MUST** be
   *debounced* (`SpeechGate`): act only after N *consecutive* speech frames, and confirm a
   barge-in with a strictly higher count than a new-turn onset — a single keystroke transient
   **MUST NOT** trigger a turn or a barge-in.
@@ -2106,7 +2106,7 @@ A greeting that will say nothing — one already spoken
   open from: while `soul/BOOTSTRAP.md` is present and the journal is empty, the greeting **MUST**
   be that file's authored cold open, spoken verbatim, with no model call and no corpus line (the
   text is SOUL, not a completion); once the journal shows she has met someone, the bootstrap
-  **MUST** be retired (§5.4) so file-presence remains the "has she met you yet?" flag. This fork
+  **MUST** be retired so file-presence remains the "has she met you yet?" flag. This fork
   belongs to the **brain's greeting seam**, not to any one route: every surface that greets — the
   voice socket, the text channels (§10.5) — **MUST** get it from there, or a character imported
   and spoken to through one surface never has her first meeting at all.
@@ -2144,9 +2144,9 @@ A greeting that will say nothing — one already spoken
   commits nothing, tees nothing to the mind and never touches her memory — pressing it twice
   leaves the transcript byte-for-byte as it was. Sharing that controller is what gives it a turn's
   *manners*: barge-in silences it, a real turn takes the floor from it, and the mind will not
-  speak over it. It **MUST NOT** cost a live turn — a barged-in turn commits nothing (§4.4), so a
+  speak over it. It **MUST NOT** cost a live turn — a barged-in turn commits nothing (§9.6), so a
   press while she is mid-reply waits and says so rather than throwing her answer away. It **MUST**
-  strip what she must never read aloud (expression tags, `*narration*` — §6), because the lines
+  strip what she must never read aloud (expression tags, `*narration*` — §9.7), because the lines
   the mind's other surfaces post carry no such promise. A line that carries a report pointer
   (§18.2a) is the one line whose words are not its own: the pointer **MUST** resolve to the
   document on her desk — she reads the brief, not the lede the bubble shows — sanded down to
@@ -4613,7 +4613,7 @@ format is a contract other runtimes can read rather than a quirk. `generation` c
 Three things the flattening gets wrong if you write it naively, all pinned by test: `{{user}}`
 and `{{char}}` **MUST NOT** be expanded (the loader expands them because it is building a prompt;
 an export that did would bake the exporting user's name into a stranger's card); `BOOTSTRAP.md`
-is consumed-once (§5.4), so `first_mes` **MUST** fall back to a return greeting on exactly the
+is consumed-once (§9.8), so `first_mes` **MUST** fall back to a return greeting on exactly the
 grown characters this feature exists for; and the export is *authored* from an allowlist, never
 copied from `card.json`.
 
@@ -4995,7 +4995,7 @@ Vaults remain isolated.
   it; everything after it speaks through the new one, in the same session, with the same memory,
   mind and voice. Pinning a newly chosen local model into LM Studio happens *behind* the answer, and
   the context gauge is re-probed when it lands. The embedder is explicitly **not** hot-swappable:
-  changing it re-indexes the Vault (§4.3). `GET|PATCH /api/brain` (and `/api/characters/<id>/brain`,
+  changing it re-indexes the Vault (§2.1). `GET|PATCH /api/brain` (and `/api/characters/<id>/brain`,
   which is what the gear in her room calls) is the surface. A profile save (§30.4) **MUST** take
   the same path rather than restarting whenever it left everything the runtime was *built* with —
   her name, her voice, the utility and dream loops — where it found it. Her body is not among

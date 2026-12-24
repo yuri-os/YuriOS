@@ -1,4 +1,4 @@
-"""Local Embedder via Ollama (SPEC §3 — the `EMBED_BACKEND=ollama` alternative).
+"""Local Embedder via Ollama (SPEC §2.4 — the `EMBED_BACKEND=ollama` alternative).
 
 Uses the local Ollama server's /api/embeddings endpoint (default
 `nomic-embed-text`, 768-d — set EMBED_MODEL and EMBED_DIM together).

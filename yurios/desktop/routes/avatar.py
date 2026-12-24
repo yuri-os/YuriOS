@@ -1,5 +1,5 @@
 """GET /api/config — the runtime config the browser needs before it mounts her
-body (SPEC §6, §8).
+body (SPEC §6.6).
 
 Right now that's just which Live2D rig to wear: AVATAR_MODEL (.env) names a key
 in the registry (desktop/avatar_models.py); here we resolve it to the model3.json

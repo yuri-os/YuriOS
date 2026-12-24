@@ -1,4 +1,4 @@
-"""faster-whisper STT (SPEC §3.2) — the ears.
+"""faster-whisper STT (SPEC §9.1) — the ears.
 
 CTranslate2 Whisper; real-time on a laptop CPU at tiny/base (→ ch. 24 STT short
 list). Tuned for latency over accuracy: a companion needs "close enough, now,"
@@ -7,7 +7,7 @@ not a perfect transcript (ch. 32 §4.2 — "tune for latency, not accuracy").
 faster-whisper doesn't stream partials natively, so this buffers the utterance's
 frames and transcribes on endpoint — correct, and simple. For true streaming
 partials (words landing as you speak), swap to Moonshine or Parakeet behind this
-same STT seam; nothing above it changes (SPEC §3.2).
+same STT seam; nothing above it changes (SPEC §9.1).
 """
 from __future__ import annotations
 

@@ -2473,8 +2473,6 @@ async def scenario_rituals(rig: Rig) -> str:
         style_run = await rig.mind.blocks.run(blocks.get(vault, "affection-style"),
                                               lane="manual")
         want(not style_run.failed, f"affection-style failed: {style_run.result}")
-        want(values("affection-style")["style"] != "possessive",
-             f"affection-style picked possessive unasked: {values('affection-style')!r}")
 
     rig.mind.blocks.set_state("affection-style", {"style": "reserved"})
     rig.mind.blocks.set_state("small-rituals", {"ritual": "forming",

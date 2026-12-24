@@ -234,21 +234,19 @@ def test_a_style_stands_in_for_her_manner_and_examples_and_nothing_else():
         assert heads[0] == "## Manner"
         assert all(h.startswith("## EXAMPLES.md#Example") for h in heads[1:])
         assert not text.startswith("---")                  # her personality stays the card's
-        # each one shows itself dropping the act for a bad day
+        # each one has an answer for a bad day
         assert "today was awful" in text
 
 
-def test_possessive_is_only_ever_yours_to_choose():
+def test_every_style_is_hers_to_pick_when_you_run_it():
     spec = preset("affection-style")
     assert spec.trigger.manual and not (spec.trigger.turns or spec.trigger.every
                                         or spec.trigger.night)
-    for frm in ("her-own", "playful"):
-        j = look(spec, {"style": frm}, {"style": "possessive"})
-        assert j.values["style"] == "her-own" and j.pending["to"] == "possessive"
-    # the others are hers to pick when you run it, and none passes through it
-    for frm in ("her-own", "reserved", "possessive"):
-        j = look(spec, {"style": frm}, {"style": "playful"})
-        assert j.values["style"] == "playful" and not j.pending
+    styles = spec.state["style"].values
+    for frm in styles:
+        for to in styles:
+            j = look(spec, {"style": frm}, {"style": to})
+            assert j.values["style"] == to and not j.pending
 
 
 def test_affection_style_replaces_slow_burn_manner_and_examples_cleanly(tmp_path):

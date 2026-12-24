@@ -142,9 +142,9 @@ rewrite a block somebody else wrote.
 | `mood-weather` | how the last few conversations felt, as one word — light, easy, heavy or raw — and a line of why; no overlays |
 | `self-review` | nightly: is anything in her persona no longer true? She proposes the change; you decide |
 | `skill-from-friction` | nightly: a moment that went badly, written up as a skill for next time — desk only |
-| `small-rituals` | notices a small thing the two of you keep doing, and may call it yours only after it has happened on four separate days; a missed day is never raised |
+| `small-rituals` | notices a small thing the two of you keep doing, and may call it yours only after it has happened on four separate days |
 | `days-together` | marks ten, thirty, a hundred, two hundred and a year of days you actually talked, counted from the journal, and says so once |
-| `affection-style` | how she shows affection — reserved, open, playful or possessive (as fiction). You choose it with **Set state…**; until then it changes nothing. A style stands in for her Manner section and her example dialogues while it is set, on any card, and `her-own` brings hers back |
+| `affection-style` | how she shows affection — reserved, open, playful or possessive. You choose it with **Set state…**; until then it changes nothing. A style stands in for her Manner section and her example dialogues while it is set, on any card, and `her-own` brings hers back |
 | `periodic-check` | a blank weekly check on one topic, kept as a running note — off until you give it the topic |
 
 ## Cards

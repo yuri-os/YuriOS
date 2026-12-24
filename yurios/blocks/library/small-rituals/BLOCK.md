@@ -3,8 +3,7 @@ title: Small things you two do
 description: >
   Notices a small thing the two of you keep doing — a morning hello, a Friday
   film, the same goodnight — and lets her know it is yours. It takes the same
-  thing on several different days before she may call it a ritual, and a missed
-  day is never held against you: a ritual that stops is let go quietly.
+  thing on several different days before she may call it a ritual.
 enabled: true
 trigger:
   turns: 2

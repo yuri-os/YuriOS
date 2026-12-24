@@ -185,7 +185,7 @@ def _ago(seconds: float) -> str:
 #: *kind* fixes that without banning a subject: the same room can still be
 #: noticed, just not as the only thing there is.
 _MURMUR_VOICE = (" Twelve words at most, speech only, no narration; speak to them as "
-                 "you, never he or she, and never a note about them being away.")
+                 "you, never he or she.")
 
 SELF_TALK_CUES = (
     "((It's been quiet a while. Say one short line to yourself about the thing you are in the "

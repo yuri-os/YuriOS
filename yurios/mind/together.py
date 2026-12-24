@@ -27,7 +27,7 @@ GUIDES = {
              "Write only new prose when continuing the manuscript. Leave the user's choices to them.",
     "project": "Develop the next part of the shared project within the agreed scope.",
     "entertainment": "Stay within their progress. Avoid spoilers beyond that point.",
-    "personal": "Support their own priorities and pace. No pressure or unsolicited check-ins.",
+    "personal": "Support their own priorities and pace.",
     "other": "Follow their lead. An open-ended topic is fine.",
 }
 ID = re.compile(r"[a-f0-9]{32}")

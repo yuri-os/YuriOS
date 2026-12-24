@@ -4,7 +4,7 @@ description: >
   Marks the days you have actually talked — ten, thirty, a hundred, two
   hundred, a year of them — and lets her say so once, in her own words, when
   one is reached. The count comes from the journal, so she can never be early
-  and never make one up. Days you were away are not counted, or mentioned.
+  and never make one up.
 enabled: true
 trigger:
   turns: 4
@@ -60,5 +60,4 @@ The mark so far is {{state.mark}}. If the number gives a later one, answer that.
 - "evidence": one line THEM said in what you were shown, copied exactly.
 - "tell": only if the mark is a new one. One or two short sentences {{char}} would
   say to {{user}} about it, in her own voice, with one real thing from what you
-  were shown. No counting of days missed, no asking for anything, no promise
-  about how long it will last. Leave it out if the mark is where it was.
+  were shown. Leave it out if the mark is where it was.

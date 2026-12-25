@@ -39,6 +39,7 @@ from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter, spoken_params
 from yurios.desktop.config import Config
+from yurios.desktop.voice.emotion import EmotionParser
 from yurios.mind import questions
 from yurios.mind.hands import is_outside
 from yurios.mind.workspace import DESK_WRITE_TOOLS
@@ -211,6 +212,14 @@ OWED_CUE = (
     "((Not finished: {owed}. Reply with ONLY that call and no other words, exactly "
     "as the TOOLS block shows. If you were asking them something first, or saying "
     "no, reply with NONE.))")
+
+
+#: A reply on the voice channel that was all `*narration*`: the voice strips it
+#: (SPEC §9.7), so nothing would be heard. Asked for once.
+ALOUD_CUE = (
+    "((They are listening, not reading, and that was only an action: they heard "
+    "nothing. Now say your reply out loud — only the words you speak, no "
+    "asterisks and no actions.))")
 
 
 class ToolBrain(BrainAdapter):
@@ -692,6 +701,11 @@ class ToolBrain(BrainAdapter):
         before = messages              # the turn as it stood before that ask
         cap = self.cfg.tool_max_calls_per_turn
         turn = self.guard.turn()      # one dedupe scope for this reply (§7.3)
+        origin = correlate.current()
+        # Will the voice loop strip this reply, and is somebody waiting on it?
+        aloud = origin is not None and origin.channel == "voice" and origin.answering
+        written: list[str] = []        # what this turn yielded…
+        heard = EmotionParser()        # …and what of it the voice would say
         while True:
             parser = ToolTagParser(
                 arg_names=self._arg_names,
@@ -743,6 +757,8 @@ class ToolBrain(BrainAdapter):
                         speak = echo.push(speak)
                     if speak:
                         spoken_this_pass.append(speak)
+                        written.append(speak)
+                        heard.push(speak)
                         yield speak
                     if closed and armed:
                         call = closed[0]           # first closed marker ends the pass
@@ -767,7 +783,8 @@ class ToolBrain(BrainAdapter):
                     tail = echo.push(tail) + echo.finish()
                 if tail:
                     spoken_this_pass.append(tail)
-                if tail:
+                    written.append(tail)
+                    heard.push(tail)
                     yield tail
                 if parser.salvaged and armed:
                     # She closed the object and ran out of brackets. The call is
@@ -805,23 +822,44 @@ class ToolBrain(BrainAdapter):
                     # She was asking first, or saying no: what she already said
                     # is the reply, and this pass was never part of it.
                     del raw[mark[0]:], said[mark[1]:]
-                    return
+                    nudging, messages = False, before
                 else:
                     owed = asks.missing(called, self.hand_names)
-                    if not (owed and armed and not pending_choice
+                    if (owed and armed and not pending_choice
                             and len(called) != nudged_at):
-                        if parser.refused:
-                            # The record rewrites it as a marker; say it didn't run.
-                            raw.append("\n[[the call above was not made — nothing ran]]\n")
-                            said.append(raw[-1])
+                        nudged_at, nudging, before = len(called), True, messages
+                        prev_spoken = "".join(spoken_this_pass)
+                        log.info("reply ended with a call still owed: %s", owed)
+                        messages = messages + [
+                            {"role": "assistant", "content": prev_spoken},
+                            {"role": "user", "content": OWED_CUE.format(owed=owed)},
+                        ]
+                        continue
+                    if parser.refused:
+                        # The record rewrites it as a marker; say it didn't run.
+                        raw.append("\n[[the call above was not made — nothing ran]]\n")
+                        said.append(raw[-1])
+                if call is None:
+                    # The reply is over. All narration, on the voice channel, is
+                    # silence to the person waiting (§9.7): ask once for words.
+                    # Not after a hand: the act was the reply (§10.5).
+                    if not (aloud and written and not called
+                            and not heard.clean.strip()):
                         return
-                    nudged_at, nudging, before = len(called), True, messages
-                    prev_spoken = "".join(spoken_this_pass)
-                    log.info("reply ended with a call still owed: %s", owed)
+                    aloud = False
+                    log.info("a voice reply was all narration (%d chars) — asking "
+                             "her to say it", len("".join(written)))
                     messages = messages + [
-                        {"role": "assistant", "content": prev_spoken},
-                        {"role": "user", "content": OWED_CUE.format(owed=owed)},
+                        {"role": "assistant", "content": "".join(written)},
+                        {"role": "user", "content": ALOUD_CUE},
                     ]
+                    prev_spoken = ""
+                    # A span she left open would swallow the words that follow.
+                    seam = heard.closer() + "\n"
+                    raw.append(seam)
+                    said.append(seam)
+                    heard.push(seam)
+                    yield seam
                     continue
 
             calls_made += 1

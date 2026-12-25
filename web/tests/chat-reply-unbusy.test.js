@@ -58,7 +58,7 @@ it('her committed line releases the composer', async () => {
              ts: '2026-11-25T20:00:00', reply_to: 'req-1' });
 
   expect(arrived).toHaveBeenCalledTimes(1);
-  expect(arrived).toHaveBeenCalledWith('req-1');
+  expect(arrived).toHaveBeenCalledWith('req-1', 'm1');
 });
 
 it('her reply to someone else is not the end of this wait', async () => {

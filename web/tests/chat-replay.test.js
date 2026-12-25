@@ -255,3 +255,28 @@ it('stops mid-line when the mute switch is pressed', async () => {
   expect(document.querySelector('.msg-speak').className).not.toContain('speaking');
   expect(release).toHaveBeenCalledTimes(1);
 });
+
+/** A failed line sent again, in a room whose voice is on or off. */
+async function resentLine(muted) {
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({ ok: true, json: async () => (
+    url === '/api/chat/resend' ? { session_id: 's1', message: { id: 'a9', text: 'Hi.' } } : {}) })));
+  window.WorldControls = { isVoiceMuted: () => muted };
+  window.WorldChat = { capabilities: {} };
+  const { initVoice } = await import('../js/voice.js');
+  const by = (id) => document.getElementById(id);
+  initVoice({ viseme: { context: vi.fn() }, els: {
+    text: by('text'), send: by('send'), mic: by('mic'), micLabel: by('mic-label'),
+    status: by('status'), caption: by('caption'), latency: by('latency') } });
+  FakeWebSocket.instances[0]?.deliver({ type: 'ready', tts: 'kokoro' });
+  await vi.waitFor(() => expect(window.WorldVoice.resend('u1', 'hello')).toBe(true));
+  await new Promise((r) => setTimeout(r, 20));
+  return FakeWebSocket.instances.flatMap((s) => s.sent()).filter((f) => f.type === 'speak');
+}
+
+it('reads out the answer to a resent line when her voice is on', async () => {
+  expect(await resentLine(false)).toEqual([{ type: 'speak', message_id: 'a9' }]);
+});
+
+it('leaves the answer to a resent line on the page when she is muted', async () => {
+  expect(await resentLine(true)).toEqual([]);
+});

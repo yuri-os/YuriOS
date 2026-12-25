@@ -130,6 +130,9 @@ Check `/api/health`'s `voice` block first.
 
 ## She can't hear me
 
+- The status stays on **listening** after you stop talking — the room is loud next to your voice.
+  The page measures the background over about three seconds and needs you to be twice as loud as
+  it; move closer to the mic, or turn down whatever is humming.
 - Lower `VAD_THRESHOLD` (default `0.5`) for a quiet mic.
 - Set `VAD_CONFIRM=false` if an over-strict VAD is dropping real speech; the transcript filter
   still catches punctuation-only hallucinations.

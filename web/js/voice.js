@@ -21,10 +21,13 @@
 
 import '../shared/runtime.js';
 import { detailMessage } from '../shared/http.js';
+import { createMicGate, cutRumble } from './mic-gate.js';
 
 const FRAME = 512;              // samples per mic frame @16k ≈ 32 ms
-const SPEECH_RMS = 0.02;        // energy gate (tune to your mic)
 const HANGOVER_MS = 250;        // silence after speech before we endpoint (B2 §4.2)
+// The server closes a socket at VOICE_WS_MAX_UTTERANCE_S (60 s) and the words go
+// with it, so an utterance that never finds its silence is endpointed before that.
+const MAX_UTTERANCE_MS = 50000;
 // Debounce, mirroring the server's SpeechGate (desktop/voice/speech_gate.py):
 // act only after N *consecutive* speech frames, not on the first spike.
 const ONSET_FRAMES = 3;         // consecutive speech frames to start a new turn
@@ -323,7 +326,8 @@ export function initVoice({ viseme, els }) {
   // ---- microphone + edge VAD ------------------------------------------------
   let micCtx = null, micNode = null, micStream = null;
   let speaking = false, silenceMs = 0, ring = [], speechRequestId = null;
-  let speechRun = 0;
+  let speechRun = 0, utteranceMs = 0;
+  const gate = createMicGate();
 
   async function startMic() {
     micStream = await navigator.mediaDevices.getUserMedia({ audio: {
@@ -331,7 +335,7 @@ export function initVoice({ viseme, els }) {
     micCtx = new AudioContext({ sampleRate: 16000 });
     const src = micCtx.createMediaStreamSource(micStream);
     micNode = micCtx.createScriptProcessor(FRAME, 1, 1);
-    src.connect(micNode); micNode.connect(micCtx.destination);
+    cutRumble(micCtx, src).connect(micNode); micNode.connect(micCtx.destination);
     micNode.onaudioprocess = (e) => onFrame(e.inputBuffer.getChannelData(0));
   }
 
@@ -348,6 +352,7 @@ export function initVoice({ viseme, els }) {
     speaking = false;
     speechRun = 0;
     ring = [];
+    gate.reset();
   }
 
   function onFrame(frame) {
@@ -357,7 +362,7 @@ export function initVoice({ viseme, els }) {
         !ws || ws.readyState !== 1) return;
     let s = 0; for (const v of frame) s += v * v;
     const rms = Math.sqrt(s / frame.length);
-    const isSpeech = rms >= SPEECH_RMS;
+    const isSpeech = gate.isSpeech(rms);
     const copy = Float32Array.from(frame);
 
     if (!speaking) {
@@ -369,13 +374,16 @@ export function initVoice({ viseme, els }) {
         if (playing) { stopPlayback(); ws.send(JSON.stringify({ type: 'bargein' })); }
         endReplay();                    // talking over a replay ends it too (§9.11)
         speechRequestId = newRequestId();
-        speaking = true; silenceMs = 0; speechRun = 0; setStatus('listening', 'listening');
+        speaking = true; silenceMs = 0; utteranceMs = 0; speechRun = 0;
+        setStatus('listening', 'listening');
         for (const f of ring) ws.send(f.buffer); ring = [];   // flush pre-roll
       }
     } else {
       ws.send(copy.buffer);
-      silenceMs = isSpeech ? 0 : silenceMs + (FRAME / 16000) * 1000;
-      if (silenceMs >= HANGOVER_MS) {   // endpoint (B2 §4.2)
+      const frameMs = (FRAME / 16000) * 1000;
+      utteranceMs += frameMs;
+      silenceMs = isSpeech ? 0 : silenceMs + frameMs;
+      if (silenceMs >= HANGOVER_MS || utteranceMs >= MAX_UTTERANCE_MS) {   // endpoint (B2 §4.2)
         speaking = false; speechRun = 0; setStatus('live', 'online');
         ws.send(JSON.stringify({ type: 'endpoint', client_id: speechRequestId }));
         speechRequestId = null;
@@ -475,10 +483,21 @@ export function initVoice({ viseme, els }) {
    * And only over HTTP — a spoken turn ends on its own `done`, after the audio.
    * It goes through `completeLlm`, so a picture she is still developing keeps
    * the composer busy exactly as it would have at the request's return. */
-  function replyArrived(clientId) {
+  function replyArrived(clientId, messageId) {
     if (!processing || !clientId || clientId !== requestId || transport !== 'http') return;
     answered.add(clientId);
     completeLlm(clientId);
+    readResent(clientId, messageId);
+  }
+
+  /* A resent line goes over HTTP, because the host swaps the old line for the
+   * new one in the same step, so its answer comes back as text. With her voice
+   * on it is read out the way a replay is (SPEC §2.6, §9.11), once. */
+  let resent = null;                    // the resend whose answer is still owed aloud
+  function readResent(clientId, messageId) {
+    if (resent !== clientId) return;
+    resent = null;
+    if (!muted && messageId) speak(messageId);
   }
 
   function finishProcessing() {
@@ -895,6 +914,7 @@ export function initVoice({ viseme, els }) {
       const delivered = answered.delete(clientId);
       if (data.message && !delivered) window.WorldChat?.receiveMessage?.(data.message);
       completeLlm(clientId, data.active_selfies || []);
+      readResent(clientId, data.message?.id);
     } catch (e) {
       // Her line already landed: the turn is answered, whatever the tail of
       // the request did, so a failure here is not a line of yours left waiting
@@ -990,6 +1010,7 @@ export function initVoice({ viseme, els }) {
     if (!messageId || processing || warming) return false;
     endReplay();
     const clientId = newRequestId();
+    resent = clientId;
     window.WorldChat?.beginResend?.(clientId, messageId);
     window.WorldChat?.addPendingUser?.(text, clientId, imageUrl);
     beginProcessing(clientId, 'http');

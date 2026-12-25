@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from collections.abc import Awaitable, Callable
 
 import numpy as np
@@ -46,6 +47,8 @@ from .ws_limits import (
     MAX_SESSION_ID_BYTES, VoiceSocketClosed, VoiceSocketGuard, bounded_text,
     reject_capacity,
 )
+
+log = logging.getLogger("desktop.voice")
 
 Sender = Callable[[dict], Awaitable[bool]]
 
@@ -172,6 +175,7 @@ class Utterance:
         self._rt = rt
         self._guard = guard
         self.stt = rt.stt.create_session()
+        self._loudest = 0.0
         # Server-side debounced VAD (B2 §3.4, §4.2): an endpoint only becomes a
         # turn if real speech was actually heard — the last net under a naive
         # edge gate on the client. `confirmed` is read at endpoint.
@@ -190,6 +194,7 @@ class Utterance:
         self._guard.accept_audio(payload)
         frame = np.frombuffer(payload, dtype=np.float32)
         self.stt.feed(frame, 16000)
+        self._loudest = max(self._loudest, float(np.sqrt(np.mean(frame ** 2))))
         if self._rt.cfg.vad_confirm and self._rt.vad is not None:
             self.gate.push(self._rt.vad.is_speech(frame, 16000))
 
@@ -200,6 +205,10 @@ class Utterance:
         dropped here rather than sent to a model (B2 §4.2).
         """
         if self._rt.cfg.vad_confirm and not self.gate.confirmed:
+            # Otherwise "she can't hear me" leaves nothing behind to look at.
+            log.info("mic: %.1fs came in and the VAD heard no speech in it "
+                     "(loudest frame %.3f) — dropped",
+                     self._guard.utterance_samples / 16000, self._loudest)
             return ""
         return await asyncio.to_thread(self.stt.final)
 
@@ -207,6 +216,7 @@ class Utterance:
         """Between turns: the buffer, the gate, and the utterance's byte budget."""
         self.stt.reset()
         self.gate.reset()
+        self._loudest = 0.0
         self._guard.reset_utterance()
 
 

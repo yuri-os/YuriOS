@@ -351,6 +351,12 @@ class EmotionParser:
         self._drop_bracket = False                  # drop any unclosed […] narration
         return ""
 
+    def closer(self) -> str:
+        """What would end a narration or bracket span still open; "" if none is."""
+        if self._in_narr:
+            return "*"
+        return "]" if self._in_tag or self._drop_bracket else ""
+
     def current_expression(self) -> str:
         return self.events[-1].expression if self.events else self.default
 

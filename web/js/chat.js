@@ -2173,7 +2173,7 @@
         // reply to Telegram or to another tab does not unlock this one. After
         // the line is drawn, not before: the release sends the next queued line,
         // and the reply has to be in the column above it first.
-        if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to);
+        if (m.role === 'assistant' && m.reply_to) window.WorldVoice?.replyArrived?.(m.reply_to, m.id);
       } else if (m.type === 'ask_settled') settleAsk(m.id, m.answer);
       else if (m.type === 'rating') receiveRating(m);
       else if (m.type === 'swipe') receiveSwipe(m);

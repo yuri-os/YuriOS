@@ -7,6 +7,8 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .yurios/
+# macOS Finder folder settings
+.DS_Store
 # your own live tests — run against your real setup, never committed
 .live_tests/
 build/

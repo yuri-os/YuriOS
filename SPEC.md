@@ -1138,7 +1138,8 @@ always-visible controls beside it, disabled while the composer has a request in 
 **resend** — `POST /api/chat/resend {id, session_id?, client_id?}`, the same words (and picture,
 while it is still on the shelf) as a fresh turn at the bottom of the column, run by the composer
 like any turn, with the old line removed under the turn lock in the same step the new one is
-drawn, so a send refused before then leaves the old one where it was — and **delete** —
+drawn, so a send refused before then leaves the old one where it was; where her voice is on, the
+answer **MUST** be read out (§9.11), since a line that failed aloud is owed one aloud — and **delete** —
 `POST /api/chat/discard {id}`, on a second press, which appends a `discard` record and drops the
 row from every reader. Both publish `message_removed {id}`, and either leaves her previous reply
 the newest line again, so it may be asked again (§39). A line that was answered **MUST** be
@@ -2129,7 +2130,11 @@ STT/TTS/VAD SDK, and fakes implement each seam so the whole loop runs offline (�
   avatar); `qwen3_tts` (a designed persona voice, cloned from one frozen clip so the timbre
   can't drift between filler and reply) and `gpt_sovits` (a canon clone) are one-line
   `TTS_BACKEND` swaps. **VAD** (default Silero): the **edge** VAD (barge-in) runs client-side
-  (§6.6), the server confirms endpointed utterances. Turn-taking **MUST** be
+  (§6.6), the server confirms endpointed utterances. The edge's level gate **MUST** be measured
+  against the microphone's own noise floor, not a fixed level alone — steady room noise
+  **MUST NOT** hold an utterance open, and what lies below a voice (a constant offset, mains hum)
+  **MUST** be filtered out before it is measured — and an utterance that never finds its silence **MUST**
+  be endpointed before the server's utterance ceiling closes the socket on it. Turn-taking **MUST** be
   *debounced* (`SpeechGate`): act only after N *consecutive* speech frames, and confirm a
   barge-in with a strictly higher count than a new-turn onset — a single keystroke transient
   **MUST NOT** trigger a turn or a barge-in.
@@ -2355,7 +2360,9 @@ a frontend:
   pass that spent the whole `MAX_REPLY_TOKENS` budget, or plain silence. The reply stream keeps that
   reason (`finish_reason`, reasoning and refusal fields, token counts) for the turn that consumed it
   (`app/providers/usage.py`), and the runner **MUST** log it: a turn that answered with nothing and
-  said nothing anywhere is, from the chair, being ignored. A reply with no words in which a hand
+  said nothing anywhere is, from the chair, being ignored. A reply on the voice channel that was
+  only narration (§9.7), with no hand run, **MUST** first be asked for once more as spoken words, in
+  the same turn; it is empty only if that comes back silent too. A reply with no words in which a hand
   ran to `ok` is **not** empty: the act already happened (a render started, a timer set, a goal
   filed), so failing it would roll back her record of the act and ask for a retry that does it
   twice. It **MUST** be committed — persisted, and teed as `turn_committed` with its tool outcomes —

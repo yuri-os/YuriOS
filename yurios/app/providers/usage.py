@@ -241,6 +241,8 @@ class StreamTally:
         """Every number the stream gave, for the log line beside `reason`."""
         parts = [f"finish_reason={self.finish_reason or 'none'}",
                  f"max_tokens={self.max_tokens or 'default'}"]
+        if self.text_chars:              # text came, and none of it was sayable
+            parts.append(f"text_chars={self.text_chars}")
         if self.completion_tokens:
             parts.append(f"completion_tokens={self.completion_tokens}")
         if self.reasoning_tokens:

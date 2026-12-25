@@ -7,6 +7,7 @@ installed; a fake seam is simply silent, and says so on startup.
 The default install gives you all three, CPU-only, no CUDA: faster-whisper ears, the kokoro voice,
 silero turn-taking. Their model weights fetch themselves the first time a client opens the voice
 connection (for example, when you unmute her or start listening), and after that she is offline.
+That first download is about 470 MB, and the room shows how much of it has arrived.
 
 ## Using it
 

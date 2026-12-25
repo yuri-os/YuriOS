@@ -159,6 +159,7 @@ class NodeWorldRunner:
         self.port = 0
         self._proc: asyncio.subprocess.Process | None = None
         self._connector: HostConnector | None = None
+        self._stopping: asyncio.Future[None] | None = None
         self._stderr_lines: list[str] = []
         self._stderr_task: asyncio.Task[None] | None = None
         # Set when `/host` drops while the process may still be alive (SPEC §40.4):
@@ -289,6 +290,18 @@ class NodeWorldRunner:
                 await asyncio.gather(*pending, return_exceptions=True)
 
     async def stop(self) -> None:
+        """Save, then end the process. Callers that overlap share one stop.
+
+        A stop from outside ends the process, which wakes `_supervise`, which stops
+        its runner too. Run twice, the second found `/host` already closed and said
+        "stopped without a final save" on every ordinary stop, straight after the
+        save it had just been told about. A later call is a new stop, because one that
+        came while the process was still being spawned had nothing yet to end."""
+        if self._stopping is None or self._stopping.done():
+            self._stopping = asyncio.ensure_future(self._stop())
+        await asyncio.shield(self._stopping)      # one caller's cancel is not the others'
+
+    async def _stop(self) -> None:
         if self._connector is not None:
             why = "the world-host did not confirm it"
             try:

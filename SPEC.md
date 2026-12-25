@@ -1962,7 +1962,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   resolves it from the request's locale and falls back to all regions. A language code has its
   engines search one region. Observed on one instance, 5 Dec — not a rule about SearXNG or about
   DuckDuckGo: the same query got DuckDuckGo's CAPTCHA every time with `en` and ten results every
-  time with `auto` or `all`, alternated seconds apart, and `en` had been the shipped default. A
+  time with `auto` or `all`, alternated seconds apart, and `en` had been the shipped default. On
+  another, 25 Dec, it gave the CAPTCHA with `auto` as well. A
   browser's own request can resolve `auto` differently, so the instance answering a browser is not
   proof that it answers her. The new default reaches no install whose `.env` already names a
   language — installs before then copied `en` from the template — so `yurios doctor` **MUST** show
@@ -1972,7 +1973,10 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   one that simply timed out — and still answers 200. A response with **no results and engines
   listed there** **MUST** be raised as a failure naming exactly the engines listed, each with its
   own reason, never returned as an empty search: "nothing found" and "nobody would look" are
-  different sentences for her to say. It **MUST NOT** say every engine refused (an engine that
+  different sentences for her to say. Before raising it, the search **MUST** ask once more, within
+  the same timeout, naming other engines (`FALLBACK_ENGINES`): a stock instance leaves on only two
+  general ones, so when DuckDuckGo gives a CAPTCHA a query the other has nothing for came back
+  empty. The error then names the engines that refused either time. It **MUST NOT** say every engine refused (an engine that
   answered with nothing is not listed), and it names the language only beside a CAPTCHA. The
   failure's own words, bounded (`DIAGNOSTIC_CHARS`), **MUST** reach the chat line, the run's record
   and the completion's `error` — not the exception's class name, which is all "RuntimeError" ever
@@ -2221,7 +2225,9 @@ A greeting that will say nothing — one already spoken
   copy of it. An empty-room grace period (`VOICE_UNLOAD_AFTER_S`) **SHOULD** cover a page reload,
   and `VOICE_PRELOAD` **MAY** restore warm-at-boot for a single-companion install. It **MUST**
   load off-thread so her body appears immediately, the socket **SHOULD** say it is warming (a
-  `warming` frame) rather than look hung, and a connection **MUST** wait for the stack to be ready
+  `warming` frame) rather than look hung. A model it has to download first **MUST** be named there
+  with how much has arrived, repeated as that changes and never after `ready`: the first use fetches
+  about 470 MB, which "loading her voice…" alone passed off as a slow load. A connection **MUST** wait for the stack to be ready
   before its first turn rather than answering with a stand-in. Boot services that only load on
   demand **MUST NOT** leave the boot board (§6.4) unfinished — the enter gate waits on it. The
   ambient seam: the world voice route (§2.2) registers
@@ -5924,6 +5930,9 @@ Two boundary rules are invariant across every phase:
       whether or not the engine sent `lifecycle.world_closing` first. A crashed engine sends
       nothing, so the host posts it on any state change out of `RUNNING` and lets the engine's
       own notice, when it comes first, stand for both.
+    - Stops of one runner that overlap **MUST** be one stop. Ending the process wakes the
+      supervisor, which stops the runner too; that second stop found `/host` closed and reported a
+      World "stopped without a final save" that had just confirmed one.
     - A runner stopping a World **MUST** signal the child before it closes `/host`, so the
       engine's `world_closing` (sent on SIGTERM) reaches a connection that is still open.
     - Once closed, her world hands are no longer offered (§40.8); an intent already sent toward

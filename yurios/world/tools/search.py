@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Protocol
 from urllib.parse import urlsplit, urlunsplit
 
@@ -48,6 +49,16 @@ class SearchProvider(Protocol):
         ...
 
 
+#: Asked when the instance's own choice of engines came back with nothing and at
+#: least one of them had refused (SPEC §7.7). Named in the request, so they answer
+#: even where the instance leaves them off by default; one it does not have is
+#: ignored. Measured on 25 Dec 2026: these three answered while DuckDuckGo gave a
+#: CAPTCHA in every language and bing, qwant and yep refused.
+FALLBACK_ENGINES = ("brave", "google", "mwmbl")
+#: Not worth a second request with less time than this left.
+MIN_FALLBACK_S = 2.0
+
+
 class SearxngProvider:
     """One GET against your own SearXNG instance. Keyless, and nobody else's."""
 
@@ -66,13 +77,42 @@ class SearxngProvider:
         query = (query or "").strip()
         if not query:
             raise ValueError("query must not be empty")
+        began = time.monotonic()
+        payload = await self._ask(query, self._timeout)
+        out = _rows(payload, k)
+        refused = _refused(payload)
+        if out or not refused:
+            return out
+        # Both requests share one timeout: the hand has ten seconds in all (§7.3).
+        left = self._timeout - (time.monotonic() - began)
+        if left >= MIN_FALLBACK_S:
+            try:
+                payload = await self._ask(query, left, engines=FALLBACK_ENGINES)
+            except Exception as e:  # noqa: BLE001 — the first refusal is the one to report
+                log.info("search: the other engines could not be asked (%s)",
+                         type(e).__name__)
+            else:
+                out = _rows(payload, k)
+                if out:
+                    log.info("search: %s; asked %s instead", ", ".join(refused),
+                             ", ".join(FALLBACK_ENGINES))
+                    return out
+                refused += [r for r in _refused(payload) if r not in refused]
+        raise RuntimeError(self._refusal(refused))
+
+    async def _ask(self, query: str, timeout: float,
+                   engines: tuple[str, ...] = ()) -> dict:
         display_url = _safe_url_for_display(self.base_url)
+        params: dict[str, str | int] = {
+            "q": query, "format": "json", "language": self.language,
+            "safesearch": self.safesearch}
+        if engines:
+            params["engines"] = ",".join(engines)
         async with httpx.AsyncClient(transport=self._transport,
-                                     timeout=self._timeout,
+                                     timeout=timeout,
                                      trust_env=False) as client:
-            async with client.stream("GET", f"{self.base_url}/search", params={
-                "q": query, "format": "json", "language": self.language,
-                "safesearch": self.safesearch}) as resp:
+            async with client.stream("GET", f"{self.base_url}/search",
+                                     params=params) as resp:
                 if resp.status_code == 403:
                     # The one failure worth naming, because the status code lies about
                     # the cause: this is almost never authentication.
@@ -88,24 +128,7 @@ class SearxngProvider:
                             f"{display_url} returned a search response over "
                             f"{MAX_RESPONSE_BYTES} bytes")
                     raw.extend(chunk)
-        payload = json.loads(raw.decode("utf-8", errors="replace"))
-        out = []
-        for row in payload.get("results") or []:
-            url = (row.get("url") or "").strip()
-            if not url:                        # filter BEFORE the slice, or a
-                continue                       # junk first row costs a real one
-            out.append({
-                "title": (row.get("title") or url).strip(),
-                "url": url,
-                "snippet": _trim(row.get("content") or ""),
-            })
-            if len(out) >= k:
-                break
-        if not out:
-            refused = _refused(payload)
-            if refused:
-                raise RuntimeError(self._refusal(refused))
-        return out
+        return json.loads(raw.decode("utf-8", errors="replace"))
 
     def _refusal(self, refused: list[str]) -> str:
         """No results with engines that did not answer is not "nothing found" (§7.7).
@@ -126,6 +149,22 @@ class SearxngProvider:
                     "these engines did not answer: " + ", ".join(refused))
         return ("no results, and SearXNG says these engines did not answer: "
                 + ", ".join(refused))
+
+
+def _rows(payload: dict, k: int) -> list[dict]:
+    out: list[dict] = []
+    for row in payload.get("results") or []:
+        url = (row.get("url") or "").strip()
+        if not url:                        # filter BEFORE the slice, or a
+            continue                       # junk first row costs a real one
+        out.append({
+            "title": (row.get("title") or url).strip(),
+            "url": url,
+            "snippet": _trim(row.get("content") or ""),
+        })
+        if len(out) >= k:
+            break
+    return out
 
 
 def _refused(payload: dict) -> list[str]:

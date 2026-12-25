@@ -157,8 +157,11 @@ dead one, the same rule as `SELFIE_BACKEND=off`.
 one region, and on one instance DuckDuckGo answered that with a CAPTCHA every time, while `auto`
 got results. **Upgrading:** installs before 2026-12-05 copied `SEARCH_LANGUAGE=en` from the
 template, and a changed default doesn't reach a `.env` that already names a value. Unless you
-chose `en`, set it to `auto`. `yurios doctor` shows the value your searches send. When every
-engine fails to answer, her search says which engines and why, rather than "nothing found".
+chose `en`, set it to `auto`. `yurios doctor` shows the value your searches send.
+
+Some engines block automatic searches whatever the language. When a search comes back empty because
+an engine refused, she asks Brave, Google and Mwmbl through the same instance before giving up. If
+they fail too, her search says which engines and why, rather than "nothing found".
 
 > **Experimental — and this is the hand that can cost you money.** The web hands are new and still
 > moving, and `research` is the one thing here that keeps spending after it has answered: it

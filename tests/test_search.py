@@ -194,3 +194,61 @@ async def test_captcha_language_hint_survives_diagnostic_truncation():
         await provider.search("yurios.org", 5)
     clipped = diagnostic(err.value)
     assert "language=en" in clipped and "SEARCH_LANGUAGE=auto" in clipped
+
+
+# ---- when the engines refuse (SPEC §7.7) ----------------------------------------
+
+CAPTCHA = {"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"]]}
+
+
+def _instance(*answers):
+    """An instance that gives each payload in turn, and what it was asked for."""
+    asked: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("engines"))
+        answer = answers[len(asked) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(200, text=json.dumps(answer))
+    return SearxngProvider("http://searx.local",
+                           transport=httpx.MockTransport(handler)), asked
+
+
+async def test_a_refused_search_is_asked_of_other_engines():
+    provider, asked = _instance(CAPTCHA, HITS)
+    assert [r["title"] for r in await provider.search("tea", 5)] == ["Tea", "More tea"]
+    assert asked == [None, "brave,google,mwmbl"]
+
+
+async def test_results_beside_a_refusal_are_not_asked_for_again():
+    provider, asked = _instance({**HITS, **{"unresponsive_engines": [["duckduckgo", "CAPTCHA"]]}})
+    assert len(await provider.search("tea", 5)) == 2 and asked == [None]
+
+
+async def test_nothing_found_is_an_answer_and_not_asked_again():
+    provider, asked = _instance({"results": []})
+    assert await provider.search("tea", 5) == [] and asked == [None]
+
+
+async def test_everyone_refusing_names_them_all():
+    provider, _ = _instance(CAPTCHA, {"results": [], "unresponsive_engines": [
+        ["brave", "too many requests"]]})
+    with pytest.raises(RuntimeError) as e:
+        await provider.search("tea", 5)
+    assert "duckduckgo (CAPTCHA), brave (too many requests)" in str(e.value)
+
+
+async def test_a_second_request_that_breaks_reports_the_first_refusal():
+    provider, asked = _instance(CAPTCHA, httpx.ReadTimeout("slow"))
+    with pytest.raises(RuntimeError, match="duckduckgo"):
+        await provider.search("tea", 5)
+    assert len(asked) == 2
+
+
+async def test_no_second_request_without_time_for_it():
+    provider, asked = _instance(CAPTCHA)
+    provider._timeout = 1.0
+    with pytest.raises(RuntimeError, match="duckduckgo"):
+        await provider.search("tea", 5)
+    assert asked == [None]

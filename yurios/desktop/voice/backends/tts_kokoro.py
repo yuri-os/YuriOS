@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..fetching import fetch
 from ..protocols import AudioChunk
 from ..sentences import cut_sentences
 
@@ -131,6 +132,9 @@ def _wheel_espeak_data() -> Path | None:
 REGISTERS = {"default": "af_heart", "late_night": "af_nicole", "expressive": "af_bella"}
 
 
+REPO = "hexgrad/Kokoro-82M"
+
+
 class KokoroTTS:
     sample_rate = 24000
 
@@ -140,6 +144,7 @@ class KokoroTTS:
         except ImportError as e:  # pragma: no cover - environment dependent
             raise RuntimeError(_INSTALL_HINT) from e
         ensure_espeak()
+        fetch(REPO, "kokoro-v1_0.pth", "her voice")
         # device="cpu", not the default None. KPipeline's default is
         # `'cuda' if torch.cuda.is_available() else 'cpu'`, so on any box with a
         # CUDA torch build installed for the body, the 82M voice quietly moves
@@ -151,7 +156,7 @@ class KokoroTTS:
         # is silent for the rest of the session with nothing on screen to say
         # why. Whether that happens depends on load order, so it looks
         # intermittent: boot before the model is loaded and the voice works.
-        self._pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M",
+        self._pipeline = KPipeline(lang_code="a", repo_id=REPO,
                                    device="cpu")
         self._voice = REGISTERS.get(register, register)
 

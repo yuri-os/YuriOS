@@ -11,13 +11,29 @@ same STT seam; nothing above it changes (SPEC §9.1).
 """
 from __future__ import annotations
 
+import os
 import threading
 
 import numpy as np
 
+from ..fetching import fetch
+
 _INSTALL_HINT = ("faster-whisper not installed. `pip install -e '.[stt]'` — it is "
                  "CTranslate2, not torch, so this one is a ~200 MB install with no "
                  "CUDA. Or run against the fake ears: STT_BACKEND=fake.")
+
+
+def _repo(model: str) -> str | None:
+    """The hub repo faster-whisper loads `model` from; None for a folder on disk."""
+    if os.path.isdir(model):
+        return None
+    if "/" in model:
+        return model
+    try:
+        from faster_whisper.utils import _MODELS
+        return _MODELS.get(model)
+    except Exception:  # noqa: BLE001 — only the download's progress line needs it
+        return None
 
 
 class WhisperSTT:
@@ -27,6 +43,7 @@ class WhisperSTT:
             from faster_whisper import WhisperModel
         except ImportError as e:  # pragma: no cover
             raise RuntimeError(_INSTALL_HINT) from e
+        fetch(_repo(model), "model.bin", "her speech recognition")
         # Keep STT on CPU. Under WSL, CTranslate2's auto detection can select the
         # Windows-visible GPU even when the Linux CUDA runtime is unavailable,
         # then fail lazily on the first utterance while loading libcublas.

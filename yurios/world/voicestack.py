@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from yurios.desktop.main import build_stt, build_tts, build_vad
+from yurios.desktop.voice.fetching import telling
 from yurios.desktop.voice.fillers import FillerBank
 from yurios.kernel.heap import trim_heap
 
@@ -194,6 +195,7 @@ class VoiceStack:
         # this, but /api/health reads it and the desktop route's shape is kept.
         self.ready = threading.Event()
         self.listeners = 0             # open /ws/voice connections holding it up
+        self.fetching = ""             # what is downloading now, for the room to show
         self.loads = 0                 # warms this run — a health/test readout
         self._loaded = False
         # Two locks, and the split matters: `_lock` is held for the whole cold
@@ -253,8 +255,14 @@ class VoiceStack:
         log.info("voice: loading %s (%s)…", what, backend)
         self.boot.start(key, detail=backend)
         start = time.perf_counter()
+
+        def heard(text: str) -> None:
+            self.fetching = text
+            self.boot.progress(key, text or backend)
+
         try:
-            obj, name = build()
+            with telling(heard):
+                obj, name = build()
         except Exception as e:                 # a failed stage marks its own
             self.boot.done(key, state=FAILED, detail=str(e)[:80])
             raise

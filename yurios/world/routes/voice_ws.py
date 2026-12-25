@@ -71,6 +71,7 @@ Server → client messages (JSON; audio PCM is base64 in `pcm`):
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from contextlib import nullcontext
 
@@ -90,6 +91,11 @@ from yurios.world.thoughts import viewer
 from yurios.world.turns import report_turn
 
 log = logging.getLogger("world.ws")
+
+#: What a room shows while her voice comes up, and how often a download's
+#: progress is looked at (SPEC §9.9).
+LOADING_VOICE = "loading her voice…"
+WARMING_EVERY_S = 1.0
 router = APIRouter()
 
 
@@ -123,7 +129,7 @@ async def _connected(ws: WebSocket, rt) -> None:
     if warming:
         # Say so rather than looking hung: the client captions it and shuts the
         # composer, and a cold stack is ~20 s of silence (web/js/voice.js).
-        await safe_send({"type": "warming", "message": "loading her voice…"})
+        await safe_send({"type": "warming", "message": LOADING_VOICE})
     await safe_send({"type": "session", "session_id": session_id})
     # `acquire` counts this listener BEFORE it warms anything, so it belongs
     # inside the release scope, not in front of it: a warm that raises would
@@ -132,7 +138,7 @@ async def _connected(ws: WebSocket, rt) -> None:
     # never actually got into the room. That is the exact leak the split below
     # exists to prevent, so the guard has to start here.
     try:
-        await rt.voice.acquire()
+        await _warm(rt, safe_send, say=warming)
         # Always send the all-clear. A demand-driven client closes this socket
         # while muted, and a later reconnect may find an already-warm stack
         # without ever receiving the `warming` frame.
@@ -149,6 +155,34 @@ async def _connected(ws: WebSocket, rt) -> None:
         # every way out of the room — a clean close, a reload, a raise — puts the
         # stack down; the last one to leave takes her voice with them (§9.9)
         rt.voice.release()
+
+
+async def _warm(rt, safe_send, *, say: bool) -> None:
+    """Take her voice up, passing on what it is downloading meanwhile.
+
+    The narrator is told to stop rather than cancelled, and waited for: a
+    `warming` frame that landed after `ready` would shut the composer again."""
+    if not say:
+        await rt.voice.acquire()
+        return
+    landed = asyncio.Event()
+
+    async def narrate() -> None:
+        said = ""
+        while not landed.is_set():
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(landed.wait(), WARMING_EVERY_S)
+            now = rt.voice.fetching
+            if now != said and not landed.is_set():
+                said = now
+                await safe_send({"type": "warming", "message": now or LOADING_VOICE})
+
+    narrator = asyncio.create_task(narrate(), name="voice-warming")
+    try:
+        await rt.voice.acquire()
+    finally:
+        landed.set()
+        await narrator
 
 
 async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,

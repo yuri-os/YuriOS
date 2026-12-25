@@ -325,3 +325,46 @@ async def test_a_final_save_that_failed_is_said(tmp_path, caplog, outcome):
     assert len(said) == (0 if outcome is True else 1)
     if isinstance(outcome, Exception):
         assert "socket gone" in said[0]
+
+
+async def test_a_stop_that_wakes_the_supervisor_saves_once_and_says_nothing(tmp_path, caplog):
+    """Ending the process wakes `_supervise`, which stops the runner again while
+    the first stop is still going. That one found `/host` closed and warned that
+    a World which had just been saved had not been."""
+    saves = []
+
+    class Connector:
+        async def save_now(self, *, timeout_s):
+            saves.append(len(saves))
+            await asyncio.sleep(0.02)
+            return len(saves) == 1               # closed by the time of a second
+
+        async def close(self):
+            pass
+
+    runner = _runner(tmp_path)
+    runner._connector = Connector()
+    with caplog.at_level("WARNING", logger="sim.supervisor"):
+        await asyncio.gather(runner.stop(), runner.stop())
+    assert saves == [0]
+    assert "without a final save" not in caplog.text
+
+
+async def test_a_stop_before_the_process_exists_does_not_use_up_the_next(tmp_path):
+    runner = _runner(tmp_path)
+    await runner.stop()                          # nothing spawned yet
+    ended = []
+
+    class Proc:
+        returncode = None
+
+        def terminate(self):
+            ended.append(True)
+            self.returncode = 0
+
+        async def wait(self):
+            return 0
+
+    runner._proc = Proc()
+    await runner.stop()
+    assert ended == [True]

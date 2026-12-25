@@ -189,6 +189,17 @@ describe('the cat\'s room (SPEC §40.7)', () => {
     expect(ids.some((id) => /stove/.test(id))).toBe(false);
   });
 
+  it('reads Skyreach, the home YuriOS gives first, and finds its way about it', () => {
+    const scene = JSON.parse(readFileSync(new URL('../../../../../examples/m0-fixture/scenes/skyreach.scene.json', import.meta.url), 'utf8')) as typeof cottage;
+    const world = catWorldFromScene(scene.units[0]!, scene.models, scene.staticBoxes, scene.structures);
+    const tags = new Set(world.places.flatMap((p) => p.tags));
+    for (const tag of ['warm', 'window', 'rug'] as const) expect(tags.has(tag), tag).toBe(true);
+    for (const p of world.places) expect(world.nav.isOpen(p.approach[0], p.approach[1]), p.id).toBe(true);
+    expect(world.furniture.map((f) => f.id)).toEqual(expect.arrayContaining(['sofa', 'bed']));
+    const sofa = world.furniture.find((f) => f.id === 'sofa')!;
+    expect(surveyFurniture(world, sofa, colliderProbe(world)).length).toBeGreaterThan(0);
+  });
+
   it('finds flat tops on furniture, each with clear floor within a jump', () => {
     const world = cottageWorld();
     const probe = colliderProbe(world);

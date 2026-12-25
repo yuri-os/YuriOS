@@ -33,7 +33,7 @@ describe('art profiles in a project', () => {
   it('loads the shipped profiles, and the default one keeps the look M1 was reviewed in', async () => {
     const data = await loadProject(PROJECT, 'm1');
     expect(data.artProfile).toBe('anime-life-sim');
-    expect(data.artProfiles.map((profile) => profile.id).sort()).toEqual(['anime-life-sim', 'atmospheric-horror', 'cozy-painted', 'kowloon-night', 'lakeside-evening', 'manhattan-dusk', 'neon-night']);
+    expect(data.artProfiles.map((profile) => profile.id).sort()).toEqual(['anime-life-sim', 'atmospheric-horror', 'cozy-painted', 'kowloon-night', 'lakeside-evening', 'manhattan-dusk', 'neon-night', 'skyreach']);
     const { id: _a, name: _b, ...anime } = data.artProfiles.find((profile) => profile.id === 'anime-life-sim')!;
     const { id: _c, name: _d, ...fallback } = DEFAULT_ART_PROFILE;
     expect(anime).toEqual(fallback);
@@ -145,4 +145,26 @@ describe('analyserLevelSource', () => {
     expect(source.level()).toBeGreaterThan(quiet);
     expect(quiet).toBeGreaterThan(0);
   });
+});
+
+describe('the cinematic character policy', () => {
+  it('eases the light on toon materials, writes no shade, and goes back when the profile has neither', async () => {
+    const policy = { outlines: true, toneMapped: true, giEqualization: null };
+    const body = await loadBody('vrm.victoria', 'eased', { ...policy, light: 0.6, clean: true });
+    const toon = materialsOf(body).filter((material) => material.isMToonMaterial);
+    expect(toon.length).toBeGreaterThan(0);
+    for (const material of toon) {
+      const shader = { uniforms: {} as Record<string, { value: number }>, vertexShader: '', fragmentShader: (material as unknown as THREE.ShaderMaterial).fragmentShader };
+      material.onBeforeCompile(shader as never, null as never);
+      // The line it is put before is three-vrm's: this fails if an upgrade changes it.
+      expect(shader.fragmentShader).toContain('uTakeLight, smoothstep');
+      expect(shader.uniforms['uTakeLight']!.value).toBe(0.6);
+      if (!material.transparent) expect(material.blendDstAlpha).toBe(THREE.ZeroFactor);
+      body.applyArt(policy);
+      expect(shader.uniforms['uTakeLight']!.value).toBe(0);
+      expect(material.blending).toBe(THREE.NormalBlending);
+      body.applyArt({ ...policy, light: 0.6, clean: true });
+    }
+    body.dispose();
+  }, 60_000);
 });

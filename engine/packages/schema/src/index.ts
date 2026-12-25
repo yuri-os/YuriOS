@@ -206,6 +206,15 @@ export const ArtProfile = Type.Object({
     toneMapped: Type.Boolean(),
     /** How far MToon flattens ambient light, from 0 to 1. Null keeps what the model authored. */
     giEqualization: Type.Union([Type.Number({ minimum: 0, maximum: 1 }), Type.Null()]),
+    /** Light catching a character's edges, coloured by the scene's own light. Left out, it is as the model authored. */
+    rim: Type.Optional(Type.Object({ color: Color, strength: Type.Number({ minimum: 0, maximum: 4 }), width: Type.Number({ minimum: 0, maximum: 1 }) }, { additionalProperties: false })),
+    /**
+     * How much of a bright scene's light characters take, with their brightest parts eased off below white.
+     * A drawn skin has no headroom for a sun meant for rock and grass. Dim light is always taken whole. Left out, they take all of it.
+     */
+    light: Type.Optional(Type.Number({ minimum: 0.1, maximum: 1 })),
+    /** Keeps `cinematic.shade` off characters, whose shading is drawn. */
+    clean: Type.Optional(Type.Boolean()),
   }, { additionalProperties: false }),
   /**
    * A glow around what is brighter than `threshold`, such as neon and screens. It costs a few
@@ -223,6 +232,29 @@ export const ArtProfile = Type.Object({
    * reflect nothing. A world's sky takes its place on a world.
    */
   environment: Type.Optional(Type.Number({ minimum: 0, maximum: 4 })),
+  /**
+   * A film-like finish made from the drawn frame and its depth. Its cost grows with the frame's size and
+   * not with the scene. The low quality preset leaves it out.
+   */
+  cinematic: Type.Optional(Type.Object({
+    /** Soft shade where surfaces meet, reaching `radius` metres. */
+    shade: Type.Optional(Type.Object({ strength: Type.Number({ minimum: 0, maximum: 3 }), radius: Type.Number({ minimum: 0.05, maximum: 5 }) }, { additionalProperties: false })),
+    /** Haze lying in low ground: its density at the height `base`, how fast it thins above, and its glow toward the sun. */
+    haze: Type.Optional(Type.Object({ density: Type.Number({ minimum: 0, maximum: 0.2 }), falloff: Type.Number({ minimum: 0.001, maximum: 1 }), base: Type.Number(), glow: Type.Number({ minimum: 0, maximum: 4 }) }, { additionalProperties: false })),
+    /** Shafts of light from the sun, past what stands before it. */
+    shafts: Type.Optional(Type.Number({ minimum: 0, maximum: 3 })),
+    /** Contrast, vignette and sharpening from 0 for none; saturation from 1. `#808080` leaves the shadows or highlights as they are. */
+    grade: Type.Optional(Type.Object({
+      contrast: Type.Number({ minimum: 0, maximum: 1 }),
+      saturation: Type.Number({ minimum: 0, maximum: 2 }),
+      shadows: Color,
+      highlights: Color,
+      vignette: Type.Number({ minimum: 0, maximum: 1 }),
+      sharpen: Type.Number({ minimum: 0, maximum: 1 }),
+    }, { additionalProperties: false })),
+    /** On a world: a deep, painted sky with banks of cloud, and cooler shade under a stronger sun, from 0 to 1. */
+    vivid: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  }, { additionalProperties: false })),
 }, { additionalProperties: false });
 export type ArtProfile = Static<typeof ArtProfile>;
 

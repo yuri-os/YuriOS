@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "skyreach",
+  "name": "Skyreach",
+  "origin": {
+    "lat": 43.5,
+    "lon": 11.2
+  },
+  "bounds": {
+    "min": [-512, -512],
+    "max": [512, 512]
+  },
+  "chunkSize": 128,
+  "terrain": {
+    "file": "terrain.bin",
+    "spacing": 2,
+    "columns": 513,
+    "rows": 513,
+    "min": 91.77,
+    "max": 397.25
+  },
+  "landcover": {
+    "file": "landcover.bin",
+    "cellSize": 2,
+    "columns": 512,
+    "rows": 512
+  },
+  "chunks": [
+    "2_5",
+    "2_6",
+    "3_4",
+    "3_5",
+    "3_6",
+    "4_4",
+    "4_5",
+    "4_6",
+    "5_5",
+    "5_6"
+  ],
+  "seed": 23,
+  "sources": [
+    {
+      "name": "Yuri3DEngine skyreach generator",
+      "url": "tools/skyreach-world.ts",
+      "attribution": "Made in code by tools/skyreach-world.ts; no map data",
+      "license": "Apache-2.0"
+    }
+  ],
+  "counts": {
+    "buildings": 0,
+    "roads": 0,
+    "water": 10,
+    "waterways": 0,
+    "points": 0
+  }
+}

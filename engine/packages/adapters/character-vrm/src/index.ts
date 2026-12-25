@@ -516,6 +516,39 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
 }
 
+const MTOON_OUT = 'gl_FragColor = vec4( col, diffuseColor.a );';
+/** Materials whose blending `characters.clean` changed. */
+const cleaned = new WeakSet<THREE.Material>();
+/** The rim each material was authored with, for a profile that has none of its own. */
+const authoredRim = new WeakMap<THREE.Material, { color: THREE.Color; power: number; lift: number; mix: number }>();
+const eased = new WeakMap<THREE.Material, { value: number }>();
+
+/** Has a toon material take `light` of what falls on it where it is bright, and ease toward white in place of clipping. 0 leaves it as it was. */
+function easeLight(material: THREE.Material, light: number): void {
+  const known = eased.get(material);
+  if (known) known.value = light;
+  if (known || light === 0) return;
+  const uniform = { value: light };
+  eased.set(material, uniform);
+  const compile = material.onBeforeCompile;
+  const key = material.customProgramCacheKey;
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    shader.uniforms['uTakeLight'] = uniform;
+    shader.fragmentShader = `uniform float uTakeLight;\n${shader.fragmentShader.replace(MTOON_OUT, `if (uTakeLight > 0.0) {
+    float peak = max(max(col.r, col.g), max(col.b, 1e-4));
+    // Dim light is taken whole, so she can still be seen at night.
+    float take = mix(1.0, uTakeLight, smoothstep(0.15, 0.9, peak));
+    col *= take;
+    peak *= take;
+    if (peak > 0.6) col *= (0.6 + 0.36 * (1.0 - exp(-(peak - 0.6) / 0.6))) / peak;
+  }
+  ${MTOON_OUT}`)}`;
+  };
+  material.customProgramCacheKey = () => `${key.call(material)},eased`;
+  material.needsUpdate = true;
+}
+
 export class VrmBody implements CharacterBody {
   /** Parent this under the scene. It carries the simulation's position and yaw. */
   readonly root = new THREE.Group();
@@ -761,8 +794,38 @@ export class VrmBody implements CharacterBody {
           material.toneMapped = art.toneMapped;
           material.needsUpdate = true;
         }
-        const mtoon = material as THREE.Material & { isMToonMaterial?: boolean; giEqualizationFactor?: number };
+        const mtoon = material as THREE.Material & { isMToonMaterial?: boolean; isOutline?: boolean; giEqualizationFactor?: number; parametricRimColorFactor?: THREE.Color; parametricRimFresnelPowerFactor?: number; parametricRimLiftFactor?: number; rimLightingMixFactor?: number };
         if (mtoon.isMToonMaterial && art.giEqualization !== null) mtoon.giEqualizationFactor = art.giEqualization;
+        if (mtoon.isMToonMaterial && !mtoon.isOutline && mtoon.parametricRimColorFactor) {
+          const authored = authoredRim.get(material);
+          if (art.rim) {
+            if (!authored) authoredRim.set(material, { color: mtoon.parametricRimColorFactor.clone(), power: mtoon.parametricRimFresnelPowerFactor!, lift: mtoon.parametricRimLiftFactor!, mix: mtoon.rimLightingMixFactor! });
+            mtoon.parametricRimColorFactor.set(art.rim.color).multiplyScalar(art.rim.strength);
+            mtoon.parametricRimFresnelPowerFactor = 9 - 7 * art.rim.width;
+            mtoon.parametricRimLiftFactor = 0;
+            mtoon.rimLightingMixFactor = 1;
+          } else if (authored) {
+            mtoon.parametricRimColorFactor.copy(authored.color);
+            mtoon.parametricRimFresnelPowerFactor = authored.power;
+            mtoon.parametricRimLiftFactor = authored.lift;
+            mtoon.rimLightingMixFactor = authored.mix;
+            authoredRim.delete(material);
+          }
+        }
+        if (mtoon.isMToonMaterial) easeLight(material, art.light ?? 0);
+        // Writes an alpha of 0 and changes no colour: what the cinematic finish reads as "take no shade".
+        if (art.clean && !material.transparent && material.blending === THREE.NormalBlending) {
+          material.blending = THREE.CustomBlending;
+          material.blendSrc = THREE.OneFactor;
+          material.blendDst = THREE.ZeroFactor;
+          material.blendSrcAlpha = THREE.ZeroFactor;
+          material.blendDstAlpha = THREE.ZeroFactor;
+          material.needsUpdate = true;
+          cleaned.add(material);
+        } else if (!art.clean && cleaned.delete(material)) {
+          material.blending = THREE.NormalBlending;
+          material.needsUpdate = true;
+        }
       }
     }
     this.applyDetail(this.detail);

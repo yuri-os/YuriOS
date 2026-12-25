@@ -1,0 +1,958 @@
+{
+  "schemaVersion": 1,
+  "id": "skyreach",
+  "controlled": "player",
+  "camera": "thirdPerson",
+  "cameras": [
+    "thirdPerson",
+    "firstPerson",
+    "lifeSim"
+  ],
+  "artProfile": "skyreach",
+  "world": {
+    "id": "skyreach",
+    "viewDistance": 1000,
+    "clear": [
+      [
+        [34, 0],
+        [33.3467, 5.4625],
+        [31.4119, 10.7151],
+        [28.27, 15.556],
+        [24.0416, 19.799],
+        [18.8894, 23.2811],
+        [13.0112, 25.8686],
+        [6.6331, 27.462],
+        [0, 28],
+        [-6.6331, 27.462],
+        [-13.0112, 25.8686],
+        [-18.8894, 23.2811],
+        [-24.0416, 19.799],
+        [-28.27, 15.556],
+        [-31.4119, 10.7151],
+        [-33.3467, 5.4625],
+        [-34, 0],
+        [-33.3467, -5.4625],
+        [-31.4119, -10.7151],
+        [-28.27, -15.556],
+        [-24.0416, -19.799],
+        [-18.8894, -23.2811],
+        [-13.0112, -25.8686],
+        [-6.6331, -27.462],
+        [0, -28],
+        [6.6331, -27.462],
+        [13.0112, -25.8686],
+        [18.8894, -23.2811],
+        [24.0416, -19.799],
+        [28.27, -15.556],
+        [31.4119, -10.7151],
+        [33.3467, -5.4625]
+      ],
+      [
+        [-34, 14],
+        [44, 14],
+        [64, 66],
+        [-54, 66]
+      ],
+      [
+        [10.9294, 12.8541],
+        [28.9294, 17.8541],
+        [31.0706, 10.1459],
+        [13.0706, 5.1459]
+      ],
+      [
+        [31.1494, 17.8313],
+        [51.1494, 11.8313],
+        [48.8506, 4.1687],
+        [28.8506, 10.1687]
+      ],
+      [
+        [48.9475, 11.8591],
+        [70.9475, 17.8591],
+        [73.0525, 10.1409],
+        [51.0525, 4.1409]
+      ],
+      [
+        [69.1716, 16.8284],
+        [87.1716, 34.8284],
+        [92.8284, 29.1716],
+        [74.8284, 11.1716]
+      ],
+      [
+        [86.1194, 32.9701],
+        [92.1194, 56.9701],
+        [99.8806, 55.0299],
+        [93.8806, 31.0299]
+      ],
+      [
+        [92.4884, 54.0846],
+        [80.4884, 76.0846],
+        [87.5116, 79.9154],
+        [99.5116, 57.9154]
+      ],
+      [
+        [81.8525, 74.6254],
+        [59.8525, 88.6254],
+        [64.1475, 95.3746],
+        [86.1475, 81.3746]
+      ],
+      [
+        [59.366, 88.9897],
+        [43.366, 102.9897],
+        [48.634, 109.0103],
+        [64.634, 95.0103]
+      ]
+    ]
+  },
+  "environment": {
+    "time": 16.4,
+    "dayOfYear": 205,
+    "weather": "clear",
+    "timeScale": 0,
+    "cycle": true
+  },
+  "staticBoxes": [
+    {
+      "id": "floor",
+      "center": [0, 149.68, -0.7],
+      "halfExtents": [7, 0.48, 4.3],
+      "material": "oak-floor"
+    },
+    {
+      "id": "terrace",
+      "center": [0, 149.67, 6.1],
+      "halfExtents": [9, 0.47, 2.5],
+      "material": "sky-terrace"
+    },
+    {
+      "id": "terrace-lip",
+      "center": [0, 149.64, 8.75],
+      "halfExtents": [9.2, 0.44, 0.15],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "wall-north",
+      "center": [0, 151.81, -4.88],
+      "halfExtents": [7, 1.65, 0.12],
+      "material": "sky-wall"
+    },
+    {
+      "id": "wall-west",
+      "center": [-6.88, 151.81, -2.28],
+      "halfExtents": [0.12, 1.65, 2.48],
+      "material": "sky-wall"
+    },
+    {
+      "id": "wall-east",
+      "center": [6.88, 151.81, -2.98],
+      "halfExtents": [0.12, 1.65, 1.78],
+      "material": "sky-wall"
+    },
+    {
+      "id": "post-0",
+      "center": [-6.88, 151.81, 3.41],
+      "halfExtents": [0.11, 1.65, 0.11],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "post-1",
+      "center": [-2.4, 151.81, 3.41],
+      "halfExtents": [0.11, 1.65, 0.11],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "post-2",
+      "center": [2.4, 151.81, 3.41],
+      "halfExtents": [0.11, 1.65, 0.11],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "post-3",
+      "center": [6.88, 151.81, 3.41],
+      "halfExtents": [0.11, 1.65, 0.11],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "beam-south",
+      "center": [0, 153.59, 3.41],
+      "halfExtents": [7.5, 0.13, 0.15],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "beam-light",
+      "center": [0, 153.445, 3.4],
+      "halfExtents": [7, 0.015, 0.03],
+      "material": "sky-light"
+    },
+    {
+      "id": "roof-boards",
+      "center": [0, 153.76, -0.3],
+      "halfExtents": [7.7, 0.04, 5.2],
+      "material": "pine-boards"
+    },
+    {
+      "id": "roof",
+      "center": [0, 153.89, -0.3],
+      "halfExtents": [7.8, 0.09, 5.3],
+      "material": "sky-roof"
+    },
+    {
+      "id": "plate-west",
+      "center": [-6.88, 153.59, -0.87],
+      "halfExtents": [0.12, 0.13, 4.13],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "plate-east",
+      "center": [6.88, 153.59, -0.87],
+      "halfExtents": [0.12, 0.13, 4.13],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "plate-north",
+      "center": [0, 153.59, -4.88],
+      "halfExtents": [6.76, 0.13, 0.12],
+      "material": "sky-bronze"
+    },
+    {
+      "id": "rug",
+      "center": [-1.3, 150.166, -0.75],
+      "halfExtents": [2, 0.006, 1.65],
+      "material": "folk-rug"
+    }
+  ],
+  "structures": {
+    "walls": [],
+    "stairs": [
+      {
+        "id": "terrace-step-south",
+        "from": [1.6, 150, 9.7],
+        "to": [1.6, 150.14, 8.6],
+        "width": 3.2,
+        "material": "sky-terrace"
+      },
+      {
+        "id": "terrace-step-east",
+        "from": [10.1, 150, 5.6],
+        "to": [9, 150.14, 5.6],
+        "width": 1.6,
+        "material": "sky-terrace"
+      }
+    ]
+  },
+  "models": [
+    {
+      "id": "ring",
+      "asset": "prop.sky-ring",
+      "position": [34, 104, 236],
+      "yaw": 0.28
+    },
+    {
+      "id": "spire-near",
+      "asset": "prop.sky-spire-c",
+      "position": [-86, 100.5582, 96],
+      "yaw": 0.4,
+      "scale": 0.95
+    },
+    {
+      "id": "spire-west",
+      "asset": "prop.sky-spire-a",
+      "position": [-150, 95.5146, 214],
+      "yaw": 1.9,
+      "scale": 1.05
+    },
+    {
+      "id": "spire-west-far",
+      "asset": "prop.sky-spire-b",
+      "position": [-214, 123.8788, 318],
+      "yaw": 4.1,
+      "scale": 1.35
+    },
+    {
+      "id": "spire-shore",
+      "asset": "prop.sky-spire-b",
+      "position": [-62, 95.6358, 338],
+      "yaw": 2.6,
+      "scale": 0.85
+    },
+    {
+      "id": "spire-east",
+      "asset": "prop.sky-spire-a",
+      "position": [176, 94.4892, 196],
+      "yaw": 3.7,
+      "scale": 0.9
+    },
+    {
+      "id": "spire-east-low",
+      "asset": "prop.sky-spire-c",
+      "position": [214, 93.6641, 246],
+      "yaw": 5.2,
+      "scale": 1.1
+    },
+    {
+      "id": "spire-far",
+      "asset": "prop.sky-spire-a",
+      "position": [128, 116.8542, 372],
+      "yaw": 0.9,
+      "scale": 1.45
+    },
+    {
+      "id": "spire-far-b",
+      "asset": "prop.sky-spire-c",
+      "position": [-8, 145.7684, 402],
+      "yaw": 2.2,
+      "scale": 1.5
+    },
+    {
+      "id": "spire-north",
+      "asset": "prop.sky-spire-b",
+      "position": [-128, 110.6733, -96],
+      "yaw": 1.2,
+      "scale": 0.9
+    },
+    {
+      "id": "stone-1",
+      "asset": "prop.sky-stone-a",
+      "position": [-34, 168, 236],
+      "yaw": 0.4,
+      "scale": 1
+    },
+    {
+      "id": "stone-2",
+      "asset": "prop.sky-stone-b",
+      "position": [84, 176, 244],
+      "yaw": 1.7,
+      "scale": 0.8
+    },
+    {
+      "id": "stone-3",
+      "asset": "prop.sky-stone-a",
+      "position": [66, 204, 276],
+      "yaw": 2.9,
+      "scale": 0.55
+    },
+    {
+      "id": "stone-4",
+      "asset": "prop.sky-stone-b",
+      "position": [-58, 191, 268],
+      "yaw": 4.4,
+      "scale": 0.7
+    },
+    {
+      "id": "stone-5",
+      "asset": "prop.sky-stone-a",
+      "position": [104, 151, 226],
+      "yaw": 5.5,
+      "scale": 0.5
+    },
+    {
+      "id": "stone-6",
+      "asset": "prop.sky-stone-b",
+      "position": [-92, 160, 188],
+      "yaw": 0.9,
+      "scale": 0.9
+    },
+    {
+      "id": "stone-7",
+      "asset": "prop.sky-stone-a",
+      "position": [20, 206, 214],
+      "yaw": 3.3,
+      "scale": 0.4
+    },
+    {
+      "id": "ruin-1",
+      "asset": "prop.sky-column",
+      "position": [-17.5, 149.6806, -6],
+      "yaw": 0.1,
+      "collider": {
+        "offset": [0, 4.6, 0],
+        "halfExtents": [1.05, 4.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-2",
+      "asset": "prop.sky-column-broken",
+      "position": [-14.6, 149.6979, 5],
+      "yaw": 0.8,
+      "collider": {
+        "offset": [0, 2.6, 0],
+        "halfExtents": [1.05, 2.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-3",
+      "asset": "prop.sky-column",
+      "position": [13.6, 149.5016, 14.4],
+      "yaw": 0.4,
+      "collider": {
+        "offset": [0, 4.6, 0],
+        "halfExtents": [1.05, 4.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-4",
+      "asset": "prop.sky-column-broken",
+      "position": [19.5, 148.6283, 17.5],
+      "yaw": 2.1,
+      "collider": {
+        "offset": [0, 2.6, 0],
+        "halfExtents": [1.05, 2.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-5",
+      "asset": "prop.sky-column-broken",
+      "position": [46, 146.7319, 13.6],
+      "yaw": 1.2,
+      "collider": {
+        "offset": [0, 2.6, 0],
+        "halfExtents": [1.05, 2.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-6",
+      "asset": "prop.sky-column",
+      "position": [77, 140.2764, 9],
+      "yaw": 0.3,
+      "collider": {
+        "offset": [0, 4.6, 0],
+        "halfExtents": [1.05, 4.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-7",
+      "asset": "prop.sky-column-broken",
+      "position": [100, 130.7696, 40],
+      "yaw": 2.6,
+      "collider": {
+        "offset": [0, 2.6, 0],
+        "halfExtents": [1.05, 2.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-8",
+      "asset": "prop.sky-column",
+      "position": [88, 117.331, 84],
+      "yaw": 1.1,
+      "collider": {
+        "offset": [0, 4.6, 0],
+        "halfExtents": [1.05, 4.6, 1.05]
+      }
+    },
+    {
+      "id": "ruin-9",
+      "asset": "prop.sky-column-broken",
+      "position": [57, 107.8872, 86],
+      "yaw": 0.2,
+      "collider": {
+        "offset": [0, 2.6, 0],
+        "halfExtents": [1.05, 2.6, 1.05]
+      }
+    },
+    {
+      "id": "boulder-1",
+      "asset": "prop.sky-boulder-a",
+      "position": [-20, 149.5645, 13],
+      "scale": 0.9,
+      "collider": {
+        "offset": [0, 0.675, 0],
+        "halfExtents": [1.44, 0.675, 1.35]
+      }
+    },
+    {
+      "id": "boulder-2",
+      "asset": "prop.sky-boulder-b",
+      "position": [-26, 149.7758, -5],
+      "yaw": 1.7,
+      "scale": 1.5,
+      "collider": {
+        "offset": [0, 1.125, 0],
+        "halfExtents": [2.4, 1.125, 2.25]
+      }
+    },
+    {
+      "id": "boulder-3",
+      "asset": "prop.sky-boulder-a",
+      "position": [22, 149.8042, -9],
+      "yaw": 3.4,
+      "scale": 1.2,
+      "collider": {
+        "offset": [0, 0.9, 0],
+        "halfExtents": [1.92, 0.9, 1.8]
+      }
+    },
+    {
+      "id": "boulder-4",
+      "asset": "prop.sky-boulder-b",
+      "position": [27, 148.0227, 21],
+      "yaw": 5.1,
+      "scale": 0.7,
+      "collider": {
+        "offset": [0, 0.525, 0],
+        "halfExtents": [1.12, 0.525, 1.05]
+      }
+    },
+    {
+      "id": "boulder-5",
+      "asset": "prop.sky-boulder-a",
+      "position": [-17.4, 149.5847, 14.6],
+      "yaw": 6.8,
+      "scale": 0.45,
+      "collider": {
+        "offset": [0, 0.3375, 0],
+        "halfExtents": [0.72, 0.3375, 0.675]
+      }
+    },
+    {
+      "id": "boulder-6",
+      "asset": "prop.sky-boulder-b",
+      "position": [66, 141.5, 20],
+      "yaw": 8.5,
+      "scale": 1.2,
+      "collider": {
+        "offset": [0, 0.9, 0],
+        "halfExtents": [1.92, 0.9, 1.8]
+      }
+    },
+    {
+      "id": "boulder-7",
+      "asset": "prop.sky-boulder-a",
+      "position": [104, 126.8334, 50],
+      "yaw": 10.2,
+      "scale": 1.6,
+      "collider": {
+        "offset": [0, 1.2, 0],
+        "halfExtents": [2.56, 1.2, 2.4]
+      }
+    },
+    {
+      "id": "boulder-8",
+      "asset": "prop.sky-boulder-b",
+      "position": [70, 107.9005, 99],
+      "yaw": 11.9,
+      "scale": 1.1,
+      "collider": {
+        "offset": [0, 0.825, 0],
+        "halfExtents": [1.76, 0.825, 1.65]
+      }
+    },
+    {
+      "id": "boulder-9",
+      "asset": "prop.sky-boulder-a",
+      "position": [30, 100.1757, 108],
+      "yaw": 13.6,
+      "scale": 1.3,
+      "collider": {
+        "offset": [0, 0.975, 0],
+        "halfExtents": [2.08, 0.975, 1.95]
+      }
+    },
+    {
+      "id": "boulder-10",
+      "asset": "prop.sky-boulder-b",
+      "position": [-30, 98.7218, 116],
+      "yaw": 15.3,
+      "scale": 2.1,
+      "collider": {
+        "offset": [0, 1.575, 0],
+        "halfExtents": [3.36, 1.575, 3.15]
+      }
+    },
+    {
+      "id": "bed",
+      "asset": "prop.cottage-bed",
+      "position": [-5.201, 150.16, -3.639],
+      "scale": 2.1978,
+      "collider": {
+        "offset": [0.001, 0.645, -0.001],
+        "halfExtents": [1.027, 0.645, 1.1]
+      }
+    },
+    {
+      "id": "bedside-table",
+      "asset": "prop.bedside-table",
+      "position": [-3.853, 150.16, -4.529],
+      "scale": 0.6994,
+      "collider": {
+        "offset": [0, 0.35, 0.004],
+        "halfExtents": [0.232, 0.35, 0.215]
+      }
+    },
+    {
+      "id": "sofa",
+      "asset": "prop.sofa",
+      "position": [-1.3, 150.16, -2.001],
+      "scale": 2.2,
+      "collider": {
+        "offset": [0, 0.492, 0.001],
+        "halfExtents": [1.1, 0.492, 0.48]
+      }
+    },
+    {
+      "id": "coffee-table",
+      "asset": "prop.rustic-coffee-table",
+      "position": [-1.3, 150.16, 0.098],
+      "scale": 1.0997,
+      "collider": {
+        "offset": [0, 0.251, 0.002],
+        "halfExtents": [0.55, 0.251, 0.295]
+      }
+    },
+    {
+      "id": "armchair",
+      "asset": "prop.armchair",
+      "position": [1, 150.16, -0.5],
+      "yaw": -2.0708,
+      "scale": 1.05,
+      "collider": {
+        "offset": [0, 0.525, 0],
+        "halfExtents": [0.653, 0.525, 0.637]
+      }
+    },
+    {
+      "id": "reading-lamp",
+      "asset": "prop.reading-lamp",
+      "position": [0.5, 150.16, -2.1],
+      "scale": 1.6485,
+      "collider": {
+        "offset": [0, 0.825, 0],
+        "halfExtents": [0.429, 0.825, 0.428]
+      }
+    },
+    {
+      "id": "bookcase",
+      "asset": "prop.cottage-bookcase",
+      "position": [-1.201, 150.16, -4.539],
+      "scale": 1.9984,
+      "collider": {
+        "offset": [0.001, 1, 0.003],
+        "halfExtents": [0.454, 1, 0.204]
+      }
+    },
+    {
+      "id": "record-player",
+      "asset": "prop.record-player",
+      "position": [0.6, 150.16, -4.457],
+      "scale": 0.9488,
+      "collider": {
+        "offset": [0, 0.475, 0],
+        "halfExtents": [0.424, 0.475, 0.283]
+      }
+    },
+    {
+      "id": "writing-desk",
+      "asset": "prop.writing-desk",
+      "position": [-6.444, 150.16, -1.099],
+      "yaw": 1.5708,
+      "scale": 0.9517,
+      "collider": {
+        "offset": [0, 0.475, -0.001],
+        "halfExtents": [0.296, 0.475, 0.431]
+      }
+    },
+    {
+      "id": "desk-chair",
+      "asset": "prop.windsor-chair",
+      "position": [-5.733, 150.16, -1.1],
+      "yaw": -1.5708,
+      "scale": 0.9496,
+      "collider": {
+        "offset": [0.005, 0.475, 0],
+        "halfExtents": [0.301, 0.475, 0.27]
+      }
+    },
+    {
+      "id": "kitchen-counter",
+      "asset": "prop.kitchen-counter",
+      "position": [3.4, 150.16, -4.386],
+      "scale": 1.7991,
+      "collider": {
+        "offset": [0, 0.629, 0.003],
+        "halfExtents": [0.9, 0.629, 0.357]
+      }
+    },
+    {
+      "id": "range-cooker",
+      "asset": "prop.range-cooker",
+      "position": [5.2, 150.16, -4.417],
+      "scale": 0.9979,
+      "collider": {
+        "offset": [0, 0.499, -0.001],
+        "halfExtents": [0.45, 0.499, 0.321]
+      }
+    },
+    {
+      "id": "dining-table",
+      "asset": "prop.farmhouse-table",
+      "position": [4.4, 150.16, 0.899],
+      "scale": 1.5989,
+      "collider": {
+        "offset": [0, 0.402, 0.001],
+        "halfExtents": [0.8, 0.402, 0.46]
+      }
+    },
+    {
+      "id": "dining-chair-west",
+      "asset": "prop.windsor-chair",
+      "position": [3.305, 150.16, 0.9],
+      "yaw": 1.5708,
+      "scale": 0.9496,
+      "collider": {
+        "offset": [-0.005, 0.475, 0],
+        "halfExtents": [0.301, 0.475, 0.27]
+      }
+    },
+    {
+      "id": "dining-chair-east",
+      "asset": "prop.windsor-chair",
+      "position": [5.495, 150.16, 0.9],
+      "yaw": -1.5708,
+      "scale": 0.9496,
+      "collider": {
+        "offset": [0.005, 0.475, 0],
+        "halfExtents": [0.301, 0.475, 0.27]
+      }
+    },
+    {
+      "id": "fiddle-fig",
+      "asset": "prop.fiddle-fig",
+      "position": [6.108, 150.16, -2.303],
+      "scale": 1.9233,
+      "collider": {
+        "offset": [-0.008, 0.95, 0.003],
+        "halfExtents": [0.449, 0.95, 0.476]
+      }
+    },
+    {
+      "id": "fire-pit",
+      "asset": "prop.fire-pit",
+      "position": [-5.4, 150.14, 6.399],
+      "scale": 1.2996,
+      "collider": {
+        "offset": [0, 0.334, 0.001],
+        "halfExtents": [0.649, 0.334, 0.65]
+      }
+    },
+    {
+      "id": "terrace-chair-1",
+      "asset": "prop.adirondack-chair",
+      "position": [-7.199, 150.14, 5.401],
+      "yaw": 0.4,
+      "scale": 0.9494,
+      "collider": {
+        "offset": [-0.001, 0.475, -0.001],
+        "halfExtents": [0.514, 0.475, 0.551]
+      }
+    },
+    {
+      "id": "terrace-chair-2",
+      "asset": "prop.adirondack-chair",
+      "position": [-3.7, 150.14, 5.201],
+      "yaw": -0.4,
+      "scale": 0.9494,
+      "collider": {
+        "offset": [0, 0.475, -0.001],
+        "halfExtents": [0.514, 0.475, 0.551]
+      }
+    },
+    {
+      "id": "terrace-bench",
+      "asset": "prop.garden-bench",
+      "position": [5.599, 150.14, 6.603],
+      "scale": 1.6171,
+      "collider": {
+        "offset": [0.001, 0.556, -0.003],
+        "halfExtents": [0.8, 0.556, 0.366]
+      }
+    },
+    {
+      "id": "planter-1",
+      "asset": "prop.hydrangea",
+      "position": [-8.205, 150.14, 8.005],
+      "scale": 1.0888,
+      "collider": {
+        "offset": [0.005, 0.45, -0.005],
+        "halfExtents": [0.536, 0.45, 0.512]
+      }
+    },
+    {
+      "id": "planter-2",
+      "asset": "prop.flower-barrel",
+      "position": [8.207, 150.14, 8.007],
+      "yaw": 1,
+      "scale": 1.0231,
+      "collider": {
+        "offset": [-0.007, 0.45, -0.007],
+        "halfExtents": [0.622, 0.45, 0.633]
+      }
+    },
+    {
+      "id": "planter-3",
+      "asset": "prop.hydrangea",
+      "position": [8.206, 150.14, 4.402],
+      "yaw": 2,
+      "scale": 1.0888,
+      "collider": {
+        "offset": [-0.006, 0.45, -0.002],
+        "halfExtents": [0.688, 0.45, 0.7]
+      }
+    },
+    {
+      "id": "trail-lantern-1",
+      "asset": "prop.lantern-post",
+      "position": [15.999, 149.789, 9.402],
+      "yaw": -1.5708,
+      "scale": 2.0088,
+      "collider": {
+        "offset": [0.001, 1, -0.002],
+        "halfExtents": [0.169, 1, 0.366]
+      }
+    },
+    {
+      "id": "trail-lantern-2",
+      "asset": "prop.lantern-post",
+      "position": [32.999, 148.657, 17.002],
+      "yaw": -1.5708,
+      "scale": 2.0088,
+      "collider": {
+        "offset": [0.001, 1, -0.002],
+        "halfExtents": [0.169, 1, 0.366]
+      }
+    },
+    {
+      "id": "trail-lantern-3",
+      "asset": "prop.lantern-post",
+      "position": [59.999, 144.382, 8.002],
+      "yaw": -1.5708,
+      "scale": 2.0088,
+      "collider": {
+        "offset": [0.001, 1, -0.002],
+        "halfExtents": [0.169, 1, 0.366]
+      }
+    }
+  ],
+  "lights": [
+    {
+      "id": "room-glow",
+      "kind": "point",
+      "position": [-1.5, 152.96, -1],
+      "color": "#ffcf9c",
+      "intensity": 7,
+      "range": 12
+    },
+    {
+      "id": "kitchen-glow",
+      "kind": "point",
+      "position": [4.4, 152.86, -1.4],
+      "color": "#ffd8a6",
+      "intensity": 5,
+      "range": 9
+    },
+    {
+      "id": "eaves-west",
+      "kind": "point",
+      "position": [-3.6, 153.16, 4.6],
+      "color": "#ffc98a",
+      "intensity": 5,
+      "range": 10
+    },
+    {
+      "id": "eaves-east",
+      "kind": "point",
+      "position": [3.6, 153.16, 4.6],
+      "color": "#ffc98a",
+      "intensity": 5,
+      "range": 10
+    },
+    {
+      "id": "reading-lamp",
+      "kind": "point",
+      "position": [0.5, 151.61, -1.9],
+      "color": "#ffd29a",
+      "intensity": 2.6,
+      "range": 5
+    },
+    {
+      "id": "bedside-lamp",
+      "kind": "point",
+      "position": [-3.8527, 151.16, -4.4251],
+      "color": "#ffc98c",
+      "intensity": 1.2,
+      "range": 3.5
+    },
+    {
+      "id": "fire-pit",
+      "kind": "point",
+      "position": [-5.4, 151.1073, 6.4],
+      "color": "#ff8a3a",
+      "intensity": 6,
+      "range": 10,
+      "flicker": 0.35
+    },
+    {
+      "id": "trail-lantern-1",
+      "kind": "point",
+      "position": [16, 151.3386, 9.4],
+      "color": "#ffb45a",
+      "intensity": 1.5,
+      "range": 6,
+      "flicker": 0.05
+    },
+    {
+      "id": "trail-lantern-2",
+      "kind": "point",
+      "position": [33, 150.2068, 17],
+      "color": "#ffb45a",
+      "intensity": 1.5,
+      "range": 6,
+      "flicker": 0.05
+    },
+    {
+      "id": "trail-lantern-3",
+      "kind": "point",
+      "position": [60, 145.9324, 8],
+      "color": "#ffb45a",
+      "intensity": 1.5,
+      "range": 6,
+      "flicker": 0.05
+    }
+  ],
+  "units": [
+    {
+      "id": "skyreach",
+      "label": "Skyreach Terrace",
+      "floor": 0,
+      "bounds": {
+        "min": [-7, 150.16, -5],
+        "max": [7, 153.46, 8.6]
+      },
+      "arrival": [0.6, 150.16, 7.4],
+      "spawn": [1.6, 150.18, 2.2],
+      "anchors": {
+        "door": [0.6, 150.18, 2.9],
+        "bed": [-3.8227, 150.18, -2.74],
+        "desk": [-5.0478, 150.18, -0.2],
+        "seat": [-1.3, 150.18, -0.8576],
+        "window": [-1, 150.16, 8],
+        "hearth": [-4.0512, 150.16, 7.55],
+        "armchair": [-0.0026, 150.18, 0.637],
+        "kitchen": [3.4, 150.18, -3.5252],
+        "table": [4.4, 150.18, 1.8602],
+        "porch": [2.6, 150.16, 6.6]
+      }
+    }
+  ],
+  "entities": [
+    {
+      "id": "player",
+      "components": {
+        "transform": {
+          "position": [1.5, 150.0137, 12.4],
+          "yaw": 0
+        },
+        "avatar": {
+          "asset": "vrm.victoria"
+        }
+      }
+    }
+  ]
+}

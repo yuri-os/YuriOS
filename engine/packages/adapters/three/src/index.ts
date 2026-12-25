@@ -6,6 +6,7 @@ import { structureParts } from '@yuri3d/structures';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { CinematicPipeline } from './cinematic.ts';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -439,6 +440,8 @@ export class ThreeStage {
   private boxDisposables: { dispose(): void }[] = [];
   /** Draws through bloom while the art profile asks for it, and straight to the canvas otherwise. */
   private composer: { composer: EffectComposer; bloom: UnrealBloomPass } | null = null;
+  private cinematic: CinematicPipeline | null = null;
+  private readonly hazeColor = new THREE.Color();
   private gpu: string | null = null;
   /**
    * Loaded textures the GPU has not been sent yet, sent one a frame ahead of being drawn. Sent when
@@ -509,7 +512,8 @@ export class ThreeStage {
     this.profile = profile;
     this.renderer.toneMapping = TONE_MAPPING[profile.toneMapping];
     this.renderer.toneMappingExposure = profile.exposure;
-    this.applyBloom(profile.bloom ?? null);
+    this.applyCinematic(profile.cinematic ? profile : null);
+    this.applyBloom(profile.cinematic ? null : profile.bloom ?? null);
     if (!this.worldLit) this.applyRoomEnvironment(profile.environment ?? 0);
     if (!this.worldLit) {
       this.scene.background = new THREE.Color(profile.sky);
@@ -540,6 +544,18 @@ export class ThreeStage {
       const mesh = object as THREE.Mesh;
       if (mesh.isMesh) for (const material of [mesh.material].flat()) material.needsUpdate = true;
     });
+  }
+
+  /** The cinematic finish does its own bloom and tone mapping, so it replaces the bloom chain. */
+  private applyCinematic(profile: ArtProfile | null): void {
+    if (!profile) {
+      this.cinematic?.dispose();
+      this.cinematic = null;
+      return;
+    }
+    this.cinematic ??= new CinematicPipeline(this.renderer);
+    this.cinematic.configure(profile);
+    this.cinematic.setSize(this.size.x, this.size.y, this.renderer.getPixelRatio());
   }
 
   private applyBloom(bloom: ArtProfile['bloom'] | null): void {
@@ -1565,6 +1581,7 @@ export class ThreeStage {
     this.renderer.setSize(this.size.x, this.size.y, false);
     this.composer?.composer.setPixelRatio(ratio);
     this.composer?.composer.setSize(this.size.x, this.size.y);
+    this.cinematic?.setSize(this.size.x, this.size.y, ratio);
   }
 
   /**
@@ -1574,6 +1591,7 @@ export class ThreeStage {
   setLowQuality(low: boolean, artProfile?: ArtProfile): void {
     this.programsDirty = true;
     if (low) {
+      this.applyCinematic(null);
       this.applyBloom(null);
       this.renderer.shadowMap.enabled = false;
       this.setPixelRatioScale(0.75);
@@ -1588,6 +1606,7 @@ export class ThreeStage {
     this.size.set(Math.max(1, width), Math.max(1, height));
     this.composer?.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer?.composer.setSize(this.size.x, this.size.y);
+    this.cinematic?.setSize(this.size.x, this.size.y, this.renderer.getPixelRatio());
     this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
   }
@@ -1639,10 +1658,10 @@ export class ThreeStage {
     }
   }
 
-  /** The bloom pass draws into a linear target. Compiling for the canvas prepares a different program. */
+  /** The bloom and cinematic passes draw into a linear target. Compiling for the canvas prepares a different program. */
   private withDisplayTarget<T>(compile: () => T): T {
     const previous = this.renderer.getRenderTarget();
-    const target = this.composer?.composer.readBuffer ?? null;
+    const target = this.cinematic?.target ?? this.composer?.composer.readBuffer ?? null;
     if (target === previous) return compile();
     this.renderer.setRenderTarget(target);
     try { return compile(); }
@@ -1683,7 +1702,11 @@ export class ThreeStage {
     this.updateLightPool(performance.now() / 1000);
     this.warmPrograms();
     this.renderer.info.reset();
-    if (this.composer) this.composer.composer.render();
+    if (this.cinematic) {
+      const fog = this.scene.fog as THREE.Fog | THREE.FogExp2 | null;
+      this.hazeColor.copy(fog ? fog.color : this.ambientLight.color);
+      this.cinematic.render(this.scene, this.camera, { direction: this.sunOffset, color: this.shadowLight.color, intensity: this.shadowLight.intensity, haze: this.hazeColor });
+    } else if (this.composer) this.composer.composer.render();
     else this.renderer.render(this.scene, this.camera);
   }
 
@@ -1734,6 +1757,7 @@ export class ThreeStage {
     this.boxBatches.dispose();
     this.structureBatches.dispose();
     this.setLights([]);
+    this.applyCinematic(null);
     this.applyBloom(null);
     this.roomEnvironment?.dispose();
     this.setGroundPatches([]);

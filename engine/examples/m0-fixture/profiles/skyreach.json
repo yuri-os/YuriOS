@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "skyreach",
+  "name": "Skyreach",
+  "sky": "#6fa8dc",
+  "fog": {
+    "color": "#a9cbe6",
+    "near": 120,
+    "far": 900
+  },
+  "toneMapping": "neutral",
+  "exposure": 0.95,
+  "ambient": {
+    "sky": "#bcd4ff",
+    "ground": "#5d6650",
+    "intensity": 0.9
+  },
+  "sun": {
+    "color": "#ffe2b8",
+    "intensity": 3,
+    "direction": [-0.55, 0.5, 0.7]
+  },
+  "shadows": {
+    "enabled": true,
+    "mapSize": 4096
+  },
+  "characters": {
+    "outlines": true,
+    "toneMapped": true,
+    "giEqualization": 0.3,
+    "rim": {
+      "color": "#dfeaff",
+      "strength": 0.3,
+      "width": 0.45
+    },
+    "light": 0.6,
+    "clean": true
+  },
+  "bloom": {
+    "strength": 0.12,
+    "radius": 0.6,
+    "threshold": 1.35
+  },
+  "environment": 0.4,
+  "cinematic": {
+    "shade": {
+      "strength": 1.1,
+      "radius": 0.9
+    },
+    "haze": {
+      "density": 0.003,
+      "falloff": 0.04,
+      "base": 98,
+      "glow": 0.8
+    },
+    "shafts": 0.22,
+    "grade": {
+      "contrast": 0.2,
+      "saturation": 1.06,
+      "shadows": "#747f94",
+      "highlights": "#898073",
+      "vignette": 0.22,
+      "sharpen": 0.35
+    },
+    "vivid": 1
+  }
+}

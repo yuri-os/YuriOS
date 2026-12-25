@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { grassDensity, grassLength, insidePolygon, insideRing, type WorldModel } from '@yuri3d/world';
-import { NOISE_GLSL, type WorldUniforms } from './materials.ts';
+import { NOISE_GLSL, THROUGH_GLSL, type WorldUniforms } from './materials.ts';
 import { NO_GRASS } from './meshes.ts';
 
 /**
@@ -217,7 +217,9 @@ float yNearHeight(vec2 p) {
 }
 `;
 
-/** One clump: five blades of varied height and lean, each a tapered strip bending as it rises. */
+const BLADES = 9;
+
+/** One clump: nine blades of varied height and lean, each a tapered strip bending as it rises. */
 function clumpGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -228,22 +230,22 @@ function clumpGeometry(): THREE.BufferGeometry {
     let s = 9;
     return () => ((s = (s * 16807) % 2147483647) / 2147483647);
   })();
-  for (let blade = 0; blade < 5; blade++) {
-    const angle = (blade / 5) * Math.PI * 2 + (random() - 0.5) * 0.55;
-    const ox = (random() - 0.5) * 0.16;
-    const oz = (random() - 0.5) * 0.16;
-    const lean = 0.14 + random() * 0.22;
-    const bladeHeight = 0.66 + random() * 0.34;
+  for (let blade = 0; blade < BLADES; blade++) {
+    const angle = (blade / BLADES) * Math.PI * 2 + (random() - 0.5) * 0.55;
+    const ox = (random() - 0.5) * 0.3;
+    const oz = (random() - 0.5) * 0.3;
+    const lean = 0.05 + random() * 0.2;
+    const bladeHeight = 0.5 + random() * 0.5;
     const c = Math.cos(angle);
     const s = Math.sin(angle);
     const base = positions.length / 3;
     for (let k = 0; k <= segments; k++) {
       const t = k / segments;
-      const width = 0.042 * (1 - t * 0.88);
+      const width = 0.0125 * (1 - t * t * 0.92);
       const forward = lean * t * t;
       for (const side of [-1, 1]) {
         positions.push(ox + c * width * side - s * forward, t * bladeHeight, oz + s * width * side + c * forward);
-        normals.push(-s * 0.32, 1, c * 0.32);
+        normals.push(-s * 0.22, 1, c * 0.22);
         heights.push(t);
       }
     }
@@ -304,7 +306,7 @@ export class GrassLayer {
       uCentre: this.centre,
     };
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, extra, { uWind: uniforms.uWind, uWeather: uniforms.uWeather });
+      Object.assign(shader.uniforms, extra, { uWind: uniforms.uWind, uWeather: uniforms.uWeather, uSunDir: uniforms.uSunDir, uSunLight: uniforms.uSunLight });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec4 aOffset;
@@ -355,15 +357,16 @@ ${NEAR_HEIGHT_GLSL}`)
   vFlower = step(0.955, yHash(floor(world * 1.4))) * step(0.8, density);
 }`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vBladeT;\nvarying float vShade;\nvarying float vGust;\nvarying float vFlower;\nuniform vec4 uWeather;')
+        .replace('#include <common>', '#include <common>\nvarying float vBladeT;\nvarying float vShade;\nvarying float vGust;\nvarying float vFlower;\nuniform vec4 uWeather;\n' + THROUGH_GLSL)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += yThrough(diffuseColor.rgb, -vViewPosition) * vBladeT * (1.0 - uWeather.y);')
         .replace('#include <map_fragment>', `
-vec3 root = vec3(0.04, 0.085, 0.02);
-vec3 midCol = mix(vec3(0.14, 0.26, 0.055), vec3(0.22, 0.32, 0.075), vShade);
-vec3 tip = mix(vec3(0.28, 0.40, 0.09), vec3(0.42, 0.44, 0.13), vShade);
+vec3 root = vec3(0.06, 0.12, 0.04);
+vec3 midCol = mix(vec3(0.135, 0.205, 0.085), vec3(0.21, 0.265, 0.1), vShade);
+vec3 tip = mix(vec3(0.29, 0.37, 0.16), vec3(0.47, 0.46, 0.22), vShade);
 vec3 col = mix(root, midCol, smoothstep(0.0, 0.45, vBladeT));
 col = mix(col, tip, smoothstep(0.45, 0.95, vBladeT));
 // Sunlit shimmer across rolling wind gusts.
-col *= 0.88 + 0.24 * vGust * vBladeT;
+col *= 0.82 + 0.42 * vGust * vBladeT;
 // Subtle wildflower / clover tips on thick meadow patches.
 vec3 blossom = mix(vec3(0.95, 0.88, 0.45), vec3(0.92, 0.94, 0.98), step(0.5, vShade));
 col = mix(col, blossom, vFlower * smoothstep(0.75, 0.96, vBladeT) * (1.0 - uWeather.y));

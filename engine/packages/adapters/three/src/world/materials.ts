@@ -21,6 +21,9 @@ export interface WorldUniforms {
   uLandInfo: { value: THREE.Vector3 };
   uLandSize: { value: THREE.Vector2 };
   uClassLook: { value: THREE.Vector4[] };
+  /** Toward the sun or moon, and its light's colour times strength, for leaves and blades it shines through. */
+  uSunDir: { value: THREE.Vector3 };
+  uSunLight: { value: THREE.Color };
   /** One byte a building: set to hide its far shell while it is drawn whole. */
   uHidden: { value: THREE.Texture | null };
 }
@@ -36,6 +39,8 @@ export function createWorldUniforms(): WorldUniforms {
     uLandInfo: { value: new THREE.Vector3(0, 0, 1) },
     uLandSize: { value: new THREE.Vector2(1, 1) },
     uClassLook: { value: LAND_SURFACE.map((look) => new THREE.Vector4(look.layer, look.tint[0], look.tint[1], look.tint[2])) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uSunLight: { value: new THREE.Color(0, 0, 0) },
     uHidden: { value: null },
   };
 }
@@ -48,6 +53,17 @@ float yNoise(vec2 p) {
 }
 float yFbm(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { s += a * yNoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
 vec3 yToLinear(vec3 c) { return pow(c, vec3(2.2)); }
+`;
+
+/** Light coming through a thin leaf or blade toward the eye, strongest looking into the sun. */
+export const THROUGH_GLSL = /* glsl */ `
+uniform vec3 uSunDir;
+uniform vec3 uSunLight;
+vec3 yThrough(vec3 col, vec3 viewPosition) {
+  vec3 ray = inverseTransformDirection(normalize(-viewPosition), viewMatrix);
+  float into = pow(max(0.0, dot(ray, uSunDir)), 3.0);
+  return col * vec3(1.15, 1.2, 0.55) * uSunLight * (0.05 + 0.5 * into);
+}
 `;
 
 const SURFACE_GLSL = /* glsl */ `
@@ -130,6 +146,17 @@ if (rockW > 0.0) {
   vec3 bw = pow(abs(yN), vec3(4.0)); bw /= dot(bw, vec3(1.0));
   float s = uLayerScale[${rockLayer}];
   vec3 rock = texture(uSurfaces, vec3(vWorldPos.zy / s, ${rockLayer}.0)).rgb * bw.x + texture(uSurfaces, vec3(vWorldPos.xz / s, ${rockLayer}.0)).rgb * bw.y + texture(uSurfaces, vec3(vWorldPos.xy / s, ${rockLayer}.0)).rgb * bw.z;
+  // Up close it is the texture; from afar the same rock at the size of a cliff, in tilted layers, with
+  // growth on what is not quite sheer. Without these a mountain is one small picture repeated.
+  float far = s * 11.0;
+  vec3 macro = texture(uSurfaces, vec3(vWorldPos.zy / far, ${rockLayer}.0)).rgb * bw.x + texture(uSurfaces, vec3(vWorldPos.xz / far, ${rockLayer}.0)).rgb * bw.y + texture(uSurfaces, vec3(vWorldPos.xy / far, ${rockLayer}.0)).rgb * bw.z;
+  float away = smoothstep(15.0, 130.0, length(vWorldPos - cameraPosition));
+  rock = mix(rock * (0.55 + macro * 1.5), macro * 1.12, away * 0.8);
+  float layerY = vWorldPos.y + yFbm(yP * 0.013) * 26.0 + dot(yP, vec2(0.11, 0.06));
+  float strata = yNoise(vec2(layerY * 0.16, 3.0)) * 0.6 + yNoise(vec2(layerY * 0.55, 9.0)) * 0.4;
+  rock *= mix(vec3(0.7, 0.74, 0.82), vec3(1.22, 1.12, 0.98), smoothstep(0.25, 0.75, strata));
+  float growth = smoothstep(0.5, 0.74, yN.y + (yFbm(yP * 0.06) - 0.45) * 0.5);
+  rock = mix(rock, vec3(0.1, 0.17, 0.05) * (0.7 + strata * 0.7), growth * 0.75);
   col = mix(col, rock, rockW);
 }
 col *= 0.88 + 0.24 * yFbm(yP * 0.015);

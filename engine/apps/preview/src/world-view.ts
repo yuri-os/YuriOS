@@ -53,7 +53,8 @@ const WEATHERS: WeatherKind[] = ['clear', 'cloudy', 'overcast', 'fog', 'rain', '
 
 interface ActorView {
   body: VrmBody | null;
-  placeholder: THREE.Object3D;
+  /** Marks a body that cannot be shown. Null while one loads: nothing is drawn until she can be. */
+  placeholder: THREE.Object3D | null;
   height: number;
   /** What the body was loaded from. A new world that would load the same keeps the body. */
   key: string;
@@ -216,10 +217,11 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
 
   const ensureActor = (actor: ActorSnapshot) => {
     if (actors.has(actor.id) || !welcome) return;
-    const view: ActorView = { body: null, placeholder: stage.createPlaceholder(actor.id), height: 1.5, key: bodyKey(actor) };
+    const view: ActorView = { body: null, placeholder: null, height: 1.5, key: bodyKey(actor) };
     actors.set(actor.id, view);
     const asset = actor.avatar ? assets.get(actor.avatar) : undefined;
     if (!asset) {
+      view.placeholder = stage.createPlaceholder(actor.id);
       diagnostics.add(`asset: ${actor.id} has no loadable avatar, showing a placeholder`);
       return;
     }
@@ -235,7 +237,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       art: artProfile.characters,
       ...outfitOptions(outfitOf(actor.id), outfitUrl, (line) => diagnostics.add(line)),
     }).then(async (body) => {
-      // Its placeholder stays until the body can be drawn without a pause.
+      // Nothing is drawn for it until the body can be drawn without a pause.
       if (actors.get(actor.id) === view) await stage.prepare(body.root);
       if (actors.get(actor.id) !== view) {
         body.dispose(); // the world was replaced while this body loaded
@@ -248,9 +250,9 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       const character = welcome?.scene.characters?.[actor.id];
       if (character) dressBody(body.vrm, character);
       view.body = body;
-      view.placeholder.removeFromParent();
       stage.shadows.moving.add(body.root);
     }).catch((error: unknown) => {
+      if (actors.get(actor.id) === view && !view.body) view.placeholder = stage.createPlaceholder(actor.id);
       diagnostics.add(`asset: ${actor.id} failed to load: ${String(error)}`);
       console.error(error);
     });
@@ -317,7 +319,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
         }
         for (const [id, view] of previousActors) {
           view.body?.dispose();
-          view.placeholder.removeFromParent();
+          view.placeholder?.removeFromParent();
           delete bodyLoadMs[id];
         }
         {
@@ -943,6 +945,7 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       actorPositions.length = sampled.length;
       for (let i = 0; i < sampled.length; i++) actorPositions[i] = sampled[i]!.position;
       stage.setRoomVisible(worldView.root, stage.rooms.exteriorVisible);
+      worldView.vivid = artProfile.cinematic?.vivid ?? 0;
       const lighting = worldView.update(stage.camera, focus?.position ?? null, actorPositions, buffer.latest()?.environment ?? null, dt);
       stage.setLighting(lighting);
     }
@@ -971,8 +974,10 @@ export async function runWorldView(link: SimulationLink): Promise<void> {
       const view = actors.get(actor.id)!;
       const visible = stage.isVisible(actor.position, Math.max(1.2, view.height));
       if (!view.body) {
-        view.placeholder.visible = visible;
-        view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
+        if (view.placeholder) {
+          view.placeholder.visible = visible;
+          view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
+        }
         continue;
       }
       const distance = focus ? Math.hypot(actor.position[0] - focus.position[0], actor.position[2] - focus.position[2]) : 0;

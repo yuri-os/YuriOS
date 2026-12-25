@@ -3,6 +3,69 @@ import type { SkyLight } from '@yuri3d/world';
 import { NOISE_GLSL } from './materials.ts';
 
 /**
+ * Clouds as a painter lays them in: towering banks along the horizon with bright, billowed tops and cool
+ * undersides, and torn sheets overhead. Each is lit by looking a little way toward the sun for more cloud.
+ */
+const PAINTED_CLOUDS_GLSL = /* glsl */ `
+float yHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float yNoise3(vec3 p) {
+  vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(yHash3(i), yHash3(i + vec3(1,0,0)), f.x), mix(yHash3(i + vec3(0,1,0)), yHash3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(yHash3(i + vec3(0,0,1)), yHash3(i + vec3(1,0,1)), f.x), mix(yHash3(i + vec3(0,1,1)), yHash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+/** Rounded lumps: noise folded about its middle, so edges billow outward. */
+float yBillow(vec3 p) {
+  float s = 0.0; float a = 0.5;
+  for (int i = 0; i < 5; i++) { s += a * (1.0 - abs(yNoise3(p) * 2.0 - 1.0)); p = p * 2.07 + 11.3; a *= 0.5; }
+  return s;
+}
+float yBank(vec3 d, float drift) {
+  vec2 ring = normalize(d.xz);
+  // Where along the horizon a bank stands, and how high.
+  float tall = yNoise3(vec3(ring * 1.7, drift * 0.4 + 3.0));
+  float top = 0.12 + 0.5 * smoothstep(0.3, 0.75, tall) + 0.12 * uClouds;
+  float body = yBillow(vec3(ring * 3.4, d.y * 5.2 + drift));
+  return body - 0.34 - smoothstep(0.0, top, d.y) * 0.52 - smoothstep(top * 0.9, top * 1.4, d.y);
+}
+/** Overhead: a few large masses, their edges broken into puffs. */
+float ySheet(vec2 uv) { return (yNoise(uv * 0.8) * 0.64 + yNoise(uv * 1.7 + 7.0) * 0.36) * 0.7 + yBillow(vec3(uv * 1.9, uTime * 0.004)) * 0.36; }
+void yPaintClouds(inout vec3 col, vec3 d, float sd, float day) {
+  float h = d.y;
+  float drift = uTime * 0.0016;
+  float dim = 0.05 + 0.95 * day;
+  float low = 1.0 - smoothstep(0.05, 0.4, uSunDir.y);
+  vec3 bright = mix(vec3(0.94, 0.95, 0.97), uSunColor * vec3(1.12, 0.96, 0.88), 0.3 + 0.45 * low) * mix(1.0, 0.6, uGrey) * dim;
+  bright = mix(bright, vec3(0.13, 0.17, 0.28) * mix(1.0, 0.6, uGrey), uNight);
+  vec3 cool = mix(mix(uHorizon, uZenith, 0.45) * 1.05, vec3(0.34, 0.37, 0.43), uGrey) * dim + vec3(0.012, 0.016, 0.03) * uNight;
+  vec3 paint = col;
+  // Sheets overhead.
+  if (h > 0.05) {
+    vec2 uv = d.xz / (h + 0.28) * 0.95 + uWind * uTime * 0.0012;
+    float n = ySheet(uv);
+    float edge = 0.635 - uClouds * 0.36;
+    float cover = smoothstep(edge, edge + 0.09, n);
+    float ahead = ySheet(uv + normalize(uSunDir.xz + 1e-4) * 0.11);
+    float puff = yBillow(vec3(uv * 4.3, 2.0));
+    float lit = clamp(0.66 + (n - ahead) * 2.8 + (puff - 0.6) * 1.5 - smoothstep(edge + 0.05, edge + 0.24, n) * 0.4, 0.0, 1.0);
+    paint = mix(paint, mix(cool, bright, lit), cover * smoothstep(0.05, 0.24, h) * 0.86);
+  }
+  // Banks on the horizon.
+  float bank = yBank(d, drift);
+  if (bank > -0.04 && h < 0.8) {
+    float cover = smoothstep(0.0, 0.055, bank);
+    vec3 toward = normalize(d + (uSunDir + vec3(0.0, 0.35, 0.0)) * 0.055);
+    float lit = smoothstep(-0.05, 0.13, bank - yBank(toward, drift) + 0.02);
+    vec3 cloud = mix(cool, bright, lit);
+    cloud += uSunColor * pow(sd, 10.0) * 0.6 * day * (1.0 - smoothstep(0.0, 0.16, bank));
+    // Their feet are lost in the haze.
+    cloud = mix(uHorizon, cloud, smoothstep(-0.01, 0.15, h) * 0.86);
+    paint = mix(paint, cloud, cover * (1.0 - uGrey * 0.4));
+  }
+  col = mix(col, paint, uVivid);
+}
+`;
+
+/**
  * The sky: a dome that follows the camera, its colour from the time and weather, with the sun, the
  * moon in its phase, stars at night and clouds drifting with the wind. Its horizon is the fog's
  * colour, so far ground fades into it with no seam. A blurred copy lights shiny surfaces.
@@ -33,6 +96,7 @@ export class SkyDome {
       uHaze: { value: 0 },
       uFlash: { value: 0 },
       uCityGlow: { value: 0.5 },
+      uVivid: { value: 0 },
     };
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -62,8 +126,10 @@ uniform vec2 uWind;
 uniform float uHaze;
 uniform float uFlash;
 uniform float uCityGlow;
+uniform float uVivid;
 varying vec3 vDir;
 ${NOISE_GLSL}
+${PAINTED_CLOUDS_GLSL}
 float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 void main() {
   vec3 d = normalize(vDir);
@@ -109,7 +175,8 @@ void main() {
     col = mix(col, vec3(0.96, 0.94, 0.88) * (0.25 + 0.75 * lit) * mix(2.4, 1.2, day), disc * (1.0 - uClouds * 0.8));
   }
   // Two-layer clouds: high wispy cirrus + lower backlit cumulus with warm night city bounce.
-  if (h > 0.0) {
+  if (uVivid > 0.0 && h > -0.03) yPaintClouds(col, d, sd, day);
+  if (h > 0.0 && uVivid < 1.0) {
     vec2 windDrift = uWind * uTime * 0.0012;
     if (uClouds > 0.02) {
       vec2 uv = d.xz / (h + 0.12) * 1.55 + windDrift;
@@ -121,13 +188,13 @@ void main() {
       vec3 nightBounce = vec3(0.16, 0.11, 0.18) * uNight * uCityGlow * (1.0 - smoothstep(0.05, 0.65, h));
       vec3 silverLining = uSunColor * pow(sd, 10.0) * 0.5 * day * (1.0 - thick) + vec3(0.5, 0.65, 0.95) * pow(max(md, 0.0), 16.0) * 0.25 * uNight * (1.0 - thick);
       vec3 cloud = mix(lit, shade, thick * (0.42 + 0.58 * uGrey)) + silverLining + nightBounce;
-      col = mix(col, cloud, cover * smoothstep(0.0, 0.12, h));
+      col = mix(col, cloud, cover * smoothstep(0.0, 0.12, h) * (1.0 - uVivid));
     }
     // High wispy cirrus streaks even on clear skies.
     vec2 cuv = d.xz / (h + 0.22) * vec2(0.85, 2.4) + windDrift * 0.45 + 9.2;
     float cirrus = smoothstep(0.58, 0.85, yFbm(cuv)) * (0.14 + 0.18 * uClouds) * smoothstep(0.04, 0.28, h);
     vec3 cirrusCol = mix(vec3(0.14, 0.17, 0.26) + vec3(0.08, 0.05, 0.09) * uCityGlow, mix(vec3(0.95), uSunColor, 0.45), day);
-    col = mix(col, cirrusCol, cirrus * (1.0 - uGrey * 0.7));
+    col = mix(col, cirrusCol, cirrus * (1.0 - uGrey * 0.7) * (1.0 - uVivid));
   }
   col = mix(col, uHorizon, uHaze);
   col += vec3(0.75, 0.8, 1.0) * uFlash;
@@ -149,6 +216,11 @@ void main() {
   /** Sets urban night light-pollution strength (0 for rural villages, 1 for dense cities). */
   setCityGlow(glow: number): void {
     this.uniforms['uCityGlow']!.value = Math.max(0, Math.min(1.5, glow));
+  }
+
+  /** How far the sky is painted, with deep blue and banks of cloud, 0 to 1. */
+  setVivid(vivid: number): void {
+    this.uniforms['uVivid']!.value = vivid;
   }
 
   /** Follows the camera and takes this moment's sky. */
@@ -179,7 +251,7 @@ void main() {
    * most every few seconds, because blurring it costs a few milliseconds.
    */
   environment(renderer: THREE.WebGLRenderer, light: SkyLight, seconds: number): THREE.Texture | null {
-    const key = [...light.sun.map((v) => v.toFixed(2)), light.clouds.toFixed(2), light.night.toFixed(2), light.fogDensity.toFixed(4)].join(',');
+    const key = [this.uniforms['uVivid']!.value as number, ...light.sun.map((v) => v.toFixed(2)), light.clouds.toFixed(2), light.night.toFixed(2), light.fogDensity.toFixed(4)].join(',');
     if ((key === this.envKey || seconds - this.envAt < 3) && this.envTarget) return this.envTarget.texture;
     this.envKey = key;
     this.envAt = seconds;

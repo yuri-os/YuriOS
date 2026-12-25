@@ -3733,6 +3733,286 @@
           ]
         }
       }
+    },
+    {
+      "id": "prop.sky-ring",
+      "kind": "glb",
+      "file": "runtime/props/sky-ring.glb",
+      "sha256": "a9ee23fdef937ee5e4fc5d08bc6455d98c5af11dbf78cc0af6a55cf9e977bf78",
+      "bytes": 547784,
+      "status": "ok",
+      "warnings": [
+        "The model's lowest point is -34.3947 m from its origin, so it will not sit on the ground at its placement"
+      ],
+      "metrics": {
+        "triangles": 2832,
+        "primitives": 3,
+        "materials": 3,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -87.8946,
+            -34.3947,
+            -15.5932
+          ],
+          "max": [
+            87.3274,
+            148.1461,
+            15.5042
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-spire-a",
+      "kind": "glb",
+      "file": "runtime/props/sky-spire-a.glb",
+      "sha256": "aa21e5e28a8f9794225ad33c307df579dda5a57ab302bddb4585dda0579c51e5",
+      "bytes": 760276,
+      "status": "ok",
+      "warnings": [],
+      "metrics": {
+        "triangles": 9408,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -19.8825,
+            0,
+            -21.7496
+          ],
+          "max": [
+            18.6666,
+            96.9206,
+            17.5348
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-spire-b",
+      "kind": "glb",
+      "file": "runtime/props/sky-spire-b.glb",
+      "sha256": "549a0c2fc13f2f2d4b38e09c9e68c5956c0c83e23de1afed540b923aa8d789a5",
+      "bytes": 760272,
+      "status": "ok",
+      "warnings": [],
+      "metrics": {
+        "triangles": 9408,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -20.5033,
+            0,
+            -24.3251
+          ],
+          "max": [
+            21.5022,
+            73.1798,
+            23.7101
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-spire-c",
+      "kind": "glb",
+      "file": "runtime/props/sky-spire-c.glb",
+      "sha256": "541785faf74f80ad5be685f96a31dbb628178f0bcd1d8864fe2157b2eed3921f",
+      "bytes": 760272,
+      "status": "ok",
+      "warnings": [],
+      "metrics": {
+        "triangles": 9408,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -22.939,
+            0,
+            -30.4594
+          ],
+          "max": [
+            33.8342,
+            54.8272,
+            23.7496
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-stone-a",
+      "kind": "glb",
+      "file": "runtime/props/sky-stone-a.glb",
+      "sha256": "9a17e157030e5f5e054feffb7a13f3385474c57907035cb79ffc1b61f8ce75da",
+      "bytes": 529976,
+      "status": "ok",
+      "warnings": [],
+      "metrics": {
+        "triangles": 2720,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -13.5957,
+            0,
+            -12.6588
+          ],
+          "max": [
+            11.4338,
+            18.84,
+            12.9746
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-stone-b",
+      "kind": "glb",
+      "file": "runtime/props/sky-stone-b.glb",
+      "sha256": "7b5320b89eab209d8686a12120a4199adbbccc9d31cee1877970f40ae49f7818",
+      "bytes": 529968,
+      "status": "ok",
+      "warnings": [],
+      "metrics": {
+        "triangles": 2720,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -8.6288,
+            0,
+            -8.8135
+          ],
+          "max": [
+            8.5788,
+            12.56,
+            8.7796
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-column",
+      "kind": "glb",
+      "file": "runtime/props/sky-column.glb",
+      "sha256": "09abb3294e098e9243704fe6a42c1f6c7fd53641bc473d59f7c9e9eb5eec41d7",
+      "bytes": 302040,
+      "status": "ok",
+      "warnings": [
+        "The model's lowest point is -0.4 m from its origin, so it will not sit on the ground at its placement"
+      ],
+      "metrics": {
+        "triangles": 956,
+        "primitives": 2,
+        "materials": 2,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -1.3,
+            -0.4,
+            -1.3
+          ],
+          "max": [
+            1.3,
+            9.5,
+            1.3
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-column-broken",
+      "kind": "glb",
+      "file": "runtime/props/sky-column-broken.glb",
+      "sha256": "d5df0b281679d89ea402d84a77977f615c96d17d6cd5fbb3b106bda326df161e",
+      "bytes": 299660,
+      "status": "ok",
+      "warnings": [
+        "The model's lowest point is -0.4 m from its origin, so it will not sit on the ground at its placement"
+      ],
+      "metrics": {
+        "triangles": 932,
+        "primitives": 2,
+        "materials": 2,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -1.3,
+            -0.4,
+            -1.3
+          ],
+          "max": [
+            1.3,
+            5.8411,
+            1.3
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-boulder-a",
+      "kind": "glb",
+      "file": "runtime/props/sky-boulder-a.glb",
+      "sha256": "7056f5ed08c251251322291c091b007268b72b951618130bff03e143bc661f66",
+      "bytes": 490664,
+      "status": "ok",
+      "warnings": [
+        "The model's lowest point is -0.6685 m from its origin, so it will not sit on the ground at its placement"
+      ],
+      "metrics": {
+        "triangles": 1584,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -1.9748,
+            -0.6685,
+            -1.712
+          ],
+          "max": [
+            2.5413,
+            1.5644,
+            1.8801
+          ]
+        }
+      }
+    },
+    {
+      "id": "prop.sky-boulder-b",
+      "kind": "glb",
+      "file": "runtime/props/sky-boulder-b.glb",
+      "sha256": "da10e4f06ca68c74a4de1ddf0a87c2d4b69a7406db1e70ae9efbb05563cba04a",
+      "bytes": 490660,
+      "status": "ok",
+      "warnings": [
+        "The model's lowest point is -0.6379 m from its origin, so it will not sit on the ground at its placement"
+      ],
+      "metrics": {
+        "triangles": 1584,
+        "primitives": 1,
+        "materials": 1,
+        "textures": 1,
+        "bounds": {
+          "min": [
+            -2.347,
+            -0.6379,
+            -1.6991
+          ],
+          "max": [
+            1.7648,
+            1.6767,
+            1.9169
+          ]
+        }
+      }
     }
   ]
 }

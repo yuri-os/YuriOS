@@ -57,7 +57,7 @@ function valueNoise(x: number, z: number, seed: number): number {
 }
 
 /** Fractal noise from -1 to 1, its largest wave `wavelength` metres across. */
-function fbm(x: number, z: number, wavelength: number, seed: number, octaves = 4): number {
+export function fbm(x: number, z: number, wavelength: number, seed: number, octaves = 4): number {
   let sum = 0;
   let amplitude = 1;
   let total = 0;

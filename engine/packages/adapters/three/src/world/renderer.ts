@@ -147,6 +147,8 @@ export class WorldRenderer {
   private readonly builder: Builder;
   private readonly uniforms: WorldUniforms;
   private quality: (typeof QUALITY)[WorldQuality];
+  /** How painted the sky and light are, 0 to 1: an art profile's `cinematic.vivid`. */
+  vivid = 0;
   private readonly viewDistance: number;
   private readonly onError: (message: string) => void;
   private readonly materials: {
@@ -443,7 +445,8 @@ export class WorldRenderer {
     const cz = camera.position.z;
     const centre = focus ?? [cx, camera.position.y, cz];
     const env = environment ?? { time: 11, day: 0, dayOfYear: 172, latitude: this.world.file.origin.lat, weather: 'clear', previous: 'clear', intensity: 1, wind: [1.5, 0.5], wetness: 0, snow: 0 } satisfies EnvironmentState;
-    const light = skyLight(env);
+    const light = this.vivid > 0 ? this.paint(skyLight(env), this.vivid) : skyLight(env);
+    this.sky.setVivid(this.vivid);
     this.lastLight = light;
 
     const started = performance.now();
@@ -493,6 +496,8 @@ export class WorldRenderer {
     const u = this.uniforms;
     u.uWeather.value.set(env.wetness, env.snow, light.rain, this.seconds);
     u.uNight.value = light.night;
+    u.uSunDir.value.set(...light.direct);
+    u.uSunLight.value.setRGB(...light.directColor).multiplyScalar(light.directIntensity);
     u.uWind.value.set(env.wind[0], env.wind[1]);
     this.sky.update(camera, light, moonPhase(env.dayOfYear), env.wind, this.seconds, flash);
     this.weather.update(camera.position, light.rain, light.snow, env.wind, this.seconds, 1 - light.night);
@@ -521,6 +526,29 @@ export class WorldRenderer {
       ground: light.groundColor,
       ambient: light.ambientIntensity * 0.55 + flash * 1.5,
       fog: { color: [light.fogColor[0] * fogScale, light.fogColor[1] * fogScale, light.fogColor[2] * fogScale], density },
+    };
+  }
+
+  /** Moves the light toward a painted look: a deeper sky, a stronger sun, and shade the colour of the sky. */
+  private paint(light: SkyLight, vivid: number): SkyLight {
+    const grey = Math.min(1, Math.max(0, (light.turbidity - 2.5) / 9.5));
+    const day = Math.min(1, Math.max(0, (light.sun[1] + 0.06) / 0.2));
+    const low = 1 - Math.min(1, Math.max(0, (light.sun[1] - 0.05) / 0.4));
+    const amount = vivid * (1 - grey) * day;
+    // A painted night is blue and can be seen in: moonlight, not darkness.
+    const night = vivid * light.night;
+    const blend = (from: Vec3, high: Vec3, warm: Vec3, dark: Vec3): Vec3 =>
+      [0, 1, 2].map((i) => {
+        const lit = from[i]! + (high[i]! + (warm[i]! - high[i]!) * low - from[i]!) * amount;
+        return lit + (dark[i]! - lit) * night * (1 - 0.35 * grey);
+      }) as Vec3;
+    return {
+      ...light,
+      skyColor: blend(light.skyColor, [0.07, 0.24, 0.62], [0.15, 0.2, 0.48], [0.035, 0.07, 0.19]),
+      fogColor: blend(light.fogColor, [0.5, 0.72, 0.94], [0.74, 0.58, 0.6], [0.06, 0.1, 0.2]),
+      directIntensity: light.directIntensity * (1 + 0.2 * vivid + 4 * night),
+      // The deeper sky colour carries less light, so there is more of it.
+      ambientIntensity: light.ambientIntensity * (1 + 1.3 * amount) + 2.4 * night,
     };
   }
 

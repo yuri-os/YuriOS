@@ -185,7 +185,8 @@ export interface WorldViewHandle {
 
 interface ActorView {
   body: VrmBody | null;
-  placeholder: THREE.Object3D;
+  /** Marks a body that cannot be shown. Null while one loads: nothing is drawn until she can be. */
+  placeholder: THREE.Object3D | null;
   gazeTarget: THREE.Object3D;
   height: number;
   key: string;
@@ -486,7 +487,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     if (!existing) return;
     if (existing.body && existing.body === firstPersonBody) firstPersonBody = null;
     existing.body?.dispose();
-    existing.placeholder.removeFromParent();
+    existing.placeholder?.removeFromParent();
     existing.gazeTarget.removeFromParent();
     actors.delete(id);
     delete bodyLoadMs[id];
@@ -513,7 +514,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     stage.scene.add(actorGaze);
     const view: ActorView = {
       body: null,
-      placeholder: stage.createPlaceholder(actor.id),
+      placeholder: null,
       gazeTarget: actorGaze,
       height: actor.height ?? 1.5,
       key: nextKey,
@@ -523,6 +524,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
     actors.set(actor.id, view);
     const resolved = resolveActorUrl(actor);
     if (!resolved) {
+      view.placeholder = stage.createPlaceholder(actor.id);
       diagnostics.add(`asset: ${actor.id} has no loadable avatar, showing a placeholder`);
       return;
     }
@@ -562,12 +564,13 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const audioSrc = speakerAudio.get(actor.id) ?? null;
       if (audioSrc) body.setAudioLevelSource(audioSrc);
       view.body = body;
-      view.placeholder.removeFromParent();
       stage.shadows.moving.add(body.root);
       emitState();
     };
 
     bodyLoadQueue = bodyLoadQueue.then(loadTask).catch((error: unknown) => {
+      if (disposed) return;
+      if (actors.get(actor.id) === view && !view.body) view.placeholder = stage.createPlaceholder(actor.id);
       const msg = `asset: ${actor.id} failed to load: ${String(error)}`;
       diagnostics.add(msg);
       options.onError?.(msg);
@@ -627,7 +630,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
         }
         for (const [id, view] of previousActors) {
           view.body?.dispose();
-          view.placeholder.removeFromParent();
+          view.placeholder?.removeFromParent();
           view.gazeTarget.removeFromParent();
           delete bodyLoadMs[id];
         }
@@ -1065,6 +1068,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       actorPositions.length = sampled.length;
       for (let i = 0; i < sampled.length; i++) actorPositions[i] = sampled[i]!.position;
       stage.setRoomVisible(worldView.root, stage.rooms.exteriorVisible);
+      worldView.vivid = artProfile.cinematic?.vivid ?? 0;
       const lighting = worldView.update(stage.camera, focus?.position ?? null, actorPositions, buffer.latest()?.environment ?? null, dt);
       stage.setLighting(lighting);
     }
@@ -1131,8 +1135,10 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       const view = actors.get(actor.id)!;
       const visible = stage.isVisible(actor.position, Math.max(1.2, view.height));
       if (!view.body) {
-        view.placeholder.visible = visible;
-        view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
+        if (view.placeholder) {
+          view.placeholder.visible = visible;
+          view.placeholder.position.set(actor.position[0], actor.position[1], actor.position[2]);
+        }
         continue;
       }
       const distance = focus ? Math.hypot(actor.position[0] - focus.position[0], actor.position[2] - focus.position[2]) : 0;
@@ -1336,7 +1342,7 @@ export function mountWorldView(container: HTMLElement, link: SimulationLink, opt
       apartmentCat = null;
       for (const view of actors.values()) {
         view.body?.dispose();
-        view.placeholder.removeFromParent();
+        view.placeholder?.removeFromParent();
         view.gazeTarget.removeFromParent();
       }
       actors.clear();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WorldUniforms } from './materials.ts';
+import { THROUGH_GLSL, type WorldUniforms } from './materials.ts';
 
 /**
  * Trees: five species made in code from a trunk, branches and cards of leaves (broadleaf, conifer,
@@ -76,6 +76,58 @@ function limb(out: { p: number[]; n: number[]; uv: number[]; c: number[]; idx: n
   }
 }
 
+/**
+ * A conifer's boughs: whorls up the trunk, long at the foot and short at the top, each a spray that
+ * leaves the trunk level and droops to its tip, crossed by a second so it has body from the side.
+ */
+function boughs(out: { p: number[]; n: number[]; uv: number[]; c: number[]; idx: number[] }, shape: SpeciesShape, lod: Lod, random: () => number): void {
+  const whorls = lod === 0 ? 17 : 12;
+  const around = lod === 0 ? 7 : 5;
+  const segments = lod === 0 ? 3 : 2;
+  const foot = shape.trunkHeight * 0.75;
+  for (let w = 0; w < whorls; w++) {
+    const t = w / (whorls - 1);
+    const y = foot + (shape.height - foot - 0.25) * (1 - Math.pow(1 - t, 1.12));
+    const length = (shape.crownRadius[0] * 1.12 * Math.pow(1 - t, 0.82) + 0.42);
+    const count = t > 0.85 ? around - 2 : around;
+    for (let i = 0; i < count; i++) {
+      const angle = ((i + (w % 2) * 0.5) / count) * Math.PI * 2 + (random() - 0.5) * 0.4;
+      const reach = length * (0.8 + random() * 0.34);
+      const width = reach * (lod === 0 ? 0.62 : 0.85);
+      const droop = reach * (0.34 + random() * 0.16) * (1 - t * 0.7);
+      const lift = t > 0.8 ? reach * 0.8 : reach * 0.1;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const tint = (0.78 + random() * 0.32) * (0.72 + 0.4 * t);
+      for (const roll of lod === 0 ? [0.32, -0.95] : [i % 2 ? 0.75 : -0.75]) {
+        const base = out.p.length / 3;
+        for (let k = 0; k <= segments; k++) {
+          const v = k / segments;
+          const px = c * reach * v;
+          const pz = s * reach * v;
+          const py = y + lift * v - droop * v * v;
+          for (const side of [-0.5, 0.5]) {
+            const across = side * width;
+            out.p.push(px - s * across * Math.cos(roll), py + across * Math.sin(roll) - Math.abs(side) * width * 0.16 * v, pz + c * across * Math.cos(roll));
+            const nx = c * 0.62 - s * side * 0.5;
+            const nz = s * 0.62 + c * side * 0.5;
+            const l = Math.hypot(nx, 0.72, nz);
+            out.n.push(nx / l, 0.72 / l, nz / l);
+            out.uv.push(side + 0.5, v);
+            // Dark by the trunk, light at the tips.
+            const shade = tint * (0.5 + 0.72 * v);
+            out.c.push(shape.leaf[0] * shade, shape.leaf[1] * shade, shape.leaf[2] * shade);
+          }
+        }
+        for (let k = 0; k < segments; k++) {
+          const at = base + k * 2;
+          out.idx.push(at, at + 1, at + 3, at, at + 3, at + 2);
+        }
+      }
+    }
+  }
+}
+
 /** One species at one level of detail: group 0 is wood, group 1 leaves. */
 function speciesGeometry(species: number, lod: Lod): THREE.BufferGeometry {
   const shape = SHAPES[species]!;
@@ -139,26 +191,17 @@ function speciesGeometry(species: number, lod: Lod): THREE.BufferGeometry {
         }
       }
     }
+    if (shape.kind === 'conifer') boughs(leaves, shape, lod, random);
     // Leaf cards: in the crown's shell, facing every way, with normals pointing out of the crown so it lights as one soft volume.
     const cards = lod === 0 ? shape.cards : Math.max(10, Math.round(shape.cards * 0.3));
     const size = shape.cardSize * (lod === 0 ? 1 : 1.55);
     const centre = new THREE.Vector3(0, shape.crownCenter, 0);
-    for (let i = 0; i < cards; i++) {
-      let position: THREE.Vector3;
-      if (shape.kind === 'conifer') {
-        const t = i / cards;
-        const y = shape.trunkHeight + t * (shape.height - shape.trunkHeight - 0.45);
-        const reach = shape.crownRadius[0] * (1 - t) * (0.5 + random() * 0.5);
-        const angle = random() * Math.PI * 2;
-        position = new THREE.Vector3(Math.cos(angle) * reach * 0.58, y, Math.sin(angle) * reach * 0.58);
-      } else {
-        const theta = random() * Math.PI * 2;
-        const phi = Math.acos(1 - 2 * random());
-        const shell = 0.5 + random() * 0.5;
-        position = new THREE.Vector3(Math.sin(phi) * Math.cos(theta) * shape.crownRadius[0] * shell, Math.cos(phi) * shape.crownRadius[1] * shell, Math.sin(phi) * Math.sin(theta) * shape.crownRadius[0] * shell).add(centre);
-      }
+    for (let i = 0; shape.kind !== 'conifer' && i < cards; i++) {
+      const theta = random() * Math.PI * 2;
+      const phi = Math.acos(1 - 2 * random());
+      const shell = 0.5 + random() * 0.5;
+      const position = new THREE.Vector3(Math.sin(phi) * Math.cos(theta) * shape.crownRadius[0] * shell, Math.cos(phi) * shape.crownRadius[1] * shell, Math.sin(phi) * Math.sin(theta) * shape.crownRadius[0] * shell).add(centre);
       const out = new THREE.Vector3().subVectors(position, new THREE.Vector3(0, position.y * 0.6 + centre.y * 0.4, 0)).normalize();
-      if (shape.kind === 'conifer') out.set(out.x, 0.28, out.z).normalize();
       const a = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize();
       const b = new THREE.Vector3().crossVectors(a, out).normalize();
       const c = new THREE.Vector3().crossVectors(b, a).normalize();
@@ -170,7 +213,6 @@ function speciesGeometry(species: number, lod: Lod): THREE.BufferGeometry {
       const tint = (0.86 + random() * 0.3) * crownAo;
       for (const [du, dv] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const) {
         const p = new THREE.Vector3().copy(position).addScaledVector(a, du * s).addScaledVector(c, dv * s);
-        if (shape.kind === 'conifer') p.y -= (du + 0.5) * s * 0.25;
         leaves.p.push(p.x, p.y, p.z);
         const n = new THREE.Vector3().subVectors(p, centre).normalize().lerp(out, 0.5).normalize();
         leaves.n.push(n.x, n.y, n.z);
@@ -320,6 +362,7 @@ function instanced<T extends THREE.Material>(material: T, uniforms: WorldUniform
   material.onBeforeCompile = (shader) => {
     shader.uniforms['uWind'] = uniforms.uWind;
     shader.uniforms['uWeather'] = uniforms.uWeather;
+    if (foliageTint) Object.assign(shader.uniforms, { uSunDir: uniforms.uSunDir, uSunLight: uniforms.uSunLight });
     Object.assign(shader.uniforms, extra);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${INSTANCE_GLSL_PARS}`)
@@ -327,7 +370,8 @@ function instanced<T extends THREE.Material>(material: T, uniforms: WorldUniform
     if (shader.vertexShader.includes('#include <beginnormal_vertex>')) shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${INSTANCE_NORMAL_GLSL}`);
     if (foliageTint) {
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vTreeVar;\nvarying float vTreeHeightFrac;\nuniform vec4 uWeather;')
+        .replace('#include <common>', '#include <common>\nvarying float vTreeVar;\nvarying float vTreeHeightFrac;\nuniform vec4 uWeather;\n' + THROUGH_GLSL)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += yThrough(diffuseColor.rgb, -vViewPosition) * 0.6;')
         .replace('#include <color_fragment>', `#include <color_fragment>
 // Per-tree hue & value variation plus snow dusting on upper boughs.
 vec3 treeShift = mix(vec3(0.92, 1.0, 0.90), vec3(1.12, 1.04, 0.88), vTreeVar);

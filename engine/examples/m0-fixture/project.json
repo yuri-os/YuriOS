@@ -23,7 +23,8 @@
     "highrise": "scenes/highrise.scene.json",
     "new-york": "scenes/new-york.scene.json",
     "house-tower": "scenes/house-tower.scene.json",
-    "cottage": "scenes/cottage.scene.json"
+    "cottage": "scenes/cottage.scene.json",
+    "skyreach": "scenes/skyreach.scene.json"
   },
   "content": {
     "village": "content/village.json",
@@ -40,7 +41,8 @@
     "neon-night": "profiles/neon-night.json",
     "kowloon-night": "profiles/kowloon-night.json",
     "manhattan-dusk": "profiles/manhattan-dusk.json",
-    "lakeside-evening": "profiles/lakeside-evening.json"
+    "lakeside-evening": "profiles/lakeside-evening.json",
+    "skyreach": "profiles/skyreach.json"
   },
   "seed": 1,
   "materials": {
@@ -407,12 +409,46 @@
       "color": "#f3e3c8",
       "emissive": "#ffd59a",
       "emissiveIntensity": 1.4
+    },
+    "sky-terrace": {
+      "name": "Pale terrace stone",
+      "color": "#e4ddd2",
+      "texture": "texture.world-paving",
+      "tileSize": 2.4,
+      "roughness": 0.82
+    },
+    "sky-wall": {
+      "name": "Pale cut stone",
+      "color": "#ece5da",
+      "texture": "texture.world-stone-wall",
+      "tileSize": 2.6,
+      "roughness": 0.9
+    },
+    "sky-roof": {
+      "name": "Slate roof",
+      "color": "#7f8a99",
+      "texture": "texture.world-roof-slate",
+      "tileSize": 2.2,
+      "roughness": 0.7
+    },
+    "sky-bronze": {
+      "name": "Dark bronze",
+      "color": "#4c4540",
+      "roughness": 0.42,
+      "metalness": 0.55
+    },
+    "sky-light": {
+      "name": "Ring light",
+      "color": "#000000",
+      "emissive": "#ffbf72",
+      "emissiveIntensity": 3
     }
   },
   "worlds": {
     "hallstatt": "worlds/hallstatt/world.json",
     "hong-kong": "worlds/hong-kong/world.json",
     "new-york": "worlds/new-york/world.json",
-    "lakeside": "worlds/lakeside/world.json"
+    "lakeside": "worlds/lakeside/world.json",
+    "skyreach": "worlds/skyreach/world.json"
   }
 }

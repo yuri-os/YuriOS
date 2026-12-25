@@ -132,7 +132,7 @@ Its art profile is `neon-night`.
 
 ## A lakeside cottage
 
-The cottage scene (`scenes/cottage.scene.json`) is a home for a person and their companion: a log cabin in a clearing in the woods, above a lake. It is the first home YuriOS offers when a World is made.
+The cottage scene (`scenes/cottage.scene.json`) is a home for a person and their companion: a log cabin in a clearing in the woods, above a lake. It was the first home YuriOS offered, and is now the second.
 
 It stands on the `lakeside` world, which is not imported. `tools/lakeside-world.ts` writes the same files an import does, from code: a 384 m square of ground that rises gently away from the lake, with low hills at the edges so the woods climb out of sight before the world ends. The land cover puts a mown lawn round the cottage (the `park` class, whose grass the view grows short), then long grass, meadow, scrub and forest, a beach below the porch and reeds in the lake's western bay. The lake is one shoreline cut into the chunks it crosses. Because the world is drawn like any other, it has textured ground, water that reflects the sky, trees that sway, grass, and the clock and weather.
 
@@ -147,6 +147,26 @@ It stands on the `lakeside` world, which is not imported. `tools/lakeside-world.
 Its art profile is `lakeside-evening`, and the scene starts at about half past five on a late-summer afternoon. Unseen walls keep people on the jetty and inside the hills.
 
 `node tools/make-cottage.ts <project>` writes the world, the roof, the scene, its materials and the profile; `--leave-out-missing` leaves out furniture not made yet. The surfaces come from `node tools/make-textures.ts <project> --set cottage`: the logs, boards, floor, shingles, fieldstone, decking and limewash are drawn in code (`tools/world-patterns.ts`), because the picture model will not draw them with straight, even rows, and the tiles, wool, soil and rug are Qwen-Image pictures. The furniture comes from `node tools/make-props.ts <project> --set cottage`: a Qwen-Image picture of each piece, then a TRELLIS model from it. `tests/integration/cottage.test.ts` walks it headless: up the porch steps and in, to every anchor inside, down to the end of the jetty, and back to the bed by the planner.
+
+## Skyreach
+
+Skyreach (`scenes/skyreach.scene.json`) is a home made for its view: an open pavilion on a highland terrace, over a lake with a great broken ring on its island, among rock spires, hanging stones and mountains. It is the first home YuriOS offers when a World is made. Its art profile, `skyreach`, is the one that uses `cinematic`.
+
+It stands on the `skyreach` world, a kilometre square made in code by `tools/skyreach-world.ts`. The ring, spires, stones, boulders and columns are models built in code by `tools/skyreach-models.ts`, and the furniture is the cottage's. The home is one unit, `skyreach`. A trail runs from the terrace to the shore. The spires, the ring and the hanging stones have no colliders.
+
+`node tools/make-skyreach.ts <project>` writes the world, the models, the scene, its materials and the profile. `tests/integration/skyreach.test.ts` walks to every anchor and down the trail.
+
+What a profile's `cinematic` holds, each part optional:
+
+| Field | What it does |
+| --- | --- |
+| `shade` | Soft shade where surfaces meet, by `strength`, within `radius` metres |
+| `haze` | Haze that thins with height: `density` at the height `base`, `falloff` per metre above it, and `glow` toward the sun |
+| `shafts` | Light spreading past what stands before the sun |
+| `grade` | `contrast`, `saturation`, colours for the `shadows` and `highlights`, `vignette` and `sharpen` |
+| `vivid` | How painted the sky and daylight are, from 0 to 1 |
+
+Three character settings go with it: `characters.rim` lights their edges, `characters.light` is how much of a bright scene's light they take, and `characters.clean` keeps `shade` off them.
 
 ## A high-rise
 

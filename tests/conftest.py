@@ -127,7 +127,7 @@ def no_desktop_notifications(monkeypatch):
     """`NOTIFY_ENABLED` is on by default (SPEC §18.4.4), so a host built from a
     bare `Config` starts a real NotifyChannel, and an `unheard` line in a test
     would put a real notification on the developer's desktop through
-    `notify-send`. Offline (SPEC §27), this machine has no `notify-send`: the
+    `notify-send` or `osascript`. Offline (SPEC §27), this machine has neither: the
     channel takes its "not installed" branch and says so once. Tests about the
     renderer patch `shutil.which` themselves, which wins over this."""
     import shutil
@@ -135,7 +135,7 @@ def no_desktop_notifications(monkeypatch):
     real = shutil.which
 
     def which(cmd, *args, **kwargs):
-        return None if cmd == "notify-send" else real(cmd, *args, **kwargs)
+        return None if cmd in ("notify-send", "osascript") else real(cmd, *args, **kwargs)
 
     monkeypatch.setattr(shutil, "which", which)
 

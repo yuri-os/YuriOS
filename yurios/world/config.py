@@ -437,7 +437,8 @@ class Config(VoiceConfig):
     # to say into an empty room — never greetings or replies, so the default
     # rings two or three times a day at most. Off here is the node-wide mute.
     notify_enabled: bool = True
-    # auto = the desktop shell when one is attached, else notify-send.
+    # auto = the desktop shell when one is attached, else notify-send, or
+    # macOS's own notifications on a Mac.
     # shell | libnotify pin one renderer; off is the same as notify_enabled=False
     # and exists so a character can opt out without editing the house default.
     notify_backend: str = "auto"                # auto | shell | libnotify | off

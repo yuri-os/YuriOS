@@ -435,3 +435,74 @@ async def test_a_missing_notify_send_says_how_to_fix_it(cfg, monkeypatch, caplog
         await channel.stop()
     said = [r.getMessage() for r in caplog.records if "NOTIFY_ENABLED" in r.getMessage()]
     assert len(said) == 1 and "libnotify-bin" in said[0]
+
+
+# ---- on a Mac (SPEC §18.4.4) ---------------------------------------------------
+
+@pytest.fixture
+def mac(monkeypatch):
+    """A Mac whose `osascript` ends as `mac.code` says, recording what it was given."""
+    from types import SimpleNamespace
+
+    from yurios.world.channels import notify
+    state = SimpleNamespace(code=0, err=b"", hang=False, calls=[], killed=0)
+
+    class Proc:
+        @property
+        def returncode(self):
+            return state.code
+
+        async def communicate(self):
+            if state.hang:
+                await asyncio.sleep(60)
+            return b"", state.err
+
+        def kill(self):
+            state.killed += 1
+
+        async def wait(self):
+            return state.code
+
+    async def run(*args, **_kw):
+        state.calls.append(args)
+        return Proc()
+
+    monkeypatch.setattr(notify.sys, "platform", "darwin")
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}"
+                        if name == "osascript" else None)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", run)
+    return state
+
+
+async def test_a_mac_shows_it_and_her_words_are_never_script(mac, caplog):
+    channel = NotifyChannel()
+    assert channel._available() == "macOS"
+    words = '-e " & (do shell script "id") & "'
+    with caplog.at_level("INFO"):
+        await channel._notify("Yuri", words, {})
+        await channel._notify("Yuri", "again", {})
+    exe, flag, script, end, title, body = mac.calls[0]
+    assert (exe, flag, end, title, body) == ("/usr/bin/osascript", "-e", "--", "Yuri", words)
+    assert words not in script and len(mac.calls) == 2
+    assert caplog.text.count("Script Editor") == 1       # where to look, said once
+
+
+async def test_a_mac_that_refuses_is_said_without_linux_advice(mac, caplog):
+    mac.code, mac.err = 1, b"execution error: not allowed"
+    await NotifyChannel()._notify("Yuri", "hi", {})
+    assert "not allowed" in caplog.text and "still filed" in caplog.text
+    assert "libnotify" not in caplog.text and "notify-send" not in caplog.text
+
+
+async def test_a_mac_that_never_answers_does_not_hold_up_the_next(mac, monkeypatch, caplog):
+    monkeypatch.setattr("yurios.world.channels.notify.MAC_TIMEOUT_S", 0.01)
+    mac.hang = True
+    await NotifyChannel()._notify("Yuri", "hi", {})
+    assert mac.killed == 1 and "didn't answer" in caplog.text
+
+
+async def test_an_attached_shell_still_comes_first_on_a_mac(mac):
+    channel = NotifyChannel()
+    stream = channel.subscribe()
+    await channel._notify("Yuri", "hi", {})
+    assert stream.get_nowait()["body"] == "hi" and mac.calls == []

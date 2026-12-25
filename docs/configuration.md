@@ -423,7 +423,7 @@ See [Channels](channels.md).
 `NOTIFY_ENABLED` is the one channel with no credentials to switch it on, so it gets a flag — and
 the flag is on. It carries only the lines she decided to say into an empty room, never greetings
 or replies, so it rings two or three times a day at most; `false` mutes the whole node, and the
-**Notify** toggle on her switchboard tile mutes just her. `auto` uses the Electron desktop shell when one is running and `notify-send` otherwise;
+**Notify** toggle on her switchboard tile mutes just her. `auto` uses the Electron desktop shell when one is running, otherwise macOS's own notifications on a Mac and `notify-send` elsewhere;
 `libnotify` needs `notify-send` on `PATH` (Debian/Ubuntu: `libnotify-bin`). Without either, her
 reach-outs are still filed in her inbox and show the next time you open her room.
 

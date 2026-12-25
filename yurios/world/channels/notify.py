@@ -19,7 +19,7 @@ inbox until you happen to open her room is the failure this channel exists to
 end. `NOTIFY_ENABLED=false` mutes the whole node; each character's own switch on
 the switchboard mutes just her.
 
-**One effector, two renderers.** The policy — is it on, is this line hers to
+**One effector, three renderers.** The policy — is it on, is this line hers to
 deliver — lives here, once. What varies is only how a notification is drawn:
 
   - `shell` — the Electron desktop shell (`desktop-shell/main.js`), which draws a
@@ -39,8 +39,12 @@ deliver — lives here, once. What varies is only how a notification is drawn:
     raise with no shell running at all. This is the case the whole feature is
     for: a headless always-on install where nothing is open.
 
+  - macOS — `osascript`, which every Mac has. The notification is Script Editor's
+    as far as macOS is concerned: its icon, its entry in System Settings, and a
+    click that doesn't lead to her room. Doing better takes a signed app.
+
 `auto` (the default when enabled) prefers the shell when one is attached and
-falls back to `notify-send`, so plugging in the desktop app upgrades the
+falls back to `osascript` on a Mac and `notify-send` elsewhere, so plugging in the desktop app upgrades the
 notification and unplugging it degrades gracefully instead of going quiet.
 """
 from __future__ import annotations
@@ -49,6 +53,7 @@ import asyncio
 import html
 import logging
 import shutil
+import sys
 
 from .base import Channel
 
@@ -61,6 +66,14 @@ MAX_LISTENER_QUEUE = 128
 MAX_LISTENERS = 16
 
 BACKENDS = ("auto", "shell", "libnotify", "off")
+
+#: Her words arrive as arguments and are never part of the script, so nothing in
+#: them can be run as AppleScript.
+_MAC_SCRIPT = """on run argv
+    display notification (item 2 of argv) with title (item 1 of argv)
+end run"""
+#: It answers at once; this is for a session with no desktop to answer from.
+MAC_TIMEOUT_S = 15.0
 
 
 class NotifyChannel(Channel):
@@ -81,6 +94,7 @@ class NotifyChannel(Channel):
         # EventHub, on purpose — see the module docstring.
         self._listeners: list[asyncio.Queue] = []
         self._warned_missing = False
+        self._told_where = False
 
     # ---- lifecycle -----------------------------------------------------------
 
@@ -137,9 +151,14 @@ class NotifyChannel(Channel):
             return "off"
         if self.backend in ("auto", "shell") and self.shell_attached:
             return "shell"
+        if self._mac():
+            return "macOS" if shutil.which("osascript") else "nothing available"
         if self.backend in ("auto", "libnotify") and shutil.which("notify-send"):
             return "notify-send"
         return "shell (waiting)" if self.backend == "shell" else "nothing available"
+
+    def _mac(self) -> bool:
+        return self.backend == "auto" and sys.platform == "darwin"
 
     async def _deliver(self) -> None:
         while True:
@@ -201,7 +220,42 @@ class NotifyChannel(Channel):
         if self.backend == "shell":
             log.debug("notify: no shell attached; %s waits in her inbox", title)
             return
+        if self._mac():
+            await self._notify_mac(title, body)
+            return
         await self._notify_send(title, body)
+
+    async def _notify_mac(self, title: str, body: str) -> None:
+        """Notification Center, through the `osascript` every Mac has.
+
+        macOS answers "done" for a notification it was told to hide, so success
+        here is not proof that anything showed. The log says once where the
+        setting is, because Script Editor is not a name anyone would look for."""
+        exe = shutil.which("osascript")
+        if exe is None:
+            self._warn_undelivered("osascript, which shows notifications on a Mac, "
+                                   "wasn't found")
+            return
+        proc = await asyncio.create_subprocess_exec(
+            exe, "-e", _MAC_SCRIPT, "--", title, body,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE)
+        try:
+            _, stderr = await asyncio.wait_for(proc.communicate(), MAC_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            self._warn_undelivered("macOS didn't answer. Usually nobody is logged in "
+                                   "at this Mac's screen")
+            return
+        if proc.returncode != 0:
+            detail = (stderr or b"").decode("utf-8", "replace").strip()
+            self._warn_undelivered(f"macOS refused the notification "
+                                   f"({detail[:120] or proc.returncode})")
+        elif not self._told_where:
+            self._told_where = True
+            log.info("notify: sent to macOS. If nothing showed, allow Script Editor in "
+                     "System Settings > Notifications, and check that Focus is off")
 
     async def _notify_send(self, title: str, body: str) -> None:
         """freedesktop, via the binary rather than a D-Bus dependency: two

@@ -3414,7 +3414,10 @@ arrives.
   Gate 2 did that already, and the journal still carries the value. `NOTIFY_BACKEND` picks the
   renderer — `shell` (the Electron desktop shell), `libnotify` (`notify-send`, the headless
   always-on case this exists for), or `auto`, which prefers an attached shell and degrades to
-  `notify-send`.
+  `notify-send`, or on macOS to `osascript`. Her words **MUST** reach either as arguments, never as
+  part of a script or an option. macOS reports success for a notification it hides, so the log
+  **MUST** say once where to allow them; advice about a missing renderer **MUST** be for the system
+  it is running on.
 - §18.4.5 **The shell MUST NOT read `/api/events`.** Attaching there posts `user_present`, and a
   shell in the tray is attached for as long as it is running — she would read a tray icon as
   company, Gate 2 would suppress every reach-out as an interruption of a conversation already under

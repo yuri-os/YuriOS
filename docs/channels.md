@@ -139,10 +139,15 @@ switchboard tile. That toggle is never locked: with the house switch off it keep
 says that nothing will ring until the house is back on.
 
 `auto` draws through the Electron desktop shell when one is running — those notifications are
-clickable and open her room — and falls back to `notify-send` otherwise, which is the case that
-matters for a headless always-on install. On Debian/Ubuntu that is the `libnotify-bin` package.
+clickable and open her room — and falls back to `notify-send` otherwise (on a Mac, to macOS's own
+notifications), which is the case that matters for a headless always-on install. On Debian/Ubuntu that is the `libnotify-bin` package.
 With neither available she is not silenced, only quieter: everything is still in her inbox, and
 the switchboard marks her tile.
+
+**On a Mac** `auto` needs nothing installed. macOS files these notifications under **Script
+Editor**, so they carry its icon, and clicking one doesn't open her room. If none appear, allow
+Script Editor in **System Settings → Notifications** and check that Focus is off. macOS doesn't
+tell YuriOS when it hides one.
 
 Nothing here decides to interrupt you. That decision was made before this channel saw the line,
 against a daily budget, by the same gate that has always made it. This is delivery.

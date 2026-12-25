@@ -790,6 +790,7 @@ class MindLoop:
                 note = acts.land_dispatched(self, sig)
                 if note:
                     reflect_notes.append(note)
+                reflect_notes += acts.close_arrived(self, sig)
                 # A reading asked for in the chat that no voice told: owed the
                 # telling, delivered like a landed timer (§7.7, §7.5).
                 if acts.research_to_tell(sig.payload):
@@ -1247,6 +1248,11 @@ class MindLoop:
                 # handed her six of them in a row as six memories of nothing.
                 detail = trim(str(sig.payload.get("detail") or ""), 240)
                 what = f"{task} — {detail}" if detail else task
+                if (sig.payload.get("kind") == "selfie"
+                        and sig.payload.get("deliver") == "chat"):
+                    # The night reads this line and nothing else about it, and
+                    # planned to deliver pictures that had been seen for hours.
+                    what += f" (in the chat; {self.cfg.user_name} has it)"
                 return ({"what": "noted", "result": f"task done: {task}"}, {},
                         [f"finished something I'd started: {what}"])
             if sig.type == "intent_outcome":

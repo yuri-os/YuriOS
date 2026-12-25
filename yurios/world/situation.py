@@ -167,6 +167,47 @@ def _left(seconds: float) -> str:
     return f"about {h} hour{'s' if h != 1 else ''}"
 
 
+def when_due(due: float, now: float) -> str:
+    """The moment itself: "today at 21:00". A countdown alone could not answer
+    "what am I being reminded of tomorrow?" (SPEC §2.5)."""
+    at, today = (datetime.datetime.fromtimestamp(t) for t in (due, now))
+    days = (at.date() - today.date()).days
+    day = {0: "today", 1: "tomorrow"}.get(days, at.strftime("%A, %Y-%m-%d"))
+    return f"{day} at {at.strftime('%H:%M')}"
+
+
+def _timer_words(t, now: float) -> str:
+    every = getattr(t, "every", "")
+    return (f'"{t.label}" ({when_due(t.due, now)}, {_left(t.due - now)} left'
+            + (f", {how_often(every)}" if every else "") + ")")
+
+
+#: How many the situation names, nearest first. The rest are counted.
+TIMERS_SHOWN = 8
+
+_BOARD_ASK = re.compile(
+    r"\b(?:what|which|when|any|list|show|do\s+i|have\s+i|did\s+i|how\s+(?:many|long|much))\b"
+    r"[^.!\n]{0,80}\b(?:remind(?:ers?|ing)?|timers?)\b"
+    r"|\b(?:remind(?:ers?|ing)?|timers?)\b[^.!\n]{0,60}(?:\?|\b(?:left|running|set\s+for)\b)", re.I)
+_BOARD_REQUEST = re.compile(
+    r"\b(?:can|could|will|would)\s+you\s+(?:please\s+)?(?:remind|set|start|add|cancel)\b"
+    r"|^\W*(?:please\s+)?(?:remind\s+me|set|start|add|cancel)\b", re.I)
+
+
+def timers_note(text: str, timers: TimerBoard, clock: Clock) -> str:
+    """The board, beside a question about it (SPEC §2.5): asked for tomorrow's
+    reminder, she named an oven timer from the conversation that had already
+    gone off, with the right one further up in the same prompt."""
+    if not _BOARD_ASK.search(text or "") or _BOARD_REQUEST.search(text or ""):
+        return ""
+    now = clock.now()
+    rows = "\n".join(f"- {_timer_words(t, now)}" for t in timers.pending())
+    return ("[system note — timers and reminders, read after conversation history: "
+            "answer from this list. It is every one still to come; any other in the "
+            "conversation has gone off or been cancelled.\n"
+            + (rows or "- none") + "]")
+
+
 def _hour_fragment(now: datetime.datetime) -> str:
     """The hour, as light rather than as a number. A renderer draws "the low
     warm light of late afternoon"; it draws nothing at all from "16:40"."""
@@ -283,11 +324,10 @@ def render_situation(clock: Clock, *, controller: VrmController,
 
     pending = timers.pending()
     if pending:
-        parts = ", ".join(
-            f'"{t.label}" ({_left(t.due - clock.now())} left'
-            + (f", {how_often(t.every)}" if getattr(t, "every", "") else "") + ")"
-            for t in pending[:4])
-        lines.append(f"Timers you have running: {parts}.")
+        parts = ", ".join(_timer_words(t, clock.now()) for t in pending[:TIMERS_SHOWN])
+        more = len(pending) - TIMERS_SHOWN
+        lines.append(f"Timers and reminders you have running: {parts}"
+                     + (f", and {more} later" if more > 0 else "") + ".")
     else:
         # said, not left out: the window and the summary both still hold the
         # set_timer turn, and neither holds the line she spoke when it landed

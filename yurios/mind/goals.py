@@ -1132,8 +1132,42 @@ _EDIT_WORDS = frozenset({"edit", "persona", "soul", "patch", "propos", "propose"
 _DELIVER_WORDS = frozenset({"complete", "finish", "deliver", "send", "show", "share", "post",
                             "take", "render", "generate", "wait"})
 _PICTURE_WORDS = frozenset({"selfie", "photo", "picture", "pic", "portrait", "render", "image"})
+#: Openers that mean delivery only when the rest says it is the landing they are about.
+_CHECK_WORDS = frozenset({"confirm", "ensure", "make", "check", "follow", "have", "get", "bring",
+                          "see", "let", "verify", "tell"})
+_LANDING_STEMS = frozenset({"land", "deliver", "arriv", "seen", "sees", "shown", "render", "finish",
+                            "ready", "reach", "dispatch", "develop", "complet"})
 _ANOTHER_WORDS = frozenset({"another", "next", "new", "more", "tomorrow", "tonight", "later",
                             "every", "each", "daily", "weekly", "morning"})
+
+
+def awaits_picture(text: str) -> bool:
+    """Whether a goal is only waiting for a picture already on its way to arrive."""
+    said = re.findall(r"[a-z]+", text.lower())
+    if not said or not _PICTURE_WORDS.intersection(said) or _ANOTHER_WORDS.intersection(said):
+        return False
+    return said[0] in _DELIVER_WORDS or (
+        said[0] in _CHECK_WORDS
+        and any(word.startswith(stem) for word in said for stem in _LANDING_STEMS))
+
+
+def about_picture(text: str, detail: str) -> bool:
+    """Whether a goal waiting for a picture means this one. One that says nothing
+    about what is in it means whichever arrived."""
+    own = _stems(text) - {_stem(w) for w in _ECHO_COMMON | _PICTURE_WORDS | _DELIVER_WORDS
+                          | _CHECK_WORDS}
+    own = {w for w in own if not any(w.startswith(stem) for stem in _LANDING_STEMS)}
+    return not own or bool(own & _stems(detail))
+
+
+def same_words(a: str, b: str, names: Iterable[str] = ()) -> bool:
+    """Whether two messages say the same thing: most of the shorter's own words
+    are in the other. Strict, because the cost of a miss is one repeated line and
+    the cost of a false match is something never said."""
+    common = _stems(" ".join(names)) | {_stem(word) for word in _ECHO_COMMON}
+    left, right = _stems(a) - common, _stems(b) - common
+    small = min(len(left), len(right))
+    return small >= 4 and len(left & right) / small >= 0.7
 
 
 def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict],
@@ -1169,9 +1203,7 @@ def settled_by_her_hands(text: str, tool_outcomes: Iterable[dict],
             # The host posts it when the render lands (§7.6). Refiled as work,
             # "complete the selfie" had her write to them about a picture they
             # had been looking at for hours.
-            said = re.findall(r"[a-z]+", text.lower())
-            if (said and said[0] in _DELIVER_WORDS and _PICTURE_WORDS.intersection(said)
-                    and not _ANOTHER_WORDS.intersection(said)):
+            if awaits_picture(text):
                 return "the picture she started this turn arrives by itself"
         elif tool == "propose_edit" and words & _EDIT_WORDS:
             # The promise has to be ABOUT an edit. `replace` can be a whole

@@ -501,6 +501,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
               goal_creation_available: bool = False,
               hands: Collection[str] = (),
               hands_starting: bool = False,
+              note: str = "",
              reply_length: str = "natural", style: str = "",
              system_budget_tokens: int = 8000,
              lorebook_budget_tokens: int = 400,
@@ -643,6 +644,8 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
         after += "\n\n" + goal_creation_note()
     # …and a timer or a picture, for the same reason (§7.4)
     after += asked.read(user_msg).note(hands, starting=hands_starting)
+    if note:                # what the room knows about this very question (§2.5)
+        after += "\n\n" + note
     # how long to answer (§38) — after the history for the same reason as the
     # limits, and before them so the limits stay the very last word
     if style:

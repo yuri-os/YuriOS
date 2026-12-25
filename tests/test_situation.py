@@ -90,8 +90,8 @@ def test_timers_are_listed_with_time_left():
     board.add(id="t1", label="tea", seconds=600)
     board.add(id="t2", label="laundry", seconds=7200)
     text = _render(clock, timers=board)
-    assert '"tea" (about 10 minutes left)' in text
-    assert '"laundry" (about 2 hours left)' in text
+    assert re.search(r'"tea" \(\w+.* at \d\d:\d\d, about 10 minutes left\)', text)
+    assert re.search(r'"laundry" \(\w+.* at \d\d:\d\d, about 2 hours left\)', text)
     # an elapsed timer leaves the board and the block
     clock.advance(700)
     board.poll()
@@ -105,7 +105,7 @@ def test_no_timers_says_so():
     turn that set the timer, and silence let her keep counting down to one
     that landed days ago."""
     text = _render(VirtualClock())
-    assert "Timers you have running" not in text
+    assert "reminders you have running" not in text
     assert NO_TIMERS in text
     clock = VirtualClock()
     board = TimerBoard(clock)

@@ -18,6 +18,7 @@ means importing `MindLoop`, and `tests/test_layering.py` reads a
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime
 import json
 import logging
@@ -32,7 +33,8 @@ from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
 
 
-from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal, echoes,
+from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal,
+                    about_picture, awaits_picture, echoes, same_words,
                     goal_shape_refused, night_owned, trim,
                     PROMISE_REVIEW_RESPONSE_FORMAT, PromiseCandidate,
                     PromiseReviewError, parse_promise_review,
@@ -43,7 +45,8 @@ from . import questions, remindwhen
 from .interests import suggestion
 from .topics import murmur_subject
 from .hands import FILE_GOAL, is_outside, strip_native_calls, telling_text
-from .policy import DREAM, awake, next_open, quiet_hour, score_interrupt
+from .policy import (DREAM, REACH_OUT_GAP_S, WORDS_KEEP_S, awake, next_open, quiet_hour,
+                     score_interrupt)
 from .prompts import Withheld, goal_history
 from .signals import Signal, failure_of
 from .util import day_of, dt_of, iso_of, ts_of_iso
@@ -848,6 +851,7 @@ def deliver_report(loop, *, title: str, path: str, summary: str,
 HELD_BECAUSE = {
     "quiet hours": "it's quiet hours",
     "daily cap": "today's reach-outs are used up",
+    "just wrote": "I only just wrote to them",
     "below threshold": "not pressing enough to interrupt yet",
 }
 
@@ -892,7 +896,8 @@ def queue_telling(loop, args: dict, *, goal_id: str,
                          f"at most {TELL_MAX_CHARS}; put the rest on your desk "
                          "and tell them where it is)"), ""
     provenance = f"told:{parent.id}"
-    message = {"say": text, "decided": True, "source_prompt_id": prompt_id}
+    message = {"say": text, "decided": True, "source_prompt_id": prompt_id,
+               "written": iso_of(loop.clock.now())}
     waiting = next((g for g in loop.goals.open_goals()
                     if g.provenance == provenance), None)
     if waiting is not None:
@@ -1152,6 +1157,53 @@ def _file_decided(loop, args: dict, *, provenance: str, own: bool,
         ensure_ascii=False))
 
 
+def _written_ago(loop, goal: Goal) -> float:
+    """Seconds since she chose these words; one filed before that was kept
+    counts from the goal. 0 when neither can be read."""
+    try:
+        return loop.clock.now() - ts_of_iso(str(goal.meta.get("written") or goal.created))
+    except (ValueError, TypeError, OverflowError):
+        return 0.0
+
+
+def _told_lately(loop, goal: Goal, say: str) -> bool:
+    """Whether another message of hers said this within the day (§18.2b)."""
+    since = loop.clock.now() - WORDS_KEEP_S
+    names = (loop.cfg.user_name, loop.cfg.companion_name)
+    for other in loop.goals.all():
+        if other.id == goal.id or other.state != "done" or not other.meta.get("say"):
+            continue
+        try:
+            recent = ts_of_iso(other.closed) >= since
+        except (ValueError, TypeError, OverflowError):
+            continue
+        if recent and same_words(say, str(other.meta["say"]), names):
+            return True
+    return False
+
+
+def _past_saying(loop, goal: Goal, say: str, shot: dict) -> tuple[Goal, str, list[str] | None]:
+    """Whether words she decided on are still worth sending (SPEC §18.2b).
+
+    Returns the goal, the words, and notes when the message is over instead.
+    Live, a "Right now" written in October went out at Christmas, five seconds
+    before a line about a selfie they had been looking at for hours."""
+    user = loop.cfg.user_name
+    if _written_ago(loop, goal) > WORDS_KEEP_S:
+        if shot:                       # the picture keeps; what she said over it doesn't
+            fresh = loop.goals.update(goal.id, meta={"say": "", "decided": False})
+            return fresh or goal, "", None
+        loop.goals.set_state(goal.id, "abandoned")
+        return goal, say, [f"let go of what I was going to tell {user}, the moment "
+                           f"passed: {_quoted(say)}",
+                           *settle_telling(loop, goal, delivered=False)]
+    if not shot and _told_lately(loop, goal, say):
+        loop.goals.set_state(goal.id, "abandoned")
+        return goal, say, [f"I had already told {user} this: {_quoted(say)}",
+                           *settle_telling(loop, goal, delivered=True)]
+    return goal, say, None
+
+
 async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     q = goal.meta.get("question")
     if ((q or not solicited(goal))
@@ -1176,6 +1228,10 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         if await questions.answered_already(loop, goal, q, "recent conversation"):
             return ({"what": None, "result": "already answered"}, {}, [])
         say = q["text"]
+    elif say:
+        goal, say, over = _past_saying(loop, goal, say, _shot(goal))
+        if over is not None:
+            return ({"what": None, "result": "not worth saying any more"}, {}, over)
     # Dated goals keep their real timing; waiting must not bring an appointment
     # forward. A shelf life is not an appointment, so a goal she filed scores
     # as undated. Missing legacy timestamps earn no invented age (SPEC §18.2).
@@ -1196,7 +1252,15 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         waiting_hours=waiting_hours,
         decided=bool(say),
         awake=awake(world.get("last_user_message"), loop.clock.now()))
-    reason = ("daily cap" if loop.interrupts["count"] >= loop.cfg.mind_max_interrupts_per_day
+    # Held messages come free together when the gate opens, and went out five
+    # seconds apart. A date or something they asked for keeps its own time.
+    gap_ends = (ts_of_iso(last_out) + REACH_OUT_GAP_S) if last_out else 0.0
+    crowded = (decision.outcome != "SILENT" and not q and not goal.dated
+               and not solicited(goal) and loop.clock.now() < gap_ends)
+    if crowded:
+        decision = dataclasses.replace(decision, outcome="SILENT")
+    reason = ("just wrote" if crowded
+              else "daily cap" if loop.interrupts["count"] >= loop.cfg.mind_max_interrupts_per_day
               else "quiet hours" if decision.factors["availability"] < 0.5
               else "below threshold" if decision.outcome == "SILENT"
               else "decided" if say
@@ -1252,10 +1316,10 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         held = {"reason": reason, "day": day_of(now)}
         repeat = goal.meta.get("held") == held
         again = ""
-        if say or reason in ("quiet hours", "daily cap"):
+        if say or crowded or reason in ("quiet hours", "daily cap"):
             # A hard gate opens at a known moment, and nothing before it can
             # change the answer. Parked until then rather than retried hourly.
-            at = next_open(now)
+            at = gap_ends if crowded else next_open(now)
             loop.goals.update(goal.id, state="waiting",
                               meta={"held": held, "parked": iso_of(at)})
             loop.wakeups[goal.id] = at
@@ -1507,6 +1571,30 @@ def land_dispatched(loop, sig: Signal) -> str:
         where = ("it's in the vault, not in the chat"
                  if sig.payload.get("deliver") == "vault" else "it's in the chat")
     return (f"the {what} I started for “{goal.text}” came back — {where}")
+
+
+def close_arrived(loop, sig: Signal) -> list[str]:
+    """A picture reached the chat: goals that were only waiting for it are done.
+
+    Live, "Complete the selfie of Yuri on the snowy street" stayed on her list
+    after the picture was in front of them, she told them about it again, and the
+    night's review built two more goals on it (SPEC §7.6).
+    """
+    if (failure_of(sig) or sig.payload.get("kind") != "selfie"
+            or str(sig.payload.get("deliver") or "") == "vault"):
+        return []
+    detail = str(sig.payload.get("detail") or "")
+    notes = []
+    for goal in loop.goals.open_goals():
+        if (not goal.provenance.startswith("promise:") or goal.product or goal.dated
+                or not awaits_picture(goal.text) or not about_picture(goal.text, detail)):
+            continue
+        loop.goals.update(goal.id, state="done", meta={
+            "completed_by": "selfie", "completion_id": str(sig.payload.get("id") or ""),
+            "heard": iso_of(loop.clock.now())})
+        loop.wakeups.pop(goal.id, None)
+        notes.append(f"finished: {goal.text} — {loop.cfg.user_name} has it now")
+    return notes
 
 
 def adopt_stray_picture(loop, sig: Signal) -> str:

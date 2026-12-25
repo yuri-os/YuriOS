@@ -188,6 +188,14 @@ def quiet_hour(ts: float) -> bool:
     return not (QUIET_UNTIL <= h < QUIET_FROM)
 
 
+#: Two messages she starts herself go out at least this far apart (SPEC §18.2).
+REACH_OUT_GAP_S = 1800.0
+
+#: How long words she decided on keep (SPEC §18.2b). Past it they are about a
+#: moment that is gone, and the goal behind them goes back to work instead.
+WORDS_KEEP_S = 24 * 3600.0
+
+
 #: They said something this recently: they are up, whatever the hour.
 AWAKE_S = 1800.0
 

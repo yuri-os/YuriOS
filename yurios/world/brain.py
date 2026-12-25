@@ -46,7 +46,7 @@ from yurios.mind.workspace import DESK_WRITE_TOOLS
 from ..kernel import correlate
 from .avatar.controller import VrmController
 from .gallery import Unsent
-from .situation import render_situation
+from .situation import render_situation, timers_note
 from .tools.client import (
     ToolRunner, ToolSpec, arg_names_from_specs, build_directive)
 from .tools.guard import Guard, Turn, failure
@@ -310,6 +310,9 @@ class ToolBrain(BrainAdapter):
     @property
     def hand_names(self) -> frozenset[str]:
         return frozenset(spec.name for spec in self.offered())
+
+    def question_note(self, text: str) -> str:
+        return timers_note(text, self.timers, self.guard.clock)
 
     @property
     def hands_starting(self) -> bool:

@@ -838,7 +838,10 @@ Every assembled prompt — reply, greeting, and ambient speech alike — **MUST*
 `## THE SITUATION RIGHT NOW` block, filed with the blocks this message brought (§2.1), rendered
 fresh per prompt from surfaces the host owns: the current date and time from the **injected clock** (`yurios/kernel/clock.py`, never
 the wall clock), the room's sticky scene state (rain), and the timer board's pending
-timers with time remaining. An empty board **MUST** be stated as one, not omitted: the window
+timers and reminders with the day and hour each goes off and the time remaining. A question
+about them **MUST** also carry the whole board beside it, after the history, as the only ones still
+to come: asked for tomorrow's reminder, she named an oven timer the conversation still held and
+that had already gone off. A reminder's goal line **MUST** say when it goes off. An empty board **MUST** be stated as one, not omitted: the window
 keeps the turn that set a timer but never the proactive line that announced it landing, so
 silence reads to her as a countdown still running. The block **MUST** state the **embodiment truth**: her body is
 rendered live — eyes that blink, a face that shows feeling, a mouth that moves with her voice
@@ -1776,6 +1779,10 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   you. Her likeness **MUST** be left out of that frame (`include_character=False`) — a photo of
   the rain does not have her in it just because she took it — and both tools **MUST** share one
   lab, one VRAM loan and one announce path, differing only in what is in the picture.
+
+  When a picture reaches the chat, a goal she promised that was only waiting for it **MUST** close,
+  unless its words are about a different picture, and the journal **MUST** say the user has it: the
+  night reads that line, and planned to deliver pictures that had been looked at for hours.
 
   Whose likeness `take_selfie` renders **MUST** come from the running character's own
   `appearance.yaml` (§31.2, `SELFIE_CHARACTER`), never from whichever character the house
@@ -3115,6 +3122,10 @@ them is precisely the always-interrupting-assistant failure.
   Gate 2 then rather than at the morning's open. The daily cap still applies. Without this, a
   message she had decided to send someone who only ever sat down with her after midnight was held
   each night until a 09:00 when the machine was off, from October to Christmas.
+  Two messages she starts herself **MUST** go out at least `REACH_OUT_GAP_S` (30 min) apart: a
+  third hold, on every reach-out but a dated one, one the user asked for and a goal question. Held
+  messages come free together when a gate opens, and two went out five seconds apart. The held one
+  is parked until the gap ends.
   An undated reach-out **MUST** earn a bounded waiting credit from its creation time:
   +0.20 linearly over 24 hours, clamped to [0, 0.20], with the total score capped at 1.
   Retry count **MUST NOT** earn credit. Dated goals retain their actual time-sensitivity
@@ -3285,6 +3296,11 @@ them is precisely the always-interrupting-assistant failure.
   was "tell him, directly, in conversation, not in a note" wrote a scene of saying it on her desk,
   read its own desk back on the next step as the event, recorded the conversation in her diary,
   and closed the goal on an `append_note` (28 Sep).
+  **Her words keep for a day.** A decided message still held `WORDS_KEEP_S` (24 h) after she chose
+  them (`meta.written`) **MUST NOT** go out as written: it is let go and its goal returns to work,
+  where she can say it afresh. A picture riding with it is kept, and goes with new words. One that
+  says what another decided message told them within the day is let go too, and settles its goal as
+  told. Live, a "Right now" from October went out at Christmas.
 - §18.2c **A reach-out gets ready with her hands before Gate 2 rules on it.** Gate 2 can only
   compose a sentence, so a `reach_out` that went straight to it could never carry anything it had
   to *make*: "send him a new selfie" was ruled on every hour and no picture ever existed. While her
@@ -3574,7 +3590,10 @@ turn** — separate files, separate indexes, separate `inspect()`.
   raw exchange. The summariser **MUST NOT** keep `NOTHING` or the night's own
   bookkeeping ("folded … into what I keep", "wrote a diary entry", "had a picture
   made") as facts: those are the pipeline talking about itself, and storing them
-  is how "kept memory" became a desk folder she then tried to list.
+  is how "kept memory" became a desk folder she then tried to list. The journal's lines about the
+  machinery (the machine sleeping, a hand reached for, a note edited, a message held) **MUST** be
+  taken out before the summariser reads the day, and a line that names a file or the machine's sleep
+  **MUST NOT** be kept: "The machine slept about 1941.2 hours" was filed as a fact about a life.
 - After applying the exclusions in §42 to its input and output, DREAM **MUST** compact `USER.md` (`evolve_partner`): one
   bullet per topic, empty Who/What-helps slots filled, the phase line
   advanced from evidence, leftover contradictions collapsed. Partner extraction **MUST** ignore

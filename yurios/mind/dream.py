@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Awaitable, Callable
 
 from yurios.kernel.clock import Clock
@@ -49,8 +50,8 @@ SUMMARISE_SYSTEM = (
     "From this day's journal, list the 0-5 durable facts worth keeping "
     "long-term — things that will still matter in a month. One per line, no "
     "bullets, no preamble. Facts about them, the relationship, or the world "
-    "— not that a diary was written, a picture was made, or a night was "
-    "folded. Lines marked [peer] are speech from another resident, not the "
+    "— not that a diary was written, a picture was made, a file was edited, "
+    "the machine was off, or a night was folded. Lines marked [peer] are speech from another resident, not the "
     "human user. Exclude roleplay, fiction, temporary moods and superseded preferences. "
     "Always name that resident explicitly and never attribute "
     "their statements to the user. If nothing durable happened output NOTHING "
@@ -75,7 +76,27 @@ _BOOKKEEPING = (
     "unconsolidated",
     "kept-memory",
     "catch up on the night",
+    "machine slept",
+    "hours offline",
+    "consolidated",
+    "skills installed",
+    ".md",                # which file she edited is her desk's business
 )
+
+#: Journal lines that are the machinery talking (SPEC §21). They are true and they
+#: belong in the diary, but the summariser made them facts about a life: "The
+#: machine slept about 1941.2 hours", "Yuri decided to wait until 09:00".
+_PROCESS_LINE = re.compile(
+    r"^### \d\d:\d\d  \[she\] (?:the machine slept|reached for |worked on: |edited a note"
+    r"|wrote up |wrote a note|kept a note|slept on it|cleared: |what I decided to tell "
+    r"|decided to tell |wanted to reach |still holding the picture|didn't send what "
+    r"|let go of what I was going to tell |…and they should hear|finished something I'd started"
+    r"|put on my list|finished: |back to: )[^\n]*\n?", re.M)
+
+
+def for_facts(text: str) -> str:
+    """A day's journal without its bookkeeping: what the summariser is shown."""
+    return _PROCESS_LINE.sub("", text or "")
 
 
 def keep_fact(text: str) -> bool:
@@ -267,6 +288,9 @@ class DreamConsolidator:
             lines = [l for l in text.splitlines() if l.startswith("### ")]
             keep = [l.split("  ", 1)[-1] for l in lines if "remember" in l.lower()]
             return [k for k in keep if keep_fact(k)][:5]
+        text = for_facts(text)
+        if not any(line.strip() and not line.startswith("# ") for line in text.splitlines()):
+            return []                       # a day of nothing but bookkeeping
         material = clip(text, 6000)
         try:
             raw = await self.utility([

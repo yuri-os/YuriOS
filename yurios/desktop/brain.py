@@ -136,6 +136,10 @@ class BrainAdapter:
         """The tools she may call in this reply (§7.4): none on this adapter."""
         return frozenset()
 
+    def question_note(self, text: str) -> str:
+        """Host facts to put beside a question about them (§2.5), or ""."""
+        return ""
+
     @property
     def hands_starting(self) -> bool:
         """Whether her tools are on their way but not here yet (§7.2)."""
@@ -186,8 +190,18 @@ class BrainAdapter:
             mark = "" if goal.state == "pending" else f" ({goal.state})"
             if (q := goal.meta.get("question")) and q.get("sent"):
                 mark += f" (asked once: {q['text']} — accept their choice, never ask again or duplicate this task)"
-            lines.append(f"[{goal.id}] {goal.text}{mark}{self._held_mark(goal)}")
+            lines.append(f"[{goal.id}] {goal.text}{mark}{self._due_mark(goal)}"
+                         f"{self._held_mark(goal)}")
         return lines, len(selected) == len(open_goals)
+
+    def _due_mark(self, goal) -> str:
+        """A reminder's own time: its line named the errand and never when."""
+        if not goal.meta.get("timer_id") or not goal.due:
+            return ""
+        try:
+            return f" — goes off {dt_of(ts_of_iso(goal.due)).strftime('%A %Y-%m-%d at %H:%M')}"
+        except (ValueError, TypeError, OverflowError):
+            return ""
 
     #: The hand that puts a goal's held picture into the conversation (§18.2a).
     SHOW_HELD = "show_held_picture"
@@ -392,6 +406,7 @@ class BrainAdapter:
             # Not for a reply said again: what a hand did in the one it
             # replaces stays done (§39.2), so asking for it twice does it twice.
             hands=self.hand_names if owner_reply and not leave_out else (),
+            note=self.question_note(text) if owner_reply else "",
             hands_starting=self.hands_starting and owner_reply and not leave_out,
             lore=lore,
             window=self.state.store.prompt_history(window),

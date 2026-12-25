@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+91 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_situation.py`<br>*+47 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+91 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_situation.py`<br>*+48 more* |
 | **§3** — The body: the VRM stage | `web/js/stage/EmoteController.js`<br>`web/js/stage/Blink.js`<br>`web/live2d/avatar.js`<br>`web/js/stage/GazeController.js`<br>*+5 more* | `tests/test_palette_map.py` |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/kernel/hub.py`<br>`yurios/world/routes/events.py`<br>*+3 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`web/js/main.js`<br>`web/js/viseme.js`<br>*+2 more* | — |
@@ -31,7 +31,7 @@ a section are folded into it.
 | **§18** — The salience and interrupt model | `yurios/mind/policy.py`<br>`yurios/mind/acts.py`<br>`scripts/live_check.py`<br>`yurios/mind/goals.py`<br>*+27 more* | `tests/test_tray.py`<br>`tests/test_host.py`<br>`tests/test_inbox.py`<br>*+9 more* |
 | **§19** — The world model (the present tense) | `yurios/mind/world.py`<br>`yurios/world/brain.py`<br>`yurios/world/situation.py` | `tests/test_world_model.py` |
 | **§20** — The knowledge layer (drop-folder RAG) | `yurios/mind/knowledge.py`<br>`yurios/mind/documents.py`<br>`web/js/files.js`<br>`yurios/ctl/documents.py`<br>*+2 more* | `tests/test_knowledge.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_documents.py`<br>*+1 more* |
-| **§21** — DREAM consolidation | `yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
+| **§21** — DREAM consolidation | `yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
 | **§22** — Goals and intentions | `yurios/mind/goals.py`<br>`yurios/mind/handwork.py`<br>`yurios/mind/goalwork.py`<br>`scripts/live_check.py`<br>*+14 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_hands.py`<br>`tests/test_mind_routes.py`<br>*+9 more* |
 | **§23** — The SOUL split and gated self-edits | `yurios/mind/workspace.py`<br>`scripts/live_check.py`<br>`web/js/files.js`<br>`web/tests/mind-stale-edit.test.js`<br>*+3 more* | `tests/test_selfedit.py`<br>`tests/test_mcp_contract.py`<br>`tests/test_mind_goals.py`<br>*+1 more* |
 | **§24** — The journal, the trace, and the inner-life surface | `web/mind/mind.js`<br>`yurios/mind/loop.py`<br>`yurios/world/routes/mind.py`<br>`yurios/mind/goals.py`<br>*+28 more* | `tests/test_host_debug.py`<br>`tests/test_mind_routes.py`<br>`tests/test_correlate.py`<br>*+4 more* |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2085 citation sites over 203 sections.*
+*2093 citation sites over 203 sections.*

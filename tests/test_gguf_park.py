@@ -7,6 +7,7 @@ process does may put a llama context back onto the card.
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 
@@ -67,6 +68,8 @@ def card(monkeypatch, tmp_path):
     monkeypatch.setattr(gguf, "_probed", {})
     monkeypatch.setattr(gguf, "_aside", {})
     monkeypatch.setattr(gguf, "_parked", False, raising=False)
+    monkeypatch.setattr(gguf, "_ending", False)
+    monkeypatch.setattr(gguf, "_alive", set())
     gguf._load_gate.set()
     yield state
     gguf._load_gate.set()
@@ -212,3 +215,56 @@ def test_a_model_that_does_not_come_back_leaves_nothing_held(cfg, card, monkeypa
     monkeypatch.setattr(gguf, "_LoadedModel", refuse)
     gguf.unpark(handles)
     assert gguf._aside == {}
+
+
+# ---- the process ending (SPEC §2.4, §11.3) ------------------------------------
+
+def test_ending_unloads_the_model_and_lets_no_other_in(cfg, card):
+    _get(cfg)
+    assert gguf.release() is True
+    assert card.resident == 0
+    with pytest.raises(RuntimeError, match="stopping"):
+        _get(cfg)
+    assert gguf.release() is True                # the exit hook calls it again
+
+
+def test_ending_mid_generation_says_so_rather_than_waiting(cfg, card):
+    loaded = _get(cfg)
+    with loaded.lock:                            # a reply is being generated
+        began = time.monotonic()
+        assert gguf.release(timeout=0.1) is False
+        assert time.monotonic() - began < 2
+        assert card.resident == 1                # never freed under a running decode
+
+
+def test_ending_mid_load_says_so(cfg, card):
+    with gguf._models_lock:
+        assert gguf.release(timeout=0.05) is False
+
+
+def test_a_context_a_park_is_still_closing_counts(cfg, card):
+    """`park` empties the list before it has closed what was on it."""
+    loaded = _get(cfg)
+    gguf._alive.add(loaded)
+    gguf._models.clear()
+    assert gguf.release() is True and card.resident == 0
+
+
+@pytest.mark.parametrize("unloaded, code, ends", [
+    (True, 75, "exit"), (True, 0, "return"), (False, 75, "hard"), (False, 0, "hard")])
+def test_the_server_keeps_its_exit_code_either_way(monkeypatch, unloaded, code, ends):
+    from yurios.world import __main__ as server
+    left: list[int] = []
+    monkeypatch.setattr(gguf, "release", lambda: unloaded)
+    monkeypatch.setattr(server.os, "_exit", left.append)
+    monkeypatch.setattr(server.logging, "shutdown", lambda: None)
+    if ends == "return":
+        server._leave(code)
+        assert left == []
+        return
+    with pytest.raises(SystemExit) if code else contextlib.nullcontext() as gone:
+        server._leave(code)
+    if ends == "exit":
+        assert gone.value.code == code and left == []
+    else:
+        assert left == [code]                    # `_exit` is faked, so it goes on

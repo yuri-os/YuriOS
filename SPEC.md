@@ -2636,7 +2636,11 @@ what is saved but waiting for a restart.
 - §11.3.1 **Restart from the page.** A save is a promise about the next boot, so the page keeps it:
   `POST /api/house/restart` ends the server with `daemon.RESTART_EXIT` (75) and the supervisor
   (`yurios start`) starts it again at once — a requested restart **MUST NOT** spend the crash-loop
-  budget or wait a backoff, and `last-exit.json` records it as requested. The supervisor marks its
+  budget or wait a backoff, and `last-exit.json` records it as requested. Before any exit that is
+  not a signal, an in-process model **MUST** be unloaded, and where it will not let go in 5 s the
+  process **MUST** leave without the C libraries' exit handlers, with the same code: llama.cpp's
+  Metal backend aborts in one while a model is loaded, so every such restart was filed as a crash
+  and spent that budget. The supervisor marks its
   child (`YURIOS_SUPERVISED=1`), and only the plain server launch path declares itself restartable;
   a server nobody would start again (`--foreground`, a bare `python -m`, the desktop window)
   **MUST** refuse with 409 rather than stop, and the button says what to do instead. The button

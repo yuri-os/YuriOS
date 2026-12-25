@@ -17,6 +17,7 @@ in-process half of the loan).
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
 import contextvars
 import gc
@@ -81,6 +82,10 @@ _probed: dict[tuple, "_Options"] = {}                # key → preflight that pa
 _load_gate = threading.Event()                       # clear = parked; loads wait
 _load_gate.set()
 _parked = False                                      # authoritative; _models_cv guards it
+_ending = False                                      # `release` ran; _models_cv guards it
+#: Every context built and not yet collected. `_models` is not that list: a park
+#: empties it before it has closed what it held.
+_alive: weakref.WeakSet = weakref.WeakSet()
 #: Her prompt as each parked context had kept it, until that model is loaded
 #: again (SPEC §7.6a): key → what it was read with, and the states.
 _aside: dict[tuple, tuple[tuple, gguf_snapshots.Aside]] = {}
@@ -542,7 +547,9 @@ def _probe_main(argv: list[str]) -> int:
     except Exception:  # noqa: BLE001 — a diagnostic, never a reason to fail the probe
         errors = []
     try:
-        _load_llama(Path(argv[1]), options)
+        # Closed, not dropped: one still loaded as this process ends aborts it on
+        # Metal (`release`), and the parent reads that as a load that failed.
+        _load_llama(Path(argv[1]), options).close()
     except Exception:
         traceback.print_exc()
         cause = next((line for line in errors if line), "")
@@ -972,6 +979,10 @@ class _LoadedModel:
         self.opens_think = _opens_think(self.llama)
         self.lock = threading.Lock()
         self.closed = False             # parked out from under a stale holder
+        if not _alive:
+            atexit.unregister(release)  # once, however often the last one is replaced
+            atexit.register(release)
+        _alive.add(self)
 
 
 def _keep_prompts(llama, budget: int) -> None:
@@ -1114,6 +1125,8 @@ def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Opt
     path = resolve_model_file(model, cfg)
     key = _key_for(path, cfg)
     with _models_cv:
+        if _ending:
+            raise RuntimeError("YuriOS is stopping; not loading a model")
         _registry[key] = (model, cfg)
         loaded = _models.get(key)
         if loaded is not None:
@@ -1605,6 +1618,48 @@ def park(*, patience_s: float = 0.0) -> list[tuple[str, object]]:
         log.info("GGUF park: closed %d context(s) — the card belongs to the "
                  "camera for one render", len(handles))
     return handles
+
+
+def release(*, timeout: float = 5.0) -> bool:
+    """Free every context, for a process about to end (SPEC §2.4).
+
+    llama.cpp's Metal backend cleans up in a C exit handler and aborts there if a
+    model still holds memory (`GGML_ASSERT([rsets->data count] == 0)`). A SIGTERM
+    never runs that handler; an ordinary exit does, so every restart from House
+    settings with her model loaded ended in SIGABRT and was filed as a crash.
+
+    True when nothing is left. False when a load or a generation would not let go
+    within `timeout`: the caller must then leave without the C handlers. No model
+    loads after this is called.
+    """
+    global _ending
+    deadline = time.monotonic() + timeout
+    if not _models_lock.acquire(timeout=timeout):
+        return False                    # a load is under way, with the lock held
+    try:
+        _ending = True
+        held = {*_alive, *_models.values()}
+        _models.clear()
+        _aside.clear()
+    finally:
+        _models_lock.release()
+    done = True
+    for loaded in held:
+        if not loaded.lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            done = False
+            continue
+        try:
+            loaded.closed = True
+            close = getattr(loaded.llama, "close", None)
+            if callable(close):
+                close()
+            loaded.llama = None
+        except Exception:  # noqa: BLE001 — the caller leaves the hard way instead
+            log.warning("GGUF: a model would not close at exit", exc_info=True)
+            done = False
+        finally:
+            loaded.lock.release()
+    return done
 
 
 def unpark(handles: list[tuple[str, object]]) -> None:

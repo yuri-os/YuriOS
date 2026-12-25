@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sys
 from pathlib import Path
 
 from yurios import datalayout, paths, private_state, proc, winsetup
@@ -51,6 +52,23 @@ def _warn_missing(cfg) -> None:
     log.warning("%s not installed (%s) — those seams fall back to the fakes. "
                 "Fix: pip install -e \".[%s]\"  ·  details: yurios doctor",
                 seams, knobs, ",".join(extras))
+
+
+def _leave(code: int) -> None:
+    """End the server with `code`, her model unloaded first (SPEC §11.3).
+
+    Where it will not unload in time, the process ends without the C libraries'
+    own exit handlers: one of them aborts over a loaded model, and an asked-for
+    restart then reads as a crash. Everything that saves has already run."""
+    gguf = sys.modules.get("yurios.app.providers.gguf")
+    if gguf is not None and not gguf.release():
+        log.warning("her model was still busy at exit; leaving without unloading it")
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    if code:
+        raise SystemExit(code)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -130,9 +148,8 @@ def main(argv: list[str] | None = None) -> None:
         build_server(app, cfg).run()
     except KeyboardInterrupt:
         pass
-    if getattr(app.state, "restart_requested", False):
-        from yurios.daemon import RESTART_EXIT
-        raise SystemExit(RESTART_EXIT)
+    from yurios.daemon import RESTART_EXIT
+    _leave(RESTART_EXIT if getattr(app.state, "restart_requested", False) else 0)
 
 
 if __name__ == "__main__":

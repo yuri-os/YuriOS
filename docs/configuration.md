@@ -414,6 +414,7 @@ against a metered API. Her tile's `hands` toggle is the per-character grant and 
 | `TELEGRAM_BOT_TOKEN_<ID>` / `TELEGRAM_CHAT_ID_<ID>` | — | one companion's own bot, by registry id |
 | `TELEGRAM_CHARACTER` | *(empty)* | who keeps the unsuffixed pair |
 | `TELEGRAM_SEND_NON_TELEGRAM` | `false` | copy web/voice/CLI/API replies to Telegram |
+| `TELEGRAM_ALLOW_GROUPS` | `false` | opt in to allow a group or channel id in `TELEGRAM_CHAT_ID` |
 | `NOTIFY_ENABLED` | `true` | desktop notifications when she reaches out |
 | `NOTIFY_BACKEND` | `auto` | `auto` · `shell` · `libnotify` · `off` |
 | `TRAY_ENABLED` | `true` | the daemon's tray icon. Not company: it never counts as you being in the room |

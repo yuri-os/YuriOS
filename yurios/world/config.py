@@ -218,6 +218,8 @@ class Config(VoiceConfig):
     mind_act_threshold: float = 0.4             # gate 1: salience-to-act (§18.1)
     mind_interrupt_threshold: float = 0.6       # gate 2: salience-to-interrupt (§18.2)
     mind_max_interrupts_per_day: int = 3        # the hard daily cap (§18.2)
+    mind_reach_out_gap_s: float = 300.0         # min gap between unsolicited reach-outs (0 = none)
+    mind_words_keep_h: float = 72.0             # hours before a decided draft is re-worded for now (0 = never)
     mind_consider_cooldown_s: float = 3600.0    # min gap between re-chewing one goal
     # How many working ticks one goal gets before it has to wait or be let go
     # (SPEC §22). The bound is what keeps "she works on it across ticks" from
@@ -418,6 +420,10 @@ class Config(VoiceConfig):
     # Telegram-originated turns always receive their reply there. This opt-in
     # controls whether replies from web/voice/CLI/API chats are copied there too.
     telegram_send_non_telegram: bool = False
+    # Opt-in override allowing a group or channel chat id in TELEGRAM_CHAT_ID
+    # (and pairing/messages from groups). Off by default so a stranger in a
+    # shared room cannot reach her hands by accident (SPEC §10.5).
+    telegram_allow_groups: bool = False
     # An outside account belongs to exactly one character, so with more than one
     # of them in the house each gets her own bot: TELEGRAM_BOT_TOKEN_<ID> and
     # TELEGRAM_CHAT_ID_<ID> are hers alone (host.telegram_for_character). The

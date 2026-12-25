@@ -220,22 +220,19 @@ def test_she_is_never_early_with_a_milestone(days, mark):
     assert len(j.moves) == (0 if mark == "none-yet" else 1)
 
 
-def test_a_style_stands_in_for_her_manner_and_examples_and_nothing_else():
-    """One line in the prompt did not change how the house model wrote; her own
-    examples outweighed it. The overlay replaces those, and only those, so any
-    card keeps its looks, history, scenario and limits — and `as-written` has no
-    overlay at all."""
+def test_a_style_layers_onto_her_manner_without_wiping_examples():
+    """Affection-style uses `mode: append` so it tunes how any card expresses
+    affection without erasing the card's authored Manner or EXAMPLES.md."""
+    spec = preset("affection-style")
+    assert spec.overlays_mode == "append"
     files = blocks.library_files("affection-style")
-    styles = set(preset("affection-style").state["style"].values) - {"as-written"}
+    styles = set(spec.state["style"].values) - {"as-written"}
     assert {f for f in files if f != "BLOCK.md"} == {f"overlays/{s}.md" for s in styles}
     for style in styles:
         text = files[f"overlays/{style}.md"]
         heads = [line for line in text.splitlines() if line.startswith("## ")]
-        assert heads[0] == "## Manner"
-        assert all(h.startswith("## EXAMPLES.md#Example") for h in heads[1:])
+        assert heads == ["## Manner"]
         assert not text.startswith("---")                  # her personality stays the card's
-        # each one has an answer for a bad day
-        assert "today was awful" in text
 
 
 def test_every_style_is_hers_to_pick_and_she_picks_by_herself():
@@ -254,10 +251,10 @@ def test_only_a_choice_can_be_picked_and_never_an_arc():
     assert {n for n in PRESETS if preset(n).pick} == {"affection-style"}
 
 
-def test_affection_style_replaces_slow_burn_manner_and_examples_cleanly(tmp_path):
-    """With both slow-burn and affection-style active, the chosen style stands
-    in for Manner and EXAMPLES.md without concatenating the two voices, while
-    slow-burn's inner life and lore stay intact — and `as-written` restores them."""
+def test_affection_style_layers_onto_slow_burn_keeping_manner_and_examples(tmp_path):
+    """With both slow-burn and affection-style active, the chosen style appends
+    below the card's Manner and leaves EXAMPLES.md intact — and `as-written`
+    removes the extra layer."""
     from yurios.app.core.soul import SoulLoader
     from yurios.characters.creator import create_from_preset
     from yurios.characters.registry import CharacterRegistry
@@ -270,13 +267,12 @@ def test_affection_style_replaces_slow_burn_manner_and_examples_cleanly(tmp_path
     styled = loader.load(block_values={"slow-burn": {"stage": "close"},
                                        "affection-style": {"style": "reserved"}})
     assert "the coat by the door" in styled.backbone
-    assert "affectionate in words and small gestures" not in styled.backbone
-    assert "Take the blue coat" in styled.examples
-    assert "Her whole face eases" not in styled.examples      # no mixed voices
+    assert "affectionate in words and small gestures" in styled.backbone
+    assert "Her whole face eases" in styled.examples          # card's examples preserved
     assert {"The echoes", "The backlash"} <= {e.name for e in styled.lorebook}
 
     restored = loader.load(block_values={"slow-burn": {"stage": "close"},
                                          "affection-style": {"style": "as-written"}})
     assert "affectionate in words and small gestures" in restored.backbone
+    assert "the coat by the door" not in restored.backbone
     assert "Her whole face eases" in restored.examples
-    assert "Take the blue coat" not in restored.examples

@@ -182,6 +182,21 @@ function spentTile(budget, running) {
     node.append(element("div", { className: "tile-sub", text:
       `reset at ${budget.reset_at.slice(11, 16)} from ${number(budget.reset_from)}` }));
   }
+  const spentNow = Boolean(budget.spent) || (
+    budget.daily_tokens > 0 && (budget.spent_tokens ?? 0) >= budget.daily_tokens);
+  const recentHits = Number(budget.recent_hits ?? 0);
+  if (spentNow || recentHits >= 2) {
+    const why = spentNow
+      ? (recentHits >= 2
+          ? `Daily thinking cap reached (${recentHits} of the last 7 days) — her own thinking waits for midnight.`
+          : "Daily thinking cap reached — her own thinking waits for midnight.")
+      : `Daily thinking cap was hit on ${recentHits} of the last 7 days — consider raising MIND_DAILY_TOKENS.`;
+    node.append(element("div", { className: "tile-sub budget-warning", text: why }));
+    node.append(element("a", {
+      className: "button button-quiet tile-action", text: "Raise limit",
+      attrs: { href: "/settings/#mind", title: "Open Settings → Mind to increase MIND_DAILY_TOKENS" },
+    }));
+  }
   const reset = element("button", {
     className: "button button-quiet tile-action", text: "Reset",
     attrs: { type: "button",

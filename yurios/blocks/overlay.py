@@ -26,6 +26,7 @@ class Active:
     value: str
     overlay: Overlay
     priority: float
+    mode: str = "replace"
 
 
 class OverlaySet:
@@ -49,6 +50,13 @@ class OverlaySet:
         for a in self.active:
             mine = [(h, t) for (f, h), t in a.overlay.sections.items() if f == fname]
             if not mine:
+                continue
+            if a.mode == "append":
+                # Additive overlay (§41.4): layer on top of the character's
+                # authored sections without replacing them or wiping EXAMPLES.md.
+                for heading, text in mine:
+                    existing = out.get(heading, "").strip()
+                    out[heading] = f"{existing}\n\n{text.strip()}" if existing else text
                 continue
             if fname == "EXAMPLES.md" and any(
                 h.lower().startswith("example") for h, _ in mine

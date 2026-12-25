@@ -262,14 +262,16 @@ async def test_a_timer_is_not_told_as_the_thing_done(cfg, seeded_vault, late):
     assert "it's done" not in cue and "neither of you has yet" in cue
 
 
-async def test_a_line_that_came_up_late_while_she_wrote_it_is_written_again(
+async def test_a_slow_timer_compose_is_sent_once_without_rewriting(
         cfg, seeded_vault):
+    """If composing itself crosses LATE_ANNOUNCE_AFTER_S, send the finished line
+    once rather than discarding it and doubling delivery latency."""
     rig = make_mind(cfg, seeded_vault)
     cues = []
 
     async def slow(cue):
         cues.append(cue)
-        rig.clock.advance(90)
+        rig.clock.advance(150)
         return f"line {len(cues)}"
 
     rig.mind._compose = slow
@@ -279,8 +281,8 @@ async def test_a_line_that_came_up_late_while_she_wrote_it_is_written_again(
     rig.mind._pending_announce.append(
         {"id": "t1", "label": "check the oven", "due": rig.timers._timers[0].due})
     await acts.announce(rig.mind)
-    assert len(cues) == 2 and "ago" not in cues[0] and "ago" in cues[1]
-    assert [m["text"] for m in rig.post.proactive()] == ["line 2"]
+    assert len(cues) == 1 and "ago" not in cues[0]
+    assert [m["text"] for m in rig.post.proactive()] == ["line 1"]
 
 
 async def test_a_timer_held_for_announcement_survives_a_restart(

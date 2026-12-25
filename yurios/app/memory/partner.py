@@ -384,12 +384,27 @@ def _containment(a: str, b: str, names=()) -> float:
     return len(ta & tb) / min(len(ta), len(tb))
 
 
-#: Being asked, out loud, to forget something. "Forget it" and "don't forget" are
-#: neither; and it only ever acts beside a `remove` the extractor proposed.
+#: Being asked, out loud, to forget something. Casual idioms ("forget it",
+#: "forget that", "forget the rain, ...", "forget dinner, ...") and "don't
+#: forget" are not; and it only ever acts beside a `remove` the extractor
+#: proposed.
+_FORGET_ADDRESSED = (
+    r"\b(?:please|can you|could you|would you|will you|you can|you should|"
+    r"you to)\s+(?:(?:please|just)\s+)*forget\s+"
+    r"(?!(?:about\s+)?(?:it|that|this)\s*(?:$|[.!?,;:]))\w"
+)
+_FORGET_MEMORY = (
+    r"(?:^|[.!?,;:\n]\s*|\b(?:ok(?:ay)?|now|and|just)\s+)(?:(?:please|just)\s+)*"
+    r"forget\s+(?:"
+    r"what\s+(?:i|we)\s+(?:told|said|mentioned|shared)\b"
+    r"|that\s+(?:i|my|we|our)\b"
+    r"|(?:about\s+)?(?:my|our)\b"
+    r"|(?:everything|anything|all)\s+(?:about|you\s+(?:know|remember)|i\s+told)\b"
+    r"|i\s+(?:ever\s+)?(?:told|said|mentioned)\b"
+    r")"
+)
 _FORGET = re.compile(
-    r"(?:^|[.!?,;:\n]\s*|\b(?:please|now|and|just|can you|could you|would you|will you|"
-    r"you can|you should|you to)\s+)(?:(?:please|just)\s+)*forget\s+"
-    r"(?!(?:about\s+)?it\s*(?:$|[.!?,]))\w"
+    rf"{_FORGET_ADDRESSED}|{_FORGET_MEMORY}"
     r"|\bstop remembering\b"
     r"|\b(?:delete|erase|remove|wipe|clear)\b[^.!?\n]{0,60}\b(?:memory|memories|"
     r"what you (?:know|remember))\b", re.I)

@@ -188,12 +188,13 @@ def quiet_hour(ts: float) -> bool:
     return not (QUIET_UNTIL <= h < QUIET_FROM)
 
 
-#: Two messages she starts herself go out at least this far apart (SPEC §18.2).
-REACH_OUT_GAP_S = 1800.0
+#: Default minimum gap between two unsolicited reach-outs (SPEC §18.2).
+#: Overridable via `MIND_REACH_OUT_GAP_S` (0 = no gap).
+REACH_OUT_GAP_S = 300.0
 
-#: How long words she decided on keep (SPEC §18.2b). Past it they are about a
-#: moment that is gone, and the goal behind them goes back to work instead.
-WORDS_KEEP_S = 24 * 3600.0
+#: Default window before decided words are refreshed in the present tense
+#: (SPEC §18.2b). Overridable via `MIND_WORDS_KEEP_H` (0 = never stale).
+WORDS_KEEP_S = 72 * 3600.0
 
 
 #: They said something this recently: they are up, whatever the hour.

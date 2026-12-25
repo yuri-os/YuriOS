@@ -37,6 +37,8 @@ LIVE_9B = ('<｜DSML｜ calls>\n<｜DSML｜ invoke name="set_timer">\n'
     ("set a timer for the pasta", 0),             # she has to ask how long
     ("I set a 5 minute timer already", 0),
     ("My 10 minute timer went off", 0),
+    ("Mika, a 5 minute timer please", 1),
+    ("Set a 10 minute timer so I don't burn the pasta", 1),
 ])
 def test_how_many_timers_a_message_asks_for(text, timers):
     assert read(text) == Asked(timers=timers)
@@ -48,6 +50,8 @@ def test_how_many_timers_a_message_asks_for(text, timers):
     ("Could I get one more selfie? A simple portrait", True),
     ("send me a picture of you", True),
     ("selfie please", True),
+    ("Take a selfie, don't be shy", True),
+    ("I loved that dress, take a selfie in it", True),
     ("That's a lovely picture, thank you.", False),
     ("I love that selfie", False),
     ("did you take a selfie?", False),
@@ -147,3 +151,14 @@ def test_the_note_names_the_hand_only_when_she_has_it():
     assert "Call take_selfie" in read("selfie please").note({"take_selfie"})
     assert read(TWO).note(()) == ""
     assert "still waking up" in read(TWO).note((), starting=True)
+
+
+async def test_a_broken_marker_in_a_failed_nudge_pass_leaves_no_trace(
+        cfg, guard, timers, controller):
+    """If the silent nudge pass emits a broken marker, triggers one retry, and
+    the retry gives up, neither pass may leak into the saved reply record."""
+    spoken, calls, raw, _chat = await _run(
+        cfg, guard, timers, controller,
+        [["What should I wear?"], ["[[set_timer {bad json]]"], ["NONE"]],
+        "Take a selfie for me?")
+    assert (spoken, raw, calls) == ("What should I wear?", "What should I wear?", [])

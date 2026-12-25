@@ -338,14 +338,16 @@ file-backed:
   redundancy terms stay comparable. A sentence the index holds more than once **MUST** be
   returned at most once — the best-ranked copy — because MMR only discounts a verbatim
   repeat, and against a thin pool six copies of one journal line took all six slots.
-  **A recalled exchange MUST reach a prompt she answers from** — a reply, a greeting, a word of her
-  own — **as what the other person said, without her reply** (`her_replies=False`). A model given an
-  old message and the answer to it reads the pair as a script: measured on YuriCore 9B, a line said
-  on several days ("I'm home", "goodnight") brought back a near-copy of her earlier reply 18 times
-  in 20, and none in 20 with her half gone. Copies are dropped after her half is, or six goodnights
-  fill six slots. The cost is that her exact old words are not in front of her; the journal keeps
-  them, the summary carries the gist, and what she did (a journal line that is not an exchange)
-  still comes back whole. A goal step (§22.4) writes no reply and still reads both halves.
+  **A recalled exchange reaches a prompt she answers from without triggering verbatim parroting**
+  (`her_replies=False`). When the recalled turn's user line is an echo risk for the current query
+  (a near-duplicate or short routine line such as "I'm home" or "goodnight"), her reply **MUST** be
+  stripped so small models do not copy their old reply verbatim; copies are then deduplicated so a
+  month of goodnights takes one slot. When the recalled turn is substantive and distinct from the
+  query ("what did you suggest we name the cat?"), her old reply **MUST** be kept in declarative
+  past-tense form (`… (earlier you answered: …)`) rather than raw two-turn dialogue, preserving
+  memory of her own words without inviting few-shot completion copying. Non-turn rows (facts,
+  summaries, journal acts) come back whole. A goal step (§22.4) writes no reply and still reads
+  both halves verbatim.
   On the event loop the query is embedded on a worker (`arecall`, §2.4); `recall` is the
   same lookup for a caller that is already off it.
 - The legacy `forget(selector)` operation (§42 covers owner review) is **supersede-not-delete**: remove the line from the working
@@ -1661,17 +1663,19 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **MUST** be wrapped in explicit untrusted-data delimiters, and autonomous `read_page` calls
   **MUST** be restricted to URLs returned by `web_search` in the same session, named in the task/brief,
   or already shelved locally.
-  **The label goes where the text goes.** Outside text is the result of `web_search`, `read_page`,
-  `research` or any third-party tool (an error included: a third-party server words its own), a
-  `read_note` of a document under `inbox/` (§34.6), and every chunk off the shelf (§20.2); her own
-  notes and soul files are not. It **MUST** be labelled in every prompt it enters, not only the
-  continuation that answers it, so a result **MUST** be stored labelled in the verbatim record —
-  and through it in the window, the diary, the recall index and what is distilled from them. The
-  delimiters **MUST** be neutralised inside the text they wrap, whatever their case or spacing. A
-  cut that takes one end of a block **MUST** put it back, and an unlabelled web result in a record
-  older than this rule **MUST** be labelled when it is read into a conversation's prompt. A prompt
-  holding a labelled block **MUST** also carry the rule for reading one (`UNTRUSTED_DATA_NOTE`). The
-  label is advice to a model and not a permission: no guard on her hands may depend on it.
+  **The label goes where outside web text goes.** Outside text is the result of `web_search`,
+  `read_page`, `research`, or an MCP server explicitly configured with `"trusted": false` (an error
+  included). Owner-uploaded shelf documents (§20.2), owner-handed `inbox/` files (§34.6), built-in
+  tools, and local trusted MCP servers are not wrapped as untrusted external data. Outside text
+  **MUST** be wrapped in compact attribution delimiters (`[Web excerpt: …]` … `[/Web excerpt]`)
+  whenever it enters a prompt, with forged delimiters neutralised regardless of case or spacing.
+  Built-in web results **MAY** be stored clean in the verbatim record and diary so persistent files
+  stay compact, and **MUST** be wrapped on read when entering a prompt (`mend`); explicitly untrusted
+  MCP results stay framed so later turns still recognize them. A cut that takes one end of a block
+  **MUST** put it back, and legacy `[UNTRUSTED EXTERNAL DATA]` records **MUST** remain readable. A
+  prompt holding a labelled block **MUST** carry the brief reading note (`UNTRUSTED_DATA_NOTE`) in
+  its system prompt (never fused as a safety warning onto the user's message). The label is advice
+  to a model and not a permission: no guard on her hands may depend on it.
 - §7.5 **Semantics.** The MCP server is the *contract and audit point* for `set_timer` — it
   validates and records, and a request past `TIMER_MAX_MINUTES` **MUST** be refused with what
   to do instead (a `reach_out` goal, when `create_goal` is offered), since the bound alone sent a
@@ -1684,8 +1688,9 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   `due` is an absolute wall epoch, not a countdown, so one that elapsed while the host was down
   is simply already due and lands on the first poll with no catch-up path; the `timer` signal
   **MUST** carry `late_s`, how late it was noticed. How late it *is* **MUST** be measured from `due`
-  as she is asked for the line, after any wait for her model, and from a minute on she **MUST** be
-  told it; a line written while it came to that is written again, once. A timer that is not late
+  as she is asked for the line, after any wait for her model, and from two minutes on she **MUST** be
+  told it; an announcement **MUST NOT** be discarded and composed a second time if generation itself
+  crossed that threshold, since composing twice only makes the announcement later. A timer that is not late
   **MUST NOT** be described to her as prompt, and no announcement may tell her that the thing it is
   for is done: a timer counts time, and she has neither done nor checked it. A timer
   more than a day past due — longer than `TIMER_MAX_MINUTES`' own ceiling, so no longer a
@@ -2393,11 +2398,13 @@ down host — `/api/health` and the boot board say which):
   A one-shot turn (`yurios chat <id> -m …`) **MUST NOT** attach the event stream.
 - **Telegram** — `yurios/world/channels/telegram.py`, raw Bot API long-polling. One configured
   chat only (`TELEGRAM_CHAT_ID`; unset = pairing mode: the bot answers with the id to configure and
-  processes nothing). That chat **MUST** be a private one, whose id is the person's own: a group's id
-  names a room, and everyone in it would reach her hands and read what she remembers. A message from
-  a chat that is not `private` **MUST NOT** become a turn, be answered, or be offered an id to pair
-  with, and a configured id that is not a private chat's **MUST** fail the channel's start with the
-  reason, so nothing is sent there either. Telegram is *reachable, not present*: it posts no presence signals; selfies
+  processes nothing). By default (`TELEGRAM_ALLOW_GROUPS=false`) that chat **MUST** be a private
+  one, whose id is the person's own: a group's id names a room, and everyone in it would reach her
+  hands and read what she remembers. With `TELEGRAM_ALLOW_GROUPS=false`, a message from a chat that
+  is not `private` **MUST NOT** become a turn, be answered, or be offered an id to pair with, and a
+  configured id that is not a private chat's **MUST** fail the channel's start with the reason, so
+  nothing is sent there either. Setting `TELEGRAM_ALLOW_GROUPS=true` explicitly opts into a group
+  or channel id in `TELEGRAM_CHAT_ID` and allows pairing/messages from that chat. Telegram is *reachable, not present*: it posts no presence signals; selfies
   are sent as the file itself. A channel is on when its credentials are set — no separate enable
   flag. Telegram-originated turns always answer in Telegram. Every other origin is filtered by
   `TELEGRAM_SEND_NON_TELEGRAM`, which **MUST default false** and is exposed in settings; browser
@@ -3079,7 +3086,9 @@ as a design driver: an always-on mind is affordable only because it is almost al
   chat model and a hosted utility model pays for the hosted half. An `openai_compatible/` server
   counts wherever it is, because nothing says what stands behind it. The
   ledger (`state/budget.json`) rolls at local midnight on the injected clock and is rendered by the
-  dashboard. The governor holds the ledger in memory and saves it through the state writer
+  dashboard, retaining the last seven days' dates on which the cap was hit (`hits`, `recent_hits`)
+  across rollovers so repeated hits surface on the Mind panel and Switchboard card. Crossing 100%
+  **MUST** publish a `budget_spent` event on the character's EventHub. The governor holds the ledger in memory and saves it through the state writer
   (§15.4): a debit follows every model call, on the event loop. The user **MAY** zero the current day's ledger by hand (`POST /api/mind/budget/reset`,
   the reset on the debug page's spend tile); the ledger **MUST** record when it was reset and what
   it read (`reset_at`, `reset_from`) until it next rolls. A reset **MUST NOT** move the activity
@@ -3139,7 +3148,8 @@ them is precisely the always-interrupting-assistant failure.
   Gate 2 then rather than at the morning's open. The daily cap still applies. Without this, a
   message she had decided to send someone who only ever sat down with her after midnight was held
   each night until a 09:00 when the machine was off, from October to Christmas.
-  Two messages she starts herself **MUST** go out at least `REACH_OUT_GAP_S` (30 min) apart: a
+  Two messages she starts herself **MUST** go out at least `MIND_REACH_OUT_GAP_S` (default 300 s,
+  `0` = no gap) apart: a
   third hold, on every reach-out but a dated one, one the user asked for and a goal question. Held
   messages come free together when a gate opens, and two went out five seconds apart. The held one
   is parked until the gap ends.
@@ -3313,11 +3323,13 @@ them is precisely the always-interrupting-assistant failure.
   was "tell him, directly, in conversation, not in a note" wrote a scene of saying it on her desk,
   read its own desk back on the next step as the event, recorded the conversation in her diary,
   and closed the goal on an `append_note` (28 Sep).
-  **Her words keep for a day.** A decided message still held `WORDS_KEEP_S` (24 h) after she chose
-  them (`meta.written`) **MUST NOT** go out as written: it is let go and its goal returns to work,
-  where she can say it afresh. A picture riding with it is kept, and goes with new words. One that
-  says what another decided message told them within the day is let go too, and settles its goal as
-  told. Live, a "Right now" from October went out at Christmas.
+  **Held words refresh for the present tense.** A decided message still held past
+  `MIND_WORDS_KEEP_H` (default 72 h, `0` = never expire) after she chose them (`meta.written`)
+  **MUST NOT** go out verbatim as written, and **MUST NOT** be silently abandoned: `decided` is
+  cleared and the old draft is passed to Gate 2 so she re-words what she wanted to tell them for
+  right now (still clearing Gate 2 as a decided delivery). A picture riding with it is kept too. One
+  that says what another decided message told them within the keep window is let go and settles its
+  goal as told.
 - §18.2c **A reach-out gets ready with her hands before Gate 2 rules on it.** Gate 2 can only
   compose a sentence, so a `reach_out` that went straight to it could never carry anything it had
   to *make*: "send him a new selfie" was ruled on every hour and no picture ever existed. While her
@@ -3595,8 +3607,7 @@ turn** — separate files, separate indexes, separate `inspect()`.
   previous version, and report an indexing failure while preserving its desk report. A published
   page **MUST** be eligible for retrieval. Retrieval **MUST** cap a single
   document at two of the returned chunks so one long page cannot occupy the entire default
-  prompt slot. A chunk is somebody else's text and **MUST** be shown labelled as such (§7.4),
-  with its citation outside the label.
+  prompt slot. A chunk carries its citation (`— doc (chars a-b)`).
 
 ## §21 — DREAM consolidation
 
@@ -4497,7 +4508,8 @@ The product half of autonomy: what converts an always-on process from creepy to 
 
 Extends §11 (`yurios/world/config.py`); every knob has a default and the default stack still needs no
 key. `MIND_ENABLED` (off = the reactive body minus ambient life); `MIND_SEED`; the two dials
-`MIND_ACT_THRESHOLD` / `MIND_INTERRUPT_THRESHOLD` and the hard cap `MIND_MAX_INTERRUPTS_PER_DAY`;
+`MIND_ACT_THRESHOLD` / `MIND_INTERRUPT_THRESHOLD` and the hard cap `MIND_MAX_INTERRUPTS_PER_DAY`
+(with `MIND_REACH_OUT_GAP_S` and `MIND_WORDS_KEEP_H`);
 `MIND_CONSIDER_COOLDOWN_S`; `MIND_DAILY_TOKENS`, `MIND_COUNT_LOCAL_TOKENS`,
 `MIND_DREAM_TICK_TOKENS`; the cadences and drift
 timeouts `MIND_{ENGAGED,IDLE,DORMANT,DREAM}_CADENCE_S`, `MIND_ENGAGED_TIMEOUT_S`, `MIND_IDLE_TIMEOUT_S`,
@@ -6391,7 +6403,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   selects its overlay, and `SoulLoader` merges it over the base files on every load: frontmatter
   keys replace keys, a `## Heading` replaces that section of the target file (`## FILE.md#Heading`
   reaches another of PERSONA, SCENARIO, EXAMPLES, WORLD), example sections replace the examples
-  whole, and a lore entry adds or replaces by name. `CONSTITUTION.md`, `USER.md` and PERSONA's
+  whole, and a lore entry adds or replaces by name. An overlay declared with `mode: append`
+  layers onto existing sections instead — appending below any matching heading and never wiping
+  `EXAMPLES.md` — so a tone modifier such as `affection-style` keeps a custom card's voice intact. `CONSTITUTION.md`, `USER.md` and PERSONA's
   `## Learned` **MUST NOT** be overlaid. A block's `inject` renders from its state with no model
   into block 5a of the prompt (§2.1), after WHO YOU ARE TO HER, capped together by
   `BLOCKS_INJECT_CHARS`; `notes_to_on_your_mind` puts its newest note in ON YOUR MIND (§34.5). A

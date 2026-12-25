@@ -260,6 +260,10 @@ CURATED: list[dict] = [
         {"key": "TELEGRAM_SEND_NON_TELEGRAM", "attr": "telegram_send_non_telegram",
          "type": "bool",
          "help": "also copy replies from web, voice, CLI and API chats to Telegram"},
+        {"key": "TELEGRAM_ALLOW_GROUPS", "attr": "telegram_allow_groups",
+         "type": "bool",
+         "help": "allow a group or channel id in TELEGRAM_CHAT_ID (everyone in "
+                 "that chat can talk to her and use her hands)"},
     ]},
     {"group": "Desktop window", "fields": [
         {"key": "WINDOW_WIDTH", "attr": "window_width", "type": "number",
@@ -969,6 +973,8 @@ PAGES: list[dict] = [
          {"title": "Reaching out to you", "fields": [
              ("MIND_INTERRUPT_THRESHOLD", "Interrupt threshold"),
              ("MIND_MAX_INTERRUPTS_PER_DAY", "Most interruptions a day"),
+             ("MIND_REACH_OUT_GAP_S", "Minimum gap between reach-outs (s)"),
+             ("MIND_WORDS_KEEP_H", "Hours before refreshing a held draft"),
              ("MIND_ACT_THRESHOLD", "Act threshold"),
          ]},
          {"title": "Goals and free time", "fields": [
@@ -1215,6 +1221,7 @@ PAGES: list[dict] = [
              ("TELEGRAM_BOT_TOKEN", "Bot token"),
              ("TELEGRAM_CHAT_ID", "Chat id"),
              ("TELEGRAM_SEND_NON_TELEGRAM", "Copy other chats to Telegram"),
+             ("TELEGRAM_ALLOW_GROUPS", "Allow group chats"),
              ("TELEGRAM_CHARACTER", "Who keeps this bot"),
          ]},
          {"title": "Desktop notifications", "fields": [

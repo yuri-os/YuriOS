@@ -321,7 +321,8 @@ def overlay_set(vault: Path, override: dict | None = None
         overlay = block.overlays.get(value)
         targets[spec.name] = spec.overlays_target
         if overlay is not None:
-            active.append(Active(spec.name, value, overlay, spec.priority))
+            active.append(Active(spec.name, value, overlay, spec.priority,
+                                 mode=spec.overlays_mode))
     return OverlaySet(active), targets
 
 

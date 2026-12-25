@@ -203,7 +203,18 @@ def test_a_month_of_goodnights_takes_one_place_and_not_the_whole_pool(tmp_path):
     _put(store, "other", "Sam: goodnight is what my gran said\nYuri: I like her.")
     got = _said(store, "goodnight")
     assert got.count("Sam: goodnight") == 1
-    assert "Sam: goodnight is what my gran said" in got
+    # Distinct substantive exchange keeps her reply in declarative memory form.
+    assert "Sam: goodnight is what my gran said (earlier you answered: I like her.)" in got
+
+
+def test_substantive_recall_keeps_her_reply_as_declarative_memory(tmp_path):
+    """Asking about what she said/suggested keeps her old reply in declarative
+    past-tense form instead of wiping her memory of her own words."""
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    _put(store, "cat", "Sam: what should we name the stray cat?\nYuri: Call him Miso.")
+    got = _said(store, "what did you suggest we name the stray cat?")
+    assert got == ["Sam: what should we name the stray cat? (earlier you answered: Call him Miso.)"]
 
 
 async def test_a_forgotten_reply_still_hides_the_exchange_it_was_in(tmp_path):
@@ -233,3 +244,83 @@ async def test_her_next_reply_is_not_shown_the_one_she_gave_last_time(cfg, seede
     recalled = system.split("## THINGS THAT MAY BE RELEVANT")[1].split("\n## ")[0]
     assert "I'm home from the ferry" in recalled
     assert "kettle is on" not in system
+
+
+def test_blended_rank_survives_pruning_past_the_mmr_pool_cap(tmp_path):
+    """When more than `k * 4` unique memories match (especially with
+    `her_replies=False`, which fetches `k * 16`), pruning to `k * 4` before MMR
+    MUST keep the top `blended` rows (similarity * salience * recency) instead
+    of re-sorting by raw similarity and evicting recent or salient memories."""
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    query = "coffee beans espresso roast"
+    qvec = store.embedder.embed([query])[0]
+    # Build two orthogonal-ish perturbations: 20 stale, low-salience rows with
+    # slightly higher raw cosine similarity (~0.99), and 1 fresh, high-salience
+    # row with slightly lower raw cosine similarity (~0.85) so its blended score
+    # is much higher (0.85 * 2.0 * 1.0 = 1.70 vs ~0.99 * 0.5 * 0.05 ≈ 0.025).
+    near_stale = qvec.copy()
+    near_fresh = qvec.copy()
+    near_fresh[0] = near_fresh[0] * 0.55 + 0.55
+    when_old = (datetime.datetime.now(datetime.UTC)
+                - datetime.timedelta(days=180)).isoformat()
+    when_now = datetime.datetime.now(datetime.UTC).isoformat()
+    for i in range(20):
+        store.index.upsert(
+            id=f"old-{i}", kind="turn",
+            text=f"Sam: old coffee note number {i}\nYuri: Noted {i}.",
+            source_path="t", source_span="", created_at=when_old,
+            salience=0.5, embedding=near_stale)
+    store.index.upsert(
+        id="fresh-important", kind="turn",
+        text="Sam: switched to light roast Ethiopian coffee today\nYuri: Yum!",
+        source_path="t", source_span="", created_at=when_now,
+        salience=2.0, embedding=near_fresh)
+
+    # With `her_replies=False` (`limit = k * 16 = 32`), all 21 unique rows enter
+    # `_rank`; the `[:k * 4]` cap (`8`) must keep `fresh-important` by blended
+    # score rather than raw similarity.
+    got = [m.text for m in store.recall(query, k=2, her_replies=False)]
+    assert any("Ethiopian coffee" in t for t in got), (
+        f"fresh high-salience memory was evicted before MMR by stale rows: {got}")
+
+    # With `her_replies=True`, `k=6` fetches `k * 4 = 24` rows (> 21), and the
+    # fresh high-salience memory must rank first.
+    got_both = [m.text for m in store.recall(query, k=6, her_replies=True)]
+    assert "Ethiopian coffee" in got_both[0], (
+        f"fresh high-salience memory did not rank first: {got_both}")
+
+
+def test_dedup_plus_blended_pruning_preserves_fresh_memories_under_repeats(tmp_path):
+    """Many repeated user lines + >k*4 stale rows must not drown out a recent
+    memory when `her_replies=False`."""
+    store = _store(tmp_path)
+    store.char_name = "Yuri"
+    query = "tea kettle jasmine oolong"
+    qvec = store.embedder.embed([query])[0]
+    slightly_less = qvec.copy()
+    slightly_less[0] = slightly_less[0] * 0.6 + 0.5
+    when_old = (datetime.datetime.now(datetime.UTC)
+                - datetime.timedelta(days=150)).isoformat()
+    when_now = datetime.datetime.now(datetime.UTC).isoformat()
+    for i in range(15):
+        store.index.upsert(
+            id=f"rep-{i}", kind="turn",
+            text=f"Sam: tea please\nYuri: Pouring cup {i}.",
+            source_path="t", source_span="", created_at=when_old,
+            salience=0.5, embedding=qvec)
+    for i in range(12):
+        store.index.upsert(
+            id=f"stale-{i}", kind="turn",
+            text=f"Sam: old tea remark {i}\nYuri: Indeed {i}.",
+            source_path="t", source_span="", created_at=when_old,
+            salience=0.5, embedding=qvec)
+    store.index.upsert(
+        id="fresh-tea", kind="turn",
+        text="Sam: bought fresh Taiwanese oolong for tonight\nYuri: Can't wait.",
+        source_path="t", source_span="", created_at=when_now,
+        salience=1.5, embedding=slightly_less)
+
+    got = _said(store, query, k=2)
+    assert any("Taiwanese oolong" in t for t in got), got
+    assert got.count("Sam: tea please") <= 1

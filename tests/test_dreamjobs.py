@@ -2050,6 +2050,6 @@ async def test_research_withholds_mutation_hands_frames_web_data_and_blocks_exfi
     first_round = model.calls[0][1]
     for blocked in ("propose_block", "propose_edit", "write_skill", "delete_skill"):
         assert f"use {blocked}" not in first_round
-    # Search results and fetched pages are framed with untrusted-data delimiters.
-    assert "[UNTRUSTED EXTERNAL DATA" in model.calls[1][1]
-    assert "[UNTRUSTED EXTERNAL DATA" in model.calls[-1][1]
+    # Search results and fetched pages are framed with web-excerpt delimiters.
+    assert "[Web excerpt:" in model.calls[1][1]
+    assert "[Web excerpt:" in model.calls[-1][1]

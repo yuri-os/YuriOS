@@ -304,10 +304,24 @@ function characterCard(character) {
     ...(waiting ? [waiting] : []), statusChip(character));
   if (waiting) card.classList.add("has-unread");
   const blocksRow = blockBadges(character);
+  const b = character.budget;
+  const budgetSpent = Boolean(b?.spent) || (b?.daily_tokens > 0 && b.spent_tokens >= b.daily_tokens);
+  const budgetHits = Number(b?.recent_hits || 0);
+  const budgetNote = (budgetSpent || budgetHits >= 2)
+    ? element("p", {
+        className: "card-budget-warn",
+        text: budgetSpent
+          ? (budgetHits >= 2
+              ? `Daily token cap hit (${budgetHits}× in 7d) — raise MIND_DAILY_TOKENS in Settings`
+              : "Daily token cap hit — her thinking waits for midnight (Settings → Mind)")
+          : `Daily token cap hit ${budgetHits}× this week — raise MIND_DAILY_TOKENS in Settings`,
+      })
+    : null;
   const body = element("div", { className: "card-body" },
     element("h2", { text: character.name }),
     element("span", { className: "card-id", text: `ID / ${character.id}` }),
     ...(blocksRow ? [blocksRow] : []),
+    ...(budgetNote ? [budgetNote] : []),
     element("p", { className: "card-description", text: character.description }),
     tagBadges(character));
 

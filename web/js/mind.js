@@ -513,8 +513,19 @@ import { detailMessage, request } from '../shared/http.js';
     // greeting among them), and the Gate 2 reach-outs spent against the cap.
     const activity = {idle:'Taking a quiet moment', engaged:'Here with you',
       dormant:'Resting', dream:'Reflecting on earlier days'}[canonicalState(state.state)];
+    const budgetSpent = Boolean(state.budget?.spent) || (
+      state.budget?.daily_tokens > 0 && state.budget.spent_tokens >= state.budget.daily_tokens);
+    const budgetHits = Number(state.budget?.recent_hits || 0);
+    const budgetWarn = (budgetSpent || budgetHits >= 2)
+      ? `<p class="il-budget-warn">${esc(budgetSpent
+          ? (budgetHits >= 2
+              ? `Daily thinking budget reached (${budgetHits}× in the last 7 days) — autonomous thinking is paused until midnight.`
+              : 'Daily thinking budget reached — autonomous thinking is paused until midnight.')
+          : `Daily thinking budget hit on ${budgetHits} of the last 7 days.`)} ` +
+        '<a href="/settings/#mind">Raise MIND_DAILY_TOKENS</a></p>'
+      : '';
     const activityHtml = section('right now',
-      `<h4 class="il-activity">${esc(activity || stateLabel)}</h4>${whereHtml}
+      `<h4 class="il-activity">${esc(activity || stateLabel)}</h4>${budgetWarn}${whereHtml}
        <details class="il-stats"><summary>Activity details</summary><p class="il-state"><b>${esc(stateLabel)}</b> · a heartbeat every ` +
       `${Math.round(state.cadence_s)}s` + nextBeat(state.next_tick_at) +
       (state.spoke_first_today != null

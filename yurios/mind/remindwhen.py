@@ -133,9 +133,10 @@ def reminders(message: str) -> list[Reminder]:
             if _REPORTED.search(message[:hit.start()]):
                 continue
             got = hit.groupdict()
-            when = got.get("pre") or got.get("when") or ""
+            when = " ".join(p for p in (got.get("pre"), got.get("when")) if p)
             what = _MANNERS.sub("", (got.get("what") or "").strip()).strip(" ,;")
             if "wake" in hit.group(0).lower() and ask is _ASKS[2]:
+                when = when or tail(what)
                 if not when:
                     continue
                 # Nobody is woken at seven in the evening for having said "7".
@@ -297,7 +298,8 @@ def due(phrase: str, now: float) -> float | None:
         found = [datetime.datetime.combine(d, datetime.time(hour, minute)) for d in dates]
     elif repeats:
         days = repeats[5:] if repeats.startswith("days:") else "0123456"
-        week = [here.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        start = here + datetime.timedelta(days=ahead)
+        week = [start.replace(hour=hour, minute=minute, second=0, microsecond=0)
                 + datetime.timedelta(days=n) for n in range(8)]
         found = [t for t in week if str(t.weekday()) in days]
     else:

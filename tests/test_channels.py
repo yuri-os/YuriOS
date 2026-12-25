@@ -551,6 +551,25 @@ async def test_telegram_will_not_start_on_a_group_id(chat_id):
     await ch._client.aclose()
 
 
+async def test_telegram_allow_groups_opt_in_permits_group_start_and_turns():
+    """TELEGRAM_ALLOW_GROUPS=true explicitly opts into binding to a group chat."""
+    group = {"id": -100200, "type": "supergroup"}
+    tr = ScriptedTelegram()
+    ch = tg(tr, chat_id="-100200", allow_groups=True)
+    detail = await ch.start(ch.rt)
+    assert detail == "@yuri_bot"
+    await ch._handle_update(update(chat=group, text="hello group"))
+    assert ch.rt.turns.calls == [("hello group", "telegram", None)]
+    await ch.stop()
+
+    tr2 = ScriptedTelegram()
+    ch2 = tg(tr2, chat_id="", allow_groups=True)
+    await ch2._handle_update(update(chat=group, text="pair"))
+    (pairing,) = tr2.sent("sendMessage")
+    assert "TELEGRAM_CHAT_ID=-100200" in pairing["text"]
+    await ch2._client.aclose()
+
+
 async def test_pairing_names_this_characters_own_variable():
     """Each character has her own bot, so the id to configure is hers too —
     telling the second companion's owner to set TELEGRAM_CHAT_ID would hand her

@@ -348,3 +348,49 @@ async def test_a_conversation_is_nobody_s_day(monkeypatch, cfg, seeded_vault):
     before = rig.mind.budget.snapshot()
     assert "".join([t async for t in brain.stream_reply(sid, "hello")])
     assert rig.mind.budget.snapshot() == before
+
+
+async def test_utility_complete_tolerates_empty_choices(monkeypatch):
+    """A provider response with `choices=[]` must return empty text, not IndexError."""
+    from yurios.app.providers.openrouter import LiteLLMUtilityModel
+
+    async def fake(**_call):
+        return SimpleNamespace(
+            choices=[],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=0,
+                                  total_tokens=10, completion_tokens_details=None))
+
+    monkeypatch.setattr("litellm.acompletion", fake)
+    model = LiteLLMUtilityModel("some/model")
+    text, meta = await model._complete({"model": "some/model",
+                                        "messages": [{"role": "user", "content": "hi"}]})
+    assert text == ""
+    assert meta["prompt_tokens"] == 10
+
+
+async def test_budget_tracks_recent_hits_across_midnight_and_publishes_event(
+        cfg, seeded_vault):
+    """Hitting MIND_DAILY_TOKENS records the date across midnight rollovers and
+    publishes a `budget_spent` EventHub notice once per crossing (§17.3)."""
+    rig = make_mind(cfg.model_copy(update={"mind_daily_tokens": 100}), seeded_vault)
+    events: list[dict] = []
+    q = rig.mind.hub.subscribe()
+
+    rig.mind.budget.debit_tokens(60)
+    assert rig.mind.budget.snapshot()["spent"] is False
+    assert rig.mind.budget.snapshot()["recent_hits"] == 0
+    rig.mind.budget.debit_tokens(50)              # crosses 100
+    rig.mind.budget.debit_tokens(20)              # already spent: no duplicate event
+    while not q.empty():
+        events.append(q.get_nowait())
+    spent_events = [e for e in events if e.get("type") == "budget_spent"]
+    assert len(spent_events) == 1
+    assert spent_events[0]["recent_hits"] == 1
+
+    # Roll to next day: spent resets to 0, but yesterday's hit stays in `hits`.
+    rig.clock.advance(86400)
+    snap = rig.mind.budget.snapshot()
+    assert snap["spent_tokens"] == 0 and snap["recent_hits"] == 1
+    rig.mind.budget.debit_tokens(120)
+    assert rig.mind.budget.snapshot()["recent_hits"] == 2
+    rig.mind.hub.unsubscribe(q)

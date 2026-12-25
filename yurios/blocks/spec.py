@@ -246,6 +246,7 @@ class BlockSpec:
     gate_var: str = ""
     overlays_by: str = ""
     overlays_target: str = "PERSONA.md"
+    overlays_mode: str = "replace"  # replace | append (§41.4)
     phase_line: str = ""
     inject: Inject | None = None
     visible: str = "debug"
@@ -563,7 +564,7 @@ def parse_block(text: str, name: str) -> BlockSpec:
     if overlays is not None:
         if not isinstance(overlays, dict):
             raise BlockError("overlays: {by: <variable>, target: PERSONA.md}")
-        _unknown(overlays, ("by", "target"), "overlays")
+        _unknown(overlays, ("by", "target", "mode"), "overlays")
         by = str(overlays.get("by", ""))
         var = spec.state.get(by)
         if var is None or var.type not in ("stage", "choice"):
@@ -573,10 +574,13 @@ def parse_block(text: str, name: str) -> BlockSpec:
         if target not in OVERLAY_TARGETS:
             raise BlockError("overlays.target: one of " + ", ".join(OVERLAY_TARGETS)
                              + " — CONSTITUTION.md is never overlaid")
+        mode = str(overlays.get("mode", "replace"))
+        if mode not in ("replace", "append"):
+            raise BlockError("overlays.mode: replace or append")
         if "overlays" not in spec.writes:
             raise BlockError("overlays: declared, but writes does not include "
                              "overlays — add it (it asks you once, at install)")
-        spec.overlays_by, spec.overlays_target = by, target
+        spec.overlays_by, spec.overlays_target, spec.overlays_mode = by, target, mode
     elif "overlays" in spec.writes:
         raise BlockError("writes includes overlays but there is no overlays: "
                          "section — say {by: <variable>, target: PERSONA.md}")

@@ -631,7 +631,8 @@ class BlockEngine:
         worked = await handwork.work(loop, messages, offer=Offer(tools=tools),
                                      ask=ask,
                                      cap=handwork.capped(loop, spec.max_hands))
-        found = [f"- {r.tool}: {handwork.labelled(r, str(r.result)[:600])}" for r in worked.reaches]
+        found = [f"- {r.tool}: {handwork.labelled(r, str(r.result)[:600], untrusted_tools=handwork._untrusted_tools(loop))}"
+                 for r in worked.reaches]
         if worked.answer is not None and worked.answer.text:
             found.append(worked.answer.text)
         evidence = [str(r.result)[:600] for r in worked.reaches

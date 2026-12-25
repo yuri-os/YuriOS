@@ -141,6 +141,7 @@ export function normalizeCharacter(raw, index = 0) {
     // `count` is what the tile badges; `selfies` lets it say *picture* rather
     // than *message*, because those are not the same thing to walk in on.
     unread: normalizeUnread(source.unread),
+    budget: source.budget && typeof source.budget === "object" ? source.budget : null,
     tags: normalizeTags(source.tags),
     blocks: normalizeBlocks(source.blocks),
     blocksAvailable: source.blocks_available !== undefined ? boolean(source.blocks_available) : true,

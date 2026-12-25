@@ -784,10 +784,10 @@ def test_the_settings_panel_edits_this_characters_own_bot(tmp_path, monkeypatch)
 
     mia, keys = channel_keys("mia")
     assert keys == ["TELEGRAM_BOT_TOKEN_MIA", "TELEGRAM_CHAT_ID_MIA",
-                    "TELEGRAM_SEND_NON_TELEGRAM"]
+                    "TELEGRAM_SEND_NON_TELEGRAM", "TELEGRAM_ALLOW_GROUPS"]
     _, keys = channel_keys("yuri")
     assert keys == ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
-                    "TELEGRAM_SEND_NON_TELEGRAM"]   # hers, and hers alone
+                    "TELEGRAM_SEND_NON_TELEGRAM", "TELEGRAM_ALLOW_GROUPS"]   # hers, and hers alone
 
     # a build with no channel knobs at all (B2's desktop config) drops the group
     bare = SimpleNamespace(**{f["attr"]: "" for g in panel.SCHEMA

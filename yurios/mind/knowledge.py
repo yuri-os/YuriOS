@@ -33,7 +33,6 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
-from yurios.app.core.untrusted import frame_untrusted
 from yurios.kernel.clock import Clock
 
 from .util import iso_of, jsonl_read, new_id, read_json, write_json, write_jsonl
@@ -741,8 +740,7 @@ class KnowledgeStore:
                             "examples, asides and repetition. At most 120 "
                             "words. No preamble."},
                 {"role": "user",
-                 "content": f"Document: {doc}\n\nSection:\n"
-                            + frame_untrusted(f"document {doc}", section)},
+                 "content": f"Document: {doc}\n\nSection:\n{section}"},
             ])).strip()
         except Exception:  # noqa: BLE001 — one section, not the whole reading
             log.warning("knowledge: couldn't summarise a section of %s", doc,
@@ -762,8 +760,7 @@ class KnowledgeStore:
                             "excerpt within its document, for retrieval. "
                             "No preamble."},
                 {"role": "user",
-                 "content": f"Document: {doc}\n\nExcerpt:\n"
-                            + frame_untrusted(f"document {doc}", chunk[:1500])},
+                 "content": f"Document: {doc}\n\nExcerpt:\n{chunk[:1500]}"},
             ])).strip()[:300]
         except Exception:  # noqa: BLE001 — the doc name is a fine fallback
             return f"From {doc}"

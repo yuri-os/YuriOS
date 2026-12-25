@@ -11,12 +11,12 @@ import threading
 from pathlib import Path
 
 from yurios.app import vaultgit
-from yurios.app.core.untrusted import frame_untrusted, reading_rules
+from yurios.app.core.untrusted import reading_rules
 from yurios.app.memory.policy import Policy
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.app.providers.reasoning import PassHead
 
-from .workspace import Workspace, handed_over
+from .workspace import Workspace
 
 GUIDES = {
     "conversation": "Follow the thread. Bring your own perspective. No deliverable or conclusion is required.",
@@ -185,9 +185,7 @@ async def prompt(item: dict, text: str, *, vault: Path, desk: Workspace | None,
                 continue
             excerpt = await asyncio.to_thread(desk.read, path, "")
             if excerpt:
-                excerpt = policy.clean(excerpt[:1400])
-                sources[path] = (frame_untrusted(f"handed document {path}", excerpt)
-                                 if handed_over(path) else excerpt)
+                sources[path] = policy.clean(excerpt[:1400])
     if knowledge and (item["kind"] == "research" or (background and item["mode"] == "work")):
         try:
             chunks = await knowledge.asearch(item["title"] + " " + text[:400], k=3)
@@ -196,8 +194,7 @@ async def prompt(item: dict, text: str, *, vault: Path, desk: Workspace | None,
             chunks = []
         for chunk in chunks:
             if not policy.blocked(chunk.text):
-                sources[chunk.citation] = frame_untrusted(
-                    f"document {chunk.citation}", chunk.text[:900])
+                sources[chunk.citation] = chunk.text[:900]
     data["reference_excerpts"] = sources
     system = (
         "Together — a private shared activity. " + GUIDES[item["kind"]] +

@@ -180,9 +180,9 @@ def research_tell_cue(item: dict, user: str) -> str:
         found=frame_untrusted("web research excerpts", found))
 
 
-#: Under this a timer is simply up: her model takes some seconds to say anything.
-#: From here on it is late, and she says so.
-LATE_ANNOUNCE_AFTER_S = 60.0
+#: Under this a timer is simply up: a slow local model or tick cadence takes
+#: tens of seconds to answer. From two minutes on it is late, and she says so.
+LATE_ANNOUNCE_AFTER_S = 120.0
 
 
 def _ago(seconds: float) -> str:
@@ -433,10 +433,11 @@ def _filed_ids(tool_outcomes: list[dict]) -> list[str]:
     return ids
 
 
-def _outcome_shown(outcome: dict) -> dict:
+def _outcome_shown(outcome: dict, untrusted_tools: object = ()) -> dict:
     """A tool outcome as the review's prompt carries it: outside text labelled
     (§7.4). The stored one stays as it is — `timer_for_promise` parses it."""
-    if not is_outside(str(outcome.get("tool") or ""), outcome.get("args")):
+    if not is_outside(str(outcome.get("tool") or ""), outcome.get("args"),
+                      untrusted_tools=untrusted_tools):
         return outcome
     return {**outcome, "result": frame_untrusted(
         f"tool {outcome.get('tool')}", str(outcome.get("result") or ""))}
@@ -461,22 +462,34 @@ async def let_go_of_forgotten(loop) -> list[str]:
         return []
     if stamp == loop.forgotten_as_of:
         return []
-    loop.forgotten_as_of = stamp
     data = await asyncio.to_thread(memory_policy.ledger, loop.vault.vault)
     names = (loop.cfg.companion_name, loop.cfg.user_name)
-    forgotten = [(datetime.datetime.fromisoformat(event["date"]).timestamp(), claim)
-                 for event in data["history"] if event.get("action") == "forget"
-                 for claim in event.get("retired", [])]
+    forgotten: list[tuple[float, str]] = []
+    for event in data.get("history", ()):
+        if event.get("action") != "forget":
+            continue
+        try:
+            when = datetime.datetime.fromisoformat(str(event["date"])).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        for claim in event.get("retired", ()):
+            forgotten.append((when, claim))
     notes = []
     for goal in list(loop.goals.open_goals()):
-        if any(ts_of_iso(goal.created) <= when and restates(goal.text, claim, names)
+        try:
+            created = ts_of_iso(goal.created) if goal.created else 0.0
+        except (TypeError, ValueError, OverflowError):
+            created = 0.0
+        if any(created <= when and restates(goal.text, claim, names)
                for when, claim in forgotten):
             await asyncio.to_thread(loop.goals.set_state, goal.id, "abandoned")
             loop.wakeups.pop(goal.id, None)
             timer_id = str(goal.meta.get("timer_id") or "")
             if timer_id.startswith(REMINDER_ID):
-                loop.timers.cancel(timer_id)
+                async with loop.timers.off_loop():
+                    loop.timers.cancel(timer_id)
             notes.append("let go of something they asked me to forget")
+    loop.forgotten_as_of = stamp
     return notes
 
 
@@ -490,11 +503,13 @@ async def promise_review(loop, offer=None) -> tuple[dict, dict, list[str]]:
     if await asyncio.to_thread(_since_forgotten, loop, review):
         return ({"what": "promise_review", "result": "they asked her to forget it"}, {}, [])
     candidates = review.get("candidates", [])
+    untrusted_tools = getattr(getattr(loop.brain, "runner", None), "untrusted_tools", ())
     messages = promise_review_messages(
         user_text=str(review.get("user_text", "")),
         reply=str(review.get("reply", "")), candidates=candidates,
         capabilities=list(offer.tools) if offer else [],
-        tool_outcomes=[_outcome_shown(o) for o in review.get("tool_outcomes")]
+        tool_outcomes=[_outcome_shown(o, untrusted_tools)
+                       for o in review.get("tool_outcomes")]
         if isinstance(review.get("tool_outcomes"), list) else [])
     try:
         # No `max_tokens` of its own: the review thinks, and the pass and the
@@ -631,10 +646,6 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         return ({"what": "speak", "result": "announced the timer"}, {},
                 [f"told them the “{t.get('label')}” timer finished"])
     text = await loop._compose(cue)
-    if (late < LATE_ANNOUNCE_AFTER_S <= _late_by(loop, t)) and text:
-        # It came up late while she was writing that it was up. Once more, and
-        # what she has already written stands if there is no second line.
-        text = await loop._compose(_announce_cue(loop, t, _late_by(loop, t))) or text
     if not text:
         # Only a failed compose lands here now — an empty house is delivered
         # below — so the trace must not say nobody was home.
@@ -1166,9 +1177,21 @@ def _written_ago(loop, goal: Goal) -> float:
         return 0.0
 
 
+def _words_keep_s(loop) -> float:
+    raw = getattr(loop.cfg, "mind_words_keep_h", WORDS_KEEP_S / 3600.0)
+    hours = float(raw) if raw is not None else WORDS_KEEP_S / 3600.0
+    return hours * 3600.0 if hours > 0 else 0.0
+
+
+def _reach_out_gap_s(loop) -> float:
+    raw = getattr(loop.cfg, "mind_reach_out_gap_s", REACH_OUT_GAP_S)
+    return max(0.0, float(raw)) if raw is not None else REACH_OUT_GAP_S
+
+
 def _told_lately(loop, goal: Goal, say: str) -> bool:
-    """Whether another message of hers said this within the day (§18.2b)."""
-    since = loop.clock.now() - WORDS_KEEP_S
+    """Whether another message of hers said this within the keep window (§18.2b)."""
+    window = _words_keep_s(loop) or WORDS_KEEP_S
+    since = loop.clock.now() - window
     names = (loop.cfg.user_name, loop.cfg.companion_name)
     for other in loop.goals.all():
         if other.id == goal.id or other.state != "done" or not other.meta.get("say"):
@@ -1182,26 +1205,25 @@ def _told_lately(loop, goal: Goal, say: str) -> bool:
     return False
 
 
-def _past_saying(loop, goal: Goal, say: str, shot: dict) -> tuple[Goal, str, list[str] | None]:
-    """Whether words she decided on are still worth sending (SPEC §18.2b).
+def _past_saying(loop, goal: Goal, say: str, shot: dict) -> tuple[Goal, str, str, list[str] | None]:
+    """Whether words she decided on are still fresh, need refreshing for now,
+    or were already told (SPEC §18.2b).
 
-    Returns the goal, the words, and notes when the message is over instead.
-    Live, a "Right now" written in October went out at Christmas, five seconds
-    before a line about a selfie they had been looking at for hours."""
+    Returns `(goal, say, stale_draft, over_notes)`. When words are older than
+    `MIND_WORDS_KEEP_H`, the goal is NOT abandoned — instead `decided` is
+    cleared and `stale_draft` is handed to Gate 2's cue so she re-words what
+    she wanted to tell them in the present tense rather than dropping it."""
     user = loop.cfg.user_name
-    if _written_ago(loop, goal) > WORDS_KEEP_S:
-        if shot:                       # the picture keeps; what she said over it doesn't
-            fresh = loop.goals.update(goal.id, meta={"say": "", "decided": False})
-            return fresh or goal, "", None
-        loop.goals.set_state(goal.id, "abandoned")
-        return goal, say, [f"let go of what I was going to tell {user}, the moment "
-                           f"passed: {_quoted(say)}",
-                           *settle_telling(loop, goal, delivered=False)]
+    keep_s = _words_keep_s(loop)
+    if keep_s > 0 and _written_ago(loop, goal) > keep_s:
+        fresh = loop.goals.update(goal.id, meta={"say": "", "decided": False,
+                                                 "stale_say": say})
+        return fresh or goal, "", say, None
     if not shot and _told_lately(loop, goal, say):
         loop.goals.set_state(goal.id, "abandoned")
-        return goal, say, [f"I had already told {user} this: {_quoted(say)}",
-                           *settle_telling(loop, goal, delivered=True)]
-    return goal, say, None
+        return goal, say, "", [f"I had already told {user} this: {_quoted(say)}",
+                               *settle_telling(loop, goal, delivered=True)]
+    return goal, say, "", None
 
 
 async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
@@ -1222,6 +1244,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     # A message she wrote herself on a goal step (§18.2b): her words, already
     # chosen, and the score no longer asked.
     say = str(goal.meta.get("say") or "").strip() if goal.meta.get("decided") else ""
+    stale_draft = str(goal.meta.get("stale_say") or "").strip()
     if q:
         if q.get("sent") or goal.state != "waiting":
             return ({"what": None, "result": "already asked"}, {}, [])
@@ -1229,7 +1252,9 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
             return ({"what": None, "result": "already answered"}, {}, [])
         say = q["text"]
     elif say:
-        goal, say, over = _past_saying(loop, goal, say, _shot(goal))
+        goal, say, refreshed, over = _past_saying(loop, goal, say, _shot(goal))
+        if refreshed:
+            stale_draft = refreshed
         if over is not None:
             return ({"what": None, "result": "not worth saying any more"}, {}, over)
     # Dated goals keep their real timing; waiting must not bring an appointment
@@ -1250,13 +1275,15 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         max_interrupts_per_day=loop.cfg.mind_max_interrupts_per_day,
         threshold=loop.cfg.mind_interrupt_threshold,
         waiting_hours=waiting_hours,
-        decided=bool(say),
+        decided=bool(say or stale_draft),
         awake=awake(world.get("last_user_message"), loop.clock.now()))
     # Held messages come free together when the gate opens, and went out five
     # seconds apart. A date or something they asked for keeps its own time.
-    gap_ends = (ts_of_iso(last_out) + REACH_OUT_GAP_S) if last_out else 0.0
-    crowded = (decision.outcome != "SILENT" and not q and not goal.dated
-               and not solicited(goal) and loop.clock.now() < gap_ends)
+    gap_s = _reach_out_gap_s(loop)
+    gap_ends = (ts_of_iso(last_out) + gap_s) if last_out and gap_s > 0 else 0.0
+    crowded = (gap_s > 0 and decision.outcome != "SILENT" and not q
+               and not goal.dated and not solicited(goal)
+               and loop.clock.now() < gap_ends)
     if crowded:
         decision = dataclasses.replace(decision, outcome="SILENT")
     reason = ("just wrote" if crowded
@@ -1279,6 +1306,10 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     found = "" if shot else _what_came_of(loop, goal)
     if found:
         cue = cue[:-2] + REACH_OUT_FOUND.format(found=found) + "))"
+    if stale_draft and not say:
+        cue = (cue[:-2]
+               + f" Earlier you had drafted this to tell {user}, though time has "
+                 f"passed — say it afresh for right now: {_quoted(stale_draft)}))")
     history = goal_history(goal)
     if history:
         cue = cue[:-2] + "\n\n" + history + "))"

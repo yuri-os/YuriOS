@@ -415,27 +415,36 @@ def _record_search_urls(result: str, allowed_urls: set[str],
             allowed_origins.add(origin)
 
 
-def from_outside(reach: Reach) -> bool:
-    """Whether what came back is somebody else's text (SPEC §7.4). A failure
-    counts — a third-party server words its own errors. A denial is ours."""
-    return reach.verdict != "denied" and is_outside(reach.tool, reach.args)
+def _untrusted_tools(loop) -> object:
+    runner = getattr(getattr(loop, "brain", None), "runner", None)
+    return getattr(runner, "untrusted_tools", ())
 
 
-def labelled(reach: Reach, body: str) -> str:
+def from_outside(reach: Reach, *, untrusted_tools: object = ()) -> bool:
+    """Whether what came back is outside web/untrusted text (SPEC §7.4). A
+    failure counts too; a denial is ours."""
+    return reach.verdict != "denied" and is_outside(
+        reach.tool, reach.args, untrusted_tools=untrusted_tools)
+
+
+def labelled(reach: Reach, body: str, *, untrusted_tools: object = ()) -> str:
     """`body`, some or all of this call's result, labelled if it is outside
     text. Cut it to size first: the label goes on last, so it stays whole."""
-    return frame_untrusted(f"tool {reach.tool}", body) if from_outside(reach) else body
+    return (frame_untrusted(f"tool {reach.tool}", body)
+            if from_outside(reach, untrusted_tools=untrusted_tools) else body)
 
 
-def _returned(reach: Reach, *, left: int) -> str:
+def _returned(reach: Reach, *, left: int, untrusted_tools: object = ()) -> str:
     """A result, and how many hands the step has left after it.
 
     The count is the point: told only her total up front, a chain spent its
     whole allowance reading and had none left for the thing it was reading
     toward. With the count beside each result she can plan the rest.
     """
-    body = labelled(reach, bounded(reach.tool, reach.result))
-    trust_note = f" {UNTRUSTED_DATA_NOTE}" if from_outside(reach) else ""
+    body = labelled(reach, bounded(reach.tool, reach.result),
+                    untrusted_tools=untrusted_tools)
+    trust_note = (f" {UNTRUSTED_DATA_NOTE}"
+                  if from_outside(reach, untrusted_tools=untrusted_tools) else "")
     tail = (" Your hands are spent for this step — answer now, without a "
             "`use` line." if left <= 0 else
             f" You have {left} {'hand' if left == 1 else 'hands'} left for "
@@ -559,7 +568,8 @@ async def work(loop, messages: list[dict], *, offer: Offer,
         messages += [{"role": "assistant", "content": intent.said or reply},
                      {"role": "user",
                       "content": _returned(
-                          reach, left=limit - (len(done.reaches) - rewords))}]
+                          reach, left=limit - (len(done.reaches) - rewords),
+                          untrusted_tools=_untrusted_tools(loop))}]
 
 
 def capped(loop, wanted: int | None) -> int:

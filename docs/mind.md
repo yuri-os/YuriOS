@@ -811,6 +811,8 @@ MIND_SEED=0                       # 0 = unseeded; tests pin a seed
 MIND_ACT_THRESHOLD=0.4            # gate 1
 MIND_INTERRUPT_THRESHOLD=0.6      # gate 2 — YOUR dial
 MIND_MAX_INTERRUPTS_PER_DAY=3     # the hard daily cap
+MIND_REACH_OUT_GAP_S=300          # min gap (s) between unsolicited reach-outs (0 = none)
+MIND_WORDS_KEEP_H=72              # hours before a held draft is re-worded for now (0 = never)
 MIND_CONSIDER_COOLDOWN_S=3600     # minimum gap between re-chewing one goal
 MIND_GOAL_FILING_ENABLED=true     # may the night file a goal of her own?
 MIND_SELF_GOALS_MAX=3             # how many of hers may be open at once

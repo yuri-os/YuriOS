@@ -61,8 +61,7 @@ from typing import Collection, Protocol, Sequence
 
 from yurios.app.core import asked
 from yurios.app.core.soul import LoreEntry, Soul, apply_macros
-from yurios.app.core.untrusted import (UNTRUSTED_DATA_NOTE, frame_untrusted, is_labelled,
-                                       mend)
+from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, is_labelled, mend
 from yurios.app.memory.store import Memory
 from yurios.app.memory.partner import user_sections
 
@@ -264,10 +263,8 @@ class Known(Protocol):
 
 
 def _page(chunk: Known) -> str:
-    """A chunk as she is shown it: somebody else's words, labelled, and where
-    they came from (§7.4, §20.2)."""
-    return (frame_untrusted(f"document {chunk.citation}", chunk.text.strip())
-            + f"\n— {chunk.citation}")
+    """A shelf chunk as she is shown it, with its citation (§20.2)."""
+    return f"{chunk.text.strip()}\n— {chunk.citation}"
 
 
 def est_tokens(text: str) -> int:
@@ -667,10 +664,11 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
         return content
 
     history = [{"role": m["role"], "content": _window_content(m)} for m in window]
-    # Outside text anywhere above — a page on her shelf, a result a turn or a
-    # month old — is named for what it is, once, where it is read last (§7.4).
+    # When outside web excerpts appear anywhere above, keep the short reading
+    # rule in the system prompt's closing tier — never fused onto the user's
+    # message where a safety cue stiffens her reply (§7.4).
     if any(is_labelled(t) for t in (*tiers[CONTEXT], *(h["content"] for h in history))):
-        after = f"\n\n[system note — {UNTRUSTED_DATA_NOTE}]" + after
+        tiers[CLOSING].append(UNTRUSTED_DATA_NOTE)
     messages = [{"role": "system", "content": ""}, *history,
                 {"role": "user", "content": line + after}]
     prompt = AssembledPrompt(system="", messages=messages,

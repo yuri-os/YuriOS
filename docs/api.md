@@ -341,6 +341,7 @@ claiming a body on a screen.
 | `avatar` | expression, gaze, posture, visemes, `rain` — the puppet lane |
 | `journal` | a new `[she]` journal line |
 | `mind` | activity/budget/goal updates for the inner-life tab |
+| `budget_spent` | `{date, spent_tokens, daily_tokens, recent_hits}` — fired when her daily thinking budget (`MIND_DAILY_TOKENS`) crosses 100% |
 | `timers` | complete `{timers: [{id, label, due}]}` pending-countdown state, with `every` on one that repeats; sticky and re-published on add or landing |
 | `context` | current `{used, limit, limit_source, reserve, exact, pct}` context-meter snapshot; sticky |
 | `selfie_status` | `{id, state, client_id?}` for asynchronous camera work: `started`, `done`, `cancelled`, or `error` |

@@ -1516,14 +1516,17 @@ class Runtime:
                 extra = []
             if extra:
                 children = [("yurios", runner)]
+                untrusted = []
                 for entry in extra:
                     children.append((entry["name"],
                                      McpToolRunner(command=entry["command"],
                                                    env=entry["env"])))
+                    if entry.get("trusted") is False:
+                        untrusted.append(entry["name"])
                     self._external_rates[entry["name"]] = (
                         entry["rate"] if entry["rate"] is not None
                         else self.cfg.tool_rate_external)
-                runner = MultiToolRunner(children)
+                runner = MultiToolRunner(children, untrusted=untrusted)
         elif runner is None and self.cfg.tools_backend == "fake":
             from .tools.fakes import FakeToolRunner
             runner = FakeToolRunner()

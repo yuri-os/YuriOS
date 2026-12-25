@@ -75,6 +75,7 @@ class TelegramChannel(Channel):
                  selfie_dir: Path | None = None,
                  chat_id_env: str = "TELEGRAM_CHAT_ID",
                  sending_enabled: bool = False,
+                 allow_groups: bool = False,
                  api_base: str = API_BASE,
                  transport: httpx.AsyncBaseTransport | None = None):
         self.token = token
@@ -84,6 +85,7 @@ class TelegramChannel(Channel):
         # in the house each has her own bot, so the answer is hers —
         # TELEGRAM_CHAT_ID_MIA, not the shared TELEGRAM_CHAT_ID (SPEC §10.5).
         self.chat_id_env = chat_id_env or "TELEGRAM_CHAT_ID"
+        self.allow_groups = bool(allow_groups)
         self.api_base = api_base
         self._transport = transport          # tests inject a MockTransport
         # Telegram turns always answer where they arrived. This controls only
@@ -107,10 +109,11 @@ class TelegramChannel(Channel):
         return (self.name, self.token)
 
     async def start(self, rt) -> str:
-        if self.chat_id and not _is_private_id(self.chat_id):
+        if self.chat_id and not self.allow_groups and not _is_private_id(self.chat_id):
             raise ValueError(
                 f"{self.chat_id_env} is a group or channel, not a private chat. "
-                "Clear it, restart, and message the bot directly")
+                "Clear it, restart, and message the bot directly — or set "
+                "TELEGRAM_ALLOW_GROUPS=true if this group is intentionally yours")
         self.rt = rt
         self._client = httpx.AsyncClient(
             base_url=f"{self.api_base}/bot{self.token}",
@@ -177,9 +180,9 @@ class TelegramChannel(Channel):
         chat_id = str(msg.get("chat", {}).get("id", ""))
         if not chat_id:
             return
-        if msg["chat"].get("type") != "private":     # a room, not a person
+        if not self.allow_groups and msg["chat"].get("type") != "private":
             log.warning("telegram: ignoring a message from a group; message the "
-                        "bot in a private chat")
+                        "bot in a private chat (or set TELEGRAM_ALLOW_GROUPS=true)")
             return
         if not self.chat_id:                 # pairing mode: introduce, bind nothing
             log.warning("telegram: message from chat %s but %s is unset — set "

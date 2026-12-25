@@ -181,13 +181,22 @@ def test_the_weights_go_and_come_back_as_they_were(monkeypatch):
 
     camera = DiffusersBackend(model_path="x.safetensors")
     camera._pipe = pipeline()
-    monkeypatch.setattr(camera, "_read_checkpoint", lambda dtype: pipeline())
+    loaded_sources = []
+
+    def read_fresh(dtype):
+        src = pipeline()
+        loaded_sources.append(src)
+        return src
+
+    monkeypatch.setattr(camera, "_read_checkpoint", read_fresh)
     unet, x = camera._pipe.unet, torch.ones(1, 8)
     before = unet(x)
     camera.set_down()
     assert sum(p.numel() for p in unet.parameters()) == 0
     camera.pick_up()
     assert torch.equal(unet(x), before), "the same module, mid-render, as it was"
+    assert sum(p.numel() for p in loaded_sources[0].unet.parameters()) == 0, (
+        "source checkpoint weights must be freed as they transfer")
 
 
 def test_a_step_is_over_before_anybody_is_asked(monkeypatch):

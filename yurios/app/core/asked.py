@@ -29,11 +29,12 @@ _LISTED = re.compile(rf"\btimers\b[^.?!\n]*?\b(\d+(?:\s*,\s*\d+)*)\s*,?\s+and\s+
 _TIMER = re.compile(r"\btimers?\b", re.I)
 _TIMER_ASK = re.compile(
     r"\b(?:set|start|add|put|make|run|need|want|give|have|get|do)\b[^.?!\n]{0,60}\btimers?\b"
-    r"|^\W*(?:(?:and|also|now|then|plus|ok(?:ay)?|please|yuri)\W+)*"
+    r"|^\W*(?:(?:and|also|now|then|plus|ok(?:ay)?|please|hey)\W+|[a-z]+,\s+)*"
     r"(?:an?|another|one\s+more|\d+)\b[^.?!\n]{0,40}\btimers?\b"
     r"|^\W*timers?\b\W*(?:for\s+)?\d", re.I)
 _TIMER_NOT = re.compile(
-    r"\b(?:don'?t|do\s+not|didn'?t|cancel|stop|remove|clear|no\s+need|instead\s+of)\b"
+    r"\b(?:don'?t|do\s+not|didn'?t)\s+(?:set|start|add|put|make|run|bother|need|want)\b"
+    r"|\b(?:cancel|stop|remove|clear|no\s+need|instead\s+of)\b"
     r"|\b(?:did|have|had)\s+you\b|\byou\s+(?:already\s+)?(?:set|started)\b"
     r"|\bI\s+(?:already\s+)?(?:set|started|have|had)\b"
     r"|\bhow\s+(?:long|much)\b|\b(?:left|remaining)\b", re.I)
@@ -44,11 +45,11 @@ _SELFIE_ASK = re.compile(
     r"\b(?:take|send|snap|show|give|get|have|see|want|love|like|another|one\s+more|need)\b"
     rf"[^.?!\n]{{0,60}}\b{_PICTURE}|^\W*(?:an?\s+)?(?:\w+\s+)?selfies?\W*(?:please\W*)?$", re.I)
 _SELFIE_NOT = re.compile(
-    r"\b(?:don'?t|do\s+not|didn'?t|no\s+more|stop)\b|\b(?:did|have|had)\s+you\b"
+    r"\b(?:don'?t|do\s+not|didn'?t)\s+(?:take|send|snap|show|make|do|post|bother)\b"
+    r"|\b(?:no\s+more|stop\s+(?:taking|sending))\b|\b(?:did|have|had)\s+you\b"
     r"|\bdo\s+you\s+(?:like|want|love|enjoy|ever)\b"
     r"|\byou\s+(?:\w+\s+)?(?:took|sent|made|showed)\b"
-    r"|\b(?:the|that|this|your|those|these|last)\s+(?:\w+\s+){0,2}" + _PICTURE
-    + r"|\b(?:loved?|liked)\s+(?:the|that|your)\b", re.I)
+    r"|\b(?:the|that|this|your|those|these|last)\s+(?:\w+\s+){0,2}" + _PICTURE, re.I)
 
 #: Any of these answers a request for a picture of her.
 CAMERA = frozenset({"take_selfie", "show_picture", "show_held_picture"})

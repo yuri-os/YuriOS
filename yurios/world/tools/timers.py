@@ -183,6 +183,7 @@ class TimerBoard:
     #: REFLECT reads so a mirrored promise is not filed for a timer already gone.
     cancelled: list[str] = field(default_factory=list)
     _held: bool = False                 # `off_loop` will write it, not `_save`
+    _dirty: bool = False                # a change happened inside `off_loop`
     _writing: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -295,7 +296,8 @@ class TimerBoard:
     async def run(self) -> None:
         """Production loop: sleep to the nearest deadline, wake early on add."""
         while True:
-            self.poll()
+            async with self.off_loop():
+                self.poll()
             now = self.clock.now()
             wait = min((t.due - now for t in self.pending()), default=60.0)
             self._wake.clear()
@@ -355,18 +357,23 @@ class TimerBoard:
         a worker: a tick may not sync a disk on the event loop (§15.4). Nothing
         in the block may await."""
         self._held = True
+        self._dirty = False
         try:
             yield
         finally:
-            self._held = False
-            await asyncio.to_thread(self._save)
+            dirty, self._held, self._dirty = self._dirty, False, False
+            if dirty:
+                await asyncio.to_thread(self._save)
 
     def _save(self) -> None:
         """Best-effort, like the inbox's: a board that cannot be written is
         still a board, and a timer you can't persist is better than a refused
         `set_timer`."""
         path = self.path
-        if path is None or self._held:
+        if path is None:
+            return
+        if self._held:
+            self._dirty = True
             return
         try:
             state = path.parent

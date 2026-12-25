@@ -908,6 +908,7 @@ class CharacterHost:
             "residence": {"world": record.residence.world, "unit": record.residence.unit},
             "portrait_url": f"/api/characters/{record.id}/portrait",
             "context": rt.context.snapshot() if rt else None,
+            "budget": rt.mind.budget.snapshot() if rt and rt.mind else None,
             "activity": activity,
             # what she is waiting to tell you (SPEC §32.5). Read from the live
             # runtime when there is one and from her Vault when there isn't —

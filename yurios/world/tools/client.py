@@ -286,13 +286,21 @@ class MultiToolRunner:
       hands can never be shadowed by somebody else's.
     """
 
-    def __init__(self, children: Sequence[tuple[str, object]]):
+    def __init__(self, children: Sequence[tuple[str, object]], *,
+                 untrusted: Sequence[str] = ()):
         #: [(server name, runner)] in mount order — hers first.
         self.children = list(children)
+        self._untrusted_servers = frozenset(untrusted)
         self.started: list[tuple[str, object]] = []
         self.failures: dict[str, str] = {}
         self._owner: dict[str, object] = {}
         self._specs: list[ToolSpec] = []
+        self._untrusted_tools: set[str] = set()
+
+    @property
+    def untrusted_tools(self) -> frozenset[str]:
+        """Tools belonging to MCP servers explicitly marked `trusted: false`."""
+        return frozenset(self._untrusted_tools)
 
     async def start(self) -> list[ToolSpec]:
         results = await asyncio.gather(
@@ -318,6 +326,8 @@ class MultiToolRunner:
                                 self._name_of(self._owner[spec.name]))
                     continue
                 self._owner[spec.name] = child
+                if name in self._untrusted_servers:
+                    self._untrusted_tools.add(spec.name)
                 self._specs.append(spec)
         return list(self._specs)
 
@@ -390,12 +400,17 @@ def check_servers(data) -> dict[str, dict]:
         if rate is not None and (isinstance(rate, bool) or not isinstance(rate, (int, float))
                                  or rate <= 0):
             raise ValueError(f"mcp server {name!r}: rate must be a positive number")
+        trusted = entry.get("trusted")
+        if trusted is not None and not isinstance(trusted, bool):
+            raise ValueError(f"mcp server {name!r}: trusted must be true or false")
         clean: dict = {"command": command, "args": [str(a) for a in args],
                        "env": {str(k): str(v) for k, v in env.items()}}
         if rate is not None:
             clean["rate"] = rate
         if entry.get("disabled"):
             clean["disabled"] = True
+        if trusted is False:
+            clean["trusted"] = False
         out[name] = clean
     return out
 
@@ -410,7 +425,9 @@ def load_servers(path: str | Path) -> list[dict]:
 
     `rate` is the one addition: calls per minute for every tool that server
     offers (§7.3's bucket). Absent, they get `TOOL_RATE_EXTERNAL`. `disabled`
-    is the other: the entry stays in the file and is not spawned.
+    is the second: the entry stays in the file and is not spawned. `trusted`
+    (default true for local servers the owner configured) may be set to `false`
+    to wrap that server's results in web-excerpt attribution (§7.4).
 
     A missing file is not an error — it is the default configuration. A file
     that *is* there and won't parse is, because silently running with no
@@ -421,7 +438,8 @@ def load_servers(path: str | Path) -> list[dict]:
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     return [{"name": name, "command": [entry["command"], *entry["args"]],
-             "env": entry["env"], "rate": entry.get("rate")}
+             "env": entry["env"], "rate": entry.get("rate"),
+             "trusted": entry.get("trusted", True)}
             for name, entry in check_servers(data).items()
             if not entry.get("disabled")]
 

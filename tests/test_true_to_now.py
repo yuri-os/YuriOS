@@ -71,22 +71,40 @@ async def test_two_held_messages_do_not_arrive_together(cfg, seeded_vault):
     _told(rig, "Which evening suits you for the film?")
     _told(rig, "The basil has put out four new leaves.", text="look at the basil")
     assert await _tick_until(rig, lambda: rig.post.proactive())
-    await _tick_until(rig, lambda: len(rig.post.proactive()) > 1, ticks=10)
+    # Within the default 300 s burst guard, the second message waits.
+    await _tick_until(rig, lambda: len(rig.post.proactive()) > 1, ticks=4)
     assert len(rig.post.proactive()) == 1
     assert "I only just wrote to them" in _journal(seeded_vault)
     rig.clock.advance(REACH_OUT_GAP_S)
     assert await _tick_until(rig, lambda: len(rig.post.proactive()) == 2)
 
 
-async def test_words_a_day_old_are_let_go_and_the_goal_goes_back_to_work(
+async def test_reach_out_gap_can_be_disabled(cfg, seeded_vault):
+    rig = make_mind(_cfg(cfg).model_copy(update={"mind_reach_out_gap_s": 0.0}),
+                    seeded_vault, clock=VirtualClock(start=START))
+    _told(rig, "First message right now.")
+    _told(rig, "Second distinct message right after.", text="second topic")
+    assert await _tick_until(rig, lambda: len(rig.post.proactive()) == 2, ticks=6)
+
+
+async def test_stale_decided_words_are_refreshed_not_abandoned(
         cfg, seeded_vault):
     rig = make_mind(_cfg(cfg), seeded_vault, clock=VirtualClock(start=START))
-    parent, told = _told(rig, "I want to show you the lights. Right now.")
-    rig.clock.advance(25 * 3600)
-    _a, _i, notes = await acts.reach_out(rig.mind, rig.mind.goals.get(told))
-    assert rig.post.proactive() == [] and "the moment passed" in notes[0]
-    assert rig.mind.goals.get(told).state == "abandoned"
-    assert rig.mind.goals.get(parent).state == "active"
+    _parent, told = _told(rig, "I want to show you the lights. Right now.")
+    rig.clock.advance(73 * 3600)
+    cues = []
+
+    async def capture(cue):
+        cues.append(cue)
+        return "Hey — I still wanted to show you those lights whenever you're around."
+
+    rig.mind._compose = capture
+    await acts.reach_out(rig.mind, rig.mind.goals.get(told))
+    sent = rig.post.proactive()
+    assert len(sent) == 1
+    assert sent[0]["text"] != "I want to show you the lights. Right now."
+    assert cues and "I want to show you the lights. Right now." in cues[0]
+    assert rig.mind.goals.get(told).state == "done"
 
 
 async def test_a_picture_outlives_the_words_she_chose_for_it(cfg, seeded_vault):
@@ -94,7 +112,7 @@ async def test_a_picture_outlives_the_words_she_chose_for_it(cfg, seeded_vault):
     _parent, told = _told(rig, "Right now, just for you.")
     rig.mind.goals.update(told, meta={"product": {
         "image_url": "/selfies/a.png", "kind": "selfie", "deliver": "vault"}})
-    rig.clock.advance(25 * 3600)
+    rig.clock.advance(73 * 3600)
     await acts.reach_out(rig.mind, rig.mind.goals.get(told))
     sent = rig.post.proactive()
     assert all(m["text"] != "Right now, just for you." for m in sent)

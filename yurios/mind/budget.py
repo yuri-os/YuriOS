@@ -20,17 +20,23 @@ down beside the day (`local_tokens`) and not held against it, unless
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
+import datetime
 from pathlib import Path
+from typing import Callable
 
 from yurios.app.providers.usage import Spend, spending
 from yurios.kernel.clock import Clock
 
-from .util import StateFile, day_of, estimate_tokens, iso_of
+from .util import StateFile, day_of, dt_of, estimate_tokens, iso_of
+
+#: Rolling window (days) over which repeated cap hits are counted for the UI.
+RECENT_HIT_DAYS = 7
 
 
 class BudgetGovernor:
     def __init__(self, state_dir: Path, clock: Clock, *, daily_tokens: int,
-                 count_local: bool = False):
+                 count_local: bool = False,
+                 on_spent: Callable[[dict], None] | None = None):
         # Held here and written by the mind's state writer (§15.4): a debit
         # follows every model call, on the event loop, and a write there fsyncs.
         self.file = StateFile(state_dir / "budget.json")
@@ -38,15 +44,33 @@ class BudgetGovernor:
         self.clock = clock
         self.daily_tokens = max(1, daily_tokens)
         self.count_local = count_local
+        self._on_spent = on_spent
         self._st: dict = self.file.load(None) or {}
+
+    def _recent_hits(self, hits: list[str]) -> list[str]:
+        """Unique `YYYY-MM-DD` dates within the last `RECENT_HIT_DAYS` days."""
+        today = dt_of(self.clock.now()).date()
+        cutoff = today - datetime.timedelta(days=RECENT_HIT_DAYS - 1)
+        out: list[str] = []
+        for raw in hits:
+            try:
+                d = datetime.date.fromisoformat(str(raw))
+            except ValueError:
+                continue
+            if cutoff <= d <= today and str(raw) not in out:
+                out.append(str(raw))
+        return sorted(out)[-RECENT_HIT_DAYS:]
 
     def _state(self) -> dict:
         today = day_of(self.clock.now())
         if self._st.get("date") != today:
             # SPEC §17.3: the ledger rolls at local midnight. Rolling only
             # inside debit() left yesterday's spend on disk through a REST-only
-            # day, and the debug page reads the file.
-            self._st = {"date": today, "spent_tokens": 0, "calls": 0}
+            # day, and the debug page reads the file. Recent cap-hit dates stay
+            # across midnight so the dashboard can show repeated cap hits.
+            hits = self._recent_hits(list(self._st.get("hits") or []))
+            self._st = {"date": today, "spent_tokens": 0, "calls": 0,
+                        **({"hits": hits} if hits else {})}
             self.file.save(self._st)
         return self._st
 
@@ -64,10 +88,18 @@ class BudgetGovernor:
         context meter measured rather than one this side holds as text. `local`:
         a model on this machine answered it."""
         st = self._state()
+        was_spent = st["spent_tokens"] >= self.daily_tokens
         column = "local_tokens" if local and not self.count_local else "spent_tokens"
         st[column] = st.get(column, 0) + max(0, int(tokens))
         st["calls"] += 1
+        tripped = not was_spent and st["spent_tokens"] >= self.daily_tokens
+        if tripped:
+            today = st["date"]
+            hits = self._recent_hits([*(st.get("hits") or []), today])
+            st["hits"] = hits
         self.file.save(st)
+        if tripped and self._on_spent is not None:
+            self._on_spent(self.snapshot())
 
     def reset(self) -> dict:
         """Zero today's spend by hand (SPEC §17.3).
@@ -94,5 +126,9 @@ class BudgetGovernor:
 
     def snapshot(self) -> dict:
         st = self._state()
+        hits = self._recent_hits(list(st.get("hits") or []))
         return {**st, "daily_tokens": self.daily_tokens,
-                "pressure": round(self.pressure(), 3)}
+                "pressure": round(self.pressure(), 3),
+                "spent": self.spent(),
+                "hits": hits,
+                "recent_hits": len(hits)}

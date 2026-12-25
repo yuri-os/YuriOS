@@ -247,9 +247,14 @@ class MindLoop:
         state_dir = cfg.vault_dir / "state"
         self.activity = ActivityController(state_dir, clock, cfg,
                                            trace_dir=cfg.trace_dir)
-        self.budget = BudgetGovernor(state_dir, clock,
-                                     daily_tokens=cfg.mind_daily_tokens,
-                                     count_local=cfg.mind_count_local_tokens)
+        self.budget = BudgetGovernor(
+            state_dir, clock,
+            daily_tokens=cfg.mind_daily_tokens,
+            count_local=cfg.mind_count_local_tokens,
+            on_spent=lambda snap: self.hub.publish("budget_spent", {
+                "date": snap["date"], "spent_tokens": snap["spent_tokens"],
+                "daily_tokens": snap["daily_tokens"],
+                "recent_hits": snap["recent_hits"]}))
         self.trace = TickTrace(cfg.trace_dir, clock, max_bytes=cfg.mind_trace_max_bytes)
         # Set by the runtime once tool discovery has answered (set_hands_boot);
         # None means nobody is spawning anything for her, so nothing to wait on.
@@ -751,7 +756,8 @@ class MindLoop:
                     self.wakeups.pop(goal.id, None)
                     timer_id = str(goal.meta.get("timer_id") or "")
                     if timer_id.startswith(acts.REMINDER_ID):
-                        self.timers.cancel(timer_id)    # its only countdown
+                        async with self.timers.off_loop():
+                            self.timers.cancel(timer_id)    # its only countdown
                     reflect_notes.append(
                         f"you let go of: {goal.text}")
                     # A message she decided to send, let go before it went:

@@ -698,6 +698,7 @@ class ToolBrain(BrainAdapter):
         called: list[str] = []         # every call she made this turn, run or not
         nudged_at = -1                 # len(called) when she was last asked for one
         nudging = False                # this pass is that ask: only a call counts
+        nudge_mark = (0, 0)            # where the nudge (and any retry of it) began
         before = messages              # the turn as it stood before that ask
         cap = self.cfg.tool_max_calls_per_turn
         turn = self.guard.turn()      # one dedupe scope for this reply (§7.3)
@@ -724,7 +725,6 @@ class ToolBrain(BrainAdapter):
             # echo is matched and dropped here (§7.4).
             echo = _EchoSkipper(prev_spoken) if prev_spoken else None
             armed = self.runner is not None and calls_made < cap
-            mark = len(raw), len(said)
             call: ToolCall | None = None
 
             # Every pass keeps the same system message, so the same points
@@ -820,14 +820,16 @@ class ToolBrain(BrainAdapter):
                     continue
                 elif nudging:
                     # She was asking first, or saying no: what she already said
-                    # is the reply, and this pass was never part of it.
-                    del raw[mark[0]:], said[mark[1]:]
+                    # is the reply, and this pass (and any failed retry of it)
+                    # was never part of it.
+                    del raw[nudge_mark[0]:], said[nudge_mark[1]:]
                     nudging, messages = False, before
                 else:
                     owed = asks.missing(called, self.hand_names)
                     if (owed and armed and not pending_choice
                             and len(called) != nudged_at):
                         nudged_at, nudging, before = len(called), True, messages
+                        nudge_mark = len(raw), len(said)
                         prev_spoken = "".join(spoken_this_pass)
                         log.info("reply ended with a call still owed: %s", owed)
                         messages = messages + [
@@ -891,13 +893,16 @@ class ToolBrain(BrainAdapter):
             else:
                 result = await self._execute(
                     call, turn, outcomes=outcomes, goal_about=goal_about, prompt_id=prompt_id)
-            # Labelled here, once, for the continuation *and* the record: the
-            # record is her next prompt's window, the diary line and the recall
-            # row, and a page she read a turn ago is still somebody else's
-            # words (§7.4).
-            outside = is_outside(call.tool, call.args)
+            # Wrap outside web/untrusted-tool content for the model continuation
+            # without baking framing boilerplate into `conversation.jsonl` for
+            # built-in web tools (`mend()` wraps those cleanly at read time).
+            # Explicitly untrusted third-party MCP tools stay framed so later
+            # turns still recognize them (§7.4).
+            untrusted_tools = getattr(self.runner, "untrusted_tools", ())
+            outside = is_outside(call.tool, call.args, untrusted_tools=untrusted_tools)
             shown = frame_untrusted(f"tool {call.tool}", result) if outside else result
-            raw.append(f'\n[[{call.tool} → {shown}]]\n')
+            stored = shown if call.tool in untrusted_tools else result
+            raw.append(f'\n[[{call.tool} → {stored}]]\n')
             said.append(raw[-1])
             # the continuation: her partial reply + the result, back to the model
             # as the SAME turn (§7.4). The partial must be in the messages or she

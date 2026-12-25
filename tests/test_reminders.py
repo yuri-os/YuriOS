@@ -157,7 +157,17 @@ async def test_the_goal_she_filed_for_it_takes_the_time(cfg, seeded_vault):
     ("do you remember when you said you'd remind me to smile?", []),
     ("you remind me that life is good at 5pm", []), ("she reminds me of home", []),
     ("don't remind me to eat", []), ("can you remind me about our plan?", []),
-    ("wake me gently", [])])
+    ("wake me gently", []),
+    ("Tomorrow, remind me at 9pm to call mom",
+     [("call mom", "26 21:00", "")]),
+    ("Tomorrow, wake me up at 7am",
+     [("wake up", "26 07:00", "")]),
+    ("On Friday, remind me at 3pm to send the report",
+     [("send the report", "25 15:00", "")]),
+    ("Wake me up to check the roast at 7pm",
+     [("check the roast at 7pm", "25 19:00", "")]),
+    ("Tomorrow, remind me every day at 9am to stretch",
+     [("stretch", "26 09:00", "days:0123456")])])
 def test_it_is_heard_however_they_ask(said, heard):
     found = remindwhen.reminders(said)
     assert [(r.what, _at(r.when), remindwhen.every(r.when)) for r in found] == heard

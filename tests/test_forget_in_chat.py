@@ -85,9 +85,36 @@ async def test_an_ordinary_correction_is_not_a_forgetting(told):
     ("delete that from your memory", True), ("stop remembering my birthday", True),
     ("forget it", False), ("Forget about it.", False), ("don't forget to eat", False),
     ("I forget things all the time", False), ("never forget me", False),
-    ("don't let me forget to call Ana", False)])
+    ("don't let me forget to call Ana", False),
+    ("Forget the rain, I quit my job at Acme", False),
+    ("Forget dinner, let's order pizza", False),
+    ("Just forget that", False),
+    ("Forget about dinner, let's order out", False)])
 def test_what_counts_as_asking(said, asked):
     assert partner.asks_to_forget(said) is asked
+
+
+async def test_let_go_of_forgotten_tolerates_legacy_goals_and_malformed_dates(
+        cfg, seeded_vault):
+    """A legacy goal with empty `created` or a malformed ledger date must not
+    crash the tick or skip abandoning matching goals."""
+    rig = make_mind(cfg, seeded_vault)
+    legacy = rig.mind.goals.add("Save the fact that the user's sister Ines lives in Lisbon",
+                                provenance="promise:her-own-words")
+    # Simulate a legacy row whose `created` timestamp is blank.
+    raw_goals = rig.mind.vault.read("goals.md")
+    rig.mind.vault.write("goals.md", raw_goals.replace(f" | created: {legacy.created}", ""))
+    assert rig.mind.goals.get(legacy.id).created == ""
+    rig.clock.advance(60)
+    from datetime import datetime
+    gov.save(rig.mind.vault.vault, {"version": 1, "sources": {}, "timed": [], "history": [
+        dict(id="bad", fingerprint="", action="forget", old="x", target="", retired=["x"],
+             date="not-a-date", hashes=[], replacement=""),
+        dict(id="f", fingerprint="", action="forget", old=CLAIM, target="", retired=[CLAIM],
+             date=datetime.fromtimestamp(rig.clock.now()).astimezone().isoformat(timespec="seconds"),
+             hashes=[], replacement="")]})
+    await rig.mind.tick()
+    assert rig.mind.goals.get(legacy.id).state == "abandoned"
 
 
 async def test_her_promise_to_remember_it_is_let_go(cfg, seeded_vault):

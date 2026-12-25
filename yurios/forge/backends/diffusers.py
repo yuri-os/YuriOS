@@ -258,14 +258,33 @@ class DiffusersBackend(ImageBackend):
         trim_heap()
 
     def pick_up(self) -> None:
+        import gc
+
+        import torch
         if self._pipe is None:
             return
         held = self._modules(self._pipe)
         dtype = next(held["unet"].parameters()).dtype
-        for name, part in self._modules(self._read_checkpoint(dtype)).items():
+        loaded = self._read_checkpoint(dtype)
+        parts = self._modules(loaded)
+        # Free each source tensor as it transfers so unified-memory Macs do not
+        # hold two full copies of the checkpoint (~13 GB) at once.
+        for name in list(parts):
+            part = parts.pop(name)
             fresh = dict(part.named_parameters())
             for key, p in held[name].named_parameters():
-                p.data = fresh.pop(key).data.to(device=p.device, dtype=p.dtype)
+                src = fresh.pop(key)
+                p.data = src.data.to(device=p.device, dtype=p.dtype)
+                src.data = torch.empty(0, dtype=src.dtype, device=src.device)
+            del fresh, part
+            gc.collect()
+        del parts, loaded
+        gc.collect()
+        if self._accel == "cuda":
+            torch.cuda.empty_cache()
+        elif self._accel == "mps":
+            torch.mps.empty_cache()
+        trim_heap()
 
     #: Headroom a *resident* pipeline needs on top of its own weights, for
     #: activations and the VAE decode. Measured against free VRAM while the

@@ -527,8 +527,8 @@ class LiteLLMUtilityModel:
                        prompt_tokens=getattr(usage, "prompt_tokens", 0),
                        completion_tokens=getattr(usage, "completion_tokens", 0),
                        local=model_is_local(call["model"]))
-        choice = response.choices[0]
-        return (choice.message.content or "", {
+        choice = choices[0] if choices else None
+        return (getattr(message, "content", "") or "", {
             "reasoning_chars": len(thought) if isinstance(thought, str) else 0,
             "finish_reason": getattr(choice, "finish_reason", "") or "",
             "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,

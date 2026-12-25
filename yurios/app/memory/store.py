@@ -794,7 +794,8 @@ class FileMemoryStore:
         back as the other person's half alone (§2.1)."""
         if not self._can_recall():
             return []
-        return self._rank(self.embedder.embed([query])[0], k, leave_out, her_replies)
+        return self._rank(self.embedder.embed([query])[0], k, leave_out,
+                          her_replies, query=query)
 
     async def arecall(self, query: str, k: int = 6, leave_out: tuple[str, ...] = (), *,
                       her_replies: bool = True) -> list[Memory]:
@@ -804,23 +805,57 @@ class FileMemoryStore:
         if not self._can_recall():
             return []
         q = (await asyncio.to_thread(self.embedder.embed, [query]))[0]
-        return self._rank(q, k, leave_out, her_replies)
+        return self._rank(q, k, leave_out, her_replies, query=query)
 
-    def _without_her_reply(self, row: Chunk) -> Chunk:
-        """An exchange as what the other person said. A fact, a summary and a
-        line about something she did have no second half and come back whole."""
+    @staticmethod
+    def _is_echo_risk(query: str, user_half: str) -> bool:
+        """Whether showing her old reply next to `query` risks verbatim
+        parroting (§2.1): true when `query` is a near-copy or short routine
+        match of what the user said in that earlier turn ("goodnight",
+        "I'm home"). Substantive questions ("what did you name the cat?")
+        are not echo-prone and keep her reply in declarative form."""
+        def words(text: str) -> list[str]:
+            return re.findall(r"[a-z0-9']+", text.lower())
+
+        # Strip the leading "UserName: " prefix from stored turns.
+        said = user_half.partition(": ")[2] if ": " in user_half else user_half
+        qw, uw = words(query), words(said)
+        if not qw or not uw:
+            return False
+        if qw == uw:
+            return True
+        qs, us = set(qw), set(uw)
+        overlap = len(qs & us)
+        if len(qw) <= 5 and len(uw) <= 5 and overlap / max(len(qs), len(us)) >= 0.6:
+            return True
+        return overlap / len(qs | us) >= 0.75
+
+    def _as_memory_note(self, row: Chunk, query: str) -> Chunk:
+        """Prepare a recalled exchange for a prompt she answers from (§2.1).
+
+        - Non-turn rows (facts, summaries, journal acts) come back whole.
+        - Echo-prone turns (routine greetings or near-identical user messages)
+          strip her reply so small models do not parrot their old line verbatim.
+        - Substantive turns keep her reply reframed as a single-line past-tense
+          memory note rather than raw dialogue, preserving her memory of what
+          she said/suggested without triggering few-shot completion copying.
+        """
         if row.kind != "turn":
             return row
-        theirs, hers, _ = row.text.partition(f"\n{self.char_name}: ")
-        if not hers:                      # filed under a name she no longer has
-            theirs = row.text.partition("\n")[0]
-        return replace(row, text=theirs)
+        theirs, sep, hers = row.text.partition(f"\n{self.char_name}: ")
+        if not sep and "\n" in row.text:  # filed under a name she no longer has
+            theirs, _, tail = row.text.partition("\n")
+            hers = tail.partition(": ")[2] if ": " in tail else tail
+        hers = hers.strip()
+        if not hers or self._is_echo_risk(query, theirs):
+            return replace(row, text=theirs)
+        return replace(row, text=f"{theirs} (earlier you answered: {hers})")
 
     def _rank(self, q, k: int, leave_out: tuple[str, ...] = (),
-              her_replies: bool = True) -> list[Memory]:
+              her_replies: bool = True, *, query: str = "") -> list[Memory]:
         now = datetime.datetime.now(datetime.UTC)
-        # Without her half, a month of goodnights is one sentence: look further
-        # down so those copies don't use up the pool.
+        # Without her half on routine lines, a month of goodnights is one
+        # sentence: look further down so those copies don't use up the pool.
         rows = self.index.search(
             q, limit=k * (4 if her_replies else 16) + len(leave_out))
         rows = [r for r in rows if r.similarity >= self.retrieval_min_sim
@@ -829,7 +864,7 @@ class FileMemoryStore:
         policy = gov.Policy(self.vault)
         rows = [r for r in rows if not policy.blocked(r.text)]
         if not her_replies:                # after the policy, which reads both halves
-            rows = [self._without_her_reply(r) for r in rows]
+            rows = [self._as_memory_note(r, query) for r in rows]
         # blended rank, not raw similarity (§6.4) — and the same blend decides
         # the selection below, which is the part that used to be dropped.
         blended = {r.id: r.similarity * r.salience
@@ -842,11 +877,16 @@ class FileMemoryStore:
         seen: set[str] = set()
         unique = []
         for r in rows:
-            key = " ".join(r.text.lower().split())
+            base = (r.text.partition(" (earlier you answered:")[0]
+                    if not her_replies and r.kind == "turn" else r.text)
+            key = " ".join(base.lower().split())
             if key not in seen:
                 seen.add(key)
                 unique.append(r)
-        unique = sorted(unique, key=lambda r: r.similarity, reverse=True)[:k * 4]
+        # Keep the blended sort (similarity * salience * recency, §6.4):
+        # re-sorting by raw similarity here would evict recent/salient
+        # memories before MMR ever sees them.
+        unique = unique[:k * 4]
         rows = self._mmr(unique, k, relevance=blended)
         return [Memory(text=r.text, source=f"{r.source_path}:{r.source_span}",
                        kind=r.kind, created_at=r.created_at,

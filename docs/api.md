@@ -41,7 +41,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | Route | |
 |---|---|
 | `GET /` | the character switchboard (`?desktop=…` redirects to the primary's sanctuary) |
-| `GET /characters/{id}/sanctuary/` | redirects to her World, `/worlds/{wid}/?resident={id}`, moving her into a Lakeside Cottage first if she lives nowhere; `?desktop=1` serves her VRM body page instead |
+| `GET /characters/{id}/sanctuary/` | redirects to her World, `/worlds/{wid}/?resident={id}`, moving her into a Skyreach first if she lives nowhere; `?desktop=1` serves her VRM body page instead |
 | `GET /characters/{id}/live2d` | redirects to `/live2d/?character={id}` |
 | `GET /studio/` | the card studio — `?character={id}` edits her, no parameter creates one |
 | `GET /api/characters` | `{version, primary, characters: […]}` |
@@ -197,7 +197,7 @@ Host routes (SPEC §40.6); the design is in [World engine](world-engine.md).
 | `GET /api/worlds/events` | the house-level SSE stream for Worlds (below) |
 | `GET\|PUT /api/worlds/{wid}/residents` | who lives there |
 | `PUT /api/characters/{id}/residence` | `{world, unit?}` — move her; `""` for no World. A unit is named within one World, and an unknown one is `409` |
-| `POST /api/characters/{id}/home` | give her the default home (a Lakeside Cottage) if she lives nowhere; answers the World her room opens on |
+| `POST /api/characters/{id}/home` | give her the default home (a Skyreach) if she lives nowhere; answers the World her room opens on |
 | `POST /api/worlds/{wid}/arrive` | `{actor_id?, unit_id?}` — put your walking avatar at a resident's door |
 | `POST /api/worlds/{wid}/focus` | `{actor_id}` — focus a resident in the running World |
 | `GET /api/worlds/{wid}/assets/providers` | which generators can run here (ComfyUI, the built-in forge fallback, TRELLIS) and why not |

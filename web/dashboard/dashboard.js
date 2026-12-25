@@ -771,7 +771,7 @@ function syncDrawer() {
         // Her home does not exist yet: make it as the World wizard would, then move her in.
         const made = await worldsApi.create({ name: choices.newHome.name, preset: HOME_PRESET, clock_mode: "realtime", start: true });
         world = made?.world?.id || "";
-        if (!world) throw new Error("The cottage was not made");
+        if (!world) throw new Error("Her home was not made");
         if (made?.warning) toast(`${choices.newHome.name}: ${made.warning}`);
       }
       const res = await worldsApi.setResidence(character.id, world, unitInput.value.trim());

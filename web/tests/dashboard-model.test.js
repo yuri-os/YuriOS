@@ -398,27 +398,33 @@ describe('tags and blocks on switchboard cards', () => {
 
 describe('residenceChoices', () => {
   const nyc = { id: 'new-york', name: 'New York', preset: 'new-york', assigned_residents: [{ id: 'yuri' }] };
-  const cottage = (id, residents = []) => ({ id, name: 'Lakeside Cottage', preset: 'cottage', assigned_residents: residents });
+  const skyreach = (id, residents = []) => ({ id, name: 'Skyreach', preset: 'skyreach', assigned_residents: residents });
 
-  it('offers a new Lakeside Cottage first, and starts on it, when there is none', () => {
+  it('offers a new Skyreach first, and starts on it, when there is none', () => {
     const { options, selected, newHome } = residenceChoices([nyc], { name: 'Mika' });
     expect(options.map((o) => o.value)).toEqual(['', NEW_HOME, 'new-york']);
-    expect(options[1].label).toBe('Lakeside Cottage (new home)');
+    expect(options[1].label).toBe('Skyreach (new home)');
     expect(selected).toBe(NEW_HOME);
-    expect(newHome).toEqual({ name: 'Lakeside Cottage' });
+    expect(newHome).toEqual({ name: 'Skyreach' });
   });
 
-  it('starts on a cottage nobody lives in, and makes no new one', () => {
-    const { options, selected, newHome } = residenceChoices([nyc, cottage('lakeside-cottage')], { name: 'Mika' });
-    expect(options.map((o) => o.value)).toEqual(['', 'new-york', 'lakeside-cottage']);
-    expect(selected).toBe('lakeside-cottage');
+  it('starts on a Skyreach nobody lives in, and makes no new one', () => {
+    const { options, selected, newHome } = residenceChoices([nyc, skyreach('skyreach')], { name: 'Mika' });
+    expect(options.map((o) => o.value)).toEqual(['', 'new-york', 'skyreach']);
+    expect(selected).toBe('skyreach');
     expect(newHome).toBeNull();
   });
 
-  it('offers a second cottage, named for her, when the first is lived in', () => {
-    const { selected, newHome } = residenceChoices([cottage('lakeside-cottage', [{ id: 'yuri' }])], { name: 'Mika' });
+  it('offers a second one, named for her, when the first is lived in', () => {
+    const { selected, newHome } = residenceChoices([skyreach('skyreach', [{ id: 'yuri' }])], { name: 'Mika' });
     expect(selected).toBe(NEW_HOME);
-    expect(newHome).toEqual({ name: "Mika's Cottage" });
+    expect(newHome).toEqual({ name: "Mika's Skyreach" });
+  });
+
+  it('leaves an empty cottage alone, now that it is not the home offered first', () => {
+    const { options, selected } = residenceChoices([{ id: 'lakeside-cottage', name: 'Lakeside Cottage', preset: 'cottage', assigned_residents: [] }], { name: 'Mika' });
+    expect(options.map((o) => o.value)).toEqual(['', NEW_HOME, 'lakeside-cottage']);
+    expect(selected).toBe(NEW_HOME);
   });
 
   it('starts on the World she already lives in', () => {

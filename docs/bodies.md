@@ -1,7 +1,7 @@
 # Bodies
 
 She has two bodies and two places to put them: a **VRM** 3D body that lives in a World — a 3D
-place she walks around in, a Lakeside Cottage by default — and a **Live2D** body as a lighter
+place she walks around in, Skyreach by default — and a **Live2D** body as a lighter
 second option. Either one can also float on your desktop in a frameless transparent window. There is also a **text room** with no body at all,
 for when a GPU isn't what you have.
 
@@ -39,15 +39,18 @@ cd web && npm ci && npm run build
 ## Her home
 
 `http://localhost:8768/characters/<id>/sanctuary/` opens the World she lives in
-(`/worlds/<wid>/?resident=<id>`). If she lives nowhere yet, opening it moves her into a **Lakeside
-Cottage** first — a log cabin in a woodland clearing above a lake, with a porch, a garden, a fire
-pit and a jetty. She gets a cottage nobody lives in if there is one, or a new one: the first is
-called "Lakeside Cottage", a later one is named for her ("Mika's Cottage"). A new cottage is not
+(`/worlds/<wid>/?resident=<id>`). If she lives nowhere yet, opening it moves her into **Skyreach**
+first — an open pavilion on a highland terrace above a lake, with a fire pit and a trail down to the
+shore. She gets a Skyreach nobody lives in if there is one, or a new one: the first is called
+"Skyreach", a later one is named for her ("Mika's Skyreach"). A new one is not
 started for you; the world page's **Start & Enter** button starts it.
+
+The **Lakeside Cottage**, a log cabin in the woods, was the default before. A character who lives in
+one stays there, and you can still make one in the Create World wizard.
 
 To put her somewhere else, use **Move** in her drawer on the switchboard and pick any World,
 including one you made in the Create World wizard. That choice stands. If you choose **None**,
-she moves out, and she moves into a cottage again the next time you open her.
+she moves out, and she moves into a Skyreach again the next time you open her.
 
 The cat lives in her World too, in its first home. It finds its own places there: in front of the
 stove, on the rug, under a window, and up on the sofa or the bed. It walks round the furniture to

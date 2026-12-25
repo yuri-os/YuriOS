@@ -100,12 +100,12 @@ archive, her gallery, a selfie, and dream jobs are the same client — see
 
 ## 4. The first ten minutes
 
-Choose a character and click **Enter**. Her World opens — a Lakeside Cottage, unless you have moved
+Choose a character and click **Enter**. Her World opens — Skyreach, unless you have moved
 her somewhere else — with her chat panel beside it; click **Start & Enter** if the World isn't
 running yet. Then click **start listening** (the mic button in her panel) to give the page your
 microphone — voice won't work until you do. Now talk, or type to her in the chat column.
 
-![Her World in the browser: Yuri in her Lakeside Cottage](img/browser-mode.png)
+![Her World in the browser: Yuri in a Lakeside Cottage, one of the other homes](img/browser-mode.png)
 
 Then try the loop end to end:
 

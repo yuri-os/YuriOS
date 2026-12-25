@@ -377,39 +377,39 @@ def _home_host(tmp_path: Path, names: dict[str, str]) -> tuple[Any, CharacterReg
     return create_host_app(base, registry=char_reg, worlds=worlds), char_reg, worlds
 
 
-def test_entering_a_character_who_lives_nowhere_moves_her_into_a_cottage(tmp_path: Path) -> None:
-    """SPEC §40.7: her sanctuary is a World. One who lives in none is given a free Lakeside Cottage,
-    or a new one — the first "Lakeside Cottage", a later one named for her — and stays there."""
+def test_entering_a_character_who_lives_nowhere_moves_her_into_skyreach(tmp_path: Path) -> None:
+    """SPEC §40.7: her sanctuary is a World. One who lives in none is given a free Skyreach,
+    or a new one — the first "Skyreach", a later one named for her — and stays there."""
     app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika", "char-1": "Noor", "char-2": "Ada"})
     with TestClient(app) as client:
         first = client.get("/characters/char-0/sanctuary/", follow_redirects=False)
         assert first.status_code == 307
-        assert first.headers["location"] == "/worlds/lakeside-cottage/?resident=char-0"
-        made = worlds.registry.get("lakeside-cottage")
-        assert made is not None and made.preset == "cottage" and made.name == "Lakeside Cottage"
-        assert char_reg.get("char-0").residence.world == "lakeside-cottage"
-        assert char_reg.get("char-0").residence.unit == "cottage"
+        assert first.headers["location"] == "/worlds/skyreach/?resident=char-0"
+        made = worlds.registry.get("skyreach")
+        assert made is not None and made.preset == "skyreach" and made.name == "Skyreach"
+        assert char_reg.get("char-0").residence.world == "skyreach"
+        assert char_reg.get("char-0").residence.unit == "skyreach"
 
         # Entering her again finds her home, and makes nothing.
         again = client.get("/characters/char-0/sanctuary", follow_redirects=False)
-        assert again.headers["location"] == "/worlds/lakeside-cottage/?resident=char-0"
-        assert [w.id for w in worlds.registry.list()] == ["lakeside-cottage"]
+        assert again.headers["location"] == "/worlds/skyreach/?resident=char-0"
+        assert [w.id for w in worlds.registry.list()] == ["skyreach"]
 
-        # A cottage nobody lives in is used before another is made.
-        spare = client.post("/api/worlds", json={"name": "Spare Cottage", "preset": "cottage"}).json()["world"]["id"]
+        # A Skyreach nobody lives in is used before another is made.
+        spare = client.post("/api/worlds", json={"name": "Spare Skyreach", "preset": "skyreach"}).json()["world"]["id"]
         moved_in = client.get("/characters/char-1/sanctuary/", follow_redirects=False)
         assert moved_in.headers["location"] == f"/worlds/{spare}/?resident=char-1"
 
-        # Every cottage taken: a new one, named for her.
+        # Every one taken: a new one, named for her.
         named = client.get("/characters/char-2/sanctuary/", follow_redirects=False)
         ada = char_reg.get("char-2").residence.world
         assert named.headers["location"] == f"/worlds/{ada}/?resident=char-2"
-        assert worlds.registry.get(ada).name == "Ada's Cottage"
+        assert worlds.registry.get(ada).name == "Ada's Skyreach"
         assert len(worlds.registry.list()) == 3
 
 
 def test_two_entries_at_once_make_her_one_home(tmp_path: Path) -> None:
-    """Two tabs opened on her together must not make two cottages (one lock over finding and making)."""
+    """Two tabs opened on her together must not make two homes (one lock over finding and making)."""
     app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika"})
     with TestClient(app) as client:
         async def both() -> list[str]:
@@ -417,8 +417,8 @@ def test_two_entries_at_once_make_her_one_home(tmp_path: Path) -> None:
             return list(await asyncio.gather(home(char_reg.get("char-0")), home(char_reg.get("char-0"))))
 
         first, second = client.portal.call(both)
-        assert first == second == "lakeside-cottage"
-        assert [w.id for w in worlds.registry.list()] == ["lakeside-cottage"]
+        assert first == second == "skyreach"
+        assert [w.id for w in worlds.registry.list()] == ["skyreach"]
 
 
 def test_the_desktop_window_places_nobody(tmp_path: Path) -> None:
@@ -432,7 +432,7 @@ def test_the_desktop_window_places_nobody(tmp_path: Path) -> None:
 
 
 def test_a_home_that_cannot_be_made_opens_her_text_room(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """No World to show (here, no cottage can be made): the room with no body (§6.7), never an error page."""
+    """No World to show (here, no home can be made): the room with no body (§6.7), never an error page."""
     app, char_reg, worlds = _home_host(tmp_path, {"char-0": "Mika"})
 
     def no_library(**_kwargs: Any) -> Any:

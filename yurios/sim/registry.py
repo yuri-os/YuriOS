@@ -56,6 +56,14 @@ WORLD_PRESETS: tuple[WorldPreset, ...] = (
     # First, so the Create World wizard offers it by default: the home that replaces the
     # sanctuary apartment, one unit for a person and their companion (SPEC §40.7).
     WorldPreset(
+        id="skyreach",
+        label="Skyreach",
+        kind="city",
+        scene="skyreach",
+        description="Open pavilion on a highland terrace above a lake, looking out at a great broken ring among rock spires.",
+        source_kind="library",
+    ),
+    WorldPreset(
         id="cottage",
         label="Lakeside Cottage",
         kind="city",
@@ -153,7 +161,7 @@ PRESET_BY_ID: dict[str, WorldPreset] = {p.id: p for p in WORLD_PRESETS}
 
 #: The home a character who lives in no World is given when she is entered (SPEC §40.7): her
 #: sanctuary is a World now, and this is the one she starts in until somebody moves her.
-HOME_PRESET = "cottage"
+HOME_PRESET = "skyreach"
 
 
 def scaffold_world_project(
@@ -190,7 +198,7 @@ def scaffold_world_project(
         _atomic_write_json(proj_path, proj)
         return preset.scene
 
-    # Library-backed preset (cottage, new-york, highrise, hallstatt, apartment, plot).
+    # Library-backed preset (skyreach, cottage, new-york, highrise, hallstatt, apartment, plot).
     lib_proj_path = library_dir / "project.json"
     if not lib_proj_path.is_file():
         raise ValueError(f"engine library project.json missing at {lib_proj_path}")

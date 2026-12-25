@@ -128,9 +128,11 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Worlds
 
-- **Her World:** a 3D place she lives in, with the Lakeside Cottage as her
-  default home. Residents with VRM bodies, spatial speech and a social life, a
-  live world editor, and generated assets (SPEC §40).
+- **Her World:** a 3D place she lives in, with Skyreach as her default home: an
+  open pavilion above a highland lake, in a more cinematic look. A Lakeside
+  Cottage is there to choose too, and a character who lives in one stays.
+  Residents with VRM bodies, spatial speech and a social life, a live world
+  editor, and generated assets (SPEC §40).
 - **Blocks:** authored story arcs and overlays a character card can carry
   (SPEC §41).
 

@@ -558,11 +558,11 @@ def register(
     async def home_for(record: CharacterRecord) -> str:
         """The World her sanctuary opens on, giving her the default home first if she has none (SPEC §40.7).
 
-        Where somebody has put her stands. Otherwise she moves into a Lakeside Cottage nobody lives
+        Where somebody has put her stands. Otherwise she moves into a Skyreach nobody lives
         in, or, when every one is taken, a new one, as the switchboard's residence picker would
-        offer: the first is "Lakeside Cottage", a later one is named for her. One lock over the
+        offer: the first is "Skyreach", a later one is named for her. One lock over the
         whole of it, so two tabs opened on her at once make her one home and not two. Raises
-        ValueError when a cottage cannot be made, HTTPException when she cannot move in.
+        ValueError when a home cannot be made, HTTPException when she cannot move in.
         """
         async with home_lock:
             record = host.registry.get(record.id) or record
@@ -570,12 +570,12 @@ def register(
             if current and worlds.registry.get(current) is not None:
                 return current
             lived_in = {rec.residence.world for rec in host.registry.list() if rec.residence.world}
-            cottages = [w for w in worlds.registry.list() if w.preset == HOME_PRESET]
-            free = next((w for w in cottages if w.id not in lived_in), None)
+            homes = [w for w in worlds.registry.list() if w.preset == HOME_PRESET]
+            free = next((w for w in homes if w.id not in lived_in), None)
             if free is not None:
                 world_id = free.id
             else:
-                name = f"{record.display.name or record.id}'s Cottage" if cottages else "Lakeside Cottage"
+                name = f"{record.display.name or record.id}'s Skyreach" if homes else "Skyreach"
                 made = await asyncio.to_thread(worlds.create_world_from_preset, name=name, preset=HOME_PRESET)
                 world_id = made.id
                 log.info("made %s (%s) as %s's home", name, world_id, record.id)

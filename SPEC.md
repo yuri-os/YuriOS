@@ -1255,7 +1255,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   the Sprawl — a lamp, a rain-struck window facing the camera with the city beyond it, a window
   seat, a single plant on the sill, and furnishing around them — built as procedural three.js in
   `web/js/stage/SanctuaryScene.js` and `web/js/stage/sanctuary/`. Her room is now the World she
-  lives in (§40.6–§40.7), a Lakeside Cottage unless somebody has placed her elsewhere. The cat
+  lives in (§40.6–§40.7), a Skyreach (§40.7) unless somebody has placed her elsewhere. The cat
   (lorebook "The cat") is `ProceduralCat` (`engine/packages/adapters/three/src/cat/`), which the
   World view mounts in a World's first unit. Its body is made at load, not shipped: a sculpted,
   skinned coat built a few milliseconds a frame so the page never stalls on it. It reads the unit
@@ -6001,7 +6001,7 @@ Two boundary rules are invariant across every phase:
     "Start & Enter" gate rather than failing.
   - `/characters/{id}/sanctuary/` is her World: it **MUST** redirect to `/worlds/{wid}/?resident={id}`
     for every way in but `?desktop=1`, which alone serves the `VrmStage` body page (§6.5). One who
-    lives in no World is given her home first (§40.7). When none can be given — no cottage can be
+    lives in no World is given her home first (§40.7). When none can be given — no home can be
     made — it **MUST** open her text room (§6.7) rather than an error page. The retired room's
     `?legacy=1` view is gone with it (§6.1).
 
@@ -6081,25 +6081,26 @@ Two boundary rules are invariant across every phase:
     `presence=1`.
   - A resident's effective presence is `(non_world_viewers > 0) OR spatial_near`; `user_present`
     and `user_absent` signals fire only on transitions of that combined state.
-- **The home World: Lakeside Cottage.** The `cottage` preset is the World that replaces the
-  sanctuary room for one person and their companion, and **MUST** be the first preset the Create
-  World wizard offers. Its scene (`engine/examples/m0-fixture/scenes/cottage.scene.json`, written by
-  `engine/tools/make-cottage.ts`) stands on the `lakeside` world, a small terrain made in code rather
-  than imported, so it carries no map-data attribution. It has exactly one unit, `cottage`, whose
+- **The home World: Skyreach.** The `skyreach` preset is the World that replaces the sanctuary room
+  for one person and their companion, and **MUST** be the first preset the Create World wizard
+  offers. (The `cottage` preset, Lakeside Cottage, held that place until 2026-12-25; it stays in the
+  wizard, second.) Its scene (`engine/examples/m0-fixture/scenes/skyreach.scene.json`, written by
+  `engine/tools/make-skyreach.ts`) stands on the `skyreach` world, a terrain made in code rather
+  than imported, so it carries no map-data attribution. It has exactly one unit, `skyreach`, whose
   anchors include `bed`, `window`, `desk`, `seat` and `door` plus `hearth`, `armchair`, `kitchen`,
-  `table`, `porch`, `garden`, `firepit` and `jetty`. Being one unit, it does not auto-expand: a
-  second resident is refused as any full non-tower World refuses one. A character not placed in any
-  World **MUST** be offered a Lakeside Cottage first in the switchboard's residence picker: one
-  whose unit is free, or, when there is none, a new one, created and started when the choice is
-  saved.
+  `table` and `porch`. Being one unit, it does not auto-expand: a second resident is refused as any
+  full non-tower World refuses one. A character not placed in any World **MUST** be offered a
+  Skyreach first in the switchboard's residence picker: one whose unit is free, or, when there is
+  none, a new one, created and started when the choice is saved.
 - **Her sanctuary moves her in.** Entering a character who lives in no World — her sanctuary link
   from the switchboard, the studio, the text room or a reach-out — **MUST** give her the home the
-  picker would have offered first, on the host (`home_for`, `world/host/worlds.py`): a Lakeside
-  Cottage nobody lives in, or else a new one, named "Lakeside Cottage" when it is the first and
-  "<her name>'s Cottage" after that, made but not started (the world page's "Start & Enter" gate
-  starts it). A residence somebody set stands, whatever its World. Finding and making happen under
-  one lock, so two tabs opened on her at once make her one home. Choosing "None" in the picker
-  moves her out; entering her again moves her into a cottage.
+  picker would have offered first, on the host (`home_for`, `world/host/worlds.py`): a Skyreach
+  nobody lives in, or else a new one, named "Skyreach" when it is the first and
+  "<her name>'s Skyreach" after that, made but not started (the world page's "Start & Enter" gate
+  starts it). A residence somebody set stands, whatever its World: one who lives in a Lakeside
+  Cottage stays there. Finding and making happen under one lock, so two tabs opened on her at once
+  make her one home. Choosing "None" in the picker moves her out; entering her again moves her into
+  a Skyreach.
 - **Sanctuary retirement.** `SanctuaryScene.js`, `sanctuary/*`, `Rain.js`, `Post.js`, and the room
   branch of `web/js/main.js` were deleted on 2026-12-08, at the user's direction. The gate that
   held them stood on four conditions; at deletion:
@@ -6108,7 +6109,7 @@ Two boundary rules are invariant across every phase:
      stepping the tier on measured frames) in `@yuri3d/view`;
   3. Yuri's cat as a procedural apartment actor — `ProceduralCat` (§6.1), mounted in each World's
      first unit; and
-  4. frame and load budgets — not measured for the Lakeside Cottage; `engine/docs/budgets.md`
+  4. frame and load budgets — not measured for the home World; `engine/docs/budgets.md`
      records the body-count, farm and high-rise scenes, not this one.
 
 ### §40.8 Embodied minds

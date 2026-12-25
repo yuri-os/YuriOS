@@ -13,7 +13,7 @@ The world engine replaces that fixed room with a real 3D simulation owned inside
 What this gives YuriOS:
 
 - **One or more supervised worlds** started, stopped, and created from a new **Worlds** section on the switchboard.
-- **A home for every character.** Each one lives in a **Lakeside Cottage** by default — the one-unit `cottage` preset, given to her the first time her World is opened (SPEC §40.7). A **shared house tower** on the `new-york` preset is the multi-resident alternative: every resident gets her own furnished apartment unit, and the tower expands floors/units as the roster grows past 8. Each character is resident in at most one world at a time.
+- **A home for every character.** Each one lives in a **Skyreach** by default — the one-unit `skyreach` preset, given to her the first time her World is opened (SPEC §40.7). A **shared house tower** on the `new-york` preset is the multi-resident alternative: every resident gets her own furnished apartment unit, and the tower expands floors/units as the roster grows past 8. Each character is resident in at most one world at a time.
 - **Embodied minds:** simulation perception feeds her `SignalBus` and `WorldModelStore`, while Guard-governed MCP tools let her move, approach people, use objects, and look around through her existing mind loop.
 - **Living social worlds:** residents within earshot hear each other, take turns through a per-world arbiter, keep isolated Vault memories with true speaker attribution, and speak through 3D spatialized audio when the user's walking avatar is nearby.
 - **In-app world authoring:** edit mode in the world page, real-world map import, genre packs/templates, and GPU-gated texture/prop generation via ComfyUI (primary), a built-in YuriOS `forge/` variation (fallback), and Microsoft TRELLIS (MIT) for 3D props.
@@ -222,7 +222,7 @@ Registered in `yurios/world/host/worlds.py` and `pages.py` ahead of the `/api/ch
 - `POST /api/worlds/jobs`, `GET /api/worlds/jobs/{job_id}`
 - `GET /api/worlds/events` (house-level SSE `EventHub`)
 - `GET /worlds/{wid}/` (serves `web/world/`, `Cache-Control: no-cache`, supports `?resident=<id>`; if the World is `STOPPED`, renders a clean "Start & Enter" gate)
-- `GET /characters/{id}/sanctuary/` (since P2, redirects to `/worlds/{wid}/?resident={id}`, moving her into a Lakeside Cottage first if she lives nowhere; `?desktop=1` continues serving the `VrmStage`-only page)
+- `GET /characters/{id}/sanctuary/` (since P2, redirects to `/worlds/{wid}/?resident={id}`, moving her into a Skyreach first if she lives nowhere; `?desktop=1` continues serving the `VrmStage`-only page)
 
 The full route list is in [HTTP & event API → Worlds](api.md#worlds).
 
@@ -232,7 +232,7 @@ The full route list is in [HTTP & event API → Worlds](api.md#worlds).
 
 ### Multi-unit tower and default house world
 
-> The tower is the shared, multi-resident World. A character's *own* default home is the one-unit Lakeside Cottage (SPEC §40.7, [Bodies → Her home](bodies.md#her-home)); she lives in the tower only if she is moved there.
+> The tower is the shared, multi-resident World. A character's *own* default home is the one-unit Skyreach (SPEC §40.7, [Bodies → Her home](bodies.md#her-home)); she lives in the tower only if she is moved there.
 
 `tools/tower-builder.ts` is extended from a single duplex penthouse into a parametric multi-unit residential tower: N residential floors × M units per floor, each unit with a door, TRELLIS (MIT) + CC0 furnishings, semantic home anchors (`bed`, `window`, `desk`, `seat`, `door`), and lift stops on every residential floor. The default house world uses the `new-york` preset. If the roster exceeds `max_active_residents` (default 8), the tower auto-expands units; up to `max_active_residents` run active minds/full detail while extras stay scheduled/dormant.
 
@@ -269,9 +269,9 @@ Effective presence is `(non_world_viewers > 0) OR spatial_near`. `user_present` 
 1. Human approval of side-by-side captures — given as that direction instead.
 2. Verified low/mobile quality preset in the engine view — `worldQualityMode` `low`/`auto`.
 3. Yuri's cat ported as a procedural apartment actor — `ProceduralCat`, in each World's first unit.
-4. Frame and load budgets hold (and `HOUSE_PLACE` / default `setting.md` updated) — neither done: the cottage has no budget run, and `HOUSE_PLACE` still describes the Sprawl room, which a resident's World line outranks.
+4. Frame and load budgets hold (and `HOUSE_PLACE` / default `setting.md` updated) — neither done: the home World has no budget run, and `HOUSE_PLACE` still describes the Sprawl room, which a resident's World line outranks.
 
-Since then `/characters/<id>/sanctuary/` opens her World for every way in but `?desktop=1`, moving a character who lives nowhere into a Lakeside Cottage first (SPEC §40.7).
+Since then `/characters/<id>/sanctuary/` opens her World for every way in but `?desktop=1`, moving a character who lives nowhere into a Skyreach first (a Lakeside Cottage until 2026-12-25) (SPEC §40.7).
 
 ---
 

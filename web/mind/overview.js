@@ -16,6 +16,7 @@
  * reason: importing mind.js would boot the page a second time.
  */
 import { element, errorMessage } from "../shared/dom.js";
+import { compact, thinking } from "../shared/thinking.js";
 import { ApiError, budgetApi, debugApi, mindApi } from "./api.js";
 
 export const RANGES = Object.freeze([[24, "24 hours"], [72, "3 days"], [168, "7 days"]]);
@@ -58,7 +59,6 @@ let focusNext = "";
 // ------------------------------------------------------------------ small pieces
 
 const plural = (n, noun) => `${Number(n).toLocaleString()} ${noun}${n === 1 ? "" : "s"}`;
-const compact = (n) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n || 0);
 const hm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const sentence = (text) => (text ? text[0].toUpperCase() + text.slice(1) : "");
 /* What the chip beside a row already says, her trace says again. */
@@ -178,7 +178,7 @@ function limitTile(label, used, cap, note, extra) {
     element("div", { className: "ov-value" },
       element("b", { text: used == null ? "—" : Number(used).toLocaleString() }),
       cap ? element("span", { text: ` of ${Number(cap).toLocaleString()}` }) : null),
-    bar(used || 0, cap, tone),
+    cap ? bar(used || 0, cap, tone) : null,
     element("div", { className: "tile-sub", text: share >= 1 ? `At the limit. ${note}` : note }),
     extra || null);
 }
@@ -215,17 +215,19 @@ function limitTiles(day, disk, live, kit) {
   const context = disk?.live?.context;
   const hits = Number(budget?.recent_hits ?? 0);
   const over = tokens.cap > 0 && tokens.used >= tokens.cap;
-  const controls = element("div", { className: "ov-controls" }, resetButton(day, budget, kit),
+  const thought = thinking(tokens);
+  // Reset zeroes what was spent from the cap: with nothing spent, there is nothing to zero.
+  const controls = element("div", { className: "ov-controls" }, tokens.used > 0 ? resetButton(day, budget, kit) : null,
     over || hits >= 2 ? element("a", { className: "button button-quiet tile-action", text: "Raise limit",
       attrs: { href: "/settings/#mind", title: "Open Settings → Mind to increase MIND_DAILY_TOKENS" } }) : null);
-  const spent = [over ? "Her own thinking waits for midnight" : "Counted toward the daily cap",
-    tokens.local ? `${compact(tokens.local)} more on this machine, not counted` : null,
+  const spent = [over ? "Her own thinking waits for midnight" : null, thought.note,
+    tokens.calls ? plural(tokens.calls, "model call") : null,
     hits >= 2 ? `cap reached on ${hits} of the last 7 days` : null,
     budget?.reset_at ? `reset at ${budget.reset_at.slice(11, 16)} from ${compact(budget.reset_from)}` : null];
   return element("div", { className: "tiles ov-limits" },
     limitTile("Reaching out today", reach.used, reach.cap, "Messages she chose to interrupt you with"),
     limitTile("Tool calls today", hands.used, hands.cap, "Her own, outside a conversation"),
-    limitTile("Thinking today, in tokens", tokens.used, tokens.cap, spent.filter(Boolean).join(" · "), controls),
+    limitTile("Thinking today, in tokens", thought.value, thought.cap, spent.filter(Boolean).join(" · "), controls),
     limitTile("Context window now", context?.used, context?.limit,
       context ? "Tokens in the conversation she is holding" : "Only known while she runs"));
 }

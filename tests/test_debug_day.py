@@ -141,7 +141,7 @@ def test_yesterdays_ledgers_are_todays_zero(rec):
     state(rec, "budget", {"date": today, "spent_tokens": 400, "local_tokens": 70, "calls": 5})
     assert day(rec)["limits"] == {
         "reach_outs": {"used": 0, "cap": 3}, "hands": {"used": 2, "cap": 8},
-        "tokens": {"used": 400, "cap": 1000, "local": 70, "calls": 5}}
+        "tokens": {"used": 400, "cap": 1000, "local": 70, "calls": 5, "capped": True}}
 
 
 def test_what_waits_on_you_is_there_with_her_stopped(rec):
@@ -160,6 +160,24 @@ def test_weighing_is_her_latest_tick_against_her_own_gate(rec):
     weighing = day(rec)["weighing"]
     assert (weighing["id"], weighing["gate"], weighing["chose"]) == ("t-new", 0.4, "REST")
     assert weighing["items"] == [{"what": "muse", "score": 0.3, "why": "free time"}]
+
+
+@pytest.mark.parametrize("chat, utility, count_local, capped", [
+    ("gguf/a/b:Q4", "gguf/a/b:Q4", False, False),
+    ("gguf/a/b:Q4", "NONE", False, False),
+    ("gguf/a/b:Q4", "vendor/hosted", False, True),
+    ("ollama/x", "lm_studio/y", True, True),
+    ("NONE", "NONE", False, True)])
+def test_the_token_cap_applies_only_where_something_can_spend_it(
+        client, chat, utility, count_local, capped):  # noqa: F811
+    """Two local models never touch the cap, so a page showing it would read a
+    full day's thinking as none (SPEC §17.3, §24.5)."""
+    base = client.app.state.host.base
+    for name, value in (("chat_model", chat), ("utility_model", utility),
+                        ("mind_count_local_tokens", count_local)):
+        object.__setattr__(base, name, value)
+    assert get(client, "/day")["limits"]["tokens"]["capped"] is capped
+    assert get(client, "/economics")["capped"] is capped
 
 
 def test_the_route_takes_the_offered_ranges_and_no_other(client):  # noqa: F811

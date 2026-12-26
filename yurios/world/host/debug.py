@@ -19,6 +19,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 
 from yurios.app import vaultgit
+from yurios.mind.budget import cap_applies
 from yurios.mind.journal import canonical_day, is_canonical_day, parse_day_entries
 
 from .. import debug, debug_day, debug_graph
@@ -106,7 +107,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         return await asyncio.to_thread(
             debug_day.day, record, hours=hours, now=time.time(),
             running=host.runtime(character_id) is not None,
-            settings=graph_settings(record), caps=daily_caps(record))
+            settings=graph_settings(record), caps=daily_caps(record),
+            capped=tokens_capped(record))
 
     @app.get("/api/characters/{character_id}/debug/activity")
     async def debug_activity(character_id: str, page: int = 0, limit: int = 100):
@@ -125,6 +127,12 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     def daily_cap(record) -> int:
         return daily_caps(record)["tokens"]
+
+    def tokens_capped(record) -> bool:
+        try:
+            return cap_applies(host.effective_config(record))
+        except ValueError:
+            return cap_applies(host.base)
 
     def graph_settings(record) -> dict:
         """Her name, yours, and her gate-1 threshold — from her effective
@@ -295,7 +303,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.get("/api/characters/{character_id}/debug/economics")
     async def debug_economics(character_id: str):
         record = require(character_id)
-        return debug.economics(record, daily_tokens=daily_cap(record))
+        return {**debug.economics(record, daily_tokens=daily_cap(record)),
+                "capped": tokens_capped(record)}
 
     @app.get("/api/characters/{character_id}/debug/utility")
     async def debug_utility(character_id: str, page: int = 0, limit: int = 25,

@@ -4676,7 +4676,10 @@ The product half of autonomy: what converts an always-on process from creepy to 
   A stretch longer than an hour, or than three of her slowest recorded heartbeats if that is longer,
   with no record of any kind **MUST** be drawn as having no heartbeat and never as the state she was
   last in: a killed process writes no transition. Each daily ledger (§17.3, §18.2, §26) is stamped
-  with the day it counts, so one stamped on another day **MUST** read as zero. Repeats of one act
+  with the day it counts, so one stamped on another day **MUST** read as zero. Tokens answered on
+  this machine have no limit (§17.3), so this page, Cost and the inner-life panel (§24.3) **MUST** show them as the day's figure,
+  without the cap, when nothing has been spent from it, and **MUST NOT** show the cap at all while
+  no model she runs on can spend it and none of it is spent. Repeats of one act
   fold into a single row carrying the count; upkeep ticks and ticks that yielded are counted, not
   listed; a decision that could not be carried out is always listed. What waits on an answer from
   you (a pending self-edit, a parked block stage, a goal's question) comes before what merely went

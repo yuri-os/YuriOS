@@ -18,7 +18,7 @@ const DAY = {
   acts: [{ id: 't-1', kind: 'reach', t: T, first_t: T, count: 81, failed: false, title: 'reached out', text: '', why: '' }],
   upkeep: 2, goals: [], spend: [], blocks: [], attention: [],
   weighing: { id: 't-9', t: T, gate: 0.4, chose: 'REST', items: [{ what: 'tool_step:write it down', score: 0.3, why: '' }] },
-  limits: { reach_outs: { used: 3, cap: 3 }, hands: { used: 1, cap: 8 }, tokens: { used: 0, cap: 100, local: 0, calls: 0 } },
+  limits: { reach_outs: { used: 3, cap: 3 }, hands: { used: 1, cap: 8 }, tokens: { used: 40, cap: 100, local: 0, calls: 2, capped: true } },
 };
 let routes, stream, asked;
 
@@ -128,4 +128,27 @@ it('re-reads the day once for a burst of acts, and never for a quiet heartbeat',
   send({ type: 'message' });
   await vi.advanceTimersByTimeAsync(5000);
   expect(reads()).toBe(before + 1);
+});
+
+it('shows what a local model used, and no limit it does not have', async () => {
+  routes['/api/debug/day?hours=24'] = { ...DAY, limits: { ...DAY.limits,
+    tokens: { used: 0, cap: 200000, local: 138461, calls: 28, capped: false } } };
+  await open();
+  const tile = [...body().querySelectorAll('.ov-limit')].find((t) => t.textContent.startsWith('Thinking today'));
+  expect(tile.querySelector('.ov-value').textContent).toBe('138,461');
+  expect(tile.querySelector('.meter')).toBeNull();
+  expect(tile.querySelector('button')).toBeNull();
+  expect(tile.textContent).toContain('there is no daily limit');
+  expect(tile.textContent).not.toContain('200');
+});
+
+it('keeps the cap where a hosted model can spend it', async () => {
+  await open();
+  const { thinking } = await import('../shared/thinking.js');
+  expect(thinking({ used: 0, local: 0, cap: 100, capped: false })).toMatchObject({ value: 0, cap: 0 });
+  expect(thinking({ used: 0, local: 0, cap: 100, capped: true })).toMatchObject({ value: 0, cap: 100 });
+  // a hosted model is set up, but only the local one has worked so far
+  expect(thinking({ used: 0, local: 900, cap: 100, capped: true })).toMatchObject({ value: 900, cap: 0 });
+  // spent before you switched to a local model: the cap still holds today
+  expect(thinking({ used: 60, local: 900, cap: 100, capped: false })).toMatchObject({ value: 60, cap: 100 });
 });

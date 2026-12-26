@@ -51,7 +51,7 @@ from yurios.kernel.hub import EventHub
 from yurios.world.tools.timers import TimerBoard
 from yurios.world.vram import ParkGate
 
-from .budget import BudgetGovernor
+from .budget import BudgetGovernor, cap_applies
 from .dream import DreamConsolidator
 from .dreamjobs import DreamRunner
 from .goals import (OWN_JUDGEMENT, Goal, GoalStore, discover_promise_candidates,
@@ -1642,7 +1642,8 @@ class MindLoop:
             "state": self.activity.state,
             "cadence_s": self.activity.cadence(),
             "next_tick_at": self.next_tick_at,
-            "budget": self.budget.snapshot(),
+            # …and whether any model she runs on can spend that cap (§17.3)
+            "budget": {**self.budget.snapshot(), "capped": cap_applies(self.cfg)},
             # `closed`, `made` and `heard` are what the panel's finished list
             # reads (§22.8, §24.3): when it closed, the files the work went
             # to, and whether anybody has been told.

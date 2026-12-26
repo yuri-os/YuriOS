@@ -26,11 +26,22 @@ from typing import Callable
 
 from yurios.app.providers.usage import Spend, spending
 from yurios.kernel.clock import Clock
+from yurios.models import NONE, model_is_local
 
 from .util import StateFile, day_of, dt_of, estimate_tokens, iso_of
 
 #: Rolling window (days) over which repeated cap hits are counted for the UI.
 RECENT_HIT_DAYS = 7
+
+
+def cap_applies(cfg) -> bool:
+    """Whether anything she runs on can spend the daily cap. With both of her
+    models on this machine nothing can (SPEC §17.3), and a page that shows the
+    cap anyway reads as a day she did not think in."""
+    models = [m for m in (getattr(cfg, "chat_model", ""), getattr(cfg, "utility_model", ""))
+              if m and m != NONE]
+    return bool(getattr(cfg, "mind_count_local_tokens", False) or not models
+                or not all(model_is_local(m) for m in models))
 
 
 class BudgetGovernor:

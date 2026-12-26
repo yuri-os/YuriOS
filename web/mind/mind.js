@@ -17,6 +17,7 @@
  *    first page — a page you are reading must not jump under you.
  */
 import { element, errorMessage, showToast } from "../shared/dom.js";
+import { thinking } from "../shared/thinking.js";
 import { debugApi, dreamApi } from "./api.js";
 import { blocksIdle, renderBlocks } from "./blocks.js";
 import { overviewBeat, renderOverview } from "./overview.js";
@@ -160,14 +161,6 @@ function tile(label, value, sub) {
     element("div", { className: "tile-label", text: label }),
     element("div", { className: "tile-value", text: String(value) }),
     sub ? element("div", { className: "tile-sub", text: sub }) : null);
-}
-
-/** "of 300,000 (272%)" — the governor's cap beside what was spent (§17.3).
- *  Null when the host sent no cap, so the tile says nothing it doesn't know. */
-function ofCap(budget) {
-  if (!budget.daily_tokens) return null;
-  const pct = Math.round(100 * (budget.spent_tokens ?? 0) / budget.daily_tokens);
-  return `of ${number(budget.daily_tokens)} (${pct}%)`;
 }
 
 function verdictTone(verdict = "") {
@@ -1453,11 +1446,14 @@ async function renderEconomics() {
   const history = data.context || [];
   const budget = data.budget || {};
   const limit = history.at(-1)?.limit;
+  const today = thinking({ used: budget.spent_tokens, local: budget.local_tokens,
+    cap: budget.daily_tokens, capped: data.capped });
 
   wrap.append(element("div", { className: "tiles" },
-    tile("Spent today", number(budget.spent_tokens ?? 0),
-      [ofCap(budget), budget.date ? `on ${budget.date}` : null]
-        .filter(Boolean).join(" · ")),
+    // the overview's own figure, so the two pages cannot say different things
+    tile("Tokens today", number(today.value),
+      [today.cap ? `of ${number(today.cap)} (${Math.round(100 * today.value / today.cap)}%)` : null,
+        today.note, budget.date ? `on ${budget.date}` : null].filter(Boolean).join(" · ")),
     tile("Calls today", number(budget.calls ?? 0)),
     tile("Last context", history.length ? number(history.at(-1).used) : "—",
       limit ? `of ${number(limit)}` : ""),

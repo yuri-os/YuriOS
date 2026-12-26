@@ -247,3 +247,19 @@ it('counts a held read on the now tab, and timers not at all', async () => {
   await vi.waitFor(() => expect(document.querySelectorAll('.il-timers li')).toHaveLength(1));
   expect(document.querySelector('[data-il-view="now"] small')?.textContent).toBe('1');
 });
+
+it('gives a local model\'s thinking as the figure, with no limit beside it', async () => {
+  const state = {
+    state: 'IDLE', cadence_s: 60, interrupts_today: 0, dream_backlog: [], pending_edits: [],
+    goals: [], goal_filing: { enabled: true, open: 0, max: 3 }, shelf: [],
+    budget: { spent_tokens: 0, local_tokens: 138461, daily_tokens: 200000, capped: false },
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({ ok: true, json: async () => ({
+    '/api/mind': state, '/api/mind/journal?days=3': { days: [] },
+    '/api/mind/reading': { reading: null, runs: [], held: [] }, '/api/timers': { timers: [] },
+  }[url] || {}) })));
+  await import('../js/mind.js');
+  document.getElementById('tab-mind').click();
+  await vi.waitFor(() => expect(document.querySelector('.il-budget')?.textContent)
+    .toBe('thinking today: 138,461 tokens · On this machine, so there is no daily limit'));
+});

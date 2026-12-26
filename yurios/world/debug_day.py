@@ -52,7 +52,7 @@ ACT_KIND = {"tool_step": "goal", "muse": "free", "dream": "dream",
 
 
 def day(record, *, hours: int, now: float, running: bool, settings: dict,
-        caps: dict[str, int]) -> dict:
+        caps: dict[str, int], capped: bool = True) -> dict:
     """The digest, for one of `RANGES`. Reads git and every log through the
     graph, so the host route calls it on a worker thread."""
     vault = Path(record.paths.vault)
@@ -84,7 +84,7 @@ def day(record, *, hours: int, now: float, running: bool, settings: dict,
         "weighing": weighing(record, settings["act_threshold"]),
         "goals": open_goals(goals),
         "spend": spend(inside),
-        "limits": limits(record, engine, caps, now),
+        "limits": limits(record, engine, caps, now, capped),
         "blocks": rows,
         "attention": attention(vault, inside, goals, rows),
     }
@@ -306,9 +306,13 @@ def spend(events: list[Event]) -> list[dict]:
                   key=lambda r: (-r["tokens"], -r["calls"]))
 
 
-def limits(record, engine: dict, caps: dict[str, int], now: float) -> dict:
+def limits(record, engine: dict, caps: dict[str, int], now: float,
+           capped: bool = True) -> dict:
     """Today's three allowances. Each ledger is stamped with the day it counts
-    and rolled only by its next use, so yesterday's figure is today's zero."""
+    and rolled only by its next use, so yesterday's figure is today's zero.
+
+    `capped` is whether the token cap applies to the models she runs on; what a
+    model on this machine answered is `local`, and never counts against it."""
     today = day_of(now)
     ledger = debug.budget(record)
 
@@ -321,7 +325,8 @@ def limits(record, engine: dict, caps: dict[str, int], now: float) -> dict:
                        "cap": caps["reach_outs"]},
         "hands": {"used": used(engine.get("hand_spend"), "count"), "cap": caps["hands"]},
         "tokens": {"used": used(ledger, "spent_tokens"), "cap": caps["tokens"],
-                   "local": used(ledger, "local_tokens"), "calls": used(ledger, "calls")},
+                   "local": used(ledger, "local_tokens"), "calls": used(ledger, "calls"),
+                   "capped": capped},
     }
 
 

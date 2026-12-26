@@ -14,6 +14,7 @@
  */
 import { STATE_META, canonicalState } from '../shared/activity-state.js';
 import { detailMessage, request } from '../shared/http.js';
+import { thinking } from '../shared/thinking.js';
 
 (() => {
   const runtimeReady = window.YuriOSRuntime
@@ -524,6 +525,8 @@ import { detailMessage, request } from '../shared/http.js';
           : `Daily thinking budget hit on ${budgetHits} of the last 7 days.`)} ` +
         '<a href="/settings/#mind">Raise MIND_DAILY_TOKENS</a></p>'
       : '';
+    const today = thinking({ used: state.budget?.spent_tokens, local: state.budget?.local_tokens,
+      cap: state.budget?.daily_tokens, capped: state.budget?.capped });
     const activityHtml = section('right now',
       `<h4 class="il-activity">${esc(activity || stateLabel)}</h4>${budgetWarn}${whereHtml}
        <details class="il-stats"><summary>Activity details</summary><p class="il-state"><b>${esc(stateLabel)}</b> · a heartbeat every ` +
@@ -534,11 +537,9 @@ import { detailMessage, request } from '../shared/http.js';
       'reach-outs today' +
       (state.dream_backlog.length
         ? ` · ${state.dream_backlog.length} day(s) to dream on` : '') +
-      `</p><p class="il-budget">budget: ${state.budget.spent_tokens} / ` +
-      `${state.budget.daily_tokens} tokens today` +
-      (state.budget.local_tokens
-        ? ` · ${state.budget.local_tokens} more on this machine, not counted` : '') +
-      '</p></details>');
+      `</p><p class="il-budget">thinking today: ${Number(today.value).toLocaleString()}` +
+      (today.cap ? ` of ${Number(today.cap).toLocaleString()}` : '') +
+      ` tokens · ${esc(today.note)}</p></details>`);
 
     const timers = timerSection(timerState);
     let nowHtml = '';

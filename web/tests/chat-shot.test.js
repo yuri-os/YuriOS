@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 // A picture on its way (SPEC §7.6b): the row says what the camera is doing and
-// how long is left, stays last in the column, and goes when the picture lands.
+// how long is left, is docked under the column, and goes when the picture lands.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -12,7 +12,7 @@ let es;
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW });
-  document.body.innerHTML = '<div id="messages"></div>';
+  document.body.innerHTML = '<div id="messages"></div><div class="composer"></div>';
   window.YuriOSRuntime = { apiPath: (path) => path, httpPath: (path) => path };
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true,
     json: async () => ({ messages: [], entries: [] }) })));
@@ -35,7 +35,7 @@ afterEach(() => {
 const send = (m) => es.onmessage({ data: JSON.stringify(m) });
 const progress = (extra) => send({ type: 'selfie_progress', id: 's1', noun: 'selfie',
   started: NOW / 1000 - 42, phase: 'drawing', label: 'drawing', ...extra });
-const row = () => document.querySelector('.msg.shot');
+const row = () => document.querySelector('.shot');
 
 it('says the phase, the step and the time left', () => {
   progress({ step: 12, steps: 30, percent: 23, eta_s: 118 });
@@ -52,12 +52,26 @@ it('counts up on its own, with no claim it cannot make', () => {
   expect(row().querySelector('.shot-meta').textContent).toBe('0:47');
 });
 
-it('is one row, and stays under what is said meanwhile', () => {
+it('is one row, docked between the column and the composer', () => {
   progress({ step: 1, steps: 30 });
   send({ type: 'message', id: 'm1', role: 'assistant', text: 'almost', ts: '2027-01-15T08:00:00' });
   progress({ step: 2, steps: 30 });
-  expect(document.querySelectorAll('.msg.shot')).toHaveLength(1);
-  expect(document.getElementById('messages').lastElementChild).toBe(row());
+  send({ type: 'draft', text: 'and then' });
+  expect(document.querySelectorAll('.shot')).toHaveLength(1);
+  const tray = row().parentElement;
+  expect(tray.previousElementSibling.id).toBe('messages');
+  expect(tray.nextElementSibling.className).toBe('composer');
+});
+
+it('stacks two in one tray, which goes with the last of them', () => {
+  progress({});
+  progress({ id: 's2', phase: 'queued', label: 'waiting its turn' });
+  expect(document.querySelectorAll('.shots')).toHaveLength(1);
+  expect(document.querySelectorAll('.shots > .shot')).toHaveLength(2);
+  send({ type: 'selfie_status', id: 's1', state: 'failed' });
+  expect(document.querySelectorAll('.shots > .shot')).toHaveLength(1);
+  send({ type: 'selfie_status', id: 's2', state: 'failed' });
+  expect(document.querySelector('.shots')).toBeNull();
 });
 
 it('gives its place to the picture', () => {

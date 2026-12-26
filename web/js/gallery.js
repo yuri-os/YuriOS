@@ -377,7 +377,10 @@
     if (chat) viewer.querySelector('[data-chat]').onclick = () => {
       viewer.close();
       document.getElementById('tab-chat')?.click();
-      requestAnimationFrame(() => chat.scrollIntoView({block: 'center'}));
+      requestAnimationFrame(() => {
+        window.WorldChat?.stopFollowing?.();
+        chat.scrollIntoView({block: 'center'});
+      });
     };
     if (!viewer.open) {
       document.body.append(viewer);

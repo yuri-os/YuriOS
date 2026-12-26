@@ -1965,7 +1965,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   last five renders (the ledger's `seconds`, which leaves out any pause), and with neither there is
   none. A camera that reports no steps gets no `percent`, and a room **MUST NOT** draw one for it.
   A failure to report **MUST NOT** fail the render.
-  Each room draws one row per shot at the bottom of the column, with a clock of its own so a phase
+  Each room draws one row per shot between the column and the composer, where it **MUST** stay in
+  view whatever is said or scrolled and **MUST NOT** cover a line, with a clock of its own so a phase
   that sends nothing still visibly moves, and takes it down on the picture's `message`, on any
   `selfie_status` but `started`, and when its stream reopens (the replay redraws a live one). Only
   the sentence is announced to a screen reader, not each step.

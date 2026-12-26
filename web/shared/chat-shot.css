@@ -1,7 +1,12 @@
 /* A picture on its way (SPEC §7.6b): what her camera is doing, how far it has
-   got and how long is left, where the picture will be. js/chat.js draws it in
-   all three rooms and takes it down when the picture lands. */
-.msg.her.shot{ display:grid; gap:7px; width:min(100%, 300px); }
+   got and how long is left. Docked between the column and the composer in all
+   three rooms, in the layout rather than over it, so it never covers a line.
+   js/chat.js draws it and takes it down when the picture lands. */
+.shots{
+  flex:none; display:grid; gap:10px; padding:10px var(--gutter, 16px);
+  border-top:1px solid var(--rule); background:var(--ground);
+}
+.shot{ display:grid; gap:6px; min-width:0; }
 .shot-line{ color:var(--soft); font-size:12px; line-height:1.45; }
 .shot-bar{ height:3px; overflow:hidden; background:var(--rule); }
 .shot-bar i{ display:block; width:0; height:100%; background:var(--amber); transition:width .4s linear; }

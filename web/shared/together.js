@@ -405,6 +405,7 @@ async function reach(item, go) {
   // the column, and one still loading grows downward after the scroll.
   const loading = [...target.querySelectorAll('img')].some(img=>!img.complete);
   const tall = target.offsetHeight > (target.parentElement?.clientHeight || window.innerHeight);
+  window.WorldChat?.stopFollowing?.();
   target.scrollIntoView({block: loading || tall ? 'start' : 'center'});
   target.classList.remove('tg-found');
   void target.offsetWidth;              // restart the flash on a second click

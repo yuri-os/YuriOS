@@ -18,12 +18,13 @@ If she's mid-conversation when the photo lands, the spoken line is dropped: the 
 in the chat, and she never talks over you. A failed render becomes a quiet message in the chat —
 never a crash, and never silence about a promise she made.
 
-**While you wait**, a row in the chat says what the camera is doing (waiting its turn, loading,
+**While you wait**, a row above the message box says what the camera is doing (waiting its turn, loading,
 drawing, sharpening, finishing), how long it has been, and about how long is left. A local camera
 counts its steps and works the time out from them; before the first few, and for a hosted camera,
 the estimate is what the last renders from the same model took. The first render from a model has
-no estimate until its steps give one. The picture takes the row's place. Pictures she takes for
-herself, and ones you ask for from the gallery, don't show a row.
+no estimate until its steps give one. The row stays in view while you chat or scroll, and the
+picture replaces it. Pictures she takes for herself, and ones you ask for from the gallery,
+don't show a row.
 
 ## Choosing a backend
 

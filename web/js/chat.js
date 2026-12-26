@@ -92,15 +92,28 @@
   // ancestor once and pin that, and the one renderer keeps the latest line in
   // view on all three pages.
   let scrollEl = null;
-  // Stays true while the reader is at (or returns to) the bottom, false the
-  // moment they scroll up to read back — a reply landing mid-read must not
-  // yank the view out from under them. Sending a message of your own is the
-  // one action that always re-pins (see forceScroll).
+  // True while the column follows the conversation. Only the reader ends that,
+  // by moving *up* to read back — a reply landing mid-read must not yank the
+  // view out from under them — and returning to the bottom resumes it, as does
+  // sending a line of your own (forceScroll). Being away from the bottom is not
+  // itself a reason to stop: a picture that finished loading, a thought that
+  // opened or a taller composer all leave the view short with nobody having
+  // scrolled, and reading that as "they left" is how the column stopped following.
   let pinned = true;
+  let lastTop = 0;                 // where the column was last known to stand
   const NEAR_BOTTOM_PX = 48;
-  function nearBottom(el) {
-    return el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX;
+
+  function noteScroll() {
+    const el = scrollEl;
+    if (!el || !el.clientHeight) return;     // hidden behind another tab
+    const away = el.scrollHeight - el.clientHeight - el.scrollTop;
+    const up = el.scrollTop < lastTop - 1;
+    lastTop = el.scrollTop;
+    if (away <= 2) pinned = true;
+    else if (up) pinned = false;             // however small the step
+    else if (away < NEAR_BOTTOM_PX) pinned = true;
   }
+
   function scroller() {
     if (scrollEl && scrollEl.isConnected) return scrollEl;
     scrollEl = null;
@@ -109,9 +122,25 @@
       if (oy === 'auto' || oy === 'scroll') { scrollEl = el; break; }
     }
     if (!scrollEl) scrollEl = document.scrollingElement || document.body;
-    scrollEl.addEventListener('scroll', () => { pinned = nearBottom(scrollEl); },
-      { passive: true });
+    scrollEl.addEventListener('scroll', noteScroll, { passive: true });
+    followSize(scrollEl);
     return scrollEl;
+  }
+
+  /* Whatever changes height keeps the latest line in view, with no caller having
+   * to remember to say so: every row is watched, and so is the column's own box,
+   * which the composer and the picture tray below it make shorter. */
+  function followSize(el) {
+    if (typeof ResizeObserver !== 'function') return;
+    const sizes = new ResizeObserver(scroll);
+    sizes.observe(el);
+    for (const row of messages.children) sizes.observe(row);
+    new MutationObserver((changes) => {
+      for (const { addedNodes, removedNodes } of changes) {
+        removedNodes.forEach((n) => { if (n.nodeType === 1 && !n.isConnected) sizes.unobserve(n); });
+        addedNodes.forEach((n) => { if (n.nodeType === 1 && n.isConnected) sizes.observe(n); });
+      }
+    }).observe(messages, { childList: true });
   }
 
   function scroll() {
@@ -119,14 +148,17 @@
     const el = scroller();
     if (!pinned) return;
     el.scrollTop = el.scrollHeight;
+    lastTop = el.scrollTop;
   }
 
   function forceScroll() {
-    if (!messages) return;
-    const el = scroller();
     pinned = true;
-    el.scrollTop = el.scrollHeight;
+    scroll();
   }
+
+  /** Something is about to take the reader to a line further up (the gallery's
+   *  "Show in chat", a "Show" on the way back in): stay where it puts them. */
+  function stopFollowing() { pinned = false; }
 
   /* A draft arrives a sentence at a time (SPEC §10.5) and the bus means it: a
    * `draft` carries the whole reply so far, so per-token drafts would be
@@ -239,11 +271,13 @@
   /* A picture on its way (SPEC §7.6b). A render is seconds on a card and minutes
    * on a Mac, and between "let me take one" and the picture there was nothing to
    * read. `selfie_progress` says what the camera is doing, in the host's words,
-   * with the steps and the time left when it knows them; the row stays at the
-   * bottom of the column until the picture (or the note that it failed) takes
-   * its place. The clock on it is this page's: a load or a hosted render sends
+   * with the steps and the time left when it knows them. The row is docked between
+   * the column and the composer, so nothing said or scrolled moves it and it
+   * covers nothing, until the picture (or the note that it failed) lands. The clock on it is this page's: a load or a hosted render sends
    * nothing for a while, and a number that moves is how you know it is alive. */
   const shots = new Map();              // id → { el, m }
+  // Holds the rows, one under another, above the composer.
+  let shotTray = null;
   let shotTimer = null;
 
   function span(seconds) {
@@ -264,7 +298,7 @@
     let shot = shots.get(m.id);
     if (!shot) {
       const el = document.createElement('div');
-      el.className = 'msg her shot';
+      el.className = 'shot';
       // Only the sentence is announced, and it changes with the phase; steps
       // and seconds are for the eye, or a screen reader would never stop.
       el.innerHTML = '<span class="shot-line" role="status"></span>' +
@@ -288,12 +322,15 @@
     else bar.removeAttribute('aria-valuenow');
     shot.el.classList.toggle('paused', m.phase === 'paused');
     paintShotClock(shot);
-    // last in the column, above only what has not been said yet
-    const below = typingEl || draftAnchor() || firstQueued();
-    if (shot.el.parentNode !== messages || (shot.el.nextElementSibling !== below
-        && !shot.el.nextElementSibling?.classList.contains('shot'))) {
-      messages.insertBefore(shot.el, below);
-      scroll();
+    if (!shotTray) {
+      shotTray = document.createElement('div');
+      shotTray.className = 'shots';
+      const composer = document.querySelector('.composer');
+      if (composer) composer.before(shotTray); else messages.after(shotTray);
+    }
+    if (shot.el.parentNode !== shotTray) {
+      shotTray.appendChild(shot.el);
+      scroll();                       // the column just got shorter
     }
     shotTimer ||= setInterval(() => shots.forEach(paintShotClock), 1000);
   }
@@ -309,6 +346,8 @@
     shots.get(id)?.el.remove();
     shots.delete(id);
     if (!shots.size) {
+      shotTray?.remove();
+      shotTray = null;
       clearInterval(shotTimer);
       shotTimer = null;
     }
@@ -1689,16 +1728,9 @@
     if (optimistic) {
       window.dispatchEvent(new CustomEvent('chat-received', { detail: m }));
     }
+    // an <img> has no height until it loads, so this lands short of a photo's
+    // bottom; followSize finishes the job when it arrives
     scroll();
-    // an <img> has no height until it loads, so the scroll above lands short
-    // and the photo bottom sits below the fold. Re-pin when it arrives —
-    // unless the user has scrolled away meanwhile (the load can be slow).
-    const img = div.querySelector('img');
-    if (img) img.addEventListener('load', () => {
-      const el = scroller();
-      const away = el.scrollHeight - el.clientHeight - el.scrollTop;
-      if (away - img.clientHeight < 160) scroll();
-    });
   }
 
   function addPendingUser(text, clientId, imageUrl, receipt = 'sending…') {
@@ -2334,6 +2366,7 @@
     // the live reply model and thinking switch, for text-room options
     brain: null,
     scrollToLatest: scroll,
+    stopFollowing,
     // a line by transcript id, read back into the column if it is not drawn
     reveal,
     // the shelf list on the inner-life tab opens its documents in this popup

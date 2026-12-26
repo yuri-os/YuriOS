@@ -41,7 +41,7 @@ moods:
 # {prompt, negative, pinned} — for tiers that need their own negation or that
 # should only ever be a named ask (forge/templates.py). The shipped library
 # stays in the everyday register; personal registers layer on from an overlay
-# file outside the repo (SELFIE_TEMPLATES_EXTRA, → world/config.py).
+# file of your own (SELFIE_TEMPLATES_EXTRA, → world/config.py).
 wardrobe:
   signature:  "Wearing her signature sleek black minimalist techwear with the thin glowing accent stripe and luminous choker."
   everyday:   "Wearing a soft oversized sweater and comfortable casual clothes at home."

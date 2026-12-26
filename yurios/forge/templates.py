@@ -10,8 +10,8 @@ Wardrobe is a *tier*, not a gate: whether a given tier actually renders is decid
 by the *backend* you point at, never by this file refusing it (→ ch. 26, no
 enforcement posture). The shipped library stays in the everyday register; further
 registers layer on from optional **overlay** files — ``load(path, overlays=[…])``
-merges them key-by-key over the base sections. Overlays are user-supplied and
-live outside the repo, exactly like a local checkpoint. Either file may also set
+merges them key-by-key over the base sections. Overlays are the user's own and
+live in the installation folder's uncommitted `data/`. Either file may also set
 a top-level ``tool_hint`` — one line that the `take_selfie` tool description
 carries verbatim (the tools server builds its description from the same merged
 book, so an overlay's tiers AND its guidance are what she actually sees).

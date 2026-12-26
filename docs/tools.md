@@ -297,8 +297,9 @@ own tools' results, and the MCP servers you set up. If one of those servers brin
 text — web pages, incoming mail — you can
 [mark it `"trusted": false`](#somebody-elses-mcp-server) and its answers are labelled the same way.
 
-The label outlasts the turn: a web result is labelled again when it comes back from the chat's
-history.
+The label outlasts the turn. A web result is stored without it, in her reply's record and her diary,
+and labelled again whenever it is read back into a prompt. An answer from a server you marked is
+stored with its label on.
 
 This tells the model what it is reading; it cannot make a model behave. What her hands may do is
 decided by the guard, which does not rely on it.

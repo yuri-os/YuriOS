@@ -1769,8 +1769,9 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   anything she did name: a picture she placed herself gets no context appended at all.
   The
   shipped library stays in the everyday register; personal registers layer on from an optional
-  user-supplied overlay file outside the repo (`SELFIE_TEMPLATES_EXTRA`, merged key-by-key —
-  forge/templates.py). A character **MAY** carry her own library at
+  user-supplied overlay file inside the installation folder (`SELFIE_TEMPLATES_EXTRA`, merged
+  key-by-key — forge/templates.py). What such a file says is the owner's and **MUST NOT** be filtered
+  or refused for its content; only where it sits is checked (§11.3). A character **MAY** carry her own library at
   `data/characters/<id>/selfie.yaml` (`SELFIE_TEMPLATES`, edited in the card studio), and when
   she does it **MUST** *replace* the shipped book rather than merge over it — an overlay can only
   add rows, and the shipped book describes one character's world down to the tail in half its

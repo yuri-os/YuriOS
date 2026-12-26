@@ -330,11 +330,16 @@ magenta/cyan/amber), so every shot reads as the same world.
 
 ## Adding your own scenes and outfits
 
-Point `SELFIE_TEMPLATES_EXTRA` at your own yaml, outside the repo, exactly like the checkpoint:
+Write them on House settings → *Scene overlay*, or point `SELFIE_TEMPLATES_EXTRA` at your own yaml:
 
 ```ini
-SELFIE_TEMPLATES_EXTRA=./data/characters/yuri/selfie-extra.yaml
+SELFIE_TEMPLATES_EXTRA=./data/selfie-extra.yaml
 ```
+
+The file has to be a `.yaml` or `.yml` inside the installation folder, not hidden and not behind a
+symbolic link; the settings page refuses any other path. `data/` is a good home: git ignores it. That
+is a rule about where the file is, never about what it says. Your scenes and outfits are used as
+you wrote them.
 
 It's merged over the shipped library **key by key**, so you can add rows or re-skin existing ones
 without forking the file. Set-but-missing gets one loud warning and the shipped library alone.

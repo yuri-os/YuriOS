@@ -117,9 +117,10 @@ class Config(VoiceConfig):
     selfie_dir: Path = Path("./selfies")        # saved shots, served at /selfies/
     # Optional overlay yaml merged over the shipped template library
     # (forge/templates.py — sections merge key-by-key). The shipped library
-    # stays everyday; personal registers are user-supplied files outside the
-    # repo, exactly like the checkpoint below. Set but missing → one loud
-    # WARNING and the shipped library alone.
+    # stays everyday; personal registers are the user's own file, kept inside
+    # the installation folder (`data/` is never committed) and never judged for
+    # what is in it. Set but missing → one loud WARNING and the shipped library
+    # alone.
     selfie_templates_extra: str = ""
     # Her *own* template library, which REPLACES the shipped one rather than
     # merging over it (characters/selfiebook.py). Empty, or a path with no file

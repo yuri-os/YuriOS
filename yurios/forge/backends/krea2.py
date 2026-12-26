@@ -58,8 +58,8 @@ COMPANION_ALLOW = ["model_index.json", "scheduler/*", "tokenizer/*",
 _GATED_HELP = (
     f"Krea 2 needs the text encoder and VAE from the gated Hugging Face repo "
     f"{COMPANION_REPO}. Accept its licence at https://huggingface.co/"
-    f"{COMPANION_REPO} while signed in, then run `huggingface-cli login` "
-    f"(or set HF_TOKEN). Only the small components are fetched — the "
+    f"{COMPANION_REPO} while signed in, then save a Hugging Face token in "
+    f"House settings → Pictures → Checkpoints (HF_TOKEN) and restart. Only the small components are fetched — the "
     f"transformer weights are your local checkpoint.")
 
 
@@ -154,6 +154,7 @@ class Krea2Backend(ImageBackend):
         cpu_offload: bool = False,
         max_sequence_length: int = 512,
         attention_backend: str = "_native_cudnn",
+        hf_token: str = "",                    # for the gated companion repo
     ) -> None:
         self.model_path = model_path
         self.device = device
@@ -165,6 +166,7 @@ class Krea2Backend(ImageBackend):
         self.cpu_offload = cpu_offload
         self.max_sequence_length = max_sequence_length
         self.attention_backend = attention_backend
+        self.hf_token = hf_token
         self._pipe = None                      # loaded on first render
         self._offloading: bool | None = None   # mode of the loaded pipe
 
@@ -217,8 +219,11 @@ class Krea2Backend(ImageBackend):
         """Text encoder + VAE + tokenizer + scheduler, never the transformer."""
         from huggingface_hub import snapshot_download
         try:
+            # No token of ours leaves huggingface_hub to its own: a login, or HF_TOKEN
+            # in the environment.
             return snapshot_download(COMPANION_REPO, revision=COMPANION_REVISION,
-                                          allow_patterns=COMPANION_ALLOW)
+                                     allow_patterns=COMPANION_ALLOW,
+                                     **({"token": self.hf_token} if self.hf_token else {}))
         except Exception as e:
             # Gated / not-logged-in is the overwhelmingly likely cause, and the
             # stock message doesn't say what to do about it. Anything else

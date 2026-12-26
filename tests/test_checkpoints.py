@@ -1,4 +1,5 @@
-"""Pictures → Checkpoints: Civitai for her local camera (SPEC §11.5).
+"""Pictures → Checkpoints: Civitai, for her local camera (SPEC §11.5). Hugging Face is
+test_checkpoints_huggingface.py.
 
 Three layers, each against fakes: the header check that settles whether this
 build loads a file (`sniff.verify_local_checkpoint`), the listing's sorting of
@@ -19,7 +20,7 @@ from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 
 from yurios.characters import CharacterRegistry
-from yurios.forge import civitai
+from yurios.forge import cards, civitai, downloads, huggingface
 from yurios.forge.backends.sniff import verify_local_checkpoint
 from yurios.world.config import Config
 from yurios.world.host import create_host_app
@@ -145,7 +146,7 @@ def listed(model_id, name, base, files, *, version="v1", nsfw=False, downloads=1
                                          for i, (n, kb) in enumerate(files)]}]}
 
 
-FAM = {f.base_model: f for f in civitai.FAMILIES}
+FAM = {f.base_model: f for f in cards.FAMILIES}
 
 
 def test_each_family_is_sorted_by_what_its_backend_will_do():
@@ -209,9 +210,9 @@ def test_a_safe_preview_deep_in_the_gallery_is_kept():
 
 def test_a_version_listed_twice_is_filed_under_the_first_listing():
     model = listed(1, "Ill", "Illustrious", [("i.safetensors", 1)])
-    cards = civitai.build_catalog([(FAM["Illustrious"], "top", [model]),
+    built = civitai.build_catalog([(FAM["Illustrious"], "top", [model]),
                                    (FAM["Illustrious"], "week", [model])])
-    assert [c["source"] for c in cards] == ["top"]
+    assert [c["source"] for c in built] == ["top"]
 
 
 def with_files(model, *metas):
@@ -248,19 +249,19 @@ def test_a_version_with_several_files_recommends_the_one_her_camera_runs_in():
 
 
 def test_two_downloads_never_share_a_file_and_count_each_others_space(tmp_path, monkeypatch):
-    downloads = civitai.Downloads()
-    running = civitai.Job(version_id=1, file="big.safetensors", folder=tmp_path,
+    shelf = downloads.Downloads()
+    running = downloads.Job(version_id=1, file="big.safetensors", folder=tmp_path,
                           url="https://civitai.com/api/download/models/1", total=900,
                           state="downloading")
-    downloads.jobs[running.file] = running
+    shelf.jobs[running.file] = running
     card = {"version_id": 2, "file": "big.safetensors", "size_bytes": 200,
             "download_url": "https://civitai.com/api/download/models/2"}
     with pytest.raises(ValueError, match="another listing"):
-        downloads.start(card, tmp_path, "k")
+        shelf.start(card, tmp_path, "k", civitai.ORIGIN)
     # 1000 free, 900 of it the running download's still to write: 200 more won't fit
-    monkeypatch.setattr(civitai.shutil, "disk_usage",
+    monkeypatch.setattr(downloads.shutil, "disk_usage",
                         lambda _: SimpleNamespace(total=2000, used=1000, free=1000))
-    job = downloads.start({**card, "file": "small.safetensors"}, tmp_path, "k")
+    job = shelf.start({**card, "file": "small.safetensors"}, tmp_path, "k", civitai.ORIGIN)
     deadline = time.monotonic() + 5
     while job.active and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -275,7 +276,7 @@ def test_a_searched_model_is_filed_under_a_family_the_camera_loads_or_says_why_n
         ("SDXL · Illustrious", "ill.safetensors")
     flux = civitai.classify_any(listed(21, "Flux", "Flux.1 D", [("f.safetensors", 1)]))
     assert (flux["family"], flux["base_model"], flux["status"]) == \
-        (civitai.OTHER_FAMILY, "Flux.1 D", "no")
+        (cards.OTHER_FAMILY, "Flux.1 D", "no")
     fp8 = civitai.classify_any(listed(22, "Fp8", "Krea 2", [("k_fp8.safetensors", 1)]))
     assert (fp8["family"], fp8["status"]) == ("Krea 2", "no")
     assert civitai.classify_any(listed(23, "Gguf", "Flux.1 D", [("f.gguf", 1)])) is None
@@ -284,17 +285,17 @@ def test_a_searched_model_is_filed_under_a_family_the_camera_loads_or_says_why_n
 def test_what_a_search_found_joins_the_cache_and_outlives_a_refresh():
     listed_card = {"id": 1, "version_id": 10, "name": "Top", "source": "top"}
     found = [{"id": 1, "version_id": 10, "name": "Top"}, {"id": 2, "version_id": 20, "name": "New"}]
-    catalog, added = civitai.merge_search({"fetched_at": 5, "models": [listed_card]}, found, "q")
+    catalog, added = cards.merge_search({"fetched_at": 5, "models": [listed_card]}, found, "q")
     assert added == 1
     assert [(m["name"], m["source"], m["queries"]) for m in catalog["models"]] == [
         ("Top", "top", ["q"]), ("New", "search", ["q"])]
-    again, added = civitai.merge_search(catalog, found, "q")
+    again, added = cards.merge_search(catalog, found, "q")
     assert added == 0 and again["models"][0]["queries"] == ["q"]
-    fresh = civitai.carry_searches(again, {"fetched_at": 9, "models": [
+    fresh = cards.carry_searches(again, {"fetched_at": 9, "models": [
         {"id": 1, "version_id": 11, "name": "Top", "source": "top"}]})
     assert [(m["version_id"], m["source"], m["queries"]) for m in fresh["models"]] == [
         (11, "top", ["q"]), (20, "search", ["q"])]
-    assert civitai.normalize_query("  Hidden\t GEM ") == "hidden gem"
+    assert cards.normalize_query("  Hidden\t GEM ") == "hidden gem"
 
 
 # --- the routes ------------------------------------------------------------------
@@ -338,6 +339,8 @@ def board(tmp_path, monkeypatch):
     monkeypatch.setattr(panel, "ENV_PATH", env)
     monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
     monkeypatch.setattr(civitai, "ASYNC_TRANSPORT", httpx.MockTransport(civitai_listing))
+    monkeypatch.setattr(huggingface, "ASYNC_TRANSPORT",     # nothing there: its own tests say more
+                        httpx.MockTransport(lambda request: httpx.Response(200, json=[])))
     payload = checkpoint_bytes(tmp_path)
     seen = []
 
@@ -352,7 +355,7 @@ def board(tmp_path, monkeypatch):
         return httpx.Response(200, content=payload,
                               headers={"content-type": "application/octet-stream"})
 
-    monkeypatch.setattr(civitai, "TRANSPORT", httpx.MockTransport(serve))
+    monkeypatch.setattr(downloads, "TRANSPORT", httpx.MockTransport(serve))
     registry = CharacterRegistry(tmp_path)
     registry.add(record(tmp_path, "yuri", enabled=False))
     # _env_file=None: this machine's .env may hold a real CIVITAI_API_KEY
@@ -465,14 +468,14 @@ def test_a_search_asks_civitai_and_its_answer_is_cached_and_downloadable(board):
     answer = board.client.post("/api/house/checkpoints/search",
                                json={"query": "  Hidden   GEM "}).json()
     assert (answer["query"], answer["found"], answer["added"]) == ("hidden gem", 3, 2)
-    cards = {m["name"]: m for m in answer["catalog"]["models"]}
-    assert (cards["Hidden gem"]["source"], cards["Hidden gem"]["status"]) == ("search", "best")
-    assert (cards["Fluxy"]["family"], cards["Fluxy"]["status"]) == (civitai.OTHER_FAMILY, "no")
-    assert (cards["Ready one"]["source"], cards["Ready one"]["queries"]) == ("top", ["hidden gem"])
+    listed_now = {m["name"]: m for m in answer["catalog"]["models"]}
+    assert (listed_now["Hidden gem"]["source"], listed_now["Hidden gem"]["status"]) == ("search", "best")
+    assert (listed_now["Fluxy"]["family"], listed_now["Fluxy"]["status"]) == (cards.OTHER_FAMILY, "no")
+    assert (listed_now["Ready one"]["source"], listed_now["Ready one"]["queries"]) == ("top", ["hidden gem"])
     # cached: the page has it without asking again, and a refresh keeps it
     board.client.post("/api/house/checkpoints/refresh")
     page = board.client.get("/api/house/checkpoints").json()
-    assert civitai.OTHER_FAMILY in page["families"]
+    assert cards.OTHER_FAMILY in page["families"]
     kept = {m["name"]: m for m in page["catalog"]["models"]}
     assert kept["Hidden gem"]["queries"] == ["hidden gem"]
     # and a searched card downloads like a listed one
@@ -484,8 +487,9 @@ def test_a_search_asks_civitai_and_its_answer_is_cached_and_downloadable(board):
 
 
 def test_a_search_civitai_doesnt_answer_says_so(board, monkeypatch):
-    monkeypatch.setattr(civitai, "ASYNC_TRANSPORT",
-                        httpx.MockTransport(lambda request: httpx.Response(503)))
+    for source in (civitai, huggingface):
+        monkeypatch.setattr(source, "ASYNC_TRANSPORT",
+                            httpx.MockTransport(lambda request: httpx.Response(503)))
     answer = board.client.post("/api/house/checkpoints/search", json={"query": "anything"})
     assert answer.status_code == 502 and "503" in answer.json()["detail"]
     assert board.client.get("/api/house/checkpoints").json()["catalog"] is None
@@ -537,7 +541,7 @@ def test_a_checkpoint_comes_off_the_disk_and_can_be_fetched_again(board):
 def test_an_unfinished_download_can_be_deleted_but_not_a_running_one(board):
     part = board.folder / "ready.safetensors.part"
     part.write_bytes(b"half")
-    job = civitai.Job(10, "ready.safetensors", board.folder, "", state="downloading")
+    job = downloads.Job(10, "ready.safetensors", board.folder, "", state="downloading")
     jobs = board.client.app.state.checkpoint_downloads.jobs
     jobs[job.file] = job
     url = "/api/house/checkpoints/files/ready.safetensors"
@@ -586,7 +590,7 @@ def test_the_checkpoint_in_use_is_kept_until_she_stops_using_it(board):
 ])
 def test_a_refused_download_says_what_civitai_said(board, monkeypatch, status, body, says, not_says):
     """A model that costs Buzz was reported as a key to check, and the key was fine."""
-    monkeypatch.setattr(civitai, "TRANSPORT", httpx.MockTransport(
+    monkeypatch.setattr(downloads, "TRANSPORT", httpx.MockTransport(
         lambda request: httpx.Response(status, json=body) if body
         else httpx.Response(status, text="<Error>AccessDenied</Error>")))
     board.client.post("/api/house/checkpoints/refresh")
@@ -611,21 +615,21 @@ def test_a_cancel_the_connection_drops_under_is_still_a_cancel(tmp_path, monkeyp
                                                                 pressed, left):
     """Cancelled as the stream broke, a download was called failed and its
     partial file stayed. A server going down stops it too, and keeps the file."""
-    downloads = civitai.Downloads()
-    job = civitai.Job(10, "a.safetensors", tmp_path, "https://civitai.com/x")
-    downloads.jobs[job.file] = job
+    shelf = downloads.Downloads()
+    job = downloads.Job(10, "a.safetensors", tmp_path, "https://civitai.com/x")
+    shelf.jobs[job.file] = job
     part = tmp_path / "a.safetensors.part"
 
     def dropped(job, part, have, api_key):
         part.write_bytes(b"half")
         if pressed:
-            downloads.cancel(job.file)
+            shelf.cancel(job.file)
         else:
-            downloads.stop_all()
+            shelf.stop_all()
         raise httpx.ReadError("gone")
 
-    monkeypatch.setattr(downloads, "_stream", dropped)
-    downloads._run(job, "key")
+    monkeypatch.setattr(shelf, "_stream", dropped)
+    shelf._run(job, "key")
     assert (job.state, job.error, part.exists()) == ("cancelled", "", left)
 
 
@@ -663,9 +667,9 @@ def test_catalog_family_defaults_cover_variants_and_survive_refresh(board):
 
     path = write_safetensors_header(board.folder / "variant.safetensors", SDXL_KEYS)
     catalog = {"models": [{"base_model": "Pony", "variants": [{"file": path.name}]}]}
-    store = civitai.CatalogStore(board.root / CATALOG_FILE)
+    store = cards.CatalogStore(board.root / CATALOG_FILE)
     url = "/api/house/checkpoints/prompts/" + path.name
-    for contents in (catalog, civitai.carry_searches(catalog, {"models": []})):
+    for contents in (catalog, cards.carry_searches(catalog, {"models": []})):
         store.save(contents)
         fields = board.client.get(url).json()["fields"]
         assert fields["quality_positive"]["inherited"].startswith("score_9, score_8_up")

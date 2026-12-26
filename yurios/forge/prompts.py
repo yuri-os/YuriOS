@@ -246,7 +246,7 @@ def _catalog_families(path: Path) -> dict[str, str]:
 
 @lru_cache(maxsize=4)
 def _read_families(path: Path, modified: int) -> dict[str, str]:
-    from .civitai import CatalogStore, catalog_families
+    from .cards import CatalogStore, catalog_families
     return catalog_families(CatalogStore(path).load() or {})
 
 

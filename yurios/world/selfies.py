@@ -243,7 +243,8 @@ def build_forge(cfg) -> tuple["ImageForge", str]:
                 "krea2", shared=True, model_path=cfg.selfie_local_model,
                 device=cfg.selfie_local_device, steps=cfg.selfie_krea2_steps,
                 cfg=cfg.selfie_krea2_cfg,
-                cpu_offload=cfg.selfie_local_cpu_offload)
+                cpu_offload=cfg.selfie_local_cpu_offload,
+                hf_token=cfg.hf_token)
             hint = ("Fix: pip install -e \".[forge-krea2]\" and point "
                     "SELFIE_LOCAL_MODEL in .env at a Krea 2 .safetensors "
                     "checkpoint (see .env.example).")
@@ -337,7 +338,7 @@ def wording_for(cfg) -> "PromptSources":
     the shipped register, the house's file under DATA_DIR, her appearance file
     and her own file beside it — read per render, by forge/prompts.py."""
     from yurios.forge.character import REGISTER_PATH
-    from yurios.forge.civitai import CATALOG_FILE
+    from yurios.forge.cards import CATALOG_FILE
     from yurios.forge.prompts import CHARACTER_FILE, HOUSE_FILE, PromptSources
 
     appearance = Path(cfg.selfie_character) if cfg.selfie_character else None

@@ -390,6 +390,7 @@ reliably goes wrong when you point her at an instance you already run.
 | `SELFIE_TEMPLATES` | *(empty)* | a library that **replaces** the shipped one (a character runtime points this at her own `selfie.yaml`) |
 | `SELFIE_LOCAL_MODEL` | *(empty)* | path to a `.safetensors` checkpoint — **Use for her camera** on the Checkpoints page sets it |
 | `SELFIE_CHECKPOINT_DIR` | *(empty)* | where the Checkpoints page downloads to; blank = the folder `SELFIE_LOCAL_MODEL` is in, else `./models/checkpoints`. Read on every download, no restart |
+| `HF_TOKEN` | *(empty)* | optional, for gated or private Hugging Face models on the Checkpoints page and for Krea 2's gated companion files (that one after a restart); saved from the page, sent only to huggingface.co |
 | `CIVITAI_API_KEY` | *(empty)* | for Checkpoints-page downloads (most Civitai checkpoints need one); saved from the page, read on every call, sent only to Civitai |
 | `SELFIE_LOCAL_DEVICE` | `cuda` | |
 | `SELFIE_LOCAL_STEPS` / `_CFG` | `30` / `5.0` | SDXL and Anima sampling |

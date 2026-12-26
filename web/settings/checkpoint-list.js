@@ -31,7 +31,8 @@ export function asVariant(card, variant) {
 
 /** "fp16 · pruned · 6.5 GB" */
 export function variantLabel(variant) {
-  return [variant.precision || "file", variant.size === "pruned" ? "pruned" : "",
+  // Hugging Face's come with a name: two files of one repo can be two models
+  return [variant.label, variant.precision || "file", variant.size === "pruned" ? "pruned" : "",
     bytes(variant.size_bytes)].filter(Boolean).join(" · ");
 }
 
@@ -87,12 +88,25 @@ export function needsLookUp(cards, query, asked = new Set()) {
   return q.length >= LOOKUP_MIN && !asked.has(q) && !cards.some((c) => matchesQuery(c, q));
 }
 
+export const CIVITAI = "civitai";
+export const HUGGINGFACE = "huggingface";
+
+/** Which site a card is from; one cached before there were two is Civitai's. */
+export const originOf = (card) => card.origin || CIVITAI;
+
+/** A Hugging Face address, pasted where a search goes. A bare owner/name isn't
+ *  taken for one there: it is as likely to be words to search for. */
+export function isModelLink(text) {
+  return /^(https?:\/\/)?(www\.)?(huggingface\.co|hf\.co)\/[^/\s]+\/[^/\s]+/i.test(String(text ?? "").trim());
+}
+
 /** The cards a set of filters (and a search) keeps, most-downloaded first
  *  within a family, with what this build can't load sunk to the end of it. */
 export function visibleCards(cards, { family = "all", status = "all", nsfw = false,
-  downloaded = false, query = "" } = {}, local = {}) {
+  downloaded = false, origin = "all", query = "" } = {}, local = {}) {
   const keep = (card) => {
     if (!matchesQuery(card, query)) return false;
+    if (origin !== "all" && originOf(card) !== origin) return false;
     if (!nsfw && card.nsfw) return false;
     if (family !== "all" && card.family !== family) return false;
     if (status === "best" && card.status !== "best") return false;
@@ -113,9 +127,17 @@ export function paidNote(card, today = new Date().toISOString().slice(0, 10)) {
     ? ` until ${card.paid.until}` : ""}. Download works once you've bought it on its page.`;
 }
 
-/** Up to `n` preview images: only PG / PG-13 ones while NSFW is off. */
+/** Up to `n` preview images: only PG / PG-13 ones while NSFW is off. One nobody
+ *  rated (all of Hugging Face's) comes `veiled` then, for the page to blur. */
 export function previews(card, nsfw, n = 2) {
-  return (card.images || []).filter((i) => nsfw || i.nsfw_level <= SFW_IMAGE_LEVEL).slice(0, n);
+  return (card.images || []).filter((i) => nsfw || i.unrated || i.nsfw_level <= SFW_IMAGE_LEVEL)
+    .slice(0, n).map((i) => ({ ...i, veiled: Boolean(i.unrated && !nsfw) }));
+}
+
+/** "gated" models want their terms accepted and a token; "" for the rest. */
+export function gatedNote(card, hasToken) {
+  if (!card.gated) return "";
+  return `Gated: accept its terms on its Hugging Face page${hasToken ? "" : ", then save a token above"}.`;
 }
 
 /** The files in the folder no listed card accounts for — a model you fetched

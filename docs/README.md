@@ -82,7 +82,7 @@ as well. For the first few days, watch the numbers on the inner-life tab.
 | [Bodies](bodies.md) | The VRM body, her home World, Live2D, the transparent desktop window |
 | [World engine](world-engine.md) | The 3D Worlds she lives in: the engine, the Node process, residents, world hands, authoring |
 | [Voice](voice.md) | Ears, voice and turn-taking: faster-whisper, kokoro, Qwen3-TTS, GPT-SoVITS, silero |
-| [Selfies](selfies.md) | Her camera: OpenRouter, local SDXL, Krea 2, Anima, choosing and downloading a checkpoint from Civitai, the template library, provenance |
+| [Selfies](selfies.md) | Her camera: OpenRouter, local SDXL, Krea 2, Anima, choosing and downloading a checkpoint from Civitai or Hugging Face, the template library, provenance |
 | [Tools](tools.md) | Every built-in and third-party MCP call, the guard, the audit log |
 | [The mind](mind.md) | The tick loop, activity states, the two gates, goals, DREAM, her hands in the loop, the shelf, self-edits, the debug page |
 | [Blocks](blocks.md) | How she changes over time: authored arcs like slow-burn, overlays by stage, gates, who decides, the library |

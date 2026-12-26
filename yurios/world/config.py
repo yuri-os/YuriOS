@@ -156,10 +156,13 @@ class Config(VoiceConfig):
     selfie_local_model: str = ""                # path to the .safetensors checkpoint
     # House settings' Checkpoints page (SPEC §11.5): where it downloads to — blank
     # is the folder SELFIE_LOCAL_MODEL is in, else ./models/checkpoints — and
-    # the Civitai key it lists and downloads with. Both are read from .env
-    # when used, so neither waits for a restart.
+    # the Civitai key it lists and downloads with. All are read from .env
+    # when used, so none waits for a restart. Hugging Face needs no key; its
+    # token is for gated models, and for the gated files the krea2 backend
+    # fetches (that one reads it at boot).
     selfie_checkpoint_dir: str = ""
     civitai_api_key: str = ""
+    hf_token: str = ""
     selfie_local_device: str = "cuda"           # cuda | mps (either = this machine's GPU) | cpu
     selfie_local_steps: int = 30
     selfie_local_cfg: float = 5.0

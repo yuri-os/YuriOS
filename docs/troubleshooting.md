@@ -299,12 +299,16 @@ restart) picks up from where it stopped.
 |---|---|
 | `Civitai refused the download: check your API key…` | no `CIVITAI_API_KEY`, a wrong one, or a model that wants you signed in or its terms accepted on civitai.com first |
 | `Civitai sent a web page instead of the file…` | the key is missing or wrong, and Civitai answered with its login page |
+| `this model is gated…` | a Hugging Face model whose terms you accept on its page first; then save a Hugging Face token on the Checkpoints page |
+| `what arrived isn't the file Hugging Face lists…` | the download was damaged, or an unfinished one of the same name was something else. It has been deleted; start it again |
 | `needs … free in …, and there is …` | not enough disk for the rest of the file, counting what the downloads already running still have to write. Free space, or set `SELFIE_CHECKPOINT_DIR` to a bigger drive |
 | `… is already downloading for another listing` | two cards name the same file; wait for the first |
 | `the download stopped at … of …` | the connection dropped; press it again to resume |
 
 The list itself is cached in `DATA_DIR/civitai/catalog.json`. A failed **Refresh list** keeps the
-last good one, and `Some lists didn't load: …` names the families Civitai didn't answer for.
+last good one, and `Some lists didn't load: …` names the lists that didn't answer. A full
+refresh of Hugging Face makes up to 160 requests of the 500 it allows every five minutes, so `Hugging
+Face has had enough requests for now` means what it says.
 
 ## She never says anything on her own
 

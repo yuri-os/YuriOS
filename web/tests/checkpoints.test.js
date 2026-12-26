@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ago, asVariant, bytes, cardState, chosenVariant, diskLine, matchesQuery, needsLookUp, normalizeQuery,
+  ago, asVariant, bytes, cardState, chosenVariant, diskLine, gatedNote, isModelLink, matchesQuery, needsLookUp, normalizeQuery,
   paidNote, previews, progressLine, supportIssueUrl, unlistedFiles, variantLabel, variantsOf, visibleCards,
 } from '../settings/checkpoint-list.js';
 import { parseRoute } from '../settings/model.js';
@@ -94,6 +94,39 @@ describe('a card', () => {
     expect(progressLine({ done: 2e6, total: 0, speed: 0 })).toBe('2 MB');
     expect(bytes(12.6e9)).toBe('13 GB');
     expect(ago(1000, 1000 + 7200)).toBe('2 h ago');
+  });
+});
+
+describe('two sites', () => {
+  const theirs = (extra) => card('hf:a/b', { origin: 'huggingface', ...extra });
+
+  it('filters by the site a card is from; one with no origin is Civitai\'s', () => {
+    const cards = [card(1), theirs()];
+    expect(visibleCards(cards, { origin: 'huggingface' }).map((c) => c.version_id)).toEqual(['hf:a/b']);
+    expect(visibleCards(cards, { origin: 'civitai' }).map((c) => c.version_id)).toEqual([1]);
+    expect(visibleCards(cards, {}).length).toBe(2);
+  });
+
+  it('veils previews nobody rated while NSFW is off, and never counts them as safe', () => {
+    const c = theirs({ images: [{ url: 'a', nsfw_level: null, unrated: true }] });
+    expect(previews(c, false)).toEqual([{ url: 'a', nsfw_level: null, unrated: true, veiled: true }]);
+    expect(previews(c, true)[0].veiled).toBe(false);
+    expect(previews(card(1, { images: [{ url: 'b', nsfw_level: 1 }] }), false)[0].veiled).toBe(false);
+  });
+
+  it('tells a Hugging Face address from words to search for', () => {
+    expect(isModelLink(' https://huggingface.co/a/b/blob/main/c.safetensors')).toBe(true);
+    expect(isModelLink('hf.co/a/b')).toBe(true);
+    expect(isModelLink('a/b')).toBe(false);
+    expect(isModelLink('https://huggingface.co.evil.example/a/b')).toBe(false);
+    expect(isModelLink('huggingface.co/a')).toBe(false);
+  });
+
+  it('says what a gated model wants, and names files that are different models', () => {
+    expect(gatedNote(theirs(), false)).toBe('');
+    expect(gatedNote(theirs({ gated: true }), false)).toMatch(/terms.*token/);
+    expect(gatedNote(theirs({ gated: true }), true)).not.toMatch(/token/);
+    expect(variantLabel({ label: 'mix_v2', precision: 'fp16', size_bytes: 6.9e9 })).toBe('mix_v2 · fp16 · 6.9 GB');
   });
 });
 

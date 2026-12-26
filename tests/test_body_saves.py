@@ -25,6 +25,8 @@ SAVES = [
     ("PUT", "/api/house/mcp-servers", "servers"),
     ("PUT", "/api/house/selfie-overlay", "text"),
     ("PUT", "/api/house/civitai-key", "key"),
+    ("PUT", "/api/house/huggingface-token", "key"),
+    ("POST", "/api/house/checkpoints/link", "link"),
 ]
 
 

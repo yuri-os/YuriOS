@@ -24,8 +24,8 @@ export const ADDON_PAGES = Object.freeze([
  *  rail beneath their parent, and linked from the top of it. */
 export const SUB_PAGES = Object.freeze([
   { id: "checkpoints", parent: "pictures", title: "Checkpoints", icon: "download",
-    note: "Checkpoints for her local camera, from Civitai: the most downloaded for every "
-      + "family it can load, each saying whether this build loads it. Downloads run on "
+    note: "Checkpoints for her local camera, from Civitai and Hugging Face: the most downloaded for "
+      + "every family it can load, each saying whether this build loads it. Downloads run on "
       + "the server; pick the one her camera uses when it lands." },
 ]);
 

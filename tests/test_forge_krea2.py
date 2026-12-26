@@ -306,8 +306,17 @@ def test_the_gated_repo_error_says_what_to_do(monkeypatch, tmp_path):
         raise OSError("401 Client Error: gated repo")
 
     monkeypatch.setattr("huggingface_hub.snapshot_download", denied)
-    with pytest.raises(RuntimeError, match="huggingface-cli login"):
+    with pytest.raises(RuntimeError, match="save a Hugging Face token"):
         b._snapshot()
+
+
+def test_the_saved_token_opens_the_gated_repo_and_no_token_leaves_a_login_to_work(monkeypatch):
+    asked = []
+    monkeypatch.setattr("huggingface_hub.snapshot_download",
+                        lambda repo, **kw: asked.append(kw.get("token", "the library's own")) or "")
+    Krea2Backend(hf_token="hf_saved")._snapshot()
+    Krea2Backend()._snapshot()
+    assert asked == ["hf_saved", "the library's own"]
 
 
 def test_a_short_card_chooses_offload_before_trying_resident():

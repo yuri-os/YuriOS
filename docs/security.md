@@ -75,7 +75,9 @@ Three passes on 2026-12-15 tightened the boundaries the November work left. What
 - **Her Vault.** Her mind and her self-edits cannot write into `.git/`, into `soul/soul.yaml`, or
   into `soul/` outside the gated edit path, and her Vault's git runs with hooks disabled.
 - **Files and models.** A local checkpoint must be `.safetensors` and is loaded only as such.
-  Civitai downloads follow only HTTPS redirects and are size-capped. Uploaded Live2D rigs are
+  Checkpoint downloads follow only HTTPS redirects and are size-capped; the Civitai key and the
+  Hugging Face token go only to their own site, never on to where a download redirects, and a
+  Hugging Face file must match its listed SHA-256. Uploaded Live2D rigs are
   checked against an extension allowlist and served sandboxed; Live2D sample downloads are pinned
   by digest. SVGs carrying scripts or handlers are refused by the world asset pipeline.
 - **Worlds.** The Node process each World runs in answers only loopback callers carrying its own

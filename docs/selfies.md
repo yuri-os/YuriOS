@@ -64,21 +64,23 @@ Any OpenRouter image route works — the backend asks for `["image"]` modalities
 with `["image","text"]`, so no per-vendor registry is needed. Requests carry no app-attribution
 headers, so the spend is billed to your key and filed under no app.
 
-## Choosing a checkpoint from Civitai
+## Choosing a checkpoint
 
-**House settings → Pictures → Checkpoints** does the finding and fetching for you. It lists
+**House settings → Pictures → Checkpoints** does the finding and fetching for you, from Civitai and
+from [Hugging Face](#from-hugging-face). It lists
 Civitai's most-downloaded checkpoints, of all time and of this week, for every family her camera
-can load (SDXL Illustrious, NoobAI, Pony and 1.0, Anima, Krea 2 and Krea 2 Turbo). Each card says
+can load (SDXL Illustrious, NoobAI, Pony and 1.0, Anima, Krea 2 and Krea 2 Turbo), and the Hugging
+Face models whose file it can load. Each card says
 what this build will do with it:
 
 | Status | Meaning |
 |---|---|
 | Ready | loads as-is |
 | Loads | works, but her prompt wording isn't tuned for it (Pony, plain SDXL) |
-| Check | loads with a caveat (an SDXL v-prediction model), or a Krea 2 INT4 file whose layout is checked once it's downloaded |
+| Check | loads with a caveat (an SDXL v-prediction model, or a Turbo or Lightning one that wants fewer steps), or a file that can only be checked once it's downloaded (a Krea 2 INT4, a gated model) |
 | Not supported | this build can't load it yet; the card links to a prefilled GitHub issue to ask for it |
 
-1. Paste your Civitai API key (civitai.com → Account settings → API keys) into the page. It is
+1. For Civitai, paste your API key (civitai.com → Account settings → API keys) into the page. It is
    saved to `.env` as `CIVITAI_API_KEY` and works at once, with no restart.
 2. Press **Download** on a card. The file streams on the server into `SELFIE_CHECKPOINT_DIR`
    (blank means the folder `SELFIE_LOCAL_MODEL` is already in, else `./models/checkpoints`). You
@@ -122,11 +124,34 @@ says why and has no Download button. Several downloads, including two files of o
 by side. Each one checks there is room for itself on top of what the others still have to write.
 
 The search box above the filters narrows the list as you type, matching the name, version,
-creator or file. When nothing in the list matches, a pause in typing asks Civitai. Press Enter, or
-**Search Civitai for …**, to ask even when something does match. What Civitai finds joins the
+creator or file. When nothing in the list matches, a pause in typing asks both sites. Press Enter, or
+**Search both sites for …**, to ask even when something does match. What they find joins the
 cached list tagged *from a search*, stays there after **Refresh list**, and downloads like any
 other card. A model built on a base her camera can't load (Flux, SD 1.5…) still turns up, filed
 under *Other base models* and marked *Not supported*.
+
+### From Hugging Face
+
+Most checkpoints on Hugging Face download with no account and no key. Its listings don't say
+whether a file is a whole checkpoint, so the page reads the header at the front of each file (a few
+hundred kB, not the 7 GB behind it) and lists only what her camera loads. That takes about a minute
+the first time, and seconds after that. Use **Both sites / Civitai / Hugging Face** to see one at a
+time.
+
+- **Paste a link.** Put the address of a model, or of one `.safetensors` file in it, in the search
+  box. It joins the list, or the page says why her camera can't use it. The usual reason is that its
+  weights are split into separate parts (`unet/`, `vae/`, …): her camera reads a single file.
+- **Previews** aren't rated there, so with **SFW only** they are blurred until you press one. Many
+  models have no preview at all.
+- **The same file on both sites:** a Civitai card then offers **Get it from Hugging Face instead**,
+  which needs no key.
+- **Family not named** means the page doesn't say which SDXL family the model belongs to. It loads,
+  and keeps the camera's usual quality wording; change that with **Prompts**.
+- **Gated** models want you to accept their terms first. Do that on the model's page while signed in,
+  then make a read token (huggingface.co → Settings → Access Tokens) and paste it into the page. It
+  is saved to `.env` as `HF_TOKEN` and sent only to huggingface.co.
+
+Every download is checked against the SHA-256 Hugging Face lists for it.
 
 ## Local SDXL (`diffusers`)
 
@@ -148,7 +173,7 @@ Civitai — a [Pie Model](https://civitai.com/models/1593793/pie-models) (Lemon 
 Nutella = sharp linework, Blueberry = semi-realistic). ~7 GB; a free Civitai account may be
 required; the model's own license applies. Any Illustrious-family base works, and swapping models
 later is swapping one path. **LoRA is not wired in this build** — base checkpoint only. The
-easiest way is the [Checkpoints page](#choosing-a-checkpoint-from-civitai). It downloads the file
+easiest way is the [Checkpoints page](#choosing-a-checkpoint). It downloads the file
 and sets the two lines below for you.
 
 ```ini
@@ -182,7 +207,8 @@ That path needs two extra things:
 1. `pip install -e ".[forge-krea2]"` (adds comfy-kitchen), and
 2. Hugging Face access to the **text encoder + VAE**, which these single-file checkpoints don't
    carry: accept the licence at <https://huggingface.co/krea/Krea-2-Raw> while signed in, then
-   `huggingface-cli login` (or set `HF_TOKEN`). Fetched once and cached; the repo's own
+   save a Hugging Face token on the [Checkpoints page](#choosing-a-checkpoint) (`HF_TOKEN`) and
+   restart, or run `huggingface-cli login`. Fetched once and cached; the repo's own
    transformer weights are skipped — yours replace them.
 
 ```ini

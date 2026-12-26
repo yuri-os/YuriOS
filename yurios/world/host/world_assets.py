@@ -118,6 +118,7 @@ class BuiltInForgeImageProvider:
                     steps=getattr(self.cfg, "selfie_krea2_steps", 28),
                     cfg=getattr(self.cfg, "selfie_krea2_cfg", 1.0),
                     cpu_offload=getattr(self.cfg, "selfie_local_cpu_offload", False),
+                    hf_token=getattr(self.cfg, "hf_token", ""),
                 )
             elif routed == "anima":
                 backend = make_backend(

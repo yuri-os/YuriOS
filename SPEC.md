@@ -2855,12 +2855,14 @@ Below the house pages the rail lists every character on the node. Her page has f
   line (§41.4) with a block she has switched on says so. A block that is a choice (§41.5) is chosen
   on this page: every style with what it means, and **Auto**, which is where it starts, first.
 
-### §11.5 — Checkpoints from Civitai, for her local camera
+### §11.5 — Checkpoints for her local camera, from Civitai and Hugging Face
 
 Her local camera reads one `.safetensors` file (§7.6, `SELFIE_LOCAL_MODEL`), and each local backend
 reads only some files of its family. **Pictures → Checkpoints** (`#/checkpoints`, a page under
 Pictures in the rail and linked from the top of it) is where that file comes from
-(`forge/civitai.py`, `world/host/checkpoints.py`, `web/settings/checkpoints.js`).
+(`forge/civitai.py`, `forge/huggingface.py`, `forge/cards.py`, `forge/downloads.py`,
+`world/host/checkpoints.py`, `web/settings/checkpoints.js`). §11.5.2–§11.5.8 were written for Civitai
+and hold for both sites, except where §11.5.9 says how Hugging Face differs.
 
 - §11.5.1 **One header decides whether a file loads.** `sniff.verify_local_checkpoint` reads a
   file's header and answers what its backend would do with it: SDXL loads when the file holds the
@@ -2879,7 +2881,7 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
   listing doesn't name) or *Not supported*. NSFW models are fetched; the page shows them only when
   **Include NSFW** is on, and while it is off a card shows only PG and PG-13 previews. A card keeps
   its first few safe previews wherever they fall in the version's gallery; when none of them is
-  safe, it says its previews are hidden rather than that it has none. The answer is cached in `DATA_DIR/civitai/catalog.json`: opening the page **MUST NOT** call Civitai; a missing
+  safe, it says its previews are hidden rather than that it has none. The answer is cached in `DATA_DIR/civitai/catalog.json`: opening the page **MUST NOT** call either site; a missing
   or day-old list is refreshed once per visit, and **Refresh list** asks again. Every card links to
   its Civitai page. A version Civitai charges for (`paidAccess`, its Early Access) **MUST** say so
   before you press Download, with the day it turns free when there is one, and still offers the
@@ -2933,6 +2935,35 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
   blank it **MUST** write the current folder there first, because a blank one follows the model.
   Deleting a file she booted with but is no longer set to is allowed, and the page **MUST** say her
   camera needs the restart.
+- §11.5.9 **Hugging Face.** The same page, list and cache, with a filter and a tag for the site a card
+  is from. The two are listed and searched separately, and one failing or slow **MUST NOT** hold up
+  or hide the other. Listing, searching and downloading need no token.
+  - *What a file is.* A listing there does not say, and its tags are not evidence. Every file offered
+    **MUST** have been judged by §11.5.1's check on its own header, read with a range request, never
+    by downloading it; a refresh lists only what loads, and a search or a link says why something
+    doesn't. A verdict is remembered by the file's SHA-256 and forgotten when the check changes. A
+    gated file nobody can read yet is listed as *Check*, and only when its page names a family.
+  - *Which family.* Taken only from what the page declares (its base models and tags), never from a
+    title, because §7.6 words her prompts by it. An SDXL model that declares none is filed as
+    *Family not named* and keeps the camera's usual wording, unless Civitai lists the same file.
+  - *Its name on disk* is the file's own, or the repo's when it is called only `model.safetensors`. It
+    **MUST** depend on nothing else: prompts and ratings are kept by it (§11.5.5).
+  - *Previews* carry no rating there, so while NSFW is off each **MUST** be covered until you ask to
+    see it. Only pictures on Hugging Face's own hosts are shown.
+  - *Copies.* The same file under several names is one card, the most downloaded. Where Civitai lists
+    the same file (by SHA-256), its card also offers the download from Hugging Face, except for a
+    version Civitai charges for.
+  - *Downloads* are pinned to the commit that was listed and **MUST** match its SHA-256; one that
+    doesn't is deleted and says so.
+  - *The token*, `HF_TOKEN`, is optional: for gated and private models, and for the krea2 backend's
+    companion files (that use reads it at boot). It is kept like §11.5.3's key, and **MUST NOT** be sent
+    anywhere but `huggingface.co`, including where a download redirects to. A gated refusal **MUST**
+    say whether the terms or the token is what is missing.
+- §11.5.10 **A link.** The search box also takes the address of a Hugging Face model or of one file in
+  it. The model is checked as in §11.5.9 and joins the list on that file, survives **Refresh list**,
+  and downloads like any other; one her camera can't use, or a gated
+  one the token doesn't open, is refused with the reason and not added.
+  The server **MUST** ask only `huggingface.co`, for the repo and file it read out of the link.
 - Every route here is owner-or-loopback: they write `.env`, use someone's bandwidth and fill a disk.
 
 ### §11.6 — File parsing and browser security
@@ -2954,7 +2985,7 @@ A route that takes a JSON body **MUST** refuse one that is not valid JSON, or no
 with a `400` that says so, never a server error (`security.json_object`). Where an empty value
 deletes, clears or switches something off — where she is, her loop switches, goals of her own, a
 ruling on an edit she proposed, the MCP servers, the house's selfie scenes, a camera wording, the
-Civitai key — a body that leaves the field out, or sends the wrong type, **MUST** be refused with
+Civitai key, the Hugging Face token — a body that leaves the field out, or sends the wrong type, **MUST** be refused with
 a `422` and change nothing (`security.sent`). A studio save **MUST** keep every card field its
 draft does not name.
 

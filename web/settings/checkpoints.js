@@ -1,4 +1,4 @@
-/* Pictures → Checkpoints: Civitai, for her local camera (SPEC §11.5).
+/* Pictures → Checkpoints: Civitai and Hugging Face, for her local camera (SPEC §11.5).
  *
  * Her local camera reads one .safetensors file. This page is where that file
  * comes from: the most-downloaded checkpoints of every family the camera can
@@ -14,26 +14,27 @@
  * server's cache — opening the page costs nothing, and a missing or day-old list
  * is refreshed once, in the background of the visit. Progress is polled while
  * something downloads, and only then. The search box filters that list, and
- * asks Civitai for what it doesn't carry — the answer joins the cache.
+ * asks both sites for what it doesn't carry — the answer joins the cache. Each
+ * site is listed and searched on its own, so a slow one never holds the other up.
  */
 import {
-  STATUS_LABELS, ago, asVariant, bytes, cardState, chosenVariant, count, diskLine, matchesQuery, needsLookUp,
-  normalizeQuery, paidNote, percent, previews, progressLine, supportIssueUrl, unlistedFiles, variantLabel,
-  variantsOf, visibleCards,
+  CIVITAI, HUGGINGFACE, STATUS_LABELS, ago, asVariant, bytes, cardState, chosenVariant, count, diskLine,
+  gatedNote, isModelLink, matchesQuery, needsLookUp, normalizeQuery, originOf, paidNote, percent, previews,
+  progressLine, supportIssueUrl, unlistedFiles, variantLabel, variantsOf, visibleCards,
 } from "./checkpoint-list.js";
 import { api, button, confirmButton, el, section, status } from "./ui.js";
 
 const FILTER_KEY = "yurios.checkpoints.filters";
 const POLL_MS = 1000;
-const LOOKUP_DELAY_MS = 700;   // a pause in typing before an unmatched search asks Civitai
+const LOOKUP_DELAY_MS = 700;   // a pause in typing before an unmatched search asks the sites
 let visit = 0;                 // a newer visit retires the older one's poll
 
 function loadFilters() {
+  const usual = { family: "all", status: "all", nsfw: false, downloaded: false, origin: "all" };
   try {
-    return { family: "all", status: "all", nsfw: false, downloaded: false,
-      ...JSON.parse(localStorage.getItem(FILTER_KEY) || "{}") };
+    return { ...usual, ...JSON.parse(localStorage.getItem(FILTER_KEY) || "{}") };
   } catch (_) {
-    return { family: "all", status: "all", nsfw: false, downloaded: false };
+    return usual;
   }
 }
 
@@ -123,8 +124,10 @@ export async function renderCheckpoints(container, ctx) {
     return;
   }
   const filters = loadFilters();
-  let refreshing = false;
-  let refreshError = "";
+  const refreshing = new Set();         // the sources being listed right now
+  const refreshErrors = new Map();      // source → why its last listing failed
+  const labelOf = (source) => data.sources.find((s) => s.key === source)?.label || source;
+  const sites = (keys) => keys.map(labelOf).join(" and ");
   let polling = false;
 
   const local = () => ({ files: data.local.files, partial: data.local.partial,
@@ -165,27 +168,30 @@ export async function renderCheckpoints(container, ctx) {
   /** Download stays live with no key: the server is asked (a key saved in
    *  another tab counts), and its refusal lands on the card, with the key box
    *  brought into view — a button that swallows the press says nothing. */
-  async function startDownload(view, note, go) {
+  async function startDownload(view, note, go, mirror = false) {
     note.say("");
     try {
       const job = await api("/api/house/checkpoints/downloads", { method: "POST",
-        body: { version_id: view.version_id, file: view.file } });
+        body: { version_id: view.version_id, file: view.file, ...(mirror ? { mirror } : {}) } });
       data.downloads = [...data.downloads.filter((d) => d.file !== job.file), job];
       cardViews.get(view.version_id)?.refresh();
       poll();
     } catch (error) {
       note.say(error.message, "error");
       go.disabled = false;               // a refusal leaves the button to press again
-      if (!data.key_configured) showKeyBox();
+      const origin = originOf(view);
+      if (origin === CIVITAI ? !data.key_configured && !mirror : view.gated && !data.token_configured)
+        showKeyBox(origin);
     }
   }
 
-  let keyBox = null;             // the key section's input, as last drawn
+  const keyBoxes = {};           // source → its key's input, as last drawn
 
-  function showKeyBox() {
-    if (!keyBox?.isConnected) return;
-    keyBox.scrollIntoView({ block: "center", behavior: "smooth" });
-    keyBox.focus({ preventScroll: true });
+  function showKeyBox(source) {
+    const box = keyBoxes[source];
+    if (!box?.isConnected) return;
+    box.scrollIntoView({ block: "center", behavior: "smooth" });
+    box.focus({ preventScroll: true });
   }
 
   async function cancelDownload(view, note) {
@@ -234,6 +240,7 @@ export async function renderCheckpoints(container, ctx) {
 
   const cardViews = new Map();
   const picked = new Map();      // version id → the file you chose on its card, this visit
+  const unveiled = new Set();    // version ids whose unrated previews you asked to see
 
   /** What a card's foot offers for one of its files. `view` is the card as
    *  that file (asVariant). */
@@ -274,9 +281,15 @@ export async function renderCheckpoints(container, ctx) {
     const said = state === "paused" ? `${bytes(data.local.partial[view.file])} already here`
       : state === "failed" ? job.error : bytes(view.size_bytes);
     const part = data.local.partial[view.file];
+    const copy = view.variant.mirror;
+    const from = copy ? button("Get it from Hugging Face instead", () => {
+      from.disabled = true;
+      startDownload(view, note, from, true);
+    }, "ck-ask") : null;
+    if (from) from.title = `The very same file, in ${copy.name}. No key needed.`;
     return [el("div", { className: "ck-row" },
       el("span", { className: `ck-progress${state === "failed" ? " error" : ""}`, textContent: said }),
-      part != null ? deleteButton(view.file, part, note) : null, go)];
+      part != null ? deleteButton(view.file, part, note) : null, go), from];
   }
 
   /** The files of a version, side by side: the best match marked, each one
@@ -297,14 +310,45 @@ export async function renderCheckpoints(container, ctx) {
       }));
   }
 
-  function cardNode(card) {
+  /** A card's pictures, linking to its page. Unrated ones are blurred while
+   *  NSFW is off, and the first press shows them instead of following the link. */
+  function printsLink(card) {
     const shots = previews(card, filters.nsfw);
-    const prints = el("div", { className: `ck-prints${shots.length === 1 ? " one" : ""}` },
-      ...(shots.length ? shots.map((s) => el("img", { src: s.url, alt: "", loading: "lazy",
-        referrerPolicy: "no-referrer", decoding: "async" }))
+    const veiled = shots.some((s) => s.veiled) && !unveiled.has(card.version_id);
+    const prints = el("div", { className: `ck-prints${shots.length === 1 ? " one" : ""}${veiled ? " is-veiled" : ""}` },
+      ...(shots.length ? shots.map((s) => {
+        const img = el("img", { src: s.url, alt: "", loading: "lazy",
+          referrerPolicy: "no-referrer", decoding: "async" });
+        img.addEventListener("error", () => {       // a picture that has gone is no preview
+          const around = img.parentElement;
+          img.remove();
+          around?.classList.add("one");
+          if (around && !around.querySelector("img"))
+            around.replaceChildren(el("span", { textContent: "no preview" }));
+        }, { once: true });
+        return img;
+      })
         // hidden, not missing: an SFW-flagged model's gallery can be all R and up
         : [el("span", { textContent: !filters.nsfw && card.images?.length ? "previews hidden"
-          : "no preview" })]));
+          : "no preview" })]),
+      veiled ? el("span", { className: "ck-veil", textContent: "Unrated preview · show" }) : null);
+    const usual = `Open on ${labelOf(originOf(card))}`;
+    const link = el("a", { href: card.url, target: "_blank", rel: "noopener", className: "ck-print-link",
+      title: veiled ? "Show the preview" : usual }, prints);
+    link.setAttribute("aria-label", veiled ? `Show the preview of ${card.name}` : `${card.name}: ${usual}`);
+    if (veiled) {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        unveiled.add(card.version_id);
+        const shown = printsLink(card);
+        link.replaceWith(shown);
+        shown.focus({ preventScroll: true });
+      }, { once: true });
+    }
+    return link;
+  }
+
+  function cardNode(card) {
     const note = status("ck-note-line");
     const foot = el("div", { className: "ck-actions" });
     const several = variantsOf(card).length > 1;
@@ -320,26 +364,32 @@ export async function renderCheckpoints(container, ctx) {
     };
     refresh();
     cardViews.set(card.version_id, { refresh });
+    const gated = gatedNote(card, data.token_configured);
     const tags = el("div", { className: "ck-tags" },
+      el("span", { className: "ck-tag origin", textContent: labelOf(originOf(card)) }),
       el("span", { className: `ck-status s-${card.status}`, textContent: STATUS_LABELS[card.status] || card.status }),
       card.nsfw ? el("span", { className: "ck-tag nsfw", textContent: "NSFW" }) : null,
       paidNote(card) ? el("span", { className: "ck-tag paid", textContent: "paid" }) : null,
       card.source === "week" ? el("span", { className: "ck-tag", textContent: "this week" }) : null,
       card.source === "search" ? el("span", { className: "ck-tag", textContent: "from a search" }) : null,
+      card.source === "link" ? el("span", { className: "ck-tag", textContent: "from your link" }) : null,
+      card.gated ? el("span", { className: "ck-tag paid", textContent: "gated" }) : null,
       card.published ? el("span", { className: "ck-tag", textContent: card.published }) : null);
     return el("article", { className: `ck-card${card.status === "no" ? " is-unsupported" : ""}` },
-      el("a", { href: card.url, target: "_blank", rel: "noopener", className: "ck-print-link",
-        title: "Open on Civitai" }, prints),
+      printsLink(card),
       el("div", { className: "ck-meta" },
         el("h3", { className: "ck-name" }, el("a", { href: card.url, target: "_blank",
           rel: "noopener", textContent: card.name })),
-        el("div", { className: "ck-sub", textContent: [card.version, card.creator].filter(Boolean).join(" · ") }),
+        el("div", { className: "ck-sub", textContent: [card.version, card.creator,
+          card.copies ? `and ${card.copies} other upload${card.copies === 1 ? "" : "s"} of it` : ""]
+          .filter(Boolean).join(" · ") }),
         tags,
         // with several files, each pill carries its own size and precision
         el("div", { className: "ck-stats", textContent: [`↓ ${count(card.downloads)}`,
           ...(several ? [] : [bytes(card.size_bytes), card.precision])].filter(Boolean).join(" · ") }),
         el("p", { className: "ck-note", textContent: card.note }),
         paidNote(card) ? el("p", { className: "ck-note paid", textContent: paidNote(card) }) : null,
+        gated ? el("p", { className: "ck-note paid", textContent: gated }) : null,
         foot));
   }
 
@@ -372,36 +422,52 @@ export async function renderCheckpoints(container, ctx) {
     return section("Her camera", [...body, el("div", { className: "ck-gap" })]);
   }
 
-  function keySection() {
+  const KEYS = {
+    [CIVITAI]: { title: "Civitai API key", env: "CIVITAI_API_KEY", route: "/api/house/civitai-key",
+      thing: "key", saved: () => data.key_configured,
+      why: "Civitai wants a key to download most checkpoints. Make one under ",
+      where: "Account settings → API keys", href: "https://civitai.com/user/account" },
+    [HUGGINGFACE]: { title: "Hugging Face token", env: "HF_TOKEN", route: "/api/house/huggingface-token",
+      thing: "token", saved: () => data.token_configured,
+      why: "Optional: most Hugging Face checkpoints download without one. A gated model needs it, "
+        + "and so does Krea 2, for its text encoder (after a restart). Make a read token under ",
+      where: "Settings → Access Tokens", href: "https://huggingface.co/settings/tokens" },
+  };
+
+  function keySection(source) {
+    const { title, env, route, thing, saved, why, where, href } = KEYS[source];
+    const have = saved();
     const note = status();
     const box = el("input", { className: "set-input inline-input ck-key", type: "password",
       autocomplete: "off", spellcheck: false,
-      placeholder: data.key_configured ? "paste a new key to replace it" : "paste your Civitai API key" });
-    keyBox = box;
-    const save = button(data.key_configured ? "Replace key" : "Save key", async () => {
+      placeholder: have ? `paste a new ${thing} to replace it` : `paste your ${title}` });
+    box.setAttribute("aria-label", title);
+    keyBoxes[source] = box;
+    const save = button(have ? `Replace ${thing}` : `Save ${thing}`, async () => {
       save.disabled = true;
       try {
-        await api("/api/house/civitai-key", { method: "PUT", body: { key: box.value } });
+        await api(route, { method: "PUT", body: { key: box.value } });
         await reload();
+        if (source === HUGGINGFACE) refresh(source);     // gated files it opens can be checked now
       } catch (error) {
         note.say(error.message, "error");
         save.disabled = false;
       }
     }, "settings-save");
-    const remove = data.key_configured ? confirmButton("Remove", "Remove the key?", async () => {
-      await api("/api/house/civitai-key", { method: "PUT", body: { key: null } });
+    const remove = have ? confirmButton("Remove", `Remove the ${thing}?`, async () => {
+      await api(route, { method: "PUT", body: { key: null } });
       await reload();
     }) : null;
-    return section("Civitai API key", [
-      el("p", { className: "sec-text" }, data.key_configured
-        ? "Saved in .env as CIVITAI_API_KEY. Downloads use it; nothing waits for a restart."
-        : "Civitai wants a key to download most checkpoints. Make one under ",
-      data.key_configured ? null : el("a", { className: "text-link", target: "_blank", rel: "noopener",
-        href: "https://civitai.com/user/account", textContent: "Account settings → API keys" }),
-      data.key_configured ? null : ", paste it here, and it is saved to .env as CIVITAI_API_KEY."),
+    return section(title, [
+      el("p", { className: "sec-text" }, have
+        ? `Saved in .env as ${env}. Downloads use it; nothing waits for a restart${
+          source === HUGGINGFACE ? " except Krea 2's text encoder" : ""}.` : why,
+      have ? null : el("a", { className: "text-link", target: "_blank", rel: "noopener",
+        href, textContent: where }),
+      have ? null : `, paste it here, and it is saved to .env as ${env}.`),
       el("div", { className: "row-actions" }, box, save, remove),
       note.node,
-    ], { count: data.key_configured ? "saved" : "not set" });
+    ], { count: have ? "saved" : source === HUGGINGFACE ? "optional" : "not set" });
   }
 
   function localSection() {
@@ -441,52 +507,91 @@ export async function renderCheckpoints(container, ctx) {
 
   // -- search ------------------------------------------------------------------
   // The box filters the cached list as you type. When nothing in it answers,
-  // a pause asks Civitai; Enter, or the link under the box, asks any time.
-  // Whatever Civitai finds joins the cached list, so the next visit has it.
+  // a pause asks both sites; Enter, or the link under the box, asks any time.
+  // Whatever they find joins the cached list, so the next visit has it. A
+  // Hugging Face address goes in the same box, and adds the model it names.
 
   let query = "";
-  let searching = "";            // the search Civitai is being asked right now
-  let searchNote = null;         // { query, text, tone }: how the last one went
+  const searching = new Map();   // source → the search it is being asked right now
+  let searchNotes = { query: "", said: new Map() };    // how the last one went, by source
   const asked = new Set();       // searches already sent this visit
   let lookTimer = 0;
   const searchBox = el("input", { className: "set-input ck-search", type: "search",
     autocomplete: "off", spellcheck: false,
-    placeholder: "Search the list, or Civitai when it isn't here" });
-  searchBox.setAttribute("aria-label", "Search checkpoints");
+    placeholder: "Search, or paste a Hugging Face link" });
+  searchBox.setAttribute("aria-label", "Search checkpoints, or paste a Hugging Face link");
   searchBox.addEventListener("input", () => {
     query = searchBox.value;
     drawResults();
     clearTimeout(lookTimer);
     lookTimer = setTimeout(() => {
-      if (here() && needsLookUp(data.catalog?.models || [], query, asked)) lookUp(query);
+      if (!here()) return;
+      if (isModelLink(query)) addLink(query);
+      else if (needsLookUp(data.catalog?.models || [], query, asked)) lookUp(query);
     }, LOOKUP_DELAY_MS);
   });
   searchBox.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
     clearTimeout(lookTimer);
-    lookUp(query);
+    if (isModelLink(query)) addLink(query);
+    else lookUp(query);
   });
 
-  async function lookUp(text) {
+  function say(q, source, text, tone = "") {
+    if (searchNotes.query !== q) searchNotes = { query: q, said: new Map() };
+    searchNotes.said.set(source, { text, tone });
+  }
+
+  function lookUp(text) {
     const q = normalizeQuery(text);
-    if (q.length < 2 || searching === q) return;
+    if (q.length < 2) return;
     asked.add(q);
-    searching = q;
+    for (const { key } of data.sources) if (searching.get(key) !== q) askSource(key, q);
+  }
+
+  async function askSource(source, q) {
+    const site = labelOf(source);
+    searching.set(source, q);
     drawResults();
     try {
-      const answer = await api("/api/house/checkpoints/search", { method: "POST", body: { query: q } });
+      const answer = await api("/api/house/checkpoints/search", { method: "POST", body: { query: q, source } });
       if (!here()) return;
       data.catalog = answer.catalog;
-      searchNote = { query: q, tone: "", text: !answer.found ? `Civitai has no checkpoint matching “${q}”.`
-        : `Civitai found ${answer.found} for “${q}”: ${answer.added
-          ? `${answer.added} new, now in the list` : "all of them already in the list"}.` };
+      say(q, source, !answer.found ? `${site} has nothing matching “${q}”.`
+        : `${site} found ${answer.found}: ${answer.added
+          ? `${answer.added} new, now in the list` : "all already in the list"}.`);
     } catch (error) {
-      searchNote = { query: q, tone: "error", text: `Couldn't search Civitai: ${error.message}` };
+      say(q, source, `Couldn't search ${site}: ${error.message}`, "error");
     } finally {
-      if (searching === q) searching = "";
+      if (searching.get(source) === q) searching.delete(source);
       // the whole page: a new family may have joined the pills, and a file in
       // the folder may now be listed
+      if (here()) draw();
+    }
+  }
+
+  let linking = "";              // the address being looked at right now
+
+  async function addLink(text) {
+    const link = text.trim();
+    const q = normalizeQuery(link);
+    if (linking === q) return;
+    linking = q;
+    drawResults();
+    try {
+      const answer = await api("/api/house/checkpoints/link", { method: "POST", body: { link } });
+      if (!here()) return;
+      data.catalog = answer.catalog;
+      if (normalizeQuery(query) === q) {         // still what is in the box: show the card
+        query = searchBox.value = answer.name;
+        asked.add(normalizeQuery(query));
+        say(normalizeQuery(query), HUGGINGFACE, `Added ${answer.id} to the list.`);
+      }
+    } catch (error) {
+      say(q, HUGGINGFACE, `Couldn't add that link: ${error.message}`, "error");
+    } finally {
+      linking = "";
       if (here()) draw();
     }
   }
@@ -502,13 +607,16 @@ export async function renderCheckpoints(container, ctx) {
     const cards = catalog?.models || [];
     const families = ["all", ...data.families.filter((f) => cards.some((c) => c.family === f))];
     const set = (patch) => { Object.assign(filters, patch); saveFilters(filters); drawList(); };
-    const refreshButton = button(refreshing ? "Refreshing…" : "Refresh list", () => refresh());
-    refreshButton.disabled = refreshing;
+    const refreshButton = button(refreshing.size ? "Refreshing…" : "Refresh list", () => refreshAll());
+    refreshButton.disabled = refreshing.size > 0;
     const hiddenNsfw = filters.nsfw ? 0 : cards.filter((c) => c.nsfw).length;
     resultsNode = el("div", { className: "ck-results" });
-    const node = section("Civitai", [
+    const failed = [...refreshErrors.values()];
+    const node = section("Checkpoints to download", [
       el("div", { className: "ck-toolbar" },
         searchBox,
+        pills([["all", "Both sites"], ...data.sources.map((s) => [s.key, s.label])],
+          filters.origin, (origin) => set({ origin })),
         pills(families.map((f) => [f, f === "all" ? "All families" : f.replace("SDXL · ", "")]),
           filters.family, (family) => set({ family })),
         el("div", { className: "ck-toolbar-row" },
@@ -517,19 +625,27 @@ export async function renderCheckpoints(container, ctx) {
           pills([[false, "SFW only"], [true, "Include NSFW"]], filters.nsfw, (nsfw) => set({ nsfw })),
           pills([[false, "Everything"], [true, "Downloaded"]], filters.downloaded,
             (downloaded) => set({ downloaded })))),
-      refreshError && cards.length ? el("p", { className: "sec-text warn", textContent: refreshError }) : null,
+      refreshing.size && cards.length ? el("p", { className: "sec-text", textContent: listingLine() }) : null,
+      failed.length && cards.length ? el("p", { className: "sec-text warn", textContent: failed.join(" ") }) : null,
       catalog?.errors?.length ? el("p", { className: "sec-text warn", textContent:
         `Some lists didn't load: ${catalog.errors.join("; ")}` }) : null,
       resultsNode,
-      el("p", { className: "sec-text ck-legal" }, `Per base model: the 16 most downloaded of all time `
-        + `(60 for Krea 2, where most files are formats the camera can't read) and the 12 most `
-        + `downloaded this week, plus whatever a search found.${hiddenNsfw ? ` ${hiddenNsfw} NSFW `
-        + `models hidden.` : ""} Each model's own licence applies.`),
+      el("p", { className: "sec-text ck-legal" }, "From Civitai, per base model: the 16 most downloaded "
+        + "of all time (60 for Krea 2, where most files are formats the camera can't read) and the 12 most "
+        + "downloaded this week. From Hugging Face: the most downloaded and trending repos whose file is one "
+        + "her camera loads, checked by reading its header; its previews carry no rating. Plus whatever a "
+        + `search or a link found.${hiddenNsfw ? ` ${hiddenNsfw} NSFW models hidden.` : ""} Each model's own `
+        + "licence applies."),
       el("div", { className: "ck-gap" }),
     ], { count: "…", actions: [refreshButton] });
     countNode = node.querySelector(".sec-count");
     drawResults();
     return node;
+  }
+
+  function listingLine() {
+    return `Listing ${sites([...refreshing])}…${refreshing.has(HUGGINGFACE)
+      ? " Hugging Face takes a minute the first time: each file is checked." : ""}`;
   }
 
   /** The cards, and the line under the search box: everything a keystroke
@@ -554,23 +670,29 @@ export async function renderCheckpoints(container, ctx) {
       el("div", { className: "ck-grid" }, ...groups.get(family).map(cardNode))));
 
     let line = null;
+    const waiting = data.sources.map((x) => x.key).filter((key) => searching.get(key) === q);
+    const link = isModelLink(query);
     if (q) {
-      const said = searching === q ? { text: `Searching Civitai for “${q}”…`, tone: "" }
-        : searchNote?.query === q ? searchNote : null;
+      const said = searchNotes.query === q ? [...searchNotes.said.values()] : [];
+      if (linking === q) said.push({ text: "Reading that model's page…", tone: "" });
+      if (waiting.length) said.push({ text: `Searching ${sites(waiting)}…`, tone: "" });
       const hidden = matched - shown.length;
-      const ask = searching === q ? null : button(`Search Civitai for “${q}”`, () => lookUp(q), "ck-ask");
+      const ask = waiting.length || linking === q ? null : link
+        ? button("Add this model", () => addLink(query), "ck-ask")
+        : button(`Search both sites for “${q}”`, () => lookUp(q), "ck-ask");
       line = el("p", { className: "sec-text ck-search-line" },
-        said ? el("span", { className: said.tone, textContent: said.text }) : null,
+        ...said.map(({ text, tone }) => el("span", { className: tone, textContent: text })),
         hidden > 0 ? el("span", { className: "muted", textContent:
           `${hidden} more ${hidden === 1 ? "match is" : "match"} hidden by the filters.` }) : null,
         ask);
     }
+    const failed = [...refreshErrors.values()].join(" ");
     const empty = !cards.length
-      ? el("p", { className: refreshError ? "placeholder error" : "placeholder",
-        textContent: refreshError || (refreshing ? "Listing Civitai…" : "No list yet.") })
-      : shown.length ? null
+      ? el("p", { className: failed ? "placeholder error" : "placeholder",
+        textContent: refreshing.size ? listingLine() : failed || "No list yet." })
+      : shown.length || link ? null
         : el("p", { className: "placeholder", textContent: q ? (matched ? "Every match is hidden by "
-          + "the filters." : searching === q ? "Nothing in the list yet — asking Civitai…"
+          + "the filters." : waiting.length ? "Nothing in the list yet — still asking…"
           : `Nothing in the list matches “${q}”.`)
           : filters.downloaded ? "None of the listed checkpoints is on this machine yet."
             : "Nothing matches these filters." });
@@ -590,30 +712,34 @@ export async function renderCheckpoints(container, ctx) {
   function draw() {
     const typing = document.activeElement === searchBox;
     listNode = listSection();
-    container.replaceChildren(...[cameraSection(), keySection(), localSection(), listNode]
+    container.replaceChildren(...[cameraSection(), keySection(CIVITAI), keySection(HUGGINGFACE),
+      localSection(), listNode]
       .filter(Boolean));
     if (typing) searchBox.focus({ preventScroll: true });
   }
 
-  async function refresh() {
-    if (refreshing) return;
-    refreshing = true;
-    refreshError = "";
+  const refreshAll = () => data.sources.forEach(({ key }) => refresh(key));
+
+  /** List one site again. Each lands as it answers. */
+  async function refresh(source) {
+    if (refreshing.has(source)) return;
+    refreshing.add(source);
+    refreshErrors.delete(source);
     drawList();
     try {
-      const catalog = await api("/api/house/checkpoints/refresh", { method: "POST" });
+      const catalog = await api(`/api/house/checkpoints/refresh?source=${source}`, { method: "POST" });
       if (!here()) return;
       data.catalog = catalog;
     } catch (error) {
-      refreshError = `Couldn't list Civitai: ${error.message}`;
+      refreshErrors.set(source, `Couldn't list ${labelOf(source)}: ${error.message}.`);
     } finally {
-      refreshing = false;
+      refreshing.delete(source);
       if (here()) draw();
     }
   }
 
   draw();
-  if (!data.catalog?.fetched_at || data.catalog.stale) refresh();
+  for (const source of data.catalog?.stale_sources || data.sources.map((s) => s.key)) refresh(source);
   poll();
 }
 

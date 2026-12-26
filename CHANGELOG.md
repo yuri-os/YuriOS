@@ -142,6 +142,8 @@ Everything since 0.2.0. It becomes the next release's notes.
 - A body library with previews in the studio.
 - Pictures → Checkpoints: her camera's checkpoints from Civitai, with safe
   previews.
+- The same page lists Hugging Face too, with no key needed, and takes a pasted
+  model link. Each file is checked before you download it, not after.
 - A Krea 2, video or cut-down model saved like an SDXL one is no longer called
   "SDXL, ok" and handed to a camera that can't load it.
 

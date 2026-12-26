@@ -18,7 +18,7 @@ from yurios.app.main import model_api_key
 from yurios.app.providers import gguf_audit, openrouter as or_prov
 from yurios.characters import backup as backup_model, exporter
 from yurios.characters.models import CharacterPaths, CharacterRecord, DisplayMetadata
-from yurios.forge import civitai
+from yurios.forge import civitai, downloads
 from yurios.forge.backends.diffusers import DiffusersBackend
 from yurios.forge.backends.mock import MockBackend
 from yurios.forge.character import Character
@@ -374,10 +374,10 @@ def test_low05_low08_low09_low10_edge_cases(tmp_path):
         {"url": "https://image.civitai.com/pic.png", "nsfwLevel": 1},
     ]})
     assert [p["url"] for p in previews] == ["https://image.civitai.com/pic.png"]
-    with pytest.raises(civitai._Refused):
-        civitai._validate_https_url("http://civitai.com/api/download")
-    with pytest.raises(civitai._Refused):
-        civitai._validate_https_url("https://127.0.0.1/model.safetensors")
+    with pytest.raises(downloads.Refused):
+        downloads.validate_https_url("http://civitai.com/api/download")
+    with pytest.raises(downloads.Refused):
+        downloads.validate_https_url("https://127.0.0.1/model.safetensors")
 
     # LOW-09: SkillStore.remove rejects traversal, KnowledgeStore skips symlinks, GGUF depth cap
     skills_dir = tmp_path / "skills"

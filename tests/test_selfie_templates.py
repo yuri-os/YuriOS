@@ -5,7 +5,10 @@ backend decides what renders, not the library). Offline, no backend involved.
 """
 from __future__ import annotations
 
-from yurios.forge.templates import SelfieBook
+import pytest
+import yaml
+
+from yurios.forge.templates import SECTIONS, SelfieBook
 
 BOOK = SelfieBook(
     scenes={"window": "SCENE-window", "bed": "SCENE-bed"},
@@ -165,3 +168,20 @@ def test_the_shipped_library_stays_in_the_everyday_register(tmp_path):
         overlays=[overlay, other])
     assert again.tool_hint == "HINT from the overlay"
     assert "teasing" in again.moods
+
+
+@pytest.mark.parametrize("slot, section", SECTIONS.items())
+def test_pinned_and_negative_work_in_every_section(tmp_path, slot, section):
+    """The rows are filed under the yaml's section names and were looked up by
+    slot name, so only `lighting` and `wardrobe`, spelled the same in both, ever
+    matched: a pinned scene was rolled anyway and its negative never sent."""
+    path = tmp_path / "selfie.yaml"
+    path.write_text(yaml.safe_dump({section: {
+        "plain": "PLAIN",
+        "special": {"prompt": "SPECIAL", "negative": "NEG", "pinned": True}}}))
+    book = SelfieBook.load(path)
+    rolled = {book.compose(seed=n, rotate=True, wardrobe=None)[1][slot]
+              for n in range(30)}
+    assert rolled == {"plain"}
+    prompt, chosen, negative = book.compose(**{"wardrobe": None, slot: "special"})
+    assert (prompt, chosen, negative) == ("SPECIAL", {slot: "special"}, "NEG")

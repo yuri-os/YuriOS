@@ -30,7 +30,8 @@ Two mechanics make a tier *real* instead of decorative:
   the prompt (Character.assemble folds it in via ``negative_extra``).
 - **pinned tiers** — ``pinned: true`` marks an entry as named-asks-only: it is
   never rotated into an unprompted shot (→ ch. 11: unprompted stays everyday;
-  some tiers should only ever be something you ask for).
+  some tiers should only ever be something you ask for). For the same reason it
+  is the one kind of row that still applies beside a `look` (`freestyle`).
 """
 
 from __future__ import annotations
@@ -38,9 +39,15 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Optional, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
 import yaml
+
+
+#: slot name -> the yaml section its rows live in, which is how `negatives` and
+#: `pinned` are keyed.
+SECTIONS = {"scene": "scenes", "framing": "framings", "lighting": "lighting",
+            "mood": "moods", "wardrobe": "wardrobe"}
 
 
 @dataclass
@@ -50,11 +57,11 @@ class SelfieBook:
     lighting: Dict[str, str]
     moods: Dict[str, str]
     wardrobe: Dict[str, str]      # tier name -> outfit fragment
-    # "slot/key" -> negative fragment the tier needs to render (e.g. when the
+    # "section/key" -> negative fragment the tier needs to render (e.g. when the
     # tier's look fights the generator's default); only named tiers carry one —
     # free-form words speak for themselves.
     negatives: Dict[str, str] = field(default_factory=dict)
-    # "slot/key" never offered to the seeded rotation — named asks only.
+    # "section/key" never offered to the seeded rotation — named asks only.
     pinned: FrozenSet[str] = frozenset()
     # One line for the take_selfie tool description, carried verbatim — how a
     # library (or an overlay) explains its own register to the model. Empty =
@@ -100,12 +107,35 @@ class SelfieBook:
         return cls(**tables, negatives=negatives, pinned=frozenset(pinned),
                    tool_hint=tool_hint)
 
+    def freestyle(self, look: str, slots: Mapping[str, str]) -> Dict[str, str]:
+        """The slots as they stand once she has written the picture herself.
+
+        Chat models fill every parameter they are offered, so a `look` arrived
+        with a preset in all five slots, and compose() put those *after* her
+        words: a picture she described in full went to the renderer ending
+        "Wearing her signature sleek black minimalist techwear". Asking her to
+        leave them empty did not work, so a preset named beside a `look` is
+        dropped. What she phrased herself is hers and stays, and so does a
+        pinned row, which only ever means a deliberate ask."""
+        if not look.strip():
+            return dict(slots)
+        tables = {"scene": self.scenes, "framing": self.framings,
+                  "lighting": self.lighting, "mood": self.moods,
+                  "wardrobe": self.wardrobe}
+        out: Dict[str, str] = {}
+        for label, value in slots.items():
+            name = value.strip().casefold()
+            preset = next((k for k in tables[label] if k.casefold() == name), None)
+            drop = preset is not None and f"{SECTIONS[label]}/{preset}" not in self.pinned
+            out[label] = "" if drop else value
+        return out
+
     def _pick(self, label: str, table: Dict[str, str], key: Optional[str],
               rng: random.Random) -> Tuple[str, str]:
         if not table and key is None:
             return ("", "")
         if key is None:
-            pool = sorted(k for k in table if f"{label}/{k}" not in self.pinned)
+            pool = sorted(k for k in table if f"{SECTIONS[label]}/{k}" not in self.pinned)
             if not pool:
                 return ("", "")
             key = rng.choice(pool)
@@ -166,7 +196,7 @@ class SelfieBook:
             name, frag = self._pick(label, table, key, rng)
             if name:
                 chosen[label] = name
-                neg = self.negatives.get(f"{label}/{name}")
+                neg = self.negatives.get(f"{SECTIONS[label]}/{name}")
                 if neg:
                     neg_frags.append(neg)
             if frag:

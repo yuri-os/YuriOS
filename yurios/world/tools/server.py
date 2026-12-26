@@ -484,9 +484,13 @@ def build_server(*, max_minutes: float | None = None,
         # description has to name *her* rows or she is offered scenes her
         # camera would never compose.
         book = SelfieBook.load(book_path(env.selfie_templates), overlays=overlays)
-        desc = ("Take a photo of yourself. `look` is the picture in your own "
-                "words and overrides the rest. Optional shorthands (library "
-                "key or any phrase): "
+        desc = ("Take a photo of yourself. `look` is freestyle: the whole "
+                "picture in your own words — any place, pose, framing, mood or "
+                "outfit, not limited to the lists here. When they ask for "
+                "something specific, write exactly that in `look` and leave the "
+                "rest empty; library keys are ignored beside it. For a quick "
+                "shot without a `look`, use shorthands (library key or any "
+                "phrase): "
                 f"`scene` ({', '.join(sorted(book.scenes))}); "
                 f"`framing` ({', '.join(sorted(book.framings))}); "
                 f"`lighting` ({', '.join(sorted(book.lighting))}); "
@@ -507,14 +511,17 @@ def build_server(*, max_minutes: float | None = None,
             # Everything passes through: `look` verbatim, named template keys
             # from the library, anything else as her own words
             # (forge/templates.py — no off-menu refusal). Empty slots stay empty
-            # rather than being rotated in behind her back.
+            # rather than being rotated in behind her back, and presets filled
+            # in beside a `look` don't get to argue with it.
+            slots = book.freestyle(look, {
+                "scene": scene, "mood": mood, "wardrobe": wardrobe,
+                "framing": framing, "lighting": lighting})
             if completes_goal and not goal_id.strip():
                 raise ValueError("completes_goal requires the standing goal_id")
             return {"id": uuid.uuid4().hex[:8],
                     "look": look or None,
-                    "scene": scene or None, "mood": mood or None,
-                    "wardrobe": wardrobe or None, "framing": framing or None,
-                     "lighting": lighting or None, "avoid": avoid or None,
+                    **{slot: value or None for slot, value in slots.items()},
+                    "avoid": avoid or None,
                     "goal_id": goal_id.strip() or None,
                     "completes_goal": bool(completes_goal),
                     "kind": "selfie",

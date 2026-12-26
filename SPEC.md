@@ -1764,6 +1764,10 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   can't drift from the yaml) — and returns `{status:"started"}` immediately; the turn ends on
   budget. A slot she did *not* name **MUST NOT** be rolled for her: the library is optional
   shorthand, and a rotation she never asked for is how one request became two different photos.
+  **A `look` is freestyle**: a library key her hand names beside one **MUST** be dropped, because
+  models fill every slot they are offered and a preset composed after her words contradicts them.
+  A slot she phrased herself **MUST** still pass through, and so **MUST** a `pinned` row, which is
+  only ever a deliberate ask. The owner's own shots (below) keep whatever they name.
   What she leaves unnamed **MAY** be filled from the live situation instead (the hour as light,
   the weather on the glass — `render_visual_situation`), and that filling **MUST NOT** argue with
   anything she did name: a picture she placed herself gets no context appended at all.

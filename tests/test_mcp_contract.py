@@ -142,6 +142,32 @@ async def test_description_is_built_from_her_own_library_when_she_has_one(tmp_pa
         assert "sanctuary" not in selfie.description   # ours are not hers
 
 
+async def test_a_look_is_freestyle_and_presets_beside_it_step_aside(tmp_path,
+                                                                     monkeypatch):
+    """From tool-logs: every shot she described also named a preset in all five
+    slots, and "wearing her signature techwear" was the last thing the renderer
+    read. Her own phrases and a pinned row are deliberate, so they stay."""
+    import yaml
+    overlay = tmp_path / "extra.yaml"
+    overlay.write_text(yaml.safe_dump({"wardrobe": {
+        "oilskin": {"prompt": "WARDROBE-oilskin", "pinned": True}}}))
+    monkeypatch.setenv("SELFIE_TEMPLATES_EXTRA", str(overlay))
+    async with create_connected_server_and_client_session(server()._mcp_server) as s:
+        async def ask(**args):
+            return json.loads(result_text(await s.call_tool("take_selfie", args)))
+
+        look = "wading in a sunlit river, linen dress soaked to the knee"
+        data = await ask(look=look, scene="window", framing="close",
+                         lighting="lamplit", mood="tender", wardrobe="Signature")
+        assert data["look"] == look
+        assert not any(data[k] for k in ("scene", "framing", "lighting", "mood",
+                                         "wardrobe"))
+        data = await ask(look=look, mood="laughing at the cold", wardrobe="oilskin")
+        assert data["mood"] == "laughing at the cold" and data["wardrobe"] == "oilskin"
+        # nothing described: the shorthands are the picture
+        assert (await ask(look="  ", wardrobe="signature"))["wardrobe"] == "signature"
+
+
 async def test_selfies_off_is_not_advertised():
     """SELFIE_BACKEND=off: the tool doesn't exist — no hand, not a dead one (§7.6)."""
     srv = build_server(selfies=False)

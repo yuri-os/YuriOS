@@ -95,8 +95,8 @@ class Asked:
                          f"this asks for {self.timers} timers. Call set_timer once for "
                          "each, one after another; only the calls start them")
         if self.selfie and "take_selfie" in hands:
-            lines.append("this asks for a picture of you. Call take_selfie; only the "
-                         "call takes it")
+            lines.append("this asks for a picture of you. Call take_selfie, with what "
+                         "they asked to see in `look`; only the call takes it")
         return "".join(f"\n\n[system note — read after conversation history: {line}.]"
                        for line in lines)
 

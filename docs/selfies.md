@@ -304,8 +304,13 @@ describe a photo rather than as keywords. It leads the prompt and overrides ever
 dropdowns could never express *"curled on the window seat with my sleeves over my hands, grinning
 at you sideways"*, and a companion who can only pick from a menu takes the same photo forever.
 
-The rest — `scene`, `framing`, `lighting`, `mood`, `wardrobe` — are optional shorthands that
-refine it, and `avoid` is her own "not like that". **A slot she doesn't name stays unnamed.**
+That makes `look` her freestyle mode: any place, pose, framing, mood or outfit, none of it limited
+to the lists below. When she writes one, **library keys she names beside it are ignored**. Chat
+models tend to fill in every slot they're offered, and a preset outfit added after her own
+description used to override it. Slots she words herself still count, and so do `pinned` rows.
+
+The rest — `scene`, `framing`, `lighting`, `mood`, `wardrobe` — are optional shorthands for a
+shot she doesn't describe, and `avoid` is her own "not like that". **A slot she doesn't name stays unnamed.**
 Nothing is rolled behind her back: a rotation she never asked for is how one request came back as
 two different photos, and how every unprompted shot turned into a costume change.
 
@@ -369,7 +374,8 @@ wardrobe:
 
 Two mechanics make a tier real rather than decorative. **Per-tier negatives** fix the case where a
 tier's look collides with the generator's default and the positive words alone lose to the model's
-prior. **Pinned tiers** are named-asks-only: never rotated into an unprompted shot.
+prior. **Pinned tiers** are named-asks-only: never rotated into an unprompted shot, and the only rows
+that still apply when she also writes a `look`.
 
 ## A library of her own
 

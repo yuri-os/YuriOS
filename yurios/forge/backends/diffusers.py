@@ -206,8 +206,9 @@ class DiffusersBackend(ImageBackend):
             pass
         if accel == "mps":
             # One default tile of a hires picture peaked at 19.7 GiB on a 16 GB
-            # Mac whose limit is 20.1, and a finished render died there. A
-            # quarter of the tile peaks at 13.5, and decodes in half the time.
+            # Mac whose limit is 20.1, and a finished render died there. At 512
+            # the decode alone still adds 4.4 GiB to the weights, and the host
+            # was seen at 18.0; at 256 it adds 1.2 and takes no longer.
             pipe.vae.tile_sample_min_size = self.MPS_TILE_PX
             pipe.vae.tile_latent_min_size = self.MPS_TILE_PX // 8
         self._pipe = pipe
@@ -225,7 +226,7 @@ class DiffusersBackend(ImageBackend):
 
     can_pause = True
 
-    MPS_TILE_PX = 512
+    MPS_TILE_PX = 256
 
     def _step_done(self, pipe, step, timestep, tensors) -> dict:
         if self.on_step is not None:

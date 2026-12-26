@@ -1909,8 +1909,9 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   render on a card of its own, which is over sooner than two models change places. A cancelled
   render **MUST** end at its next step, paused or not. Live, 25 Dec 2026: replies sent during a
   render took 324 to 358 seconds.
-  On Apple silicon the SDXL camera **MUST** decode in tiles of 512 px: with the library's 1024 the
-  last decode of a hires picture peaked within half a GiB of all a 16 GB Mac allows.
+  On Apple silicon the SDXL camera **MUST** decode in tiles of 256 px: with the library's 1024 the
+  last decode of a hires picture peaked within half a GiB of all a 16 GB Mac allows, and at 512 it
+  still added 4.4 GiB to the weights, against 1.2 at 256.
 
   A turn held at the gate **MUST** say so through `busy` (§2.6): "taking a photo", or that another
   character's picture has the GPU. When a render ends, her next prompt **MUST** be offered to the

@@ -220,7 +220,7 @@ def test_a_mac_decodes_in_tiles_that_fit(monkeypatch, tmp_path):
     from yurios.forge.backends.diffusers import DiffusersBackend
     monkeypatch.setattr("diffusers.DPMSolverMultistepScheduler.from_config",
                         lambda *a, **kw: object())
-    for mps, tile in ((True, 512), (False, 1024)):
+    for mps, tile in ((True, 256), (False, 1024)):
         monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
         monkeypatch.setattr(DiffusersBackend, "_has_mps", staticmethod(lambda t, on=mps: on))
         (tmp_path / "x.safetensors").write_bytes(b"")

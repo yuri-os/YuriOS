@@ -2863,10 +2863,14 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
 (`forge/civitai.py`, `world/host/checkpoints.py`, `web/settings/checkpoints.js`).
 
 - §11.5.1 **One header decides whether a file loads.** `sniff.verify_local_checkpoint` reads a
-  file's header and answers what its backend would do with it: SDXL loads (a `v_pred` tensor loads
-  with a warning, because the SDXL backend samples epsilon); Krea 2 loads only when every quantized
-  layer is `convrot_w4a4`; Anima loads only at the 2B shape the backend builds strictly (28 blocks,
-  width 2048); anything else is unsupported. It **MUST NOT** load tensor data. The page shows this
+  file's header and answers what its backend would do with it: SDXL loads when the file holds the
+  full-size UNet, both text encoders and the VAE (a `v_pred` tensor loads with a warning, because
+  the SDXL backend samples epsilon), and not when it is distilled to a smaller UNet, made for
+  inpainting or quantized; Krea 2 loads only when every quantized layer is `convrot_w4a4` and its
+  tensors carry the model's own names; Anima loads only at the 2B shape the backend builds strictly
+  (28 blocks, width 2048), unquantized; anything else is unsupported. A family **MUST** be told by
+  tensors only it has, never by the wrapper a tool put round their names: ComfyUI saves every
+  model under `model.diffusion_model.`. It **MUST NOT** load tensor data. The page shows this
   verdict for every file in the folder, and **Use** **MUST** refuse a file it calls unsupported.
 - §11.5.2 **The list.** For each base model the camera can load (Illustrious, NoobAI, Anima, Krea 2,
   Krea 2 Turbo, Pony, SDXL 1.0), the most-downloaded checkpoints of all time and of this week, each

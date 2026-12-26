@@ -24,11 +24,9 @@ from yurios.forge.backends.sniff import verify_local_checkpoint
 from yurios.world.config import Config
 from yurios.world.host import create_host_app
 
-from tests.support.checkpoints import write_safetensors_header
+from tests.support.checkpoints import SDXL_KEYS, write_safetensors_header
 from tests.test_host import fake_character_app, record
 
-SDXL_KEYS = ["model.diffusion_model.input_blocks.0.0.weight", "conditioner.embedders.0.x",
-             "first_stage_model.decoder.conv_in.weight"]
 ANIMA_PROBE = "model.diffusion_model.blocks.0.adaln_modulation_mlp.1.weight"
 
 
@@ -81,6 +79,51 @@ def test_anima_counts_its_blocks_under_every_wrapper_the_backend_strips(tmp_path
     path = write_safetensors_header(tmp_path / "a.safetensors", keys,
                                     shapes={probe: [256, 2048]})
     assert verify_local_checkpoint(path).status == "ok"
+
+
+WRAPPED = "model.diffusion_model."
+
+
+@pytest.mark.parametrize("keys, architecture, says", [
+    # LTX, saved from ComfyUI: SDXL's wrapper round a video transformer
+    ([WRAPPED + "transformer_blocks.0.attn1.to_k.weight"], "unknown", "recognizes"),
+    # MiniMax: blocks numbered like Krea 2's, and nothing else of it
+    (["blocks.10.adaln_proj.linear.weight"], "unknown", "recognizes"),
+    # Krea 2 from ComfyUI: the krea2 backend maps only the bare names
+    ([WRAPPED + "blocks.0.mod.lin", WRAPPED + "txtfusion.projector.weight"], "krea2", "not quantized"),
+    # Stable Diffusion 1.5 has a UNet and a VAE like SDXL's
+    ([WRAPPED + "input_blocks.0.0.weight", "cond_stage_model.x", "first_stage_model.x"],
+     "unknown", "recognizes"),
+    ([k for k in SDXL_KEYS if not k.startswith("first_stage_model")], "sdxl", "without its VAE"),
+    ([k for k in SDXL_KEYS if k.startswith(WRAPPED)], "sdxl", "second text encoder"),
+    ([k for k in SDXL_KEYS if "middle_block" not in k], "sdxl", "cut-down"),
+    ([*SDXL_KEYS, WRAPPED + "input_blocks.4.1.proj_in.weight_scale"], "sdxl", "quantized"),
+])
+def test_a_file_saved_like_an_sdxl_or_a_krea2_one_is_not_taken_for_it(tmp_path, keys,
+                                                                      architecture, says):
+    """Real files on Hugging Face were called "SDXL, ok" by the wrapper round their names."""
+    verdict = verify_local_checkpoint(write_safetensors_header(tmp_path / "a.safetensors", keys))
+    assert (verdict.architecture, verdict.status) == (architecture, "unsupported")
+    assert says in verdict.note
+
+
+def test_a_quantized_anima_and_an_inpainting_sdxl_are_refused(tmp_path):
+    packed = write_safetensors_header(
+        tmp_path / "a.safetensors",
+        [*anima_keys(), WRAPPED + "blocks.1.cross_attn.k_proj.weight_scale"],
+        shapes={ANIMA_PROBE: [256, 2048]})
+    assert "quantized" in verify_local_checkpoint(packed).note
+    paints = write_safetensors_header(tmp_path / "b.safetensors", SDXL_KEYS,
+                                      shapes={SDXL_KEYS[0]: [320, 9, 3, 3]})
+    assert "inpainting" in verify_local_checkpoint(paints).note
+
+
+def test_a_krea2_under_comfyuis_names_is_refused_even_in_the_right_layout(tmp_path):
+    quant = {"layers": {"blocks.0.attn.wq": {"format": "convrot_w4a4"}}}
+    path = write_safetensors_header(tmp_path / "a.safetensors", [WRAPPED + "txtfusion.x"],
+                                    {"_quantization_metadata": json.dumps(quant)})
+    verdict = verify_local_checkpoint(path)
+    assert verdict.status == "unsupported" and "ComfyUI" in verdict.note
 
 
 def test_a_file_that_is_not_a_checkpoint_is_refused(tmp_path):

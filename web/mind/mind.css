@@ -79,6 +79,7 @@ svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-widt
 }
 .button:hover { border-color: var(--acid-dark); background: var(--panel-2); }
 .button:disabled { opacity: .5; cursor: default; }
+.button[hidden] { display: none; }
 .button-quiet { color: var(--soft); }
 .button.on { border-color: var(--acid); color: var(--acid); }
 /* The run that keeps its work, beside the rehearsal that doesn't. Every dream
@@ -281,6 +282,23 @@ table.grid-table td.num { text-align: right; font-family: var(--font-mono); font
 .notice { padding: 9px 13px; border: 1px solid var(--amber); border-radius: 9px; color: var(--amber); font-size: 12px; }
 
 /* --- blocks (§41.7) */
+/* minmax(0): a long result or value wraps inside its card, never widens it */
+.block-card { grid-template-columns: minmax(0, 1fr); }
+/* What a card's buttons open, inside the card, joined to them by its edge */
+.block-drawer { margin: 10px 0 4px; border: 1px solid var(--rule); border-top: 2px solid var(--acid-dark); border-radius: 9px; background: var(--ground); overflow: hidden; }
+.block-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px 8px 15px; border-bottom: 1px solid var(--rule); }
+.block-drawer-head h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--soft); }
+.block-drawer p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.55; }
+.block-card.on .meter { background: var(--rule); }
+.block-more { padding: 10px 15px; border-top: 1px solid var(--rule); }
+.block-more[hidden] { display: none; }
+.block-close { padding: 4px 10px; }
+.block-drawer > .stage-body, .block-drawer > div > .stage-body { padding: 15px; }
+.block-drawer .field-row label.mono { flex: none; min-width: 12ch; }
+@media (max-width: 720px) {
+  .block-drawer .field-row { flex-direction: column; align-items: stretch; }
+  .block-drawer .input { min-width: 0; }
+}
 .block-var { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; font-size: 12.5px; }
 .block-var .mono { min-width: 9ch; color: var(--dim); }
 .block-var .meter { width: 140px; }

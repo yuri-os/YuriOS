@@ -119,7 +119,10 @@ rewrite a block somebody else wrote.
   on the card.
 - **The mind page → Blocks.** The engineer's view: every gate explained (`trust 62 ≥ 65 ✗`), when it
   runs next, **Dry run** (the real model call, nothing kept) and **Run for real** as separate
-  buttons, **Set state…** to put her at a stage and talk to her, History, and the preview.
+  buttons, **Set state…** to put her at a stage and talk to her, History, the preview, and the files.
+  Each opens inside the block's own card, one at a time; an unsaved file waits while you look at
+  something else. History groups what one run moved, newest first, ten at a time; a block keeps its
+  last 60 changes.
 - **The chat's inner-life panel.** A stage parked for you — *she thinks she has reached devoted;
   here's why* — with approve and not yet, and, if the block and you both allow it, *Where you two
   are: friend* under her state.

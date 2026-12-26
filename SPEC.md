@@ -6510,7 +6510,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   first-turn message array with every passage tagged `same` or `staged` and early terms flagged;
   `…/audit`; and the files) and the host's `/api/characters/<id>/blocks` (list, write, delete,
   enable, owner switches, the state, export a zip, import, copy to another character, install from the
-  library, preview, audit) work with her stopped as well as running, except a run. The preview
+  library, preview, audit) work with her stopped as well as running, except a run. On the mind page,
+  whatever a block's buttons open (a run's answer, the state form, the preview, the history, the
+  files) **MUST** be drawn inside that block's own card, and redrawing the roster **MUST NOT** lose
+  the reader's place or an unsaved file. The preview
   and the audit **MUST** read the block they ask about as switched on whether it is or not — a
   block its owner unticked at review, or switched off since, is still one they may want to read
   before switching it back on — and say which it is (`enabled`); no other switched-off block is read, and

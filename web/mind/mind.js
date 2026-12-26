@@ -303,7 +303,7 @@ const SECTIONS = {
  * exported, because importing mind.js would boot the page a second time. */
 const blockKit = {
   chip, tile, panel, rows, fold, placeholder, relative, meter, toast, nodes,
-  rerender: () => render(),
+  rerender: () => render({ inPlace: true }),
 };
 
 // --- overview
@@ -1660,7 +1660,9 @@ function renderer(ctx) {
   return SECTIONS[ctx.section].render;
 }
 
-async function render() {
+/** `inPlace` redraws the section you are already reading: the old one stands
+ *  until the new is ready, so the page neither blanks nor loses your place. */
+async function render({ inPlace = false } = {}) {
   const ctx = parseRoute(location.hash);
   state.route = ctx;
   const meta = SECTIONS[ctx.section];
@@ -1674,7 +1676,7 @@ async function render() {
     unmountGraph();
     state.graphMounted = false;
   }
-  nodes.body.replaceChildren(placeholder("Reading from disk…"));
+  if (!inPlace) nodes.body.replaceChildren(placeholder("Reading from disk…"));
 
   state.request?.abort();
   state.request = new AbortController();
@@ -1744,7 +1746,7 @@ function subscribe() {
     if (payload?.type === "journal" || payload?.type === "message") markStale();
     // A block moved, or a person changed one in another tab: redraw the
     // roster, unless you are in the middle of something on it.
-    if (payload?.type === "block" && state.route?.section === "blocks" && blocksIdle()) render();
+    if (payload?.type === "block" && state.route?.section === "blocks" && blocksIdle()) render({ inPlace: true });
     if (payload?.type === "journal" && state.route?.section === "context"
         && !state.route.page && !state.route.id && !state.route.q
         && !nodes.body.querySelector(".context-search:focus-within, .context-search input:not(:placeholder-shown)")) render();
@@ -1760,7 +1762,7 @@ function boot() {
   nodes.brandSub.textContent = `mind · ${characterId}`;
   document.title = `YuriOS / ${characterId} / mind`;
   nodes.refresh.addEventListener("click", () => { invalidateGraph(); syncHeader(); render(); });
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", () => render());
   if (!location.hash) location.hash = "#/overview";
   syncHeader();
   render();

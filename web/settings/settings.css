@@ -445,6 +445,8 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .ck-status.s-no { color: var(--red); background: rgb(239 120 111 / .1); }
 .ck-tag { border: 1px solid var(--rule); color: var(--dim); }
 .ck-tag.nsfw { border-color: rgb(239 120 111 / .5); color: var(--red); }
+.ck-tag.paid { border-color: rgb(244 189 98 / .5); color: var(--amber); }
+.ck-note.paid { color: var(--amber); }
 .ck-stats { font: 11px var(--font-mono); color: var(--soft); font-variant-numeric: tabular-nums; }
 .ck-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .ck-variants .ck-pill { font-variant-numeric: tabular-nums; }
@@ -457,6 +459,7 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .ck-actions { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding-top: 4px; }
 .ck-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ck-row .settings-save, .ck-row .button { flex: none; }
+.ck-file-actions { justify-content: flex-end; }
 .ck-progress { min-width: 0; font: 11px/1.4 var(--font-mono); color: var(--soft); font-variant-numeric: tabular-nums; }
 .ck-progress.error { color: var(--red); }
 .ck-bar { height: 5px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }

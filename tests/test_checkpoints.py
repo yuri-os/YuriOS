@@ -466,3 +466,121 @@ def test_another_file_of_a_version_downloads_beside_the_recommended_one(board):
             time.sleep(0.02)
         assert (board.folder / name).read_bytes() == board.payload
     assert board.client.delete("/api/house/checkpoints/downloads/ready.safetensors").status_code == 404
+
+
+def put_file(board, name):
+    path = board.folder / name
+    path.write_bytes(board.payload)
+    return path
+
+
+def test_a_checkpoint_comes_off_the_disk_and_can_be_fetched_again(board):
+    board.client.post("/api/house/checkpoints/refresh")
+    board.client.put("/api/house/civitai-key", json={"key": "secret-key"})
+    board.client.post("/api/house/checkpoints/downloads", json={"version_id": 10})
+    wait_for(board.client, 10)
+    other = put_file(board, "other.safetensors")
+    answer = board.client.delete("/api/house/checkpoints/files/ready.safetensors").json()
+    assert answer == {"deleted": "ready.safetensors", "freed_bytes": len(board.payload),
+                      "restart_required": False}
+    assert other.exists()
+    view = board.client.get("/api/house/checkpoints").json()
+    assert [f["file"] for f in view["local"]["files"]] == ["other.safetensors"]
+    assert view["downloads"] == [] and view["free_bytes"] > 0
+    assert board.client.post("/api/house/checkpoints/downloads",
+                             json={"version_id": 10}).status_code == 200
+
+
+def test_an_unfinished_download_can_be_deleted_but_not_a_running_one(board):
+    part = board.folder / "ready.safetensors.part"
+    part.write_bytes(b"half")
+    job = civitai.Job(10, "ready.safetensors", board.folder, "", state="downloading")
+    jobs = board.client.app.state.checkpoint_downloads.jobs
+    jobs[job.file] = job
+    url = "/api/house/checkpoints/files/ready.safetensors"
+    assert board.client.delete(url).status_code == 409 and part.exists()
+    job.state = "failed"
+    assert board.client.delete(url).json()["freed_bytes"] == 4
+    assert not part.exists() and not jobs
+    assert board.client.delete(url).status_code == 404
+
+
+def test_delete_reaches_only_checkpoints_in_the_folder(board):
+    (board.folder / "notes.txt").write_text("mine")
+    outside = board.root / "outside.safetensors"
+    outside.write_bytes(b"x")
+    for name in ("notes.txt", ".hidden.safetensors", "..%2Foutside.safetensors", "..%2F.env"):
+        assert board.client.delete(f"/api/house/checkpoints/files/{name}").status_code >= 400
+    assert outside.exists() and board.env.exists() and (board.folder / "notes.txt").exists()
+
+
+def test_the_checkpoint_in_use_is_kept_until_she_stops_using_it(board):
+    path = put_file(board, "hers.safetensors")
+    put_file(board, "other.safetensors")
+    # a blank folder follows the model, as on an install that never set one
+    board.env.write_text(f"SELFIE_BACKEND=diffusers\nSELFIE_LOCAL_MODEL={path}\n")
+    url = "/api/house/checkpoints/files/hers.safetensors"
+    refused = board.client.delete(url)
+    assert refused.status_code == 409 and "stop using" in refused.json()["detail"]
+    assert path.exists()
+
+    assert board.client.post("/api/house/checkpoints/use", json={}).status_code == 422
+    stopped = board.client.post("/api/house/checkpoints/use", json={"file": None})
+    assert stopped.status_code == 200 and stopped.json()["restart_required"] is True
+    assert path.exists() and not dotenv_values(board.env)["SELFIE_LOCAL_MODEL"]
+    view = board.client.get("/api/house/checkpoints").json()
+    assert view["current"]["file"] == "" and view["folder"] == str(board.folder)
+    assert len(view["local"]["files"]) == 2         # the folder didn't move away
+    assert board.client.delete(url).status_code == 200 and not path.exists()
+
+
+@pytest.mark.parametrize("status, body, says, not_says", [
+    (403, {"error": "Early Access", "message": "You can use Buzz access it now!"},
+     "Early Access", "check your API key"),
+    (401, {"error": "Unauthorized", "message": "requires you to be logged in"},
+     "requires you to be logged in", "Buzz"),
+    (403, None, "check your API key", "Buzz"),
+])
+def test_a_refused_download_says_what_civitai_said(board, monkeypatch, status, body, says, not_says):
+    """A model that costs Buzz was reported as a key to check, and the key was fine."""
+    monkeypatch.setattr(civitai, "TRANSPORT", httpx.MockTransport(
+        lambda request: httpx.Response(status, json=body) if body
+        else httpx.Response(status, text="<Error>AccessDenied</Error>")))
+    board.client.post("/api/house/checkpoints/refresh")
+    board.client.put("/api/house/civitai-key", json={"key": "secret-key"})
+    board.client.post("/api/house/checkpoints/downloads", json={"version_id": 10})
+    error = wait_for(board.client, 10, state="failed")["error"]
+    assert says in error and not_says not in error
+
+
+def test_a_version_civitai_charges_for_is_marked():
+    model = listed(1, "Ill", "Illustrious", [("ill.safetensors", 1)])
+    version = model["modelVersions"][0]
+    assert civitai.classify(model, FAM["Illustrious"])["paid"] is None
+    version.update(availability="Public", paidAccess={"permanent": True, "endsAt": None})
+    assert civitai.classify(model, FAM["Illustrious"])["paid"] == {"until": ""}
+    version["paidAccess"] = {"permanent": False, "endsAt": "2027-01-05T10:00:00.000Z"}
+    assert civitai.classify(model, FAM["Illustrious"])["paid"] == {"until": "2027-01-05"}
+
+
+@pytest.mark.parametrize("pressed, left", [(True, False), (False, True)])
+def test_a_cancel_the_connection_drops_under_is_still_a_cancel(tmp_path, monkeypatch,
+                                                                pressed, left):
+    """Cancelled as the stream broke, a download was called failed and its
+    partial file stayed. A server going down stops it too, and keeps the file."""
+    downloads = civitai.Downloads()
+    job = civitai.Job(10, "a.safetensors", tmp_path, "https://civitai.com/x")
+    downloads.jobs[job.file] = job
+    part = tmp_path / "a.safetensors.part"
+
+    def dropped(job, part, have, api_key):
+        part.write_bytes(b"half")
+        if pressed:
+            downloads.cancel(job.file)
+        else:
+            downloads.stop_all()
+        raise httpx.ReadError("gone")
+
+    monkeypatch.setattr(downloads, "_stream", dropped)
+    downloads._run(job, "key")
+    assert (job.state, job.error, part.exists()) == ("cancelled", "", left)

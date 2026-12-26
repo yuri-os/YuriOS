@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ago, asVariant, bytes, cardState, chosenVariant, matchesQuery, needsLookUp, normalizeQuery,
-  previews, progressLine, supportIssueUrl, unlistedFiles, variantLabel, variantsOf, visibleCards,
+  ago, asVariant, bytes, cardState, chosenVariant, diskLine, matchesQuery, needsLookUp, normalizeQuery,
+  paidNote, previews, progressLine, supportIssueUrl, unlistedFiles, variantLabel, variantsOf, visibleCards,
 } from '../settings/checkpoint-list.js';
 import { parseRoute } from '../settings/model.js';
 
@@ -80,12 +80,28 @@ describe('a card', () => {
     expect(url.searchParams.get('body')).toContain('https://civitai.com/models/9');
   });
 
+  it('says when Civitai charges for it, until the day it turns free', () => {
+    expect(paidNote(card(1))).toBe('');
+    expect(paidNote(card(1, { paid: { until: '' } }))).toMatch(/^Early Access: .* for this one\./);
+    const soon = card(1, { paid: { until: '2027-01-05' } });
+    expect(paidNote(soon, '2026-12-26')).toContain('until 2027-01-05');
+    expect(paidNote(soon, '2027-01-05')).toBe('');
+  });
+
   it('says how far a download has got and how long is left', () => {
     expect(progressLine({ done: 1e9, total: 6e9, speed: 50e6 })).toBe('1.0 GB of 6.0 GB · 50 MB/s · 2 min left');
     expect(progressLine({ done: 1e9, total: 2e9, speed: 50e6 })).toBe('1.0 GB of 2.0 GB · 50 MB/s · 20 s left');
     expect(progressLine({ done: 2e6, total: 0, speed: 0 })).toBe('2 MB');
     expect(bytes(12.6e9)).toBe('13 GB');
     expect(ago(1000, 1000 + 7200)).toBe('2 h ago');
+  });
+});
+
+describe('the disk', () => {
+  it('counts unfinished downloads in what the folder holds', () => {
+    expect(diskLine({ files: [{ size_bytes: 6.5e9 }], partial: { 'b.safetensors': 1.5e9 } }, 41e9))
+      .toBe('2 files · 8.0 GB used · 41 GB free');
+    expect(diskLine({ files: [{ size_bytes: 6.5e9 }] })).toBe('1 file · 6.5 GB used');
   });
 });
 

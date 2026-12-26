@@ -7,6 +7,8 @@
  * match, with the others a click away — a download that runs on
  * the server while you do something else, and the button that points
  * SELFIE_LOCAL_MODEL at the file once it has landed and its header checks out.
+ * What is on the disk can come off it here too: every file has a Delete except
+ * the one her camera is set to, which has Stop using.
  *
  * The decisions are checkpoint-list.js's; this draws them. The list is the
  * server's cache — opening the page costs nothing, and a missing or day-old list
@@ -15,8 +17,8 @@
  * asks Civitai for what it doesn't carry — the answer joins the cache.
  */
 import {
-  STATUS_LABELS, ago, asVariant, bytes, cardState, chosenVariant, count, matchesQuery, needsLookUp,
-  normalizeQuery, percent, previews, progressLine, supportIssueUrl, unlistedFiles, variantLabel,
+  STATUS_LABELS, ago, asVariant, bytes, cardState, chosenVariant, count, diskLine, matchesQuery, needsLookUp,
+  normalizeQuery, paidNote, percent, previews, progressLine, supportIssueUrl, unlistedFiles, variantLabel,
   variantsOf, visibleCards,
 } from "./checkpoint-list.js";
 import { api, button, confirmButton, el, section, status } from "./ui.js";
@@ -156,6 +158,30 @@ export async function renderCheckpoints(container, ctx) {
     }
   }
 
+  async function stopUsing(note) {
+    try {
+      await api("/api/house/checkpoints/use", { method: "POST", body: { file: null } });
+      ctx.needsRestart("Her camera has no checkpoint");
+      await reload();
+    } catch (error) {
+      note.say(error.message, "error");
+    }
+  }
+
+  async function deleteFile(file, note) {
+    try {
+      const answer = await api(`/api/house/checkpoints/files/${encodeURIComponent(file)}`, { method: "DELETE" });
+      if (answer.restart_required)
+        ctx.needsRestart(`${file} deleted, but her camera reads it until a restart`);
+      await reload();
+    } catch (error) {
+      note.say(error.message, "error");
+    }
+  }
+
+  const deleteButton = (file, size, note) =>
+    confirmButton("Delete", `Delete ${bytes(size)}?`, () => deleteFile(file, note));
+
   // -- one card ----------------------------------------------------------------
 
   const cardViews = new Map();
@@ -185,6 +211,8 @@ export async function renderCheckpoints(container, ctx) {
         using ? el("span", { className: "ck-using", textContent: data.current.pending
           ? "Set for her camera · waits for a restart" : "Her camera uses this" })
           : button("Use for her camera", () => useFile(view.file, note), "settings-save"),
+        using ? confirmButton("Stop using", "Stop using it?", () => stopUsing(note))
+          : deleteButton(view.file, found?.size_bytes, note),
       )];
     }
     if (!view.variant.loads) {
@@ -195,9 +223,10 @@ export async function renderCheckpoints(container, ctx) {
       : "Download", () => { go.disabled = true; startDownload(view, note, go); }, "settings-save");
     const said = state === "paused" ? `${bytes(data.local.partial[view.file])} already here`
       : state === "failed" ? job.error : bytes(view.size_bytes);
+    const part = data.local.partial[view.file];
     return [el("div", { className: "ck-row" },
       el("span", { className: `ck-progress${state === "failed" ? " error" : ""}`, textContent: said }),
-      go)];
+      part != null ? deleteButton(view.file, part, note) : null, go)];
   }
 
   /** The files of a version, side by side: the best match marked, each one
@@ -244,6 +273,7 @@ export async function renderCheckpoints(container, ctx) {
     const tags = el("div", { className: "ck-tags" },
       el("span", { className: `ck-status s-${card.status}`, textContent: STATUS_LABELS[card.status] || card.status }),
       card.nsfw ? el("span", { className: "ck-tag nsfw", textContent: "NSFW" }) : null,
+      paidNote(card) ? el("span", { className: "ck-tag paid", textContent: "paid" }) : null,
       card.source === "week" ? el("span", { className: "ck-tag", textContent: "this week" }) : null,
       card.source === "search" ? el("span", { className: "ck-tag", textContent: "from a search" }) : null,
       card.published ? el("span", { className: "ck-tag", textContent: card.published }) : null);
@@ -259,6 +289,7 @@ export async function renderCheckpoints(container, ctx) {
         el("div", { className: "ck-stats", textContent: [`↓ ${count(card.downloads)}`,
           ...(several ? [] : [bytes(card.size_bytes), card.precision])].filter(Boolean).join(" · ") }),
         el("p", { className: "ck-note", textContent: card.note }),
+        paidNote(card) ? el("p", { className: "ck-note paid", textContent: paidNote(card) }) : null,
         foot));
   }
 
@@ -266,13 +297,16 @@ export async function renderCheckpoints(container, ctx) {
 
   function cameraSection() {
     const c = data.current;
+    const note = status();
     const found = c.in_folder ? fileVerdict(c.file) : null;
     const body = c.file
       ? [el("p", { className: "sec-text" }, "Her camera reads ", el("code", { textContent: c.path }),
         c.pending ? " — saved, and waiting for a restart." : "."),
-      found ? el("div", { className: "ck-inline" }, verdictChip(found)) : null]
-      : [el("p", { className: "sec-text", textContent: "No checkpoint is set yet. Download "
-        + "one below, then press Use for her camera." })];
+      found ? el("div", { className: "ck-inline" }, verdictChip(found)) : null,
+      el("div", { className: "row-actions" },
+        confirmButton("Stop using", "Stop using it?", () => stopUsing(note)), note.node)]
+      : [el("p", { className: "sec-text", textContent: "No checkpoint is set. Download "
+        + "one below, or pick one on this machine, then press Use." })];
     if (!["diffusers", "krea2", "anima"].includes(data.backend))
       body.push(el("p", { className: "sec-text warn", textContent: `Her camera is set to `
         + `${data.backend || "off"}. Choosing a checkpoint here switches it to the local renderer.` }));
@@ -318,7 +352,10 @@ export async function renderCheckpoints(container, ctx) {
   function localSection() {
     const cards = data.catalog?.models || [];
     const rows = [...data.local.files].sort((a, b) => (b.file === data.current.file) - (a.file === data.current.file));
-    if (!rows.length) return null;
+    const downloading = new Set(data.downloads.filter((d) => ["queued", "downloading"].includes(d.state))
+      .map((d) => d.file));
+    const partial = Object.entries(data.local.partial).filter(([file]) => !downloading.has(file));
+    if (!rows.length && !partial.length) return null;
     const unlisted = new Set(unlistedFiles(rows, cards).map((f) => f.file));
     const note = status();
     const table = el("table", { className: "grid-table" },
@@ -331,11 +368,17 @@ export async function renderCheckpoints(container, ctx) {
               ? "not in the list below" : ""].filter(Boolean).join(" · ") }) : null),
           el("td", {}, verdictChip(f)),
           el("td", { className: "mono muted", textContent: bytes(f.size_bytes) }),
-          el("td", {}, using ? el("span", { className: "ck-using", textContent: "in use" })
-            : f.status === "unsupported" ? null
-              : button("Use", () => useFile(f.file, note))));
-      })));
-    return section("On this machine", [table, note.node], { count: `${rows.length} in the folder` });
+          el("td", {}, el("div", { className: "ck-row ck-file-actions" }, ...(using
+            ? [el("span", { className: "ck-using", textContent: "in use" }),
+              confirmButton("Stop using", "Stop using it?", () => stopUsing(note))]
+            : [f.status === "unsupported" ? null : button("Use", () => useFile(f.file, note)),
+              deleteButton(f.file, f.size_bytes, note)]))));
+      }), ...partial.map(([file, size]) => el("tr", {},
+        el("td", { className: "mono" }, file),
+        el("td", { className: "muted", textContent: "Unfinished download" }),
+        el("td", { className: "mono muted", textContent: bytes(size) }),
+        el("td", {}, el("div", { className: "ck-row ck-file-actions" }, deleteButton(file, size, note)))))));
+    return section("On this machine", [table, note.node], { count: diskLine(data.local, data.free_bytes) });
   }
 
   // -- search ------------------------------------------------------------------

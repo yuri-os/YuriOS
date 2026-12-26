@@ -2834,7 +2834,9 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
   its first few safe previews wherever they fall in the version's gallery; when none of them is
   safe, it says its previews are hidden rather than that it has none. The answer is cached in `DATA_DIR/civitai/catalog.json`: opening the page **MUST NOT** call Civitai; a missing
   or day-old list is refreshed once per visit, and **Refresh list** asks again. Every card links to
-  its Civitai page. A card this build can't load still shows, says so, and links to a prefilled
+  its Civitai page. A version Civitai charges for (`paidAccess`, its Early Access) **MUST** say so
+  before you press Download, with the day it turns free when there is one, and still offers the
+  download, since you may have bought it. A card this build can't load still shows, says so, and links to a prefilled
   GitHub issue asking for support instead of offering a download.
 - §11.5.3 **The key.** `CIVITAI_API_KEY` is written to `.env` from the page (null removes it) and
   read from the file when used, like `SELFIE_CHECKPOINT_DIR`, so neither waits for a restart. It
@@ -2845,7 +2847,8 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
   cached list, never from the request, and lands in `SELFIE_CHECKPOINT_DIR`: blank means the folder
   `SELFIE_LOCAL_MODEL` is in, else `./models/checkpoints`. It streams on a daemon thread, never the
   event loop (the host is one process holding every character's room), into `<file>.part`, which is renamed
-  only when complete. Downloads are told apart by file name, never by version, so two files of one
+  only when complete. A refusal **MUST** give the reason Civitai sent, and **MUST NOT** blame the key
+  for a model that costs Buzz. Downloads are told apart by file name, never by version, so two files of one
   version run side by side and two downloads **MUST NOT** write one `.part`: a second listing that
   names a file already downloading is refused. It **MUST** refuse before starting when the disk
   can't hold the rest *plus what the downloads already running into that folder have still to
@@ -2865,6 +2868,14 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
   and a card already listed remembers the search that found it. Both survive **Refresh list**. A
   searched card downloads under §11.5.4 like any other, because its file and address are now in
   the cached list.
+- §11.5.8 **Off the disk again.** Every checkpoint in the folder, finished or partial, **MUST** be
+  deletable from the page, after a second press that says how much it frees; the page shows what the
+  folder holds and what its disk has free. It **MUST NOT** delete the file `SELFIE_LOCAL_MODEL`
+  names, one still downloading, or anything that isn't a `.safetensors` directly in the folder.
+  **Stop using** clears `SELFIE_LOCAL_MODEL` and leaves the file; when `SELFIE_CHECKPOINT_DIR` is
+  blank it **MUST** write the current folder there first, because a blank one follows the model.
+  Deleting a file she booted with but is no longer set to is allowed, and the page **MUST** say her
+  camera needs the restart.
 - Every route here is owner-or-loopback: they write `.env`, use someone's bandwidth and fill a disk.
 
 ### §11.6 — File parsing and browser security

@@ -23,7 +23,10 @@ page's side of it — where the key and the folder come from, and the routes:
   partial file.
 - `POST /api/house/checkpoints/use` — check one file's header and point
   `SELFIE_LOCAL_MODEL` at it, and `SELFIE_BACKEND` at `diffusers` (which routes
-  by header) when it named something that can't render it.
+  by header) when it named something that can't render it. `{"file": null}`
+  stops using the one it is set to, and leaves the file alone.
+- `DELETE /api/house/checkpoints/files/{file}` — delete one from the folder,
+  finished or partial. Not the one her camera is set to.
 
 The key and the folder are read from `.env` on every call, like the other house
 files (house.py `_configured`), so a key saved here works at once and the page
@@ -49,6 +52,18 @@ from .house import _configured, _env_path, _require_local, _resolve
 DEFAULT_FOLDER = "models/checkpoints"
 CATALOG_FILE = "civitai/catalog.json"
 LOCAL_BACKENDS = ("diffusers", "krea2", "anima")
+
+
+def _same_file(path: Path, setting: str) -> bool:
+    """Whether a model setting names `path`: by the file itself, so a link or a
+    different case on a disk that ignores it is still the same checkpoint."""
+    if not setting:
+        return False
+    named = _resolve(setting)
+    try:
+        return path.samefile(named)
+    except OSError:
+        return path == named
 
 
 def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG001
@@ -94,6 +109,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             "backend": _configured("SELFIE_BACKEND", getattr(base, "selfie_backend", "off")),
             "catalog": catalog_view(await asyncio.to_thread(store.load)),
             "local": local,
+            "free_bytes": await asyncio.to_thread(civitai.free_space, where),
             "downloads": downloads.snapshot(),
             "families": [*(f.label for f in civitai.FAMILIES), civitai.OTHER_FAMILY],
         }
@@ -190,10 +206,49 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             raise HTTPException(404, f"{file} isn't downloading")
         return {"cancelled": file}
 
+    @app.delete("/api/house/checkpoints/files/{file}")
+    async def delete(file: str, request: Request):
+        _require_local(request)
+        name = civitai.safe_name(file)
+        if not name:
+            raise HTTPException(422, "name a .safetensors file in the checkpoint folder")
+        where = folder()
+        if await asyncio.to_thread(_same_file, where / name, current()):
+            raise HTTPException(409, f"her camera is set to {name}: choose another "
+                                     f"checkpoint or stop using this one first")
+        # What she booted with, when that isn't what is saved: she reads it
+        # until the restart, so her pictures fail until then.
+        running = await asyncio.to_thread(
+            _same_file, where / name, str(getattr(base, "selfie_local_model", "") or ""))
+        try:
+            freed = await asyncio.to_thread(downloads.delete, name, where)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except FileNotFoundError:
+            raise HTTPException(404, f"{name} is not in {where}") from None
+        except OSError as exc:
+            raise HTTPException(409, f"couldn't delete {name}: {exc.strerror or exc}") from exc
+        return {"deleted": name, "freed_bytes": freed, "restart_required": running}
+
+    def stop_using() -> dict:
+        updates = {"SELFIE_LOCAL_MODEL": ""}
+        # A blank folder setting means "beside the model", so clearing the model
+        # would move the folder and hide every other file in it: name it first.
+        if not _configured("SELFIE_CHECKPOINT_DIR", getattr(base, "selfie_checkpoint_dir", "")):
+            updates["SELFIE_CHECKPOINT_DIR"] = str(folder())
+        try:
+            written, _ = envfile.apply(base, updates, path=_env_path())
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {"file": None, "path": "", "written": written, "verdict": None,
+                "restart_required": True}
+
     @app.post("/api/house/checkpoints/use")
     async def use(request: Request):
         _require_local(request)
         payload = await json_object(request)
+        if "file" in payload and payload["file"] is None:
+            return stop_using()
         name = civitai.safe_name(payload.get("file", ""))
         if not name:
             raise HTTPException(422, "name a .safetensors file in the checkpoint folder")

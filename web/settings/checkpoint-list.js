@@ -105,6 +105,14 @@ export function visibleCards(cards, { family = "all", status = "all", nsfw = fal
     || b.downloads - a.downloads);
 }
 
+/** What a card says when Civitai charges for its version, or "" when it is
+ *  free, or was paid only until a day that has passed. */
+export function paidNote(card, today = new Date().toISOString().slice(0, 10)) {
+  if (!card.paid || (card.paid.until && card.paid.until <= today)) return "";
+  return `Early Access: Civitai charges Buzz for this one${card.paid.until
+    ? ` until ${card.paid.until}` : ""}. Download works once you've bought it on its page.`;
+}
+
 /** Up to `n` preview images: only PG / PG-13 ones while NSFW is off. */
 export function previews(card, nsfw, n = 2) {
   return (card.images || []).filter((i) => nsfw || i.nsfw_level <= SFW_IMAGE_LEVEL).slice(0, n);
@@ -139,6 +147,16 @@ export function bytes(n) {
   if (value >= 1e6) return `${Math.round(value / 1e6)} MB`;
   if (value >= 1e3) return `${Math.round(value / 1e3)} kB`;
   return `${value} B`;
+}
+
+/** "3 files · 20 GB used · 41 GB free": what the folder holds, unfinished
+ *  downloads included, and what is left on its disk. */
+export function diskLine({ files = [], partial = {} } = {}, free = null) {
+  const parts = Object.values(partial);
+  const n = files.length + parts.length;
+  const used = files.reduce((sum, f) => sum + f.size_bytes, 0) + parts.reduce((a, b) => a + b, 0);
+  return [`${n} file${n === 1 ? "" : "s"}`, `${bytes(used)} used`,
+    free == null ? "" : `${bytes(free)} free`].filter(Boolean).join(" · ");
 }
 
 export function count(n) {

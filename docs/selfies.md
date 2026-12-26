@@ -92,6 +92,15 @@ The page shows SFW models and PG/PG-13 previews by default. **Include NSFW** sho
 **Downloaded** narrows the list to what is already on this machine, and **On this machine** lists
 every checkpoint in the folder with its check, including ones you fetched yourself.
 
+A card tagged **paid** is in Civitai's Early Access: it costs Buzz, sometimes only until a date the
+card shows. Buy it on its Civitai page first, then **Download** works with your key.
+
+**Freeing disk space:** press **Delete** beside a file under **On this machine**, or on its card,
+then press again to confirm. Unfinished downloads can be deleted the same way. The heading shows
+how much the folder holds and how much the disk has free. The checkpoint her camera is set to can't
+be deleted: choose another one, or press **Stop using** first. Without a checkpoint her local camera
+can't take pictures.
+
 Many versions come as more than one file: an fp16 and an fp32, a full and a pruned. A card shows
 each one as a button with its precision and size, and marks the best match ★. That's the file
 already in the precision her camera computes in (fp16 for SDXL, bf16 for Anima). A wider file is

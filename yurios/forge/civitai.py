@@ -57,9 +57,10 @@ SITE = "https://civitai.com"
 #: How old a cached catalog may be before the page fetches a fresh one.
 CATALOG_TTL_S = 24 * 3600
 #: The cached catalog's shape. 2 lists every file of a card's version; 3 keeps
-#: a card's safe previews wherever they fall in its gallery. A cache of any
-#: other shape counts as stale, so the page fetches a fresh one.
-CATALOG_SCHEMA = 3
+#: a card's safe previews wherever they fall in its gallery; 4 says which cards
+#: Civitai charges for. A cache of any other shape counts as stale, so the page
+#: fetches a fresh one.
+CATALOG_SCHEMA = 4
 #: Parallel listing calls — enough to finish in seconds, few enough to be polite.
 FETCH_CONCURRENCY = 4
 CHUNK = 1 << 20
@@ -316,6 +317,16 @@ def classify(model: dict, family: Family) -> Optional[dict]:
     return None
 
 
+def _paid(version: dict) -> Optional[dict]:
+    """Whether Civitai charges Buzz for this version (Early Access): None, or
+    the day it turns free, "" for never or not said. `availability` reads
+    "Public" on these all the same, so `paidAccess` is what tells."""
+    access = version.get("paidAccess")
+    if not isinstance(access, dict):
+        return None
+    return {"until": "" if access.get("permanent") else str(access.get("endsAt") or "")[:10]}
+
+
 def _card(model: dict, version: dict, pick: dict, variants: list[dict], family: str,
           base_model: str, status: str, note: str) -> dict:
     meta = pick.get("metadata") or {}
@@ -337,6 +348,7 @@ def _card(model: dict, version: dict, pick: dict, variants: list[dict], family: 
         "download_url": pick.get("downloadUrl") or "",
         "variants": variants,
         "nsfw": bool(model.get("nsfw")),
+        "paid": _paid(version),
         "published": str(version.get("publishedAt") or "")[:10],
         "url": f"{SITE}/models/{model.get('id')}?modelVersionId={version.get('id')}",
         "images": _images(version),
@@ -594,6 +606,16 @@ def scan_folder(folder: Path) -> dict:
     return {"files": files, "partial": partial}
 
 
+def free_space(folder: Path) -> Optional[int]:
+    """Free bytes on the disk `folder` is on, or will be once it exists."""
+    for place in (Path(folder), *Path(folder).parents):
+        try:
+            return shutil.disk_usage(place).free
+        except OSError:
+            continue
+    return None
+
+
 def _title(path: Path) -> str:
     meta = read_safetensors_header(path).get("__metadata__", {}) or {}
     return str(meta.get("modelspec.title") or "")
@@ -673,6 +695,28 @@ class Downloads:
         job.cancel.set()
         return True
 
+    def delete(self, file: str, folder: Path) -> int:
+        """Take one checkpoint, and any partial download of it, off the disk,
+        and say how many bytes that was. Raises ValueError while it is still
+        downloading and FileNotFoundError when there is nothing by that name."""
+        with self._lock:
+            job = self.jobs.get(file)
+            if job is not None and job.active:
+                raise ValueError(f"{file} is still downloading: cancel it first")
+            self.jobs.pop(file, None)      # a finished or failed one is history now
+        freed, found = 0, False
+        for path in (Path(folder) / file, Path(folder) / (file + PART)):
+            try:
+                size = path.lstat().st_size          # a link frees only itself
+                path.unlink()
+            except FileNotFoundError:
+                continue
+            freed, found = freed + size, True
+        if not found:
+            raise FileNotFoundError(file)
+        log.info("civitai: deleted %s (%s)", file, _gb(freed))
+        return freed
+
     def stop_all(self) -> None:
         """Server going down: stop every stream, keep every .part to resume."""
         for job in list(self.jobs.values()):
@@ -701,9 +745,7 @@ class Downloads:
                                f"written by the downloads already running" if promised else ""))
             self._stream(job, part, have, api_key)
             if job.cancel.is_set():
-                job.state = "cancelled"
-                if job.discard:
-                    part.unlink(missing_ok=True)
+                self._cancelled(job, part)
                 return
             part.replace(target)
             verdict = verify_local_checkpoint(target)
@@ -712,12 +754,30 @@ class Downloads:
             job.state = "done"
             log.info("civitai: downloaded %s (%s, %s)", job.file, verdict.architecture,
                      verdict.status)
-        except _Refused as exc:
-            job.state, job.error = "failed", str(exc)
-        except (httpx.HTTPError, OSError) as exc:
+        except (_Refused, httpx.HTTPError, OSError) as exc:
+            # A connection that drops while you cancel is still a cancel: called
+            # a failure, it would keep the partial file you asked to be rid of.
+            if job.cancel.is_set():
+                self._cancelled(job, part)
+                return
+            if isinstance(exc, _Refused):
+                job.state, job.error = "failed", str(exc)
+                return
             job.state, job.error = "failed", _why(exc) if isinstance(exc, httpx.HTTPError) \
                 else f"couldn't write the file: {exc.strerror or exc}"
             log.warning("civitai: %s failed: %s", job.file, job.error)
+
+    @staticmethod
+    def _cancelled(job: Job, part: Path) -> None:
+        """Stopped by you (`discard`) or by the server going down, which keeps
+        the partial file to resume. The file goes before the job stops being
+        active, so a new download of it can't start on what is being deleted."""
+        if job.discard:
+            try:
+                part.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("civitai: couldn't delete %s: %s", part.name, exc)
+        job.state = "cancelled"
 
     def _stream(self, job: Job, part: Path, have: int, api_key: str) -> None:
         resolve_dns = TRANSPORT is None
@@ -743,9 +803,7 @@ class Downloads:
                         job.done = job.total = have        # it was already all there
                         return
                     if response.status_code in (401, 403):
-                        raise _Refused("Civitai refused the download: check your API key, and "
-                                       "whether the model asks you to sign in or accept its "
-                                       "terms on the site first")
+                        raise _Refused(_refusal(response))
                     response.raise_for_status()
                     if "text/html" in response.headers.get("content-type", ""):
                         raise _Refused("Civitai sent a web page instead of the file: the API "
@@ -785,6 +843,30 @@ class Downloads:
 
 class _Refused(Exception):
     pass
+
+
+def _refusal(response: httpx.Response) -> str:
+    """Why a download was refused, in Civitai's own words where it gave any:
+    a 403 is as often a model that costs Buzz as a key that is wrong."""
+    raw = b""
+    for chunk in response.iter_bytes(4096):
+        raw += chunk
+        if len(raw) >= 16384:
+            break
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        body = None
+    body = body if isinstance(body, dict) else {}
+    kind, said = (" ".join(str(body.get(k) or "").split())[:200] for k in ("error", "message"))
+    if "early access" in f"{kind} {said}".lower():
+        return ("this model is in Early Access, which Civitai charges Buzz for. Your API key is "
+                "fine: buy access on its Civitai page and try again, or pick another model")
+    quoted = f" (“{said or kind}”)" if said or kind else ""
+    if response.status_code == 401:
+        return f"Civitai didn't accept your API key{quoted}: check it, or make a new one"
+    return (f"Civitai refused the download{quoted}: check your API key, and whether the model "
+            f"asks you to sign in or accept its terms on the site first")
 
 
 def _gb(n: int) -> str:

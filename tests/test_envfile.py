@@ -205,6 +205,15 @@ def test_the_page_offers_the_presets_beside_every_knob_they_set():
     assert all(set(preset["values"]) <= shown for preset in section["presets"])
 
 
+def test_yurios_settings_warns_when_it_unlocks_host_commands(tmp_path, monkeypatch, capsys, stay_put):
+    env = _installation(tmp_path, monkeypatch)
+    assert cli_main(["settings", "REMOTE_HOST_COMMANDS=true"]) == 0
+    assert "REMOTE_HOST_COMMANDS=true" in env.read_text()
+    assert "less secure" in capsys.readouterr().out
+    assert cli_main(["settings", "REMOTE_HOST_COMMANDS=false"]) == 0
+    assert "less secure" not in capsys.readouterr().out
+
+
 def test_yurios_settings_sets_a_reach_out_level(tmp_path, monkeypatch, capsys, stay_put):
     env = _installation(tmp_path, monkeypatch, "MIND_INTERRUPT_THRESHOLD=0.75\n")
     assert cli_main(["settings", "--reach-out", "yandere", "MIND_CHECK_IN_S=300"]) == 0

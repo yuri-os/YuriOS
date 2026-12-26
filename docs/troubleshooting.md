@@ -328,6 +328,14 @@ Pick a quieter preset (`yurios settings --reach-out reserved`), or lengthen
 `IDLE_TALK_MIN_S`/`IDLE_TALK_MAX_S` for the self-talk murmur. `MIND_ENABLED=false` turns the whole
 autonomous half off and leaves the reactive companion intact.
 
+## A setting is locked, or won't save from my phone
+
+A few settings choose which programs run on the computer YuriOS runs on: her MCP servers, the Node.js
+binary and the TRELLIS paths. They change only on that computer. The page marks them *Locked on this
+device* and says how to change them there, or how to unlock them for your other devices with
+`REMOTE_HOST_COMMANDS`. Unlocking is less secure:
+[read why first](configuration.md#programs-that-run-on-this-computer).
+
 ## Telegram
 
 - **Nothing happens** — she's in pairing mode. Message the bot; it replies with the

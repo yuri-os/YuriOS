@@ -154,6 +154,13 @@ select.set-input{ cursor:pointer; }
 /* moved off its default (said only then), and saved-but-not-yet-running */
 .set-default{ display:flex; align-items:center; gap:8px; color:var(--soft); font:9px/1.6 var(--font-mono); margin-top:5px; }
 .set-default[hidden]{ display:none; }
+/* a setting this device may see and not change (SPEC §11.3) */
+.set-lock{ margin-top:8px; padding:8px 12px; border:1px solid var(--amber); border-radius:6px; font:12px/1.6 var(--font-sans); }
+.set-lock summary{ color:var(--amber); cursor:pointer; }
+.set-lock p{ margin:8px 0 0; overflow-wrap:anywhere; }
+.set-lock pre{ margin:6px 0 0; padding:8px 10px; border:1px solid var(--rule); border-radius:4px; font:11.5px/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
+.set-lock-risk{ color:var(--amber); }
+.set-row.is-locked .set-ctl{ opacity:.55; }
 .set-reset{
   padding:1px 8px; border:1px solid var(--rule); border-radius:2px; background:transparent;
   color:var(--acid); font:9px var(--font-mono); letter-spacing:.06em; text-transform:uppercase;

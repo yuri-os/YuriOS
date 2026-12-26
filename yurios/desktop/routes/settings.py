@@ -38,7 +38,8 @@ from yurios import envfile, pairing
 from yurios.app.providers.catalog import provider_models
 from yurios.security import (PAIRING_CODE_SECONDS, boundary_for, external_request_origin,
                              generate_owner_token, issue_session_cookie,
-                             is_direct_local, is_loopback, json_object, owner_or_loopback,
+                             is_direct_local, is_loopback, json_object,
+                             may_change_host_commands, owner_or_loopback,
                              request_is_https)
 
 router = APIRouter()
@@ -235,6 +236,7 @@ async def get_settings(request: Request):
     cfg = _config(request)
     key_cfg = _key_config(request, cfg)
     stored = _stored_values()
+    lock = None if may_change_host_commands(request, cfg) else envfile.host_command_lock(cfg)
 
     def wire(f: dict) -> dict:
         out = {k: v for k, v in f.items() if k not in ("attr", "key_env")}
@@ -252,6 +254,8 @@ async def get_settings(request: Request):
                 out["default"] = out["value"]
         if _pending(f, cfg, key_cfg, stored):
             out["pending"] = True
+        if lock and f["key"] in envfile.HOST_COMMAND_KEYS:
+            out["locked"] = lock
         return out
 
     layout = envfile.pages_for(cfg, key_cfg=key_cfg)
@@ -271,19 +275,16 @@ async def get_settings(request: Request):
 
 @router.post("/api/settings")
 async def post_settings(request: Request):
-    from yurios.security import is_direct_local, require_json
+    from yurios.security import require_json
 
     _require_local(request)
     require_json(request)
     payload = await json_object(request)
-    if isinstance(payload, dict):
-        restricted = [k for k in payload if k in envfile.DIRECT_LOCAL_ONLY_KEYS]
-        if restricted and not is_direct_local(request):
-            raise HTTPException(
-                status_code=403,
-                detail=f"{', '.join(restricted)} can only be changed from a direct local connection",
-            )
     cfg = _config(request)
+    restricted = [k for k in payload or {} if k in envfile.HOST_COMMAND_KEYS]
+    if restricted and not may_change_host_commands(request, cfg):
+        raise HTTPException(
+            status_code=403, detail=envfile.host_command_refusal(cfg, ", ".join(restricted)))
     key_cfg = _key_config(request, cfg)
     try:
         written, ignored = envfile.apply(

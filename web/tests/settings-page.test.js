@@ -146,7 +146,7 @@ const json = (data, ok = true) => ({ ok, status: ok ? 200 : 409, json: async () 
 const FETCH = { command: 'uvx', args: ['mcp-server-fetch'], env: {} };
 
 async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_not: '' },
-  servers = { fetch: FETCH }, data = DATA } = {}) {
+  servers = { fetch: FETCH }, data = DATA, locked = null } = {}) {
   posted = [];
   calls = [];
   let skillText = null;
@@ -175,7 +175,7 @@ async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_
     });
     if (path === '/api/characters/mia/skills/tea-timer') return json({ text: skillText });
     if (path === '/api/house/mcp-servers')
-      return json({ path: '/x/mcp-servers.json', configured: true, servers });
+      return json({ path: '/x/mcp-servers.json', configured: true, servers, locked });
     return json(data);
   }));
   history.replaceState(null, '', '/settings/' + hash);
@@ -211,6 +211,44 @@ describe('the page', () => {
     backend.value = 'searxng';
     backend.dispatchEvent(new Event('change', { bubbles: true }));
     expect(url.hidden).toBe(false);
+  });
+
+  const LOCK = { why: 'It picks a program.', instead: 'Open it there.',
+    unlock: ['yurios settings REMOTE_HOST_COMMANDS=true', 'yurios restart'], risk: 'Less secure.' };
+  const saysWhy = (note) => {
+    for (const part of [LOCK.why, LOCK.instead, ...LOCK.unlock, LOCK.risk])
+      expect(note.textContent).toContain(part);
+  };
+
+  it('shows a locked setting with why, and saves the ones beside it', async () => {
+    const data = structuredClone(DATA);
+    const fields = data.pages[0].sections[0].fields;
+    fields.push({ key: 'YURIOS_NODE_BIN', label: 'Node', type: 'text', value: '/n', default: '',
+      help: '', locked: LOCK });
+    await open('#/models', { data });
+    const node = document.getElementById('set-YURIOS_NODE_BIN');
+    expect(node.disabled).toBe(true);
+    saysWhy(node.closest('.set-row').querySelector('.set-lock'));
+    expect(document.querySelectorAll('.set-lock')).toHaveLength(1);
+
+    node.value = '/tampered';
+    const temp = document.getElementById('set-TEMPERATURE');
+    temp.value = '1.1';
+    temp.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('save').click();
+    await vi.waitFor(() => expect(posted.map((p) => p.body)).toEqual([{ TEMPERATURE: 1.1 }]));
+  });
+
+  it('shows the MCP servers to a device that may not change them, and says why', async () => {
+    await open('#/mcp', { locked: LOCK });
+    await vi.waitFor(() => expect(document.querySelector('.mcp-card')).toBeTruthy());
+    const page = document.querySelector('.mcp-card').closest('.sec').parentElement;
+    const note = page.querySelector('.set-lock');
+    expect(note.open).toBe(true);
+    saysWhy(note);
+    expect([...page.querySelectorAll('.mcp-card input, .mcp-card textarea')].every((i) => i.disabled))
+      .toBe(true);
+    expect(page.querySelectorAll('button')).toHaveLength(0);
   });
 
   it('fills in a section from a preset, unsaved, and says when it is a mix', async () => {

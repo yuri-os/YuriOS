@@ -91,6 +91,23 @@ export async function renderMcp(container, ctx) {
     container.replaceChildren(el("p", { className: "placeholder error", textContent: error.message }));
     return;
   }
+  if (data.locked) {
+    // her servers to look at: the server refuses a save or a test from here
+    const cards = Object.entries(data.servers || {}).map(([name, entry]) => {
+      const card = serverCard(name, entry, {});
+      for (const part of card.querySelectorAll("input, textarea")) part.disabled = true;
+      for (const act of card.querySelectorAll("button")) act.remove();
+      return card;
+    });
+    container.replaceChildren(...[
+      window.YuriOSSettings.lockNote(data.locked, { open: true }),
+      data.error ? el("div", { className: "notice", textContent:
+        `The file on disk is refused at boot: ${data.error}.` }) : null,
+      section("Servers", cards.length ? el("div", { className: "mcp-list" }, ...cards)
+        : el("p", { className: "placeholder", textContent: "No third-party servers." }),
+      { count: `${data.path} · view only` })].filter(Boolean));
+    return;
+  }
   const list = el("div", { className: "mcp-list" });
   const note = status();
   const empty = el("p", { className: "placeholder",

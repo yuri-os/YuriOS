@@ -470,6 +470,10 @@ runs on: an owner signed in from a phone can't use it, because an entry is a com
 machine will run. Secret-looking `env` values are masked when shown, and a masked value saved back
 keeps the real one.
 
+Servers are programs that run on this computer, so by default you add, change and test them only from
+it. Another signed-in device sees them with their secrets hidden
+([how to unlock it, and why it is locked](configuration.md#programs-that-run-on-this-computer)).
+
 ## Her hands in the loop
 
 The mind can reach for these same hands as a step of an open goal — never free-floating, at

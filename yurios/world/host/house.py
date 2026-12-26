@@ -41,8 +41,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from yurios import daemon, envfile, support
 from yurios.characters import selfiebook
 from yurios.private_state import write_settings
-from yurios.security import (is_direct_local, json_object, owner_or_loopback, require_json,
-                             sent)
+from yurios.security import (json_object, may_change_host_commands, owner_or_loopback,
+                             require_json, sent)
 
 from .hosting import CharacterHost
 
@@ -69,13 +69,10 @@ def _require_local(request: Request) -> None:
         raise HTTPException(status_code=403, detail="owner authentication required")
 
 
-def _require_direct_local(request: Request) -> None:
+def _require_host_commands(request: Request, cfg) -> None:
     _require_local(request)
-    if not is_direct_local(request):
-        raise HTTPException(
-            status_code=403,
-            detail="MCP server configuration and testing require direct local access on this machine",
-        )
+    if not may_change_host_commands(request, cfg):
+        raise HTTPException(403, envfile.host_command_refusal(cfg, "her MCP servers"))
 
 
 def _mask_server_env(servers: dict) -> dict:
@@ -94,6 +91,36 @@ def _mask_server_env(servers: dict) -> dict:
         else:
             masked[name] = dict(entry)
     return masked
+
+
+#: Long, one word, letters and digits: more likely a key than a package name.
+_KEYLIKE_ARG = re.compile(r"(?=[^\s]*\d)(?=[^\s]*[A-Za-z])[A-Za-z0-9_+=-]{20,}")
+_HIDDEN = "<hidden>"
+#: Where an address keeps a password or a key: before the `@`, and after the `?`.
+_URL_SECRETS = re.compile(r"(?<=://)[^/\s]*(?=@)|(?<=\?)\S+")
+
+
+def _look_only(servers: dict, clean) -> dict:
+    """The servers for somebody who may see them and not change them (SPEC §11.3).
+
+    They come over the network and save nothing back, so this hides more than
+    the editor does: every `env` value, whatever its name, and any argument
+    that is, follows or contains something secret."""
+    shown: dict = {}
+    for name, entry in servers.items():
+        args, after_secret_flag = [], False
+        for arg in entry.get("args") or []:
+            text = str(arg)
+            flag = text.startswith("-")
+            if "://" in text:
+                text = _URL_SECRETS.sub(_HIDDEN, text)
+            hide = (after_secret_flag and not flag) or _KEYLIKE_ARG.fullmatch(text)
+            if _SECRET_ENV_RE.search(text) and "=" in text:
+                text = f"{text.split('=', 1)[0]}={_HIDDEN}"
+            args.append(_HIDDEN if hide else clean(text))
+            after_secret_flag = flag and "=" not in text and bool(_SECRET_ENV_RE.search(text))
+        shown[name] = {**entry, "args": args, "env": dict.fromkeys(entry.get("env") or {}, _HIDDEN)}
+    return shown
 
 
 def _unmask_server_env(servers: dict, existing: dict) -> dict:
@@ -288,14 +315,18 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     async def mcp_servers(request: Request):
         from yurios.world.tools.client import check_servers
 
-        _require_direct_local(request)
+        _require_local(request)
         raw, path = mcp_paths()
+        may_edit = may_change_host_commands(request, base)
         body = {"configured": bool(raw), "path": str(path), "exists": path.is_file(),
-                "servers": {}, "error": ""}
+                "servers": {}, "error": "",
+                "locked": None if may_edit else envfile.host_command_lock(base)}
         if path.is_file():
             try:
                 parsed = check_servers(json.loads(path.read_text(encoding="utf-8")))
-                body["servers"] = _mask_server_env(parsed)
+                body["servers"] = _mask_server_env(parsed) if may_edit else _look_only(
+                    parsed, support.redactor(support.secret_values(
+                        base, _env_path(), Path(base.data_dir))))
             except (ValueError, OSError) as exc:
                 # shown, not swallowed: the loader refuses this file at boot too
                 body["error"] = str(exc)
@@ -305,7 +336,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     async def save_mcp_servers(request: Request):
         from yurios.world.tools.client import check_servers
 
-        _require_direct_local(request)
+        _require_host_commands(request, base)
         require_json(request)
         payload = await json_object(request)
         try:
@@ -333,7 +364,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         before it is saved and a restart spent on it."""
         from yurios.world.tools.client import McpToolRunner, check_servers, start_failure
 
-        _require_direct_local(request)
+        _require_host_commands(request, base)
         require_json(request)
         payload = await json_object(request)
         name = str(payload.get("name") or "test")

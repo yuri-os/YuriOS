@@ -111,9 +111,9 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `POST /api/house/checkpoints/use` | `{"file": "…"}` — check the file's header and set `SELFIE_LOCAL_MODEL` (and `SELFIE_BACKEND=diffusers` if needed); `restart_required: true` |
 | `GET /api/house` | `{boot_id, restartable, why_not}` — whether `POST /api/house/restart` can bring her back (only under `yurios start`'s supervisor). Owner or loopback |
 | `POST /api/house/restart` | restart the whole node; `409` when nothing would start it again (foreground or desktop-window runs). Answers `{restarting, boot_id}` — poll `GET /api/house` for a new `boot_id` |
-| `GET /api/house/mcp-servers` | `{configured, path, exists, servers, error}` — the third-party MCP servers file, with secret-looking `env` values masked. **Direct local access only**, not merely owner |
-| `PUT /api/house/mcp-servers` | `{servers}` — validated and written whole; a masked value keeps the saved secret. `restart_required: true`. Direct local only |
-| `POST /api/house/mcp-servers/test` | `{name, server}` — spawn that one entry, list its tools, close it: `{ok, tools}` or `{ok: false, error}`. Direct local only |
+| `GET /api/house/mcp-servers` | `{configured, path, exists, servers, error, locked}` — the third-party MCP servers file, with secret-looking `env` values masked. `locked` is `null`, or `{why, instead, unlock, risk}` when this caller may look and not change; then every `env` value and secret-looking argument is hidden too |
+| `PUT /api/house/mcp-servers` | `{servers}` — validated and written whole; a masked value keeps the saved secret. `restart_required: true`. **Direct local only** unless `REMOTE_HOST_COMMANDS` is on; the 403 says why and how to unlock |
+| `POST /api/house/mcp-servers/test` | `{name, server}` — spawn that one entry, list its tools, close it: `{ok, tools}` or `{ok: false, error}`. Direct local only, as above |
 | `POST /api/house/support-bundle` | write a redacted support bundle into `.yurios/support/` (SPEC §36.7) and answer `{filename, size, folder, url}`. Returns `409` while writing or if the timestamp is taken. Keeps the newest five page bundles and preserves CLI archives. Sends nothing. Owner or loopback |
 | `GET /api/house/support-bundle/{name}` | fetch a bundle by its `yurios-support-<stamp>.zip` name. Other names and symbolic links return `404`. Owner or loopback |
 | `GET /api/house/update` | the Program panel (SPEC §45.8): `{version, commit, packaged, target, program, can_update, state, busy, previous, rollback_needs_data, snapshots}`. Owner or loopback |
@@ -573,8 +573,8 @@ dispatches to the child app's `/api/mind` above, and a host route by that name w
 
 | Route | |
 |---|---|
-| `GET /api/settings` | the schema-driven form and current values |
-| `POST /api/settings` | surgical `.env` write of changed fields only |
+| `GET /api/settings` | the schema-driven form and current values. A field this caller may not change carries `locked: {why, instead, unlock, risk}` |
+| `POST /api/settings` | surgical `.env` write of changed fields only. 403, with nothing written, if one of them chooses a program to run and the caller is on another device ([which, and how to allow it](configuration.md#programs-that-run-on-this-computer)) |
 | `GET /api/models/yuricore` | `{gpu, apple_silicon, choices, chat_model, utility_model, restart_pending}` — both YuriCore quants for this machine, the recommended one first, each with `downloaded` and `download` (the fetch under way, else null). The two models are what is saved; `restart_pending` when she isn't running them yet |
 | `POST /api/models/yuricore` | `{quant}` — put her on YuriCore in one step: both models and the GGUF profile saved, the download started. `restart_required` when anything changed |
 | `GET /api/models/gguf?repo=` | `{repo, quants}` — what a Hugging Face repository serves, or `error` |

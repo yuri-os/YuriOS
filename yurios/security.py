@@ -904,6 +904,16 @@ def owner_or_loopback(request: Request) -> bool:
                 getattr(request.state, "owner_authenticated", False))
 
 
+def may_change_host_commands(request: Request, cfg: Any) -> bool:
+    """Whether this request may change what names a program this machine runs
+    (SPEC §11.3): from the machine itself, or signed in from anywhere once its
+    owner has turned `REMOTE_HOST_COMMANDS` on. Being let in at all is
+    `owner_or_loopback`'s question, asked first."""
+    return is_direct_local(request) or (
+        bool(getattr(cfg, "remote_host_commands", False))
+        and bool(getattr(request.state, "owner_authenticated", False)))
+
+
 def require_json(request: Request) -> None:
     """Reject non-JSON Content-Types on JSON-mutating endpoints (CSRF defense)."""
     ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()

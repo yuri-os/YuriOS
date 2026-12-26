@@ -637,8 +637,94 @@ def test_a_gguf_nobody_is_fetching_says_whether_it_is_on_disk(board, monkeypatch
     assert board.client.get("/api/models/gguf/downloads").json() == {"downloads": []}
 
 
+TOKEN = "owner-token-with-at-least-thirty-two-characters"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+PHONE = ("192.0.2.4", 5000)
+HERE = ("127.0.0.1", 5000)
+
+
+@pytest.fixture
+def house_from(tmp_path, monkeypatch):
+    """One open house, and a way to call it from somewhere."""
+    from yurios.desktop.routes import settings as panel
+
+    env = tmp_path / ".env"
+    env.write_text(f"TEMPERATURE=0.9\nOWNER_TOKEN={TOKEN}\n", encoding="utf-8")
+    monkeypatch.setattr(panel, "ENV_PATH", env)
+    monkeypatch.setattr("yurios.world.host.hosting.create_app", fake_character_app)
+    registry = CharacterRegistry(tmp_path)
+    registry.add(record(tmp_path, "yuri", enabled=False))
+
+    def client(peer, *, headers=AUTH, **knobs):
+        app = create_host_app(Config(data_dir=tmp_path, host="0.0.0.0", owner_token=TOKEN,
+                                     _env_file=None, **knobs), registry)
+        return TestClient(app, client=peer, headers=headers)
+
+    client.env = env
+    return client
+
+
+def _fields(client) -> dict:
+    pages = client.get("/api/settings").json()["pages"]
+    return {f["key"]: f for page in pages for s in page["sections"] for f in s["fields"]}
+
+
+def test_a_host_command_setting_is_locked_on_another_device_and_says_so(house_from):
+    """SPEC §11.3: seen before anything is typed, and again if it is sent anyway."""
+    from yurios.envfile import HOST_COMMAND_KEYS
+
+    phone = house_from(PHONE)
+    fields = _fields(phone)
+    assert {key for key, f in fields.items() if f.get("locked")} == HOST_COMMAND_KEYS
+    assert not any(f.get("locked") for f in _fields(house_from(HERE)).values())
+
+    before = house_from.env.read_text()
+    for key in HOST_COMMAND_KEYS:
+        refused = phone.post("/api/settings", json={"TEMPERATURE": 0.5, key: "true"})
+        assert refused.status_code == 403
+        said = refused.json()["detail"]
+        assert key in said and "Nothing was saved" in said
+        assert "http://localhost:8768/settings/" in said                 # change it there
+        assert "yurios settings REMOTE_HOST_COMMANDS=true" in said       # or unlock it
+        assert "less secure" in said and "delete your files" in said     # at this price
+    assert house_from.env.read_text() == before
+    assert phone.post("/api/settings", json={"TEMPERATURE": 0.5}).status_code == 200
+
+
+def test_the_owner_can_unlock_host_commands_for_their_other_devices(house_from):
+    here = house_from(HERE)
+    assert here.post("/api/settings", json={"REMOTE_HOST_COMMANDS": True}).status_code == 200
+    assert "REMOTE_HOST_COMMANDS=true" in house_from.env.read_text()
+
+    phone = house_from(PHONE, remote_host_commands=True)
+    assert not any(f.get("locked") for f in _fields(phone).values())
+    assert phone.get("/api/house/mcp-servers").json()["locked"] is None
+    assert phone.put("/api/house/mcp-servers",
+                     json={"servers": {"x": {"command": "echo"}}}).status_code == 200
+    # unlocked for the owner, and for nobody else
+    stranger = house_from(PHONE, headers={}, remote_host_commands=True)
+    assert stranger.put("/api/house/mcp-servers", json={"servers": {}}).status_code == 401
+
+
+def test_a_locked_look_at_the_servers_hides_every_secret_in_them(house_from):
+    entry = {"command": "npx", "args": [
+        "-y", "@org/server-postgres", "postgres://me:hunter2@db/app", "redis://:hunter2@r",
+        "https://x.example/mcp?key=hunter2", "--api-key", "hunter2", "--token=hunter2",
+        "hunter2hunter2hunter2", "--verbose", "/srv/notes"],
+        "env": {"DATABASE_URL": "hunter2", "API_KEY": "hunter2"}, "trusted": False}
+    assert house_from(HERE).put("/api/house/mcp-servers",
+                                json={"servers": {"db": entry}}).status_code == 200
+    answer = house_from(PHONE).get("/api/house/mcp-servers")
+    assert "hunter2" not in answer.text
+    seen = answer.json()["servers"]["db"]
+    assert seen["command"] == "npx" and seen["trusted"] is False
+    assert set(seen["env"]) == {"DATABASE_URL", "API_KEY"}
+    assert [a for a in seen["args"] if "<" not in a] == [
+        "-y", "@org/server-postgres", "--api-key", "--verbose", "/srv/notes"]
+
+
 def test_mcp_servers_require_direct_local_access_and_mask_env_secrets(tmp_path, monkeypatch):
-    """Remote owner tokens cannot read, write, or test MCP server commands (HIGH-03)."""
+    """Remote owner tokens cannot write or test MCP server commands (HIGH-03)."""
     from yurios.desktop.routes import settings as panel
 
     env = tmp_path / ".env"
@@ -656,7 +742,7 @@ def test_mcp_servers_require_direct_local_access_and_mask_env_secrets(tmp_path, 
 
     # Remote authenticated client is refused on all MCP server routes.
     with TestClient(app, client=("192.0.2.4", 5000)) as remote:
-        assert remote.get("/api/house/mcp-servers", headers=auth).status_code == 403
+        assert remote.get("/api/house/mcp-servers", headers=auth).json()["locked"]
         assert remote.put(
             "/api/house/mcp-servers",
             headers=auth,

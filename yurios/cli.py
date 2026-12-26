@@ -743,6 +743,10 @@ def command_settings(args) -> int:
     if "OWNER_TOKEN" in written:
         print("The owner token changed: every open session is signed out. "
               f"`{name} pair` shows the new one as a QR code.")
+    if ("REMOTE_HOST_COMMANDS" in written
+            and envfile.format_value(table["REMOTE_HOST_COMMANDS"],
+                                     payload["REMOTE_HOST_COMMANDS"]) == "true"):
+        print(f"Warning: {envfile.REMOTE_COMMANDS_RISK}")
     print(f"Restart before she reads it: `{name} restart`.")
     return 0
 

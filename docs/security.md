@@ -64,8 +64,11 @@ Three passes on 2026-12-15 tightened the boundaries the November work left. What
   ([Tools](tools.md#what-she-reads-is-data-not-instructions)). A block she proposes that would put
   a line in every prompt, take hands, or write research, skills or goals waits for your yes
   ([Blocks](blocks.md)).
-- **House settings.** The MCP servers page works only from the machine YuriOS runs on, masks
-  secret `env` values, and both it and `SELFIE_TEMPLATES_EXTRA` must point inside the installation
+- **House settings.** Settings that choose a program to run (the MCP servers page, `YURIOS_NODE_BIN`,
+  `TRELLIS_PYTHON`, `TRELLIS_SETUP`) change only from the machine YuriOS runs on, unless you turn on
+  `REMOTE_HOST_COMMANDS` there. It is off by default, because on, a stolen token can run programs
+  ([what that means](configuration.md#programs-that-run-on-this-computer)). The MCP page can be read
+  from anywhere you are signed in, with secrets hidden, and both it and `SELFIE_TEMPLATES_EXTRA` must point inside the installation
   folder. `.env` writes refuse control characters and newlines in a value. Changing a connection
   profile's address clears a key saved for the old one, and a key variable can't be re-pointed at
   a different server.

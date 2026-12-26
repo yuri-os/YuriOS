@@ -43,7 +43,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Iterable, Mapping
 
-from yurios import daemon
+from yurios import daemon, launcher
 from yurios.private_state import write_settings
 from yurios.app.config import REPLY_LENGTHS
 from yurios.models import same_provider_origin, validate_provider_url
@@ -144,6 +144,12 @@ CURATED: list[dict] = [
         {"key": "OWNER_TOKEN", "attr": "owner_token", "type": "password",
          "help": "the secret a phone or a second machine comes in with (32+ characters). "
                  "Don't type one — generate it, then pair the device by scanning the code"},
+        {"key": "REMOTE_HOST_COMMANDS", "attr": "remote_host_commands", "type": "bool",
+         "help": "lets you change MCP servers, YURIOS_NODE_BIN, TRELLIS_PYTHON and TRELLIS_SETUP "
+                 "from another device you signed in on. Off, they change only on the computer "
+                 "YuriOS runs on. Warning: on is less secure, because anyone who gets your owner "
+                 "token or a phone you paired could then run any program on that computer, and "
+                 "read or delete your files"},
     ]},
     {"group": "Speech-to-text", "fields": [
         {"key": "STT_BACKEND", "attr": "stt_backend", "type": "select",
@@ -569,15 +575,54 @@ def _check_single_line(key: str, text: str) -> None:
         raise ValueError(f"{key} must be a single line without control characters")
 
 
-#: Keys that directly choose an executable or command config spawned on the host.
-#: Changing these over the HTTP settings API requires a direct local connection
-#: (`is_direct_local`), matching `/api/house/mcp-servers*`.
-DIRECT_LOCAL_ONLY_KEYS = frozenset({
+#: Keys that directly choose an executable or command config spawned on the host,
+#: and the switch that decides who may change them. Over the HTTP settings API
+#: these need `security.may_change_host_commands`, as `/api/house/mcp-servers*` does.
+HOST_COMMAND_KEYS = frozenset({
     "MCP_SERVERS",
+    "REMOTE_HOST_COMMANDS",
     "TRELLIS_PYTHON",
     "TRELLIS_SETUP",
     "YURIOS_NODE_BIN",
 })
+
+#: What turning REMOTE_HOST_COMMANDS on costs. One wording, for the lock, the CLI and the knob.
+REMOTE_COMMANDS_RISK = (
+    "This is less secure. Anyone signed in as you could then run any program on that computer: "
+    "someone who gets the owner token, or picks up a phone you paired, could read or delete "
+    "your files, not only reach her. Over plain http:// others on the network can read the "
+    "token too, so use Tailscale or HTTPS.")
+
+
+def host_command_lock(cfg: Any) -> dict[str, Any]:
+    """Why a host-command setting is locked for a caller on another device, how to
+    change it anyway, and how to unlock it at what risk (SPEC §11.3). The pages
+    draw it beside what is locked; `host_command_refusal` is the same as a sentence."""
+    cli = launcher.cli_name()
+    host = str(getattr(cfg, "host", "") or "")
+    port = getattr(cfg, "port", 8768)
+    instead = f"In a terminal there, run {cli} settings KEY=value."
+    if is_loopback(host) or host in ("0.0.0.0", "::"):
+        instead = (
+            f"On that computer, open http://localhost:{port}/settings/. If it has no screen, run "
+            f"ssh -L {port}:127.0.0.1:{port} you@that-computer from here and open the same "
+            "address here.")
+    return {
+        "why": "This decides which programs run on the computer YuriOS runs on, so it can only "
+               "be changed on that computer. This page was opened over the network.",
+        "instead": instead,
+        "unlock": [f"{cli} settings REMOTE_HOST_COMMANDS=true", f"{cli} restart"],
+        "risk": f"{REMOTE_COMMANDS_RISK} To undo it, set it back to false and restart; "
+                f"{cli} pair --new signs every device out.",
+    }
+
+
+def host_command_refusal(cfg: Any, what: str) -> str:
+    lock = host_command_lock(cfg)
+    return (f"Nothing was saved or run: {what} can only be changed on the computer YuriOS runs "
+            f"on, because it decides which programs run there. {lock['instead']} To allow it from "
+            f"other devices, run on that computer: {' && '.join(lock['unlock'])}. {lock['risk']}")
+
 
 _PROVIDER_URL_KEYS: tuple[tuple[str, str, str | None], ...] = (
     ("LMSTUDIO_BASE_URL", "lmstudio_base_url", "LMSTUDIO_API_KEY"),
@@ -1277,6 +1322,9 @@ PAGES: list[dict] = [
          ]},
          {"title": "Owner token and pairing", "fields": [
              ("OWNER_TOKEN", "Owner token"),
+         ]},
+         {"title": "What another device may change", "fields": [
+             ("REMOTE_HOST_COMMANDS", "Programs that run on this computer"),
          ]},
      ]},
     {"id": "system", "title": "System", "icon": "folder",

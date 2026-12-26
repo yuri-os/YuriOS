@@ -14,6 +14,10 @@ from yurios.desktop.config import Config as VoiceConfig
 
 class Config(VoiceConfig):
     port: int = 8768                            # +1 off Build #4's 8767
+    # Whether an owner signed in from another device may change what names a
+    # program this machine runs (SPEC §11.3). Off: those need a direct local
+    # connection, so a stolen token reaches her and not a shell.
+    remote_host_commands: bool = False
     companion_name: str = "yuri"                # the `hello` event + the chat header
     # Set by the host, not by you (host.config_for_character): which registry id
     # this runtime *is*. A single-companion install has no registry and leaves it

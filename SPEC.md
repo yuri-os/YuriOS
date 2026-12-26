@@ -2724,10 +2724,20 @@ what is saved but waiting for a restart.
   file that won't load says why and offers no download. A cached list of an older shape
   (`CATALOG_SCHEMA`) is stale, so the page fetches a fresh one.
 - Every route here is owner-or-loopback, like the panel beside it (§11): each writes a file the
-  server executes or reads at boot, or ends the server. Because `MCP_SERVERS` edits and tests spawn
-  arbitrary host commands, `/api/house/mcp-servers` and `/api/house/mcp-servers/test` **MUST**
-  require direct local access (`is_direct_local`), mask secret-shaped environment values on read,
-  and never return raw unparsed file contents on error. Both `MCP_SERVERS` (`.json`) and
+  server executes or reads at boot, or ends the server. Some of them choose a program the host
+  runs: `MCP_SERVERS`, its file and its test, `YURIOS_NODE_BIN`, `TRELLIS_PYTHON` and
+  `TRELLIS_SETUP` (`envfile.HOST_COMMAND_KEYS`). Changing or testing those **MUST** need direct
+  local access (`is_direct_local`), so that a stolen token reaches her and not a shell, unless the
+  owner has set `REMOTE_HOST_COMMANDS` (default **false**). With it on, any authenticated owner may.
+  The switch is one of those keys itself, so it **MUST NOT** be possible to turn it on over the
+  network, and it opens nothing to an unauthenticated caller. Everything the server refuses here
+  **MUST** say why, how to make the change without unlocking, how to unlock, and what unlocking
+  risks; the pages show the same words beside the locked control before anything is typed, and a
+  locked control **MUST** stay out of the page's save so it cannot fail the changes beside it. A
+  remote owner **MAY** always look at the MCP servers. Reading them **MUST** mask secret-shaped
+  environment values, and for a caller who may not change them every environment value and any
+  argument that looks like or holds a secret; it **MUST NOT** return raw unparsed file contents on
+  error. Both `MCP_SERVERS` (`.json`) and
   `SELFIE_TEMPLATES_EXTRA` (`.yaml`/`.yml`) **MUST** resolve inside the installation directory with
   no hidden-file segments (such as `.env`), traversal, or symbolic links.
 

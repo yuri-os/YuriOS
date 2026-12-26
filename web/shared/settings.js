@@ -713,6 +713,20 @@
     return backNote(ctl, f.default, "changed · default " + shownValue(f.default) + " ·");
   }
 
+  // Something this device may see and not change (SPEC §11.3): why, how to change
+  // it anyway, and how to unlock it — with what that costs — where it was met.
+  function lockNote(lock, { open = false } = {}) {
+    return el("details", { className: "set-lock", open },
+      el("summary", { textContent: "Locked on this device: why, and how to unlock it" }),
+      el("p", { textContent: lock.why }),
+      el("p", {}, el("strong", { textContent: "Change it without unlocking: " }), lock.instead),
+      el("p", {}, el("strong", { textContent: "Unlock it for other devices: " }),
+        "in a terminal on that computer, run"),
+      el("pre", { textContent: (lock.unlock || []).join("\n") }),
+      el("p", { className: "set-lock-risk" },
+        el("strong", { textContent: "Warning: " }), lock.risk));
+  }
+
   /* One settings form: the rows it has drawn, and what each said when drawn —
    * the baseline save() diffs against, so only what you touched is sent. The
    * dialog builds one, the House settings page builds another; `say` is where a
@@ -756,7 +770,7 @@
       // inside an outer <label> is invalid HTML, and browsers make it visible: a
       // label with no `for` binds to its FIRST labelable descendant, so clicking
       // "research" would tick "research" and toggle "write_note" with it.
-      const label = el(f.type === "multi" ? "div" : "label", { className: "set-row" });
+      const label = el(f.type === "multi" || f.locked ? "div" : "label", { className: "set-row" });
       const head = rowHead(f, f.key.toLowerCase());
       const wrap = el("div", { className: "set-ctl" });
 
@@ -767,7 +781,7 @@
         wrap.append(ctl.node);
       } else {
         ctl = control(f);
-        if (f.type !== "multi") label.htmlFor = "set-" + f.key;   // click-to-focus
+        if (label.tagName === "LABEL") label.htmlFor = "set-" + f.key;   // click-to-focus
         wrap.append(ctl.node);
         if (ctl.datalist) wrap.append(ctl.datalist);
         if (f.type === "password" && ctl.input) {
@@ -783,8 +797,15 @@
         }
       }
 
-      track(scope, f.key, ctl.read);
-      if (scope === "env") controls.set(f.key, ctl);
+      // Out of the save as well as out of reach: one locked row in a save has
+      // the server refuse all of it, with every other change in it.
+      if (f.locked) {
+        for (const part of wrap.querySelectorAll("input, select, textarea, button"))
+          part.disabled = true;
+      } else {
+        track(scope, f.key, ctl.read);
+        if (scope === "env") controls.set(f.key, ctl);
+      }
       label.dataset.key = f.key;
       // Filter text: the key, the label, the help, and — for a vocabulary
       // field — every name in it, so "selfie" finds the row that lets her take one.
@@ -795,7 +816,10 @@
       if (f.relevant_if) label.dataset.relevantIf = JSON.stringify(f.relevant_if);
       label.append(head, wrap);
       if (f.help) label.append(el("div", { className: "set-help", textContent: f.help }));
-      follow(label, defaultNote(f, ctl));
+      if (f.locked) {
+        label.classList.add("is-locked");
+        label.append(lockNote(f.locked));
+      } else follow(label, defaultNote(f, ctl));
       if (ctl.status) label.append(ctl.status);
       if (pairPanel) label.append(pairPanel);      // under the field it belongs to
       return label;
@@ -866,7 +890,7 @@
   }
 
   window.YuriOSSettings = Object.freeze({
-    createForm, relevance, saveEnv, ready: runtimeReady, apiPath,
+    createForm, lockNote, relevance, saveEnv, ready: runtimeReady, apiPath,
   });
 
   // ---- the dialog: the gear in every room ------------------------------------

@@ -171,6 +171,7 @@ details.sec:not([open]) > summary { border-bottom: 0; }
 .sec .set-row[data-type="model"] > .set-ctl,
 .sec .set-row[data-type="embed_model"] > .set-ctl { order: 5; margin-top: 10px; }
 .sec .set-row > .set-model-status, .sec .set-row > .set-pair { order: 6; }
+.sec .set-row > .set-lock { grid-column: 1 / -1; order: 7; }
 
 .sec .set-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 2px; }
 .sec .set-help { margin-top: 2px; font: 11.5px/1.55 var(--font-sans); color: var(--dim); }

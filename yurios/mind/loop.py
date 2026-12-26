@@ -823,6 +823,7 @@ class MindLoop:
         # message waiting on it, and before ACT, which could send that message.
         reflect_notes.extend(goalwork.settle_strays(self))
         reflect_notes.extend(self._bootstrap_handoff(now))
+        housekeeping.check_in(self, now)      # the silence itself (§18.2d)
         # Partner-model → PERSONA is gated, not daily: a DREAM rewrite at 2am
         # must be able to queue the same night, not wait for tomorrow's rollover.
         reflect_notes.extend(housekeeping.propose_learned_persona(self))
@@ -1603,6 +1604,11 @@ class MindLoop:
         # minutes and lands whenever the heartbeat happens to fall.
         for at in self.wakeups.values():
             delay = max(1.0, min(delay, float(at) - now))
+        # A check-in is due by the clock, not by whichever DORMANT heartbeat
+        # comes after it (§18.2d). One already due is waiting on something else.
+        missed = housekeeping.check_in_at(self)
+        if missed is not None and missed > now:
+            delay = max(1.0, min(delay, missed - now))
         for review in self.promise_reviews:
             retry_at = float(review.get("retry_at", 0) or 0)
             if retry_at > now:

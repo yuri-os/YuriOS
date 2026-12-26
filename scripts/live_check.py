@@ -202,10 +202,11 @@ class Rig:
         self.root = root
         self.like = like
         self.clock = ShiftedClock(hour)
-        from yurios.mind.policy import quiet_hour
+        from yurios.mind.policy import quiet_hour, quiet_window
         # Which side of Gate 2's quiet hours the run was placed on (`--hour`):
         # `conversation_over` keeps it there, however many scenarios run.
-        self.night = quiet_hour(self.clock.now())
+        self.hours = quiet_window(Config())
+        self.night = quiet_hour(self.clock.now(), self.hours)
         self.quiet = quiet
         self.rt: Runtime | None = None
         self.record = None
@@ -338,8 +339,8 @@ class Rig:
             await self.tick()
         self.later(hours * 3600)
         now = self.clock.now()
-        if quiet_hour(now) and not self.night:
-            self.later(next_open(now) - now)
+        if quiet_hour(now, self.hours) and not self.night:
+            self.later(next_open(now, self.hours) - now)
         then = self.clock.now() - hours * 3600
         self.mind.activity.state = DORMANT
         self.mind.activity.last_user_msg = then

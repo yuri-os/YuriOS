@@ -697,18 +697,21 @@ def command_settings(args) -> int:
     cfg = _settings_cfg(root)
     assignments = [item for item in args.item if "=" in item]
     lookups = [item for item in args.item if "=" not in item]
-    if lookups and (assignments or args.unset):
+    if lookups and (assignments or args.unset or args.reach_out):
         print("Read or write, not both: give KEY on its own, or KEY=VALUE to set it.",
               file=sys.stderr)
         return 1
     if lookups:
         return max(_show_one(cfg, key) for key in lookups)
-    if not assignments and not args.unset:
+    if not assignments and not args.unset and not args.reach_out:
         _print_settings(cfg, group=args.group, show_all=args.all)
         return 0
 
     table = envfile.fields_by_key(cfg)
     payload: dict[str, object] = {}
+    if args.reach_out:                  # first, so a KEY=VALUE beside it wins
+        payload.update(next(p["values"] for p in envfile.REACH_OUT_PRESETS
+                            if p["id"] == args.reach_out))
     for item in assignments:
         key, _, raw = item.partition("=")
         key = key.strip().upper()
@@ -1882,6 +1885,9 @@ def main(argv: list[str] | None = None) -> int:
                           help="list every knob, not just the common and changed ones")
     settings.add_argument("--unset", action="append", default=[], metavar="KEY",
                           help="clear a setting back to its default")
+    settings.add_argument("--reach-out", choices=[p["id"] for p in envfile.REACH_OUT_PRESETS],
+                          help="how often she writes to you first: sets the reach-out "
+                               "knobs together")
     settings.set_defaults(func=command_settings)
     pair = sub.add_parser("pair", help="show a QR code that signs a phone in")
     pair.add_argument("--new", action="store_true",

@@ -182,7 +182,7 @@ is not mistaken for completed work or a delivered message.
 
 Two things are **hard gates, not weights**:
 
-- quiet hours (roughly 22:00–09:00) are silent regardless of score, unless you have spoken to her
+- quiet hours (`MIND_QUIET_START_HOUR` to `MIND_QUIET_END_HOUR`, 22:00–09:00) are silent regardless of score, unless you have spoken to her
   in the last half hour: then you are up, and anything the hour was holding comes to you now, and
 - `MIND_MAX_INTERRUPTS_PER_DAY` (3) zeroes the score outright.
 
@@ -196,11 +196,32 @@ Three outcomes, in ascending imposition:
 
 Both dials are yours, in `.env`. You cannot tune the dial against someone who holds it.
 
+**One press for all of it.** House settings → *Mind* → *Reaching out to you* has five presets, and
+`yurios settings --reach-out <level>` sets the same ones. Restart to apply.
+
+| Preset | A day, at most | Quiet hours | Writes into a silence after | Threshold | Gap |
+|---|---|---|---|---|---|
+| `reserved` | 1 | 21:00–10:00 | never | 0.75 | 4 h |
+| `balanced` *(the defaults)* | 3 | 22:00–09:00 | never | 0.6 | 5 min |
+| `eager` | 8 | 23:00–08:00 | 6 h | 0.5 | 5 min |
+| `clingy` | 24 | 01:00–07:00 | 1 h | 0.35 | 2 min |
+| `yandere` | 200 | none | 10 min | 0 | none |
+
+A preset only fills in the knobs below it, so you can pick one and then move any of them. It applies
+to every character in the house. It sets how often she writes, not how she sounds: that is her card,
+and the *How she shows affection* [block](blocks.md), which has a possessive style.
+
+**Writing into a silence.** `MIND_CHECK_IN_S` is how long you can be quiet before she writes just
+because you are gone. She knows how long it has been and how many of these you have left unanswered.
+It arrives as a chat line. One waits for quiet hours to end, stays under the daily cap, and stops
+when the day's tokens are spent or you ask her to be quiet. Each is one call to her chat model, so
+the frequent presets cost real money on a hosted one.
+
 **When she has already decided.** Working a goal, she can write `tell_them` with the exact words
 she wants you to read. That files a reach-out goal (`told:<goal>`) carrying those words, and Gate 2
 treats it differently in one way: the score no longer rules on it, because she has already made
 the judgement it stands in for. Your two hard gates still do. Inside quiet hours or past today's
-cap it waits, parked, until 09:00, and then it arrives as a chat line in her words, never re-composed
+cap it waits, parked, until quiet hours end, and then it arrives as a chat line in her words, never re-composed
 and never spoken aloud. The goal she was working waits for the message to land, and closes only once
 it has.
 
@@ -812,6 +833,9 @@ MIND_ACT_THRESHOLD=0.4            # gate 1
 MIND_INTERRUPT_THRESHOLD=0.6      # gate 2 — YOUR dial
 MIND_MAX_INTERRUPTS_PER_DAY=3     # the hard daily cap
 MIND_REACH_OUT_GAP_S=300          # min gap (s) between unsolicited reach-outs (0 = none)
+MIND_QUIET_START_HOUR=22          # quiet hours, local; the same hour twice = none
+MIND_QUIET_END_HOUR=9
+MIND_CHECK_IN_S=0                 # after this long with no word from you she writes first (0 = never)
 MIND_WORDS_KEEP_H=72              # hours before a held draft is re-worded for now (0 = never)
 MIND_CONSIDER_COOLDOWN_S=3600     # minimum gap between re-chewing one goal
 MIND_GOAL_FILING_ENABLED=true     # may the night file a goal of her own?

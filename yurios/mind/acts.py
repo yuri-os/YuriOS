@@ -33,7 +33,7 @@ from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
 
 
-from .goals import (HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal,
+from .goals import (CHECK_IN, HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal,
                     about_picture, awaits_picture, echoes, same_words,
                     goal_shape_refused, night_owned, trim,
                     PROMISE_REVIEW_RESPONSE_FORMAT, PromiseCandidate,
@@ -45,7 +45,7 @@ from . import questions, remindwhen
 from .interests import suggestion
 from .topics import murmur_subject
 from .hands import FILE_GOAL, is_outside, strip_native_calls, telling_text
-from .policy import (DREAM, REACH_OUT_GAP_S, WORDS_KEEP_S, awake, next_open, quiet_hour,
+from .policy import (DREAM, REACH_OUT_GAP_S, WORDS_KEEP_S, awake, next_open, quiet_hour, quiet_window,
                      score_interrupt)
 from .prompts import Withheld, goal_history
 from .signals import Signal, failure_of
@@ -930,11 +930,12 @@ def queue_telling(loop, args: dict, *, goal_id: str,
         loop.goals.update(child.id, meta={"product": dict(product)})
         loop.goals.update(parent.id, meta={"offered": child.id})
     now = loop.clock.now()
-    when = (f"It's quiet hours, so it reaches them at {_clock_word(next_open(now))}."
-            if quiet_hour(now) and not awake(
+    hours = quiet_window(loop.cfg)
+    when = (f"It's quiet hours, so it reaches them at {_clock_word(next_open(now, hours))}."
+            if quiet_hour(now, hours) and not awake(
                 loop.world.snapshot().get("last_user_message"), now) else
             "It reaches them as a message from you on your next moment, unless "
-            "today's reach-outs are already used up — then tomorrow morning.")
+            "today's reach-outs are already used up — then tomorrow.")
     # Not audited to `calls.jsonl` like a hand: that audit also draws a tool
     # row in the chat column, and a row quoting the message would show it to
     # them hours before it was sent. The journal line is the record (§18.2b).
@@ -1241,6 +1242,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     world = loop.world.snapshot()
     last_out = world.get("last_contact_out")
     user = loop.cfg.user_name
+    hours = quiet_window(loop.cfg)
     # A message she wrote herself on a goal step (§18.2b): her words, already
     # chosen, and the score no longer asked.
     say = str(goal.meta.get("say") or "").strip() if goal.meta.get("decided") else ""
@@ -1275,8 +1277,11 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         max_interrupts_per_day=loop.cfg.mind_max_interrupts_per_day,
         threshold=loop.cfg.mind_interrupt_threshold,
         waiting_hours=waiting_hours,
-        decided=bool(say or stale_draft),
-        awake=awake(world.get("last_user_message"), loop.clock.now()))
+        # …or a check-in: the owner set how long a silence is, so the score is
+        # not asked whether this one is long enough (§18.2d).
+        decided=bool(say or stale_draft or goal.provenance == CHECK_IN),
+        awake=awake(world.get("last_user_message"), loop.clock.now()),
+        quiet=hours)
     # Held messages come free together when the gate opens, and went out five
     # seconds apart. A date or something they asked for keeps its own time.
     gap_s = _reach_out_gap_s(loop)
@@ -1317,7 +1322,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     if q:
         if decision.outcome == "SILENT":
             loop.goals.update(goal.id, meta={"question": dict(
-                q, retry_at=next_open(loop.clock.now()), held=reason)})
+                q, retry_at=next_open(loop.clock.now(), hours), held=reason)})
             return ({"what": None, "result": "choice held"}, interrupt, [])
         entry = loop.post_message("assistant", say, proactive=True, unheard=True, question_id=q["id"])
         loop.goals.update(goal.id, meta={"question": dict(q, sent=iso_of(loop.clock.now()),
@@ -1350,7 +1355,7 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
         if say or crowded or reason in ("quiet hours", "daily cap"):
             # A hard gate opens at a known moment, and nothing before it can
             # change the answer. Parked until then rather than retried hourly.
-            at = gap_ends if crowded else next_open(now)
+            at = gap_ends if crowded else next_open(now, hours)
             loop.goals.update(goal.id, state="waiting",
                               meta={"held": held, "parked": iso_of(at)})
             loop.wakeups[goal.id] = at
@@ -1488,7 +1493,7 @@ def open_the_night(loop, now: float) -> None:
     A held message sleeps until morning, which is right for someone asleep. For
     someone who only ever talks to her at night the morning never comes: the
     machine is off by nine, and one waited from October to Christmas."""
-    if not quiet_hour(now) or not awake(
+    if not quiet_hour(now, quiet_window(loop.cfg)) or not awake(
             loop.world.snapshot().get("last_user_message"), now):
         return
     for goal in loop.goals.open_goals():

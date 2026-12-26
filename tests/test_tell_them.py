@@ -16,6 +16,8 @@ from __future__ import annotations
 import datetime
 import json
 
+import pytest
+
 from yurios.kernel.clock import VirtualClock
 from yurios.mind import acts
 from yurios.mind.goalwork import takeaway
@@ -68,6 +70,25 @@ def test_a_decided_message_still_obeys_the_users_two_hard_gates():
     clock.advance(14 * 3600)                                   # 23:00
     assert quiet_hour(clock.now())
     assert _gate(clock, decided=True).outcome == "SILENT"
+
+
+@pytest.mark.parametrize("quiet, shut, opens", [
+    # inside quiet hours: when they end, whichever side of midnight that is
+    ((1, 7), (7, 2), (7, 7)), ((23, 6), (7, 23), (8, 6)),
+    # outside them only the cap can be shut, and it rolls at midnight…
+    ((1, 7), (7, 20), (8, 0)), ((5, 5), (7, 20), (8, 0)),
+    # …unless midnight is itself a quiet hour
+    ((23, 6), (7, 20), (8, 6)),
+])
+def test_the_gates_open_by_the_owners_own_hours(quiet, shut, opens):
+    at = [datetime.datetime(2026, 7, *t).timestamp() for t in (shut, opens)]
+    assert next_open(at[0], quiet) == at[1]
+
+
+def test_the_same_hour_twice_is_no_quiet_hours():
+    day = datetime.datetime(2026, 7, 7).timestamp()
+    assert not any(quiet_hour(day + h * 3600, (5, 5)) for h in range(24))
+    assert [h for h in range(24) if quiet_hour(day + h * 3600, (1, 4))] == [1, 2, 3]
 
 
 def test_the_gates_open_at_the_next_morning():

@@ -31,7 +31,7 @@ import { renderMcp, renderOverlay } from "./addons.js";
 import { characterSettings, renderJobs, renderScenes } from "./character.js";
 import { renderCheckpoints } from "./checkpoints.js";
 import {
-  ADDON_PAGES, SUB_PAGES, changedFromDefault, glance, indexFields, parseRoute,
+  ADDON_PAGES, SUB_PAGES, changedFromDefault, glance, indexFields, matchingPreset, parseRoute,
   pendingRestart, shown,
 } from "./model.js";
 import { renderSkills } from "./skills.js";
@@ -97,6 +97,32 @@ function rowsOf(fields, form) {
   });
 }
 
+/* One press that fills in a section's knobs together (SPEC §18.2e). Which one is
+ * lit is read back off the rows, so moving a knob by hand says "custom". */
+function presetBar(presets, form) {
+  const note = el("p", { className: "preset-note" });
+  const buttons = presets.map((preset) => {
+    const button = el("button", { type: "button", className: "button button-quiet preset",
+      textContent: preset.label, title: preset.help });
+    button.dataset.preset = preset.id;
+    button.addEventListener("click", () => {
+      for (const [key, value] of Object.entries(preset.values)) form.write(key, value);
+    });
+    return button;
+  });
+  const update = () => {
+    const now = matchingPreset(presets, form.read);
+    buttons.forEach((button, i) => {
+      button.classList.toggle("on", presets[i] === now);
+      button.ariaPressed = String(presets[i] === now);
+    });
+    note.textContent = now ? now.help : "Custom: your own mix of the settings below.";
+  };
+  update();
+  return { node: el("div", { className: "preset-bar" },
+    el("div", { className: "preset-row" }, ...buttons), note), update };
+}
+
 function sectionPanel(section, form) {
   const rows = rowsOf(section.fields, form);
   if (section.advanced) {
@@ -108,9 +134,12 @@ function sectionPanel(section, form) {
       el("div", { className: "sec-body" }, ...rows));
     return fold;
   }
-  return el("section", { className: "sec" },
+  const bar = section.presets ? presetBar(section.presets, form) : null;
+  const panel = el("section", { className: "sec" },
     el("header", { className: "sec-head" }, el("h2", { textContent: section.title })),
-    el("div", { className: "sec-body" }, ...rows));
+    bar?.node, el("div", { className: "sec-body" }, ...rows));
+  if (bar) for (const type of ["input", "change"]) panel.addEventListener(type, bar.update);
+  return panel;
 }
 
 function pagePanel(page, form) {

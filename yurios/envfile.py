@@ -879,6 +879,41 @@ def apply(cfg: Any, payload: Mapping[str, object], *,
 # A knob placed nowhere is not lost — `pages_for` files it under "Other", in its
 # `.env.example` section, and tests/test_envfile.py fails until it is placed. A
 # key this build has no knob for is skipped, the same rule as `groups_for`.
+#: How forward she is, as one choice (SPEC §18.2e). A preset is not a setting:
+#: it fills in the knobs below, which stay the only thing the mind reads, so
+#: what it chose is on screen and any one of them can be moved afterwards.
+#: `balanced` is the shipped defaults, and tests/test_envfile.py holds it there.
+_REACH_OUT_KNOBS = ("MIND_INTERRUPT_THRESHOLD", "MIND_MAX_INTERRUPTS_PER_DAY",
+                    "MIND_REACH_OUT_GAP_S", "MIND_QUIET_START_HOUR",
+                    "MIND_QUIET_END_HOUR", "MIND_CHECK_IN_S")
+
+
+def _preset(name: str, label: str, help_text: str, *values: float) -> dict:
+    return {"id": name, "label": label, "help": help_text,
+            "values": dict(zip(_REACH_OUT_KNOBS, values, strict=True))}
+
+
+REACH_OUT_PRESETS: list[dict] = [
+    _preset("reserved", "Reserved",
+            "Once a day at most, and only for something that matters. Quiet 21:00–10:00.",
+            0.75, 1, 14400, 21, 10, 0),
+    _preset("balanced", "Balanced",
+            "The default. Up to three a day, when she has something to say. Quiet 22:00–09:00.",
+            0.6, 3, 300, 22, 9, 0),
+    _preset("eager", "Eager",
+            "Up to eight a day, and she writes if you have been gone six hours. "
+            "Quiet 23:00–08:00.",
+            0.5, 8, 300, 23, 8, 21600),
+    _preset("clingy", "Clingy",
+            "Up to 24 a day, and she writes after an hour of silence. Quiet 01:00–07:00.",
+            0.35, 24, 120, 1, 7, 3600),
+    _preset("yandere", "Yandere",
+            "Every ten minutes you don't answer, day and night, up to 200 a day. No quiet "
+            "hours. Each message is a model call, which costs money on a hosted model.",
+            0, 200, 0, 0, 0, 600),
+]
+
+
 PAGES: list[dict] = [
     {"id": "models", "title": "Models", "icon": "chip",
      "note": "Which language model she thinks with, where it runs, and how hard it thinks.",
@@ -970,10 +1005,13 @@ PAGES: list[dict] = [
              ("MIND_ENABLED", "Mind loop"),
              ("DREAM_ENABLED", "Night consolidation (DREAM)"),
          ]},
-         {"title": "Reaching out to you", "fields": [
+         {"title": "Reaching out to you", "presets": REACH_OUT_PRESETS, "fields": [
              ("MIND_INTERRUPT_THRESHOLD", "Interrupt threshold"),
              ("MIND_MAX_INTERRUPTS_PER_DAY", "Most interruptions a day"),
              ("MIND_REACH_OUT_GAP_S", "Minimum gap between reach-outs (s)"),
+             ("MIND_QUIET_START_HOUR", "Quiet hours start (hour)"),
+             ("MIND_QUIET_END_HOUR", "Quiet hours end (hour)"),
+             ("MIND_CHECK_IN_S", "Write first after this much silence (s)"),
              ("MIND_WORDS_KEEP_H", "Hours before refreshing a held draft"),
              ("MIND_ACT_THRESHOLD", "Act threshold"),
          ]},
@@ -1316,6 +1354,7 @@ def pages_for(cfg: Any, *, key_cfg: Any | None = None) -> dict:
     pages = []
     for page in PAGES:
         sections = [{"title": section["title"], "advanced": bool(section.get("advanced")),
+                     **({"presets": section["presets"]} if "presets" in section else {}),
                      "fields": fields}
                     for section in page["sections"]
                     if (fields := take(section["fields"]))]

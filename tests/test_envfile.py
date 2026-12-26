@@ -187,6 +187,32 @@ def test_a_save_that_would_stop_her_booting_is_refused(tmp_path):
     assert sorted(written) == ["HOST", "OWNER_TOKEN"]
 
 
+# --- how forward she is, as one choice (SPEC §18.2e) ---------------------------
+
+def test_a_reach_out_preset_is_only_values_for_real_knobs():
+    fields = Config.model_fields
+    for preset in envfile.REACH_OUT_PRESETS:
+        cfg = Config(_env_file=None, **{k.lower(): v for k, v in preset["values"].items()})
+        assert all(getattr(cfg, k.lower()) == v for k, v in preset["values"].items())
+    balanced = next(p for p in envfile.REACH_OUT_PRESETS if p["id"] == "balanced")
+    assert balanced["values"] == {k: fields[k.lower()].default for k in balanced["values"]}
+
+
+def test_the_page_offers_the_presets_beside_every_knob_they_set():
+    layout = envfile.pages_for(Config(_env_file=None))
+    section = next(s for page in layout["pages"] for s in page["sections"] if "presets" in s)
+    shown = {field["key"] for field in section["fields"]}
+    assert all(set(preset["values"]) <= shown for preset in section["presets"])
+
+
+def test_yurios_settings_sets_a_reach_out_level(tmp_path, monkeypatch, capsys, stay_put):
+    env = _installation(tmp_path, monkeypatch, "MIND_INTERRUPT_THRESHOLD=0.75\n")
+    assert cli_main(["settings", "--reach-out", "yandere", "MIND_CHECK_IN_S=300"]) == 0
+    lines = env.read_text().splitlines()
+    assert "MIND_INTERRUPT_THRESHOLD=0" in lines and "MIND_MAX_INTERRUPTS_PER_DAY=200" in lines
+    assert "MIND_CHECK_IN_S=300" in lines        # what you name yourself wins
+
+
 # --- the terminal surface ----------------------------------------------------
 
 @pytest.fixture

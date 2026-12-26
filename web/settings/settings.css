@@ -279,6 +279,11 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .button.is-armed, .settings-save.is-armed { border-color: var(--amber); color: var(--amber); }
 .notice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 
+.preset-bar { padding: 14px 18px; border-bottom: 1px solid var(--rule); }
+.preset-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset.on { border-color: var(--acid); color: var(--acid); }
+.preset-note { margin: 10px 0 0; color: var(--soft); font-size: 12.5px; }
+
 /* --- MCP servers ----------------------------------------------------------------- */
 .mcp-list { display: flex; flex-direction: column; }
 .mcp-card { padding: 16px 18px; border-top: 1px solid var(--rule); }

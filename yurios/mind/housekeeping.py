@@ -22,8 +22,10 @@ import logging
 from yurios.app.memory import partner
 
 from . import goalwork
+from .goals import CHECK_IN
+from .policy import awake, quiet_hour, quiet_window
 from .selfedit import SoulShapeError
-from .util import day_of, iso_of
+from .util import day_of, iso_of, ts_of_iso
 from .vaultio import ConstitutionReadOnly
 
 log = logging.getLogger("mind.housekeeping")
@@ -239,3 +241,74 @@ def bootstrap_handoff(loop, now: float) -> list[str]:
         due=iso_of(now + 36 * 3600), commitment="open-minded",
         provenance="bootstrap:first-session", meta={"about": ongoing})
     return [f"our first conversation is done; I want to follow it up: {goal.text}"]
+
+
+def _heard(loop) -> tuple[float, float]:
+    """When they last wrote to her, and when either of them last did. 0.0 is never."""
+    world = loop.world.snapshot()
+
+    def at(key: str) -> float:
+        try:
+            return ts_of_iso(str(world[key]))
+        except (KeyError, TypeError, ValueError):
+            return 0.0
+    theirs = at("last_user_message")
+    return theirs, max(theirs, at("last_contact_out"))
+
+
+def check_in_at(loop) -> float | None:
+    """When the silence is long enough to write into (SPEC §18.2d), or None."""
+    every = float(getattr(loop.cfg, "mind_check_in_s", 0) or 0)
+    theirs, last = _heard(loop)
+    return last + every if every > 0 and theirs else None
+
+
+def _span(seconds: float) -> str:
+    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            n = int(seconds // size)
+            return f"{n} {word}{'' if n == 1 else 's'}"
+    return "a moment"
+
+
+def check_in(loop, now: float) -> None:
+    """File the reach-out that is only about missing them (SPEC §18.2d).
+
+    The other reach-outs come from having something to say, so looser gates
+    alone never made her write into a silence: with an empty list there was
+    nothing for them to let through. Files at most one, and only where Gate 2
+    could send it now — a stack of them parked for morning would be one feeling
+    said several times. Clock and counters only, no model (§15.1).
+    """
+    at = check_in_at(loop)
+    theirs, _last = _heard(loop)
+    mine = [g for g in loop.goals.all() if g.provenance == CHECK_IN]
+    waiting = [g for g in mine if g.state in ("pending", "active", "waiting")]
+    if waiting:
+        # Answered, or switched off, before it went: there is nothing to say.
+        if at is None or theirs > ts_of_iso(waiting[-1].created):
+            for goal in waiting:
+                loop.goals.set_state(goal.id, "abandoned")
+        return
+    if at is None or now < at or loop._engaged_now() or loop.budget.spent():
+        return
+    if loop.store.style.policy(now)["interruptions"] == "quiet":
+        return                               # they asked her to be (§43.2)
+    if (quiet_hour(now, quiet_window(loop.cfg))
+            and not awake(loop.world.snapshot().get("last_user_message"), now)):
+        return
+    spent = loop.interrupts.get("count", 0) if loop.interrupts.get("date") == day_of(now) else 0
+    if spent >= loop.cfg.mind_max_interrupts_per_day:
+        return
+    sent = [g for g in mine if g.state == "done" and ts_of_iso(g.created) > theirs]
+    unanswered = 1 + int(sent[-1].meta.get("unanswered", 0)) if sent else 0
+    user = loop.cfg.user_name
+    text = f"missing {user}: nothing from them for {_span(now - theirs)}"
+    if unanswered:
+        text += (f", and {unanswered} message{'' if unanswered == 1 else 's'} like "
+                 "this already sent with no answer")
+    loop.goals.drop_closed(CHECK_IN)
+    # `prepared`: there is nothing to get ready, so no step with her hands first.
+    loop.goals.add(text, kind="reach_out", priority=1.0, commitment="single-minded",
+                   provenance=CHECK_IN,
+                   meta={"prepared": iso_of(now), "unanswered": unanswered})

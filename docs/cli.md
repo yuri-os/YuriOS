@@ -67,6 +67,7 @@ yurios settings --group room          # one group (any part of its name)
 yurios settings RAIN_INTENSITY        # one key: value, help, and closed vocabularies
 yurios settings RAIN_INTENSITY=0.4    # write it
 yurios settings --unset RAIN_INTENSITY
+yurios settings --reach-out clingy    # how often she writes first: reserved, balanced, eager, clingy, yandere
 yurios restart                        # she reads .env at boot
 ```
 

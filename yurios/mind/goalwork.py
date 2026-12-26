@@ -34,7 +34,7 @@ from . import handwork
 from .handwork import Reach
 from .hands import (ASK, FILE_GOAL, NEEDS_CAMERA, READ_ONLY, TELL, Offer, klass,
                     without_calls)
-from .policy import next_open
+from .policy import next_open, quiet_window
 from .prompts import goal_history
 from .util import closing, iso_of, ts_of_iso
 from .workspace import DESK_DONE
@@ -926,7 +926,7 @@ async def prepare(loop, goal: Goal, offer) -> tuple[dict, dict, list[str]]:
         state = "waiting" if budget else "active"
         loop.goals.update(goal.id, state=state, meta=meta)
         if budget:
-            loop.wakeups[goal.id] = next_open(now)
+            loop.wakeups[goal.id] = next_open(now, quiet_window(loop.cfg))
         notes.append(f"can't get {goal.text} ready yet — "
                      f"{', '.join(hands.held)} {hands.held_why or 'held back'}")
         return ({"what": "tool_step" if reaches else "goal_work",

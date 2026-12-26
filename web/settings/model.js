@@ -94,6 +94,12 @@ export function serversFromJson(text) {
   return servers;
 }
 
+/** The preset whose every value the form holds now, or undefined for a mix. */
+export function matchingPreset(presets, read) {
+  return presets.find((preset) => Object.entries(preset.values)
+    .every(([key, value]) => String(read(key) ?? "") === String(value)));
+}
+
 /** A night job's starter file: frontmatter the runner accepts, and a body. */
 export function jobTemplate(name) {
   return `---\nname: ${name}\ntitle: ${name.replace(/[-_]/g, " ")}\nkind: prompt\nenabled: true\n---\n\n`

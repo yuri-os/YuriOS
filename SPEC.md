@@ -3143,7 +3143,8 @@ them is precisely the always-interrupting-assistant failure.
   crossed gate 1, from named factors the trace records verbatim: relevance, time-sensitivity, hours
   since she last reached out (contact license), inferred availability by hour, and a welcome term
   that decays with each interruption today. Two rules are **hard gates, not weights**: quiet hours
-  (roughly 22:00–09:00) are SILENT regardless of score, and `MIND_MAX_INTERRUPTS_PER_DAY` zeroes the
+  (`MIND_QUIET_START_HOUR` to `MIND_QUIET_END_HOUR`, local, 22:00–09:00 by default; the same hour
+  twice is none) are SILENT regardless of score, and `MIND_MAX_INTERRUPTS_PER_DAY` zeroes the
   score outright. Both dials are the **user's** (§25) — you cannot tune the dial against someone who
   holds it.
   Quiet hours are for someone asleep: while the user has spoken to her within the last 30 minutes
@@ -3361,6 +3362,23 @@ them is precisely the always-interrupting-assistant failure.
   **MUST** park the goal `waiting` until six hours before its date (or leave it `active` for its
   next turn if that is already past), **MUST NOT** spend one of its steps, and **MUST NOT** take it
   to Gate 2. An undated reach-out with her hands off goes straight to Gate 2 as it always did.
+- §18.2d **Missing them is a reason of its own.** Every other reach-out comes from having something
+  to say, so with an empty list no gate, however loose, had anything to let through. With
+  `MIND_CHECK_IN_S` above 0 (default 0, off), a silence that long with no word either way **MUST**
+  file one `check-in` reach-out in SENSE, from the clock and counters alone (§15.1). It carries how
+  long they have been silent and how many check-ins since then went unanswered, so the words can
+  build. It is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
+  they are talking, while they have asked for quiet (§43.2), or once the day's tokens are spent
+  (§17.3). At most one is open, and their next message lets an unsent one go. The owner set the
+  interval, so the score does not rule on it (as for §18.2b); the hard gates and the gap do. The
+  heartbeat **MUST** wake for the moment one is due. Closed check-ins **MUST NOT** pile up in
+  `goals.md`: filing one drops the last.
+- §18.2e **How forward she is, as one choice.** `envfile.REACH_OUT_PRESETS` names five levels, from
+  `reserved` through `balanced` (the shipped defaults) to `yandere` (every ten unanswered minutes, no
+  quiet hours). A preset **MUST** only fill in the reach-out knobs, which stay the one thing the mind
+  reads; it is not a setting of its own and nothing stores its name. The settings page offers them
+  above those knobs and shows which one the values match, or that they are a mix, and
+  `yurios settings --reach-out <level>` writes the same values.
 - §18.3 **Outcomes, ascending imposition:** **SILENT** — the default: do it quietly and journal it
   (a stale non-blind goal is let go with a journal line; the journal, not notifications, carries the
   value); **SUGGEST** — one composed line posted to the chat, waiting for the user's next glance,
@@ -4512,7 +4530,8 @@ The product half of autonomy: what converts an always-on process from creepy to 
 Extends §11 (`yurios/world/config.py`); every knob has a default and the default stack still needs no
 key. `MIND_ENABLED` (off = the reactive body minus ambient life); `MIND_SEED`; the two dials
 `MIND_ACT_THRESHOLD` / `MIND_INTERRUPT_THRESHOLD` and the hard cap `MIND_MAX_INTERRUPTS_PER_DAY`
-(with `MIND_REACH_OUT_GAP_S` and `MIND_WORDS_KEEP_H`);
+(with `MIND_REACH_OUT_GAP_S`, `MIND_QUIET_START_HOUR`/`END_HOUR`, `MIND_CHECK_IN_S` (**0**, off) and
+`MIND_WORDS_KEEP_H`);
 `MIND_CONSIDER_COOLDOWN_S`; `MIND_DAILY_TOKENS`, `MIND_COUNT_LOCAL_TOKENS`,
 `MIND_DREAM_TICK_TOKENS`; the cadences and drift
 timeouts `MIND_{ENGAGED,IDLE,DORMANT,DREAM}_CADENCE_S`, `MIND_ENGAGED_TIMEOUT_S`, `MIND_IDLE_TIMEOUT_S`,

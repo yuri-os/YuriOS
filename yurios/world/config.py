@@ -220,6 +220,15 @@ class Config(VoiceConfig):
     mind_interrupt_threshold: float = 0.6       # gate 2: salience-to-interrupt (§18.2)
     mind_max_interrupts_per_day: int = 3        # the hard daily cap (§18.2)
     mind_reach_out_gap_s: float = 300.0         # min gap between unsolicited reach-outs (0 = none)
+    # Quiet hours, local: nothing she initiates goes out from the first until the
+    # second, unless they are up and talking to her (§18.2). The same hour twice
+    # is no quiet hours at all.
+    mind_quiet_start_hour: int = 22
+    mind_quiet_end_hour: int = 9
+    # Missing them (§18.2d): after this long with no word either way she writes
+    # first, about the silence itself. 0 = never. Everything else that makes her
+    # reach out needs something to say; this needs only that they are gone.
+    mind_check_in_s: float = 0.0
     mind_words_keep_h: float = 72.0             # hours before a decided draft is re-worded for now (0 = never)
     mind_consider_cooldown_s: float = 3600.0    # min gap between re-chewing one goal
     # How many working ticks one goal gets before it has to wait or be let go

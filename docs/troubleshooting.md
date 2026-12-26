@@ -318,13 +318,13 @@ curl localhost:8768/api/mind/journal
 tail -f data/characters/yuri/traces/ticks.jsonl
 ```
 
-If you genuinely want more initiative, lower `MIND_INTERRUPT_THRESHOLD` (0.6) or raise
-`MIND_MAX_INTERRUPTS_PER_DAY` (3). Remember quiet hours (~22:00–09:00) are a **hard gate**, not a
-weight — no score gets through them.
+If you genuinely want more initiative, pick a stronger preset: House settings → *Mind* → *Reaching
+out to you*, or `yurios settings --reach-out eager` ([what each one sets](mind.md)). Quiet hours
+(22:00–09:00 unless you move them) are a **hard gate**, not a weight — no score gets through them.
 
 ## She talks too much
 
-Raise `MIND_INTERRUPT_THRESHOLD`, lower `MIND_MAX_INTERRUPTS_PER_DAY`, or lengthen
+Pick a quieter preset (`yurios settings --reach-out reserved`), or lengthen
 `IDLE_TALK_MIN_S`/`IDLE_TALK_MAX_S` for the self-talk murmur. `MIND_ENABLED=false` turns the whole
 autonomous half off and leaves the reactive companion intact.
 

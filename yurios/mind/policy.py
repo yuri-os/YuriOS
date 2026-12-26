@@ -177,15 +177,22 @@ class InterruptDecision:
     factors: dict = field(default_factory=dict)
 
 
-#: Quiet hours, local: from QUIET_FROM until QUIET_UNTIL nothing she initiates
-#: goes out (SPEC §18.2). A gate, not a weight — named here because a decided
-#: message that the hour holds back is woken again at QUIET_UNTIL.
-QUIET_FROM, QUIET_UNTIL = 22, 9
+#: Quiet hours, local, as (start, end): between them nothing she initiates goes
+#: out (SPEC §18.2). A gate, not a weight. The default pair; the owner's is
+#: `MIND_QUIET_START_HOUR` / `MIND_QUIET_END_HOUR`, and the same hour twice is none.
+QUIET = (22, 9)
 
 
-def quiet_hour(ts: float) -> bool:
+def quiet_window(cfg) -> tuple[int, int]:
+    """The owner's quiet hours, as clock hours."""
+    return (int(getattr(cfg, "mind_quiet_start_hour", QUIET[0])) % 24,
+            int(getattr(cfg, "mind_quiet_end_hour", QUIET[1])) % 24)
+
+
+def quiet_hour(ts: float, quiet: tuple[int, int] = QUIET) -> bool:
+    start, end = quiet
     h = dt_of(ts).hour
-    return not (QUIET_UNTIL <= h < QUIET_FROM)
+    return start <= h < end if start <= end else (h >= start or h < end)
 
 
 #: Default minimum gap between two unsolicited reach-outs (SPEC §18.2).
@@ -212,19 +219,21 @@ def awake(last_user_message: str | None, now: float) -> bool:
     return -60.0 <= since <= AWAKE_S
 
 
-def next_open(ts: float) -> float:
-    """The next local QUIET_UNTIL o'clock strictly after `ts`.
+def next_open(ts: float, quiet: tuple[int, int] = QUIET) -> float:
+    """When a hard gate that is shut at `ts` next opens.
 
-    Both hard gates open there: quiet hours end, and a daily cap spent before
-    midnight has rolled by the following morning. A decided message held by
-    either is looked at again at that moment rather than on the next hourly
-    reconsideration after it.
+    Inside quiet hours that is their end. Otherwise it is the daily cap, which
+    rolls at local midnight — or when quiet hours end, if midnight is in them.
+    A decided message held by either is looked at again at that moment rather
+    than on the next hourly reconsideration after it.
     """
-    now = dt_of(ts)
-    at = now.replace(hour=QUIET_UNTIL, minute=0, second=0, microsecond=0)
-    if at <= now:
-        at += datetime.timedelta(days=1)
-    return at.timestamp()
+    at = dt_of(ts)
+    if not quiet_hour(ts, quiet):
+        at = at.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
+        if not quiet_hour(at.timestamp(), quiet):
+            return at.timestamp()
+    end = at.replace(hour=quiet[1], minute=0, second=0, microsecond=0)
+    return (end if end > at else end + datetime.timedelta(days=1)).timestamp()
 
 
 def score_interrupt(*, clock: Clock,
@@ -236,10 +245,12 @@ def score_interrupt(*, clock: Clock,
                     threshold: float,
                     waiting_hours: float = 0.0,
                     decided: bool = False,
-                    awake: bool = False) -> InterruptDecision:
-    """Gate 2. `decided` is a message she chose to send from a goal step
-    (`tell_them`, SPEC §18.2b): the score no longer rules on it, and the two
-    hard gates — quiet hours and the daily cap — still do. `awake` is them
+                    awake: bool = False,
+                    quiet: tuple[int, int] = QUIET) -> InterruptDecision:
+    """Gate 2. `decided` is a message already chosen — hers from a goal step
+    (`tell_them`, SPEC §18.2b), or a check-in the owner set the interval of
+    (§18.2d): the score no longer rules on it, and the two hard gates — quiet
+    hours and the daily cap — still do. `awake` is them
     talking to her now, when no hour is a quiet one."""
     now = clock.now()
     hours_since_contact = ((now - last_contact_out) / 3600
@@ -247,7 +258,7 @@ def score_interrupt(*, clock: Clock,
     contact_license = min(1.0, hours_since_contact / 24.0)  # quiet → more license
 
     # don't ping at 3am — unless they are the one up talking to her at 3am
-    availability = 0.15 if quiet_hour(now) and not awake else 1.0
+    availability = 0.15 if quiet_hour(now, quiet) and not awake else 1.0
     welcome = max(0.0, 1.0 - interrupts_today / max(1, max_interrupts_per_day))
 
     # An undated intention otherwise tops out at 0.72, below the default

@@ -352,6 +352,9 @@ HANDED_GOAL = "handed:"
 #: what `MIND_SELF_GOALS_MAX` counts and what the inner-life panel marks hers.
 OWN_JUDGEMENT = ("strategy:", MUSE_GOAL)
 
+#: A check-in (SPEC §18.2d): she missed them, and that is the whole subject.
+CHECK_IN = "check-in"
+
 #: Goals whose `due` is a shelf life, not an appointment (SPEC §18.2). Nothing
 #: she files names a date — `create_goal` takes none — so the one these carry
 #: is only when an untouched goal lets go of itself. Gate 2 scores them as
@@ -561,6 +564,17 @@ class GoalStore:
         self.update(goal.id, state="abandoned" if cancel else "active",
                     meta={"question": {}, "answer": result})
         return True
+
+    @_locked
+    def drop_closed(self, provenance: str) -> None:
+        """Take the finished goals of one standing provenance off the list. Every
+        reader parses the whole file, and a check-in is filed as often as every
+        few minutes; what she said is in the chat and the journal (§18.2d)."""
+        goals = self.all()
+        kept = [g for g in goals if g.provenance != provenance
+                or g.state in ("pending", "active", "waiting")]
+        if len(kept) != len(goals):
+            self._save(kept)
 
     def set_state(self, goal_id: str, state: str) -> None:
         self.update(goal_id, state=state)

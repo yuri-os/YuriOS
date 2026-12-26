@@ -3,7 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  changedFromDefault, glance, indexFields, mergeBooks, parseRoute, pendingRestart,
+  changedFromDefault, glance, indexFields, matchingPreset, mergeBooks, parseRoute, pendingRestart,
   serversFromJson, textToArgs, textToEnv,
 } from '../settings/model.js';
 
@@ -87,6 +87,14 @@ describe('the page model', () => {
     expect(pendingRestart(index).map((e) => e.key)).toEqual(['FETCH_TIMEOUT_S']);
   });
 
+  it('matches a preset only when every value it sets is the one on the form', () => {
+    const presets = [{ id: 'a', values: { X: 0, Y: 5 } }, { id: 'b', values: { X: 1, Y: 5 } }];
+    const held = (form) => matchingPreset(presets, (key) => form[key])?.id;
+    expect(held({ X: 0, Y: 5 })).toBe('a');
+    expect(held({ X: 1, Y: 6 })).toBeUndefined();
+    expect(held({ X: '', Y: 5 })).toBeUndefined();      // an emptied box is not zero
+  });
+
   it('draws a tile only for the knobs this build has', () => {
     const tiles = glance(index);
     expect(tiles.map((t) => t.label)).toEqual(['Her model', 'Web search']);
@@ -138,7 +146,7 @@ const json = (data, ok = true) => ({ ok, status: ok ? 200 : 409, json: async () 
 const FETCH = { command: 'uvx', args: ['mcp-server-fetch'], env: {} };
 
 async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_not: '' },
-  servers = { fetch: FETCH } } = {}) {
+  servers = { fetch: FETCH }, data = DATA } = {}) {
   posted = [];
   calls = [];
   let skillText = null;
@@ -168,7 +176,7 @@ async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_
     if (path === '/api/characters/mia/skills/tea-timer') return json({ text: skillText });
     if (path === '/api/house/mcp-servers')
       return json({ path: '/x/mcp-servers.json', configured: true, servers });
-    return json(DATA);
+    return json(data);
   }));
   history.replaceState(null, '', '/settings/' + hash);
   markup();
@@ -203,6 +211,33 @@ describe('the page', () => {
     backend.value = 'searxng';
     backend.dispatchEvent(new Event('change', { bubbles: true }));
     expect(url.hidden).toBe(false);
+  });
+
+  it('fills in a section from a preset, unsaved, and says when it is a mix', async () => {
+    const preset = (id, temperature) => ({ id, label: id, help: `${id} help`,
+      values: { TEMPERATURE: temperature } });
+    const data = structuredClone(DATA);
+    data.pages[0].sections[0].presets = [preset('calm', 0.9), preset('wild', 1.5)];
+    await open('#/models', { data });
+    const lit = () => document.querySelector('.preset.on')?.dataset.preset;
+    const note = document.querySelector('.preset-note');
+    expect(lit()).toBe('calm');
+
+    document.querySelector('[data-preset="wild"]').click();
+    expect(lit()).toBe('wild');
+    expect(note.textContent).toBe('wild help');
+    expect(document.getElementById('savebar').hidden).toBe(false);
+    expect(posted).toEqual([]);
+
+    const temp = document.getElementById('set-TEMPERATURE');
+    temp.value = '1.1';
+    temp.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(lit()).toBeUndefined();
+    expect(note.textContent).toMatch(/^Custom/);
+
+    document.querySelector('[data-preset="wild"]').click();
+    document.getElementById('save').click();
+    await vi.waitFor(() => expect(posted.map((p) => p.body)).toEqual([{ TEMPERATURE: 1.5 }]));
   });
 
   it('answers a search from every page at once', async () => {

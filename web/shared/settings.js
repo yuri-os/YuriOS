@@ -720,6 +720,7 @@
   function createForm(say = () => {}) {
     let rows = [];           // {key, scope, read} — the source of truth for a save
     let initial = {};        // scope:key → value as drawn (the diff baseline)
+    const controls = new Map();   // key → its .env control, for write() below
     const track = (scope, key, read) => {
       rows.push({ key, scope, read });
       initial[`${scope}:${key}`] = read();
@@ -783,6 +784,7 @@
       }
 
       track(scope, f.key, ctl.read);
+      if (scope === "env") controls.set(f.key, ctl);
       label.dataset.key = f.key;
       // Filter text: the key, the label, the help, and — for a vocabulary
       // field — every name in it, so "selfie" finds the row that lets her take one.
@@ -816,9 +818,19 @@
       for (const k of keys) initial[`${scope}:${k}`] = values[k];
     }
 
-    function reset() { rows = []; initial = {}; }
+    // Read or fill in a drawn row as if by hand: the edit is unsaved until the
+    // page's one save, like any other.
+    const read = (key) => controls.get(key)?.read();
+    function write(key, value) {
+      const ctl = controls.get(key);
+      if (!ctl?.write) return;
+      ctl.write(value);
+      ctl.node.dispatchEvent(new Event("change", { bubbles: true }));
+    }
 
-    return { brainRow, fieldRow, track, diffs, settle, reset };
+    function reset() { rows = []; initial = {}; controls.clear(); }
+
+    return { brainRow, fieldRow, track, diffs, settle, reset, read, write };
   }
 
   // Which rows apply under the controls' current values (`relevant_if`): a

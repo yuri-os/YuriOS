@@ -3389,6 +3389,12 @@ them is precisely the always-interrupting-assistant failure.
   reads; it is not a setting of its own and nothing stores its name. The settings page offers them
   above those knobs and shows which one the values match, or that they are a mix, and
   `yurios settings --reach-out <level>` writes the same values.
+  The house's level is the default, and a character **MAY** have her own: `reach_out` on her brain
+  settings (§31.4) takes a level and holds its knobs in `models.options` (§31.2), or, sent empty,
+  gives all of them back to the house. It reads back as the level her knobs add up to, `custom` for
+  a mix, or empty when she holds none. An unknown level **MUST** be refused (400). A change **MUST**
+  reach her running mind without a restart and wake it, so a sleep planned on the old knobs is
+  planned again; it **MUST NOT** touch her model or its server.
 - §18.3 **Outcomes, ascending imposition:** **SILENT** — the default: do it quietly and journal it
   (a stale non-blind goal is let go with a journal line; the journal, not notifications, carries the
   value); **SUGGEST** — one composed line posted to the chat, waiting for the user's next glance,

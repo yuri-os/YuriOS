@@ -931,6 +931,8 @@ def apply(cfg: Any, payload: Mapping[str, object], *,
 _REACH_OUT_KNOBS = ("MIND_INTERRUPT_THRESHOLD", "MIND_MAX_INTERRUPTS_PER_DAY",
                     "MIND_REACH_OUT_GAP_S", "MIND_QUIET_START_HOUR",
                     "MIND_QUIET_END_HOUR", "MIND_CHECK_IN_S")
+#: The same knobs as `Config` names them, which is how her record holds them.
+REACH_OUT_FIELDS = tuple(knob.lower() for knob in _REACH_OUT_KNOBS)
 
 
 def _preset(name: str, label: str, help_text: str, *values: float) -> dict:
@@ -957,6 +959,22 @@ REACH_OUT_PRESETS: list[dict] = [
             "hours. Each message is a model call, which costs money on a hosted model.",
             0, 200, 0, 0, 0, 600),
 ]
+
+
+def reach_out_values(level: str) -> dict[str, float]:
+    """The knobs *level* fills in, by `Config` field. `ValueError` if there is none."""
+    for preset in REACH_OUT_PRESETS:
+        if preset["id"] == level:
+            return {knob.lower(): value for knob, value in preset["values"].items()}
+    raise ValueError(
+        f"reach_out must be one of {', '.join(p['id'] for p in REACH_OUT_PRESETS)}")
+
+
+def reach_out_level(cfg: Any) -> str:
+    """Which level *cfg*'s knobs add up to, or `custom` for a mix."""
+    held = {field: getattr(cfg, field) for field in REACH_OUT_FIELDS}
+    return next((p["id"] for p in REACH_OUT_PRESETS
+                 if reach_out_values(p["id"]) == held), "custom")
 
 
 PAGES: list[dict] = [

@@ -197,7 +197,8 @@ Three outcomes, in ascending imposition:
 Both dials are yours, in `.env`. You cannot tune the dial against someone who holds it.
 
 **One press for all of it.** House settings → *Mind* → *Reaching out to you* has five presets, and
-`yurios settings --reach-out <level>` sets the same ones. Restart to apply.
+`yurios settings --reach-out <level>` sets the same ones. Restart to apply. That is the house's
+level; [each character can have her own](#one-level-for-each-character).
 
 | Preset | A day, at most | Quiet hours | Writes into a silence after | Threshold | Gap |
 |---|---|---|---|---|---|
@@ -207,9 +208,9 @@ Both dials are yours, in `.env`. You cannot tune the dial against someone who ho
 | `clingy` | 24 | 01:00–07:00 | 1 h | 0.35 | 2 min |
 | `yandere` | 200 | none | 10 min | 0 | none |
 
-A preset only fills in the knobs below it, so you can pick one and then move any of them. It applies
-to every character in the house. It sets how often she writes, not how she sounds: that is her card,
-and the *How she shows affection* [block](blocks.md), which has a possessive style.
+A preset only fills in the knobs below it, so you can pick one and then move any of them. It sets
+how often she writes, not how she sounds: that is her card, and the *How she shows affection*
+[block](blocks.md), which has a possessive style.
 
 **Writing into a silence.** `MIND_CHECK_IN_S` is how long you can be quiet before she writes just
 because you are gone. She knows how long it has been and how many of these you have left unanswered.
@@ -247,6 +248,14 @@ The journal line for each outcome says what actually happened: the words she sen
 the message back (quiet hours, today's cap, "not pressing enough to interrupt yet"). It never says
 she *chose* silence. Her diary and her stock-take read the journal back, and a week of "chose not to
 interrupt" about a threshold she couldn't clear read to them as her own avoidance.
+
+#### One level for each character
+
+House settings → her name → *How forward she is* gives her a level
+of her own, so one of them can be reserved while another is clingy. It is also in the gear in her
+room. It applies at once if she is running, with no restart; *inherit* puts her back on the house's.
+A message already held for the end of quiet hours still arrives then. Her record keeps the six
+values, not the name, so a mix you wrote into `characters.json` by hand shows as `custom`.
 
 ### Where a reach-out actually goes
 

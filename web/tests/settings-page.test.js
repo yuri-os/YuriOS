@@ -134,7 +134,10 @@ function markup() {
 
 const CAST = [{ id: 'mia', name: 'Mia', state: 'idle', portrait_url: '/p.png', model: '' }];
 const BRAIN = { running: true, fields: [
-  { key: 'temperature', type: 'number', value: '0.4', inherited: 0.9, help: 'wander' }],
+  { key: 'temperature', type: 'number', value: '0.4', inherited: 0.9, help: 'wander' },
+  { key: 'reach_out', type: 'select', value: '', inherited: 'balanced', help: 'how often',
+    options: ['', 'balanced', 'yandere'],
+    option_detail: { balanced: { help: 'Three a day.' }, yandere: { help: 'Day and night.' } } }],
   effective: {}, key_configured: true };
 const PROFILE = { settings: { name: 'Mia', voice: '', connection_profile: 'default',
   body_backend: '', body_model: '', enabled: true, mind: true, utility: true, dream: true,
@@ -360,6 +363,25 @@ describe('the page', () => {
     document.getElementById('save').click();
     await vi.waitFor(() => expect(posted).toContainEqual(
       { path: '/api/characters/mia/brain', method: 'PATCH', body: { temperature: '0.6' } }));
+  });
+
+  it('gives her a reach-out level of her own, and says what each one does', async () => {
+    await open('#/character/mia');
+    const level = await vi.waitFor(() => {
+      const select = document.getElementById('brain-reach_out');
+      expect(select).toBeTruthy();
+      return select;
+    });
+    expect([...level.options].map((o) => o.textContent))
+      .toEqual(['inherit (balanced)', 'balanced', 'yandere']);
+    const row = level.closest('.set-row');
+    expect(row.textContent).toContain('Three a day.');       // the house's, inherited
+    level.value = 'yandere';
+    level.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(row.textContent).toContain('Day and night.');
+    document.getElementById('save').click();
+    await vi.waitFor(() => expect(posted).toContainEqual(
+      { path: '/api/characters/mia/brain', method: 'PATCH', body: { reach_out: 'yandere' } }));
   });
 
   it('keeps her doorbell switch live while the house has notifications off', async () => {

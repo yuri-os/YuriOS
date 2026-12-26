@@ -319,14 +319,15 @@ tail -f data/characters/yuri/traces/ticks.jsonl
 ```
 
 If you genuinely want more initiative, pick a stronger preset: House settings → *Mind* → *Reaching
-out to you*, or `yurios settings --reach-out eager` ([what each one sets](mind.md)). Quiet hours
+out to you*, or `yurios settings --reach-out eager` ([what each one sets](mind.md)). For one
+character only, set it on her own page there ([how](mind.md#one-level-for-each-character)). Quiet hours
 (22:00–09:00 unless you move them) are a **hard gate**, not a weight — no score gets through them.
 
 ## She talks too much
 
-Pick a quieter preset (`yurios settings --reach-out reserved`), or lengthen
-`IDLE_TALK_MIN_S`/`IDLE_TALK_MAX_S` for the self-talk murmur. `MIND_ENABLED=false` turns the whole
-autonomous half off and leaves the reactive companion intact.
+Pick a quieter preset (`yurios settings --reach-out reserved`, or on her own page for just her), or
+lengthen `IDLE_TALK_MIN_S`/`IDLE_TALK_MAX_S` for the self-talk murmur. `MIND_ENABLED=false` turns the
+whole autonomous half off and leaves the reactive companion intact.
 
 ## A setting is locked, or won't save from my phone
 

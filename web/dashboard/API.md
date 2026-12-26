@@ -188,7 +188,8 @@ else the one her model is on. The Edit connection dialog runs it after every sav
 
 `value` is her own override (`""` = inherit) and `inherited` is what the node's
 `.env` would give her. `PATCH` takes `{ key: value }` with an empty value
-clearing an override, and answers with the same payload plus `changed` (what was
+clearing an override (`reach_out` takes a level and moves six knobs, and reads back
+`custom` for a mix), and answers with the same payload plus `changed` (what was
 written to the registry) and `applied` (what moved on the live runtime). Both
 routes are also served unprefixed as `/api/brain` for the primary character,
 which is what the gear panel in a single-companion install calls. The API key is

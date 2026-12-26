@@ -528,7 +528,8 @@ ignored: `CHARACTER_ID`, `TELEGRAM_BOT_TOKEN_ENV`, `TELEGRAM_CHAT_ID_ENV`, `CONN
 ## Per-character overrides
 
 A knob in `.env` is the **house default**. A character's registry record may override her own
-name, storage paths, loop switches, chat model, utility model, TTS/STT backend, voice register,
+name, storage paths, loop switches, chat model, utility model, how often she writes first
+([her level](mind.md#one-level-for-each-character)), TTS/STT backend, voice register,
 body backend, avatar model and Telegram pair; a blank binding means *inherit*. Everything else —
 the port, the room, the reflex windows, what leaves the machine — belongs to the house.
 

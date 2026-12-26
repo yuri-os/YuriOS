@@ -1763,6 +1763,11 @@ class Runtime:
         changes = rewire.differences(self.cfg, wanted)
         state = getattr(self.brain, "state", None) if self._owns_models else None
         applied = rewire.apply(state, self.cfg, changes, meter=self.context)
+        # How forward she is (§18.2e) is the mind's, and no model server's business.
+        # It is woken so a sleep planned on the old knobs is planned again.
+        model_moved = bool(set(applied) - set(rewire.REACH_OUT_FIELDS))
+        if self.mind is not None and set(applied) & set(rewire.REACH_OUT_FIELDS):
+            self.mind.bus.wake.set()
         if applied and self._owns_models:
             # The flag /api/onboarding and /api/health report is a snapshot
             # taken at boot; a model chosen live (a switchboard override lands
@@ -1778,13 +1783,13 @@ class Runtime:
             # the swap, so the composer's paperclip appears or disappears with
             # the model rather than at the next restart.
             await self._probe_image_input()
-        if applied and self._owns_models:
+        if model_moved and self._owns_models:
             # a new model may live on a different server (SPEC §31.5)
             asked = asyncio.create_task(self.connection.recheck(quiet=True),
                                         name="connection-recheck")
             self._tasks.append(asked)
             asked.add_done_callback(self._forget_task)
-        if applied and self.cfg.chat_model.startswith("lm_studio/"):
+        if model_moved and self.cfg.chat_model.startswith("lm_studio/"):
             task = asyncio.create_task(self._repin_lmstudio(), name="lmstudio-repin")
             self._tasks.append(task)           # cancelled with the rest on shutdown…
             task.add_done_callback(self._forget_task)    # …and forgotten once done

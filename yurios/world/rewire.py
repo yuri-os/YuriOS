@@ -29,6 +29,7 @@ import logging
 from typing import Any, Mapping
 
 from yurios.app.config import REPLY_LENGTHS
+from yurios.envfile import REACH_OUT_FIELDS, REACH_OUT_PRESETS
 
 log = logging.getLogger("world.rewire")
 
@@ -39,6 +40,7 @@ BRAIN_FIELDS: tuple[str, ...] = (
     "lmstudio_base_url", "lmstudio_api_key", "ollama_base_url", "openrouter_api_key",
     "connection_api_key", "chat_thinking", "chat_reasoning_effort", "utility_thinking", "utility_max_tokens",
     "temperature", "max_reply_tokens", "reply_length", "context_length",
+    *REACH_OUT_FIELDS,                 # how forward she is (§18.2e): read per tick
 )
 
 # …of which these are baked into the provider objects at construction, so a change
@@ -55,6 +57,8 @@ _PROVIDER_FIELDS = frozenset({
 # The same knobs as a form: what a character's own brain panel shows, in order.
 # `store` says where an override lives in her registry record — the two model ids
 # and the connection have named homes (§31.1), the rest ride `models.options`.
+# `reach_out` rides there too, but as the knobs a level fills in, never as its
+# name (§18.2e), so it has a store of its own.
 # A blank value is not a value: it means *inherit the host's `.env`*, which is
 # what keeps one file configuring a house (§11).
 OVERRIDE_SCHEMA: tuple[dict[str, Any], ...] = (
@@ -78,6 +82,10 @@ OVERRIDE_SCHEMA: tuple[dict[str, Any], ...] = (
      "help": "how long her replies run — the room's shorter/longer buttons move it"},
     {"key": "context_length", "store": "options", "type": "number",
      "help": "the window her model is loaded with — 0 = the provider's default"},
+    {"key": "reach_out", "store": "reach_out", "type": "select",
+     "options": ["", *(p["id"] for p in REACH_OUT_PRESETS)],
+     "option_detail": {p["id"]: {"help": p["help"]} for p in REACH_OUT_PRESETS},
+     "help": "how often she writes to you first"},
 )
 
 

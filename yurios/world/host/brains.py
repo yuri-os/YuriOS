@@ -23,6 +23,7 @@ from yurios.characters import (
     CharacterRecord,
 )
 from yurios.characters import overrides as model_overrides
+from yurios.envfile import reach_out_level
 from yurios.security import json_object
 
 from .. import rewire
@@ -54,7 +55,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
 
     def _brain_payload(record: CharacterRecord) -> dict[str, Any]:
         effective = host.effective_config(record)
-        overrides = brain_overrides(record)
+        overrides = brain_overrides(record, effective)
         # a reply length that is the house's own rung is no setting of hers —
         # one saved before that rule (SPEC §38) reads as inheriting, too
         if overrides.get("reply_length") == base.reply_length:
@@ -67,6 +68,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         inherited = {
             "endpoint": getattr(effective, endpoint_field) if endpoint_field else "",
             "api_key_env": (profile.api_key_env if profile else "") or "",
+            "reach_out": reach_out_level(base),
         }
         key_env = inherited["api_key_env"]
         return {

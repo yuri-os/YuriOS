@@ -52,7 +52,7 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `PUT /api/characters/{id}/connection/key` | give her connection profile a key from a picker refused for want of one: `{api_key}` (new, written as the profile's own `YURIOS_MODEL_API_KEY_<NAME>`, never echoed), `{api_key_env}` (one already on the node, by name) or `{house_key: true}` (none of its own: the house's key on the house's address); the address is untouched, every character on the profile is retuned, and with `provider` the answer carries `listing`, that listing asked again |
 | `GET /api/connections/{name}/check?character={id}` | list that profile's server as she would reach it — `{provider, url, models, error?}`; `provider=` picks the server, else the house server the profile's url names, else her model's |
 | `GET /api/characters/{id}/brain` | the character's effective brain connection and tuning settings |
-| `PATCH /api/characters/{id}/brain` | save model/tuning overrides and apply them immediately; direct `endpoint`/`api_key_env` writes are rejected |
+| `PATCH /api/characters/{id}/brain` | save model/tuning overrides and her `reach_out` level (`reserved` … `yandere`, `""` = the house's) and apply them immediately; direct `endpoint`/`api_key_env` writes are rejected |
 | `GET /api/brain` | the primary character's brain settings |
 | `PATCH /api/brain` | save and immediately apply the primary character's brain overrides |
 | `POST /api/characters/import` | `multipart/form-data`, the card PNG in `file` |

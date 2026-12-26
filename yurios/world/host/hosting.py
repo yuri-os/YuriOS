@@ -32,6 +32,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import (JSONResponse)
 
 from yurios import blocks as blockstore
+from yurios import envfile
 from yurios.characters import (
     CardLimits, CharacterRecord, CharacterRegistry,
     ConnectionProfile, ConnectionProfiles,
@@ -517,18 +518,25 @@ def _construction_fingerprint(record: CharacterRecord, house_notify: bool = True
             house_notify and record.notify.enabled)
 
 
-def brain_overrides(record: CharacterRecord) -> dict[str, Any]:
+def brain_overrides(record: CharacterRecord, effective: Config) -> dict[str, Any]:
     """What this character has taken for herself — blank fields left out.
 
     The inverse of `save_brain_overrides`, and the reason both live here: the
     settings screen must round-trip, and an override that reads back as
-    something the record does not hold is a form that lies."""
+    something the record does not hold is a form that lies.
+
+    *effective* is her resolved config, which is what names her reach-out level:
+    her record holds only the knobs, and may hold some of them (§18.2e)."""
     values: dict[str, Any] = {}
     for spec in rewire.OVERRIDE_SCHEMA:
         key, store = spec["key"], spec["store"]
         if store == "options":
             if key in record.models.options:
                 values[key] = record.models.options[key]
+            continue
+        if store == "reach_out":
+            if any(field in record.models.options for field in envfile.REACH_OUT_FIELDS):
+                values[key] = envfile.reach_out_level(effective)
             continue
         current = getattr(record.models, store, "") or ""
         if current:
@@ -556,6 +564,15 @@ def save_brain_overrides(record: CharacterRecord, body: Mapping[str, Any],
             continue
         raw = body[key]
         blank = raw is None or (isinstance(raw, str) and not raw.strip())
+        if store == "reach_out":
+            level = {} if blank else envfile.reach_out_values(str(raw).strip().lower())
+            options = {k: v for k, v in record.models.options.items()
+                       if k not in envfile.REACH_OUT_FIELDS}
+            options.update({k: rewire.coerce(base, k, v) for k, v in level.items()})
+            if options != record.models.options:
+                record.models.options = options
+                touched.append(key)
+            continue
         if store == "options":
             previous = record.models.options.get(key)
             if blank:

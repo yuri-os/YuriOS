@@ -662,6 +662,17 @@
       return { node: s, read: () => s.value,
         write: (value) => { s.value = value == null ? "" : String(value); } };
     }
+    if (f.type === "select") {
+      // a value the list does not offer (a mix of knobs) is still hers: show it
+      const names = (f.options || []).filter(Boolean);
+      if (shown && !names.includes(shown)) names.push(shown);
+      const s = el("select", { id, className: "set-input" },
+        el("option", { value: "", textContent: `inherit (${f.inherited || "default"})` }),
+        ...names.map((name) => el("option", { value: name, textContent: name })));
+      s.value = shown;
+      return { node: s, read: () => s.value,
+        write: (value) => { s.value = value == null ? "" : String(value); } };
+    }
     const input = el("input", {
       id, className: "set-input", type: f.type === "number" ? "number" : "text",
       value: shown, autocomplete: "off",
@@ -757,6 +768,14 @@
       label.dataset.match = [f.key, f.label || "", f.help || ""].join(" ").toLowerCase();
       label.append(rowHead(f, f.key.replace(/_/g, " ")), wrap);
       if (f.help) label.append(el("div", { className: "set-help", textContent: f.help }));
+      if (f.option_detail) {                 // what the level picked here means
+        const node = el("div", { className: "set-help" });
+        const update = () => {
+          node.textContent = f.option_detail[ctl.read() || f.inherited]?.help || "";
+        };
+        update();
+        follow(label, { node, update });
+      }
       // hers alone until she gives it back: clearing the override inherits the house
       const inherited = f.type === "bool" ? (f.inherited ? "on" : "off") : shownValue(f.inherited);
       follow(label, backNote(ctl, "", `her own · the house says ${inherited} ·`));
@@ -1046,11 +1065,10 @@
     const res = await r.json();
     if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
     form.settle("brain", diff);
-    const applied = (res.applied || []).length;
-    if (!applied) return `saved ${brainName()}'s settings`;
-    return res.running
-      ? `${brainName()} is now speaking through ${res.effective.chat_model}`
-      : `saved — ${brainName()} starts on ${res.effective.chat_model}`;
+    const applied = res.applied || [];
+    if (applied.includes("chat_model"))
+      return `${brainName()} is now speaking through ${res.effective.chat_model}`;
+    return `${applied.length ? "applied" : "saved"} ${brainName()}'s settings`;
   }
 
   const brainName = () => (brain && brain.name) || "she";

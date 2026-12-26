@@ -37,6 +37,9 @@ from .models import CharacterRecord
 # world/rewire.OVERRIDE_SCHEMA, which is the settings screen's form for the same
 # set; kept here as plain data so reading a registry never imports the world.
 #   store: "chat"/"utility" have named homes; the rest ride `models.options`.
+# How often she writes first (§18.2e) is left out on purpose: `yurios configure`
+# clears this list to move her onto a new house model, and that is no reason to
+# change how forward she is.
 OVERRIDE_KEYS: tuple[tuple[str, str], ...] = (
     ("chat_model", "chat"),
     ("utility_model", "utility"),

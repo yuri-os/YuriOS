@@ -31,7 +31,7 @@ const BRAIN_LABELS = {
   chat_thinking: "Think before replying", chat_reasoning_effort: "Reply reasoning effort",
   utility_thinking: "Think during utility work", temperature: "Temperature",
   max_reply_tokens: "Reply token ceiling", reply_length: "Reply length",
-  context_length: "Context window (tokens)",
+  context_length: "Context window (tokens)", reach_out: "Reaching out to you",
 };
 
 /* ---- settings ------------------------------------------------------------------ */
@@ -87,7 +87,10 @@ export async function characterSettings(character, { houseKeys }) {
   const parked = !!profile.review_required;
   const profileForm = parked ? null : form;
 
-  const brainRows = brain.fields.map((f) => form.brainRow({ ...f, label: BRAIN_LABELS[f.key] || f.key }));
+  const brainRow = (f) => form.brainRow({ ...f, label: BRAIN_LABELS[f.key] || f.key });
+  const brainRows = brain.fields.filter((f) => f.key !== "reach_out").map(brainRow);
+  // saved with her model settings, but it is her mind's (SPEC §18.2e)
+  const reachRows = brain.fields.filter((f) => f.key === "reach_out").map(brainRow);
   const keyWarning = brain.effective?.api_key_env && !brain.key_configured
     ? el("p", { className: "sec-text warn", textContent:
       `${brain.effective.api_key_env} is not set — a hosted model will refuse her calls until it is.` })
@@ -146,6 +149,10 @@ export async function characterSettings(character, { houseKeys }) {
       keyWarning, ...brainRows]),
     section("Who she is", who),
     section("Background work", work),
+    reachRows.length ? section("How forward she is", [
+      el("p", { className: "sec-text", textContent: "Hers alone, and live at once if she is "
+        + "running. Inherit follows House settings. It needs her mind loop on." }),
+      ...reachRows]) : null,
     section("Her channels", channelBody),
     section("Her card", el("p", { className: "sec-text" },
       "Her description, personality, scenario and first message are her card — ",
@@ -159,7 +166,7 @@ export async function characterSettings(character, { houseKeys }) {
     if (Object.keys(diffs.brain || {}).length) {
       const res = await api(`/api/characters/${enc(id)}/brain`, { method: "PATCH", body: diffs.brain });
       form.settle("brain", diffs.brain);
-      said.push(res.applied?.length && res.running ? "her model applied" : "her model saved");
+      said.push(res.applied?.length && res.running ? "her settings applied" : "her settings saved");
     }
     if (Object.keys(diffs.profile || {}).length) {
       await api(`/api/characters/${enc(id)}/profile`, { method: "PATCH", body: diffs.profile });

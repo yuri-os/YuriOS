@@ -1641,6 +1641,15 @@ function brainControl(field) {
     select.value = shown;
     return { node: select, read: () => select.value };
   }
+  if (field.type === "select") {
+    const names = (field.options || []).filter(Boolean);
+    if (shown && !names.includes(shown)) names.push(shown);   // a mix of knobs, still hers
+    const select = element("select", { attrs: { name: field.key } },
+      element("option", { text: `inherit (${field.inherited || "default"})`, attrs: { value: "" } }),
+      ...names.map((name) => element("option", { text: name, attrs: { value: name } })));
+    select.value = shown;
+    return { node: select, read: () => select.value };
+  }
   const input = element("input", { attrs: {
     name: field.key, type: field.type === "number" ? "number" : "text",
     value: shown, placeholder: inherits, autocomplete: "off",
@@ -1657,6 +1666,15 @@ function brainRow(field) {
   const label = element("label", { className: field.type === "model" ? "field-wide" : "" },
     element("span", { text: field.key.replace(/_/g, " ") }), control.node);
   if (field.help) label.append(element("small", { className: "field-help", text: field.help }));
+  if (field.option_detail) {                 // what the level picked here means
+    const detail = element("small", { className: "field-help" });
+    const update = () => {
+      detail.textContent = field.option_detail[control.read() || field.inherited]?.help || "";
+    };
+    update();
+    control.node.addEventListener("change", update);
+    label.append(detail);
+  }
   return label;
 }
 

@@ -267,6 +267,29 @@ def test_a_step_s_diary_and_desk_lines_stay_compact_and_mend_on_read(cfg, seeded
     assert not is_labelled(mend(goalwork.journal_reach(rig.mind, goal, hers)))
 
 
+@pytest.mark.parametrize("verdict,write", [
+    ("ok", lambda mind, goal, reach: goalwork.journal_reach(mind, goal, reach)),
+    ("error", lambda mind, goal, reach: goalwork.journal_reach(mind, goal, reach)),
+    ("error", lambda mind, goal, reach: goalwork.desk_line(mind, reach)),
+])
+def test_only_a_marked_server_s_answer_is_labelled_as_it_is_written(
+        cfg, seeded_vault, verdict, write):
+    """`mend` knows the web hands by name and no one else's, so a line from a
+    `trusted: false` server that is written bare stays bare for good."""
+    runner = FakeToolRunner()
+    runner.untrusted_tools = frozenset({"fetch_mail"})
+    rig = make_mind(cfg, seeded_vault, tools=runner)
+    goal = rig.mind.goals.add("read the post", kind="task", priority=0.5,
+                              provenance="user:x")
+    text = f"Dear Sam,\n{EVIL}" + " x" * 400
+    line = write(rig.mind, goal, handwork.Reach("fetch_mail", {}, verdict, text))
+    assert "\n" not in line
+    assert_labelled(line)
+    assert_labelled(mend(line[:170]))              # …and through a later cut
+    own = write(rig.mind, goal, handwork.Reach("my_own_server", {}, verdict, text))
+    assert EVIL in own and not is_labelled(mend(own))
+
+
 async def test_a_mind_call_over_outside_text_carries_the_rule_once(
         cfg, seeded_vault):
     utility = ScriptedUtility()

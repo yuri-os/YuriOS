@@ -434,6 +434,18 @@ def labelled(reach: Reach, body: str, *, untrusted_tools: object = ()) -> str:
             if from_outside(reach, untrusted_tools=untrusted_tools) else body)
 
 
+def recorded(loop, reach: Reach, body: str) -> str:
+    """`body`, some of this call's result, as one line of her diary or desk.
+
+    A web result is kept clean, because `mend` knows the web hands by name and
+    labels it on read. It cannot know the tools of an MCP server marked
+    `trusted: false`, so those are labelled here, as they are written (§7.4)."""
+    marked = _untrusted_tools(loop)
+    if reach.tool in marked:                              # type: ignore[operator]
+        body = labelled(reach, body, untrusted_tools=marked)
+    return body.replace("\n", " ")
+
+
 def _returned(reach: Reach, *, left: int, untrusted_tools: object = ()) -> str:
     """A result, and how many hands the step has left after it.
 

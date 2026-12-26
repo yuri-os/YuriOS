@@ -964,7 +964,7 @@ def journal_reach(loop, goal: Goal, reach: Reach) -> str:
         # thought about it" and "she tried to look it up and the cap was spent"
         # are different steps, and only one of them is a reason to change a knob.
         return f"wanted to {reach.tool} for “{goal.text}” but didn't: {reach.refused}"
-    short = reach.result[:160].replace("\n", " ")
+    short = handwork.recorded(loop, reach, reach.result[:160])
     return f"reached for {reach.tool} on “{goal.text}” → {short}"
 
 
@@ -1014,7 +1014,7 @@ def desk_line(loop, reach: Reach) -> str:
     if reach.verdict == "denied" and reach.refused:
         return f"{called}: refused — {trim(reach.refused, 200)}"
     if reach.verdict != "ok":
-        said = trim(reach.result, 200).replace("\n", " ")
+        said = handwork.recorded(loop, reach, trim(reach.result, 200))
         return f"{called}: {said}"
     if reach.tool == "list_notes":
         # The catalog is the step (SPEC §22.3): clipped to a sentence, she spent

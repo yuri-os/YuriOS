@@ -30,6 +30,17 @@ class ImageBackend(ABC):
     on_step: Optional[Callable[[], None]] = None
     can_pause: bool = False
 
+    # Told where a render has got to, on that same thread (SPEC §7.6b): the
+    # phase (`loading`, `drawing`, `sharpening`, `finishing`), the step and how
+    # many it has, and how much of the whole render's work is done. A backend
+    # that can't tell says nothing, and the room counts the seconds instead.
+    progress: Optional[Callable[..., None]] = None
+
+    def _say(self, phase: str, step: int = 0, steps: int = 0,
+             done: float = 0.0, total: float = 0.0) -> None:
+        if self.progress is not None:
+            self.progress(phase, step, steps, done, total)
+
     def set_down(self) -> None:
         """Free the weights of a render that is standing still between steps."""
 

@@ -149,6 +149,7 @@ class DiffusersBackend(ImageBackend):
             raise ValueError(
                 f"diffusers: refusing non-.safetensors checkpoint {self.model_path!r} "
                 "(only .safetensors files are loaded to avoid pickle deserialization)")
+        self._say("loading")
         self._prepare_env()
         import torch
         from diffusers import DPMSolverMultistepScheduler
@@ -228,13 +229,29 @@ class DiffusersBackend(ImageBackend):
 
     MPS_TILE_PX = 256
 
+    #: The pass under way, as (phase, steps, work before it, work per step,
+    #: work in the whole render) — a step of the first pass being one.
+    _pass: tuple[str, int, float, float, float] | None = None
+
+    def _start_pass(self, *now) -> None:
+        self._pass = now
+        phase, steps, before, _each, total = now
+        self._say(phase, 0, steps, before, total)
+
     def _step_done(self, pipe, step, timestep, tensors) -> dict:
+        if ((self.on_step is not None or self.progress is not None)
+                and self._accel == "mps"):
+            # Metal only queues a step: thirty were "done" in a second, and
+            # the minutes they take came afterwards, with nobody asking.
+            import torch
+            torch.mps.synchronize()
+        if self._pass is not None:
+            phase, steps, before, each, total = self._pass
+            done = before + (step + 1) * each
+            self._say(phase, step + 1, steps, done, total)
+            if done >= total:
+                self._say("finishing")          # the decode is all that is left
         if self.on_step is not None:
-            if self._accel == "mps":
-                # Metal only queues a step: thirty were "done" in a second, and
-                # the minutes they take came afterwards, with nobody asking.
-                import torch
-                torch.mps.synchronize()
             self.on_step()
         return {}                               # nothing of the step's is changed
 
@@ -418,6 +435,13 @@ class DiffusersBackend(ImageBackend):
         seed = req.seed if req.seed is not None else secrets.randbelow(2**31)
         gen = self._make_generator(seed)
         steps, cfg = req.steps or self.steps, req.cfg or self.cfg
+        w, h = _up(req.width, self.hires_scale), _up(req.height, self.hires_scale)
+        # The second pass runs only the tail of the schedule (what the library
+        # makes of `strength`), and each step of it draws more pixels.
+        again = max(1, min(int(steps * self.hires_denoise), steps)) if self.hires else 0
+        each = (w * h) / (req.width * req.height)
+        total = steps + again * each
+        self._start_pass("drawing", steps, 0.0, 1.0, total)
         embeds = self._encode_prompts(pipe, req.prompt, req.negative_prompt or "")
 
         image = pipe(
@@ -435,8 +459,7 @@ class DiffusersBackend(ImageBackend):
         did_hires = False
         if self.hires:
             i2i = self._make_img2img(pipe)
-            w = _up(req.width, self.hires_scale)
-            h = _up(req.height, self.hires_scale)
+            self._start_pass("sharpening", again, float(steps), each, total)
             image = i2i(
                 prompt_embeds=embeds[0],
                 pooled_prompt_embeds=embeds[1],

@@ -236,6 +236,84 @@
     typingEl = null;
   }
 
+  /* A picture on its way (SPEC §7.6b). A render is seconds on a card and minutes
+   * on a Mac, and between "let me take one" and the picture there was nothing to
+   * read. `selfie_progress` says what the camera is doing, in the host's words,
+   * with the steps and the time left when it knows them; the row stays at the
+   * bottom of the column until the picture (or the note that it failed) takes
+   * its place. The clock on it is this page's: a load or a hosted render sends
+   * nothing for a while, and a number that moves is how you know it is alive. */
+  const shots = new Map();              // id → { el, m }
+  let shotTimer = null;
+
+  function span(seconds) {
+    const s = Math.max(0, Math.round(seconds));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  /** Rounded the way anyone would say it: an estimate to the second is a claim. */
+  function timeLeft(seconds) {
+    if (!(seconds > 0)) return '';
+    if (seconds < 10) return 'a few seconds left';
+    if (seconds < 55) return `about ${Math.round(seconds / 10) * 10} s left`;
+    return `about ${Math.max(1, Math.round(seconds / 60))} min left`;
+  }
+
+  function receiveShot(m) {
+    if (!messages || !m.id) return;
+    let shot = shots.get(m.id);
+    if (!shot) {
+      const el = document.createElement('div');
+      el.className = 'msg her shot';
+      // Only the sentence is announced, and it changes with the phase; steps
+      // and seconds are for the eye, or a screen reader would never stop.
+      el.innerHTML = '<span class="shot-line" role="status"></span>' +
+        '<span class="shot-bar" role="progressbar" aria-label="picture progress"><i></i></span>' +
+        '<span class="shot-meta" aria-hidden="true"><span></span><span></span></span>';
+      shot = { el, line: '' };
+      shots.set(m.id, shot);
+    }
+    shot.m = m;
+    shot.at = Date.now();
+    const line = `${herName()} is taking a ${esc(m.noun || 'picture')}: ${esc(m.label || '')}`;
+    if (line !== shot.line) {
+      shot.line = line;
+      shot.el.firstElementChild.innerHTML = line;
+    }
+    const bar = shot.el.querySelector('.shot-bar');
+    const known = Number.isFinite(m.percent);
+    bar.classList.toggle('unknown', !known);
+    bar.firstElementChild.style.width = known ? `${m.percent}%` : '';
+    if (known) bar.setAttribute('aria-valuenow', m.percent);
+    else bar.removeAttribute('aria-valuenow');
+    shot.el.classList.toggle('paused', m.phase === 'paused');
+    paintShotClock(shot);
+    // last in the column, above only what has not been said yet
+    const below = typingEl || draftAnchor() || firstQueued();
+    if (shot.el.parentNode !== messages || (shot.el.nextElementSibling !== below
+        && !shot.el.nextElementSibling?.classList.contains('shot'))) {
+      messages.insertBefore(shot.el, below);
+      scroll();
+    }
+    shotTimer ||= setInterval(() => shots.forEach(paintShotClock), 1000);
+  }
+
+  function paintShotClock({ el, m, at }) {
+    const [taken, left] = el.querySelector('.shot-meta').children;
+    const step = m.steps ? ` · step ${m.step} of ${m.steps}` : '';
+    taken.textContent = (m.started ? span(Date.now() / 1000 - m.started) : '') + step;
+    left.textContent = timeLeft((m.eta_s || 0) - (Date.now() - at) / 1000);
+  }
+
+  function dropShot(id) {
+    shots.get(id)?.el.remove();
+    shots.delete(id);
+    if (!shots.size) {
+      clearInterval(shotTimer);
+      shotTimer = null;
+    }
+  }
+
   // SPEC §2.6 — a disclosure is always plain text. Don't turn a path or a
   // link the model considered into an action on the page.
   function thoughtLabel(m, ms = m.ms) {
@@ -1772,6 +1850,7 @@
 
   function receiveMessage(message) {
     startThought(message.reasoning?.id);
+    if (message.selfie_id) dropShot(message.selfie_id);
     // her line landing is the end of the waiting, whichever room sent it.
     // The draft goes with it here rather than only in `addMsg`, because a line
     // that arrives twice (SSE and the response body) is deduped there — and a
@@ -2114,6 +2193,9 @@
     source.onopen = () => {
       if (source !== es) return;
       onStatus?.(true);
+      // One that finished while nobody was listening says nothing now; the
+      // replay that follows draws the ones still going (SPEC §7.6b).
+      [...shots.keys()].forEach(dropShot);
       // The first connection is covered by the initial backfill. A native
       // reconnect, or a fresh stream after the page was suspended, must repair
       // messages committed while this client was not receiving events.
@@ -2184,6 +2266,9 @@
         if (m.again) againDraft(m.again, m.text); else addDraft(m.text);
       } else if (m.type === 'draft_cancel') {
         if (m.again) releaseLine(m.again); else dropDraft();
+      } else if (m.type === 'selfie_progress') receiveShot(m);
+      else if (m.type === 'selfie_status') {
+        if (m.state !== 'started') dropShot(m.id);
       } else if (m.type === 'busy') {
         // Her own work is holding the model — say which work (SPEC §2.6).
         busyLabel = m.on ? String(m.label || '') : '';

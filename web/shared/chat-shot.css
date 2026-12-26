@@ -1,0 +1,19 @@
+/* A picture on its way (SPEC §7.6b): what her camera is doing, how far it has
+   got and how long is left, where the picture will be. js/chat.js draws it in
+   all three rooms and takes it down when the picture lands. */
+.msg.her.shot{ display:grid; gap:7px; width:min(100%, 300px); }
+.shot-line{ color:var(--soft); font-size:12px; line-height:1.45; }
+.shot-bar{ height:3px; overflow:hidden; background:var(--rule); }
+.shot-bar i{ display:block; width:0; height:100%; background:var(--amber); transition:width .4s linear; }
+/* No steps to count (loading, a hosted camera): moving, and no claim of how far */
+.shot-bar.unknown i{ width:30%; animation:shot-slide 1.6s ease-in-out infinite alternate; }
+.shot.paused .shot-bar i{ opacity:.45; animation-play-state:paused; }
+.shot-meta{
+  display:flex; justify-content:space-between; gap:12px;
+  color:var(--dim); font:10px var(--font-mono, monospace); font-variant-numeric:tabular-nums;
+}
+@keyframes shot-slide{ from{ transform:translateX(0); } to{ transform:translateX(233%); } }
+@media (prefers-reduced-motion:reduce){
+  .shot-bar i{ transition:none; }
+  .shot-bar.unknown i{ width:100%; opacity:.35; animation:none; }
+}

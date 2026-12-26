@@ -34,6 +34,7 @@ import json
 import logging
 import os
 import secrets
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Optional
 
@@ -256,6 +257,7 @@ class AnimaBackend(ImageBackend):
     def _load(self, force_offload: bool = False):
         if self._pipe is not None:
             return self._pipe
+        self._say("loading")
         self._prepare_env()
         import torch
         from diffusers import (AnimaAutoBlocks, AutoencoderKLQwenImage,
@@ -363,6 +365,29 @@ class AnimaBackend(ImageBackend):
         self._teardown()
         return self._render(req, force_offload=True)
 
+    @contextmanager
+    def _counting(self, pipe, steps: int):
+        """Say each step as it is done. A modular pipeline takes no step
+        callback, and its scheduler is stepped exactly once per step."""
+        scheduler = getattr(pipe, "scheduler", None)
+        if self.progress is None or scheduler is None:
+            yield
+            return
+        real, done = scheduler.step, 0
+
+        def step(*args, **kwargs):
+            nonlocal done
+            out = real(*args, **kwargs)
+            done += 1
+            self._say("drawing", min(done, steps), steps, min(done, steps), steps)
+            return out
+
+        scheduler.step = step
+        try:
+            yield
+        finally:
+            del scheduler.step                  # the class's own is back
+
     def _render(self, req: GenRequest, force_offload: bool = False) -> ImageResult:
         pipe = self._load(force_offload)
         seed = req.seed if req.seed is not None else secrets.randbelow(2**31)
@@ -372,15 +397,17 @@ class AnimaBackend(ImageBackend):
 
         # Qwen3 reads the whole assembled prompt (up to 512 tokens), so plain
         # strings go straight in — no CLIP chunking, no embedding surgery.
-        image = pipe(
-            prompt=req.prompt,
-            negative_prompt=req.negative_prompt or None,
-            width=req.width, height=req.height,
-            num_inference_steps=steps,
-            max_sequence_length=self.max_sequence_length,
-            generator=self._make_generator(seed),
-            output="images",
-        )[0]
+        self._say("drawing", 0, steps, 0, steps)
+        with self._counting(pipe, steps):
+            image = pipe(
+                prompt=req.prompt,
+                negative_prompt=req.negative_prompt or None,
+                width=req.width, height=req.height,
+                num_inference_steps=steps,
+                max_sequence_length=self.max_sequence_length,
+                generator=self._make_generator(seed),
+                output="images",
+            )[0]
 
         out = io.BytesIO()
         image.save(out, "PNG")

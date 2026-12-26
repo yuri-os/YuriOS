@@ -113,6 +113,15 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
         return None, "off"
     forge, status = build_forge(cfg)
     from .vram import LLMParker
+
+    def show(shot_id: str, event: dict | None) -> None:
+        # Sticky while it runs, so a room opened halfway through says so too.
+        key = ("selfie_progress", shot_id)
+        if event is None:
+            rt.hub.clear_sticky(key)
+        else:
+            rt.hub.publish("selfie_progress", event, sticky=key)
+
     # The floor comes off the backend that was actually built, not off
     # the config: SELFIE_BACKEND=diffusers resolves to either local
     # camera depending on the checkpoint. One that can't run yet keeps
@@ -131,6 +140,7 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
                     # a loan closes her model: what changed in her prompt
                     # since it was kept is read before she is asked
                     after=lambda: rt.readahead.nudge(),
+                    show=show,
                     unload_after_s=cfg.selfie_unload_after_s)
     return lab, status
 

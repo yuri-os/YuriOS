@@ -345,6 +345,7 @@ claiming a body on a screen.
 | `timers` | complete `{timers: [{id, label, due}]}` pending-countdown state, with `every` on one that repeats; sticky and re-published on add or landing |
 | `context` | current `{used, limit, limit_source, reserve, exact, pct}` context-meter snapshot; sticky |
 | `selfie_status` | `{id, state, client_id?}` for asynchronous camera work: `started`, `done`, `cancelled`, or `error` |
+| `selfie_progress` | `{id, noun, phase, label, started, client_id?, step?, steps?, percent?, eta_s?}` — what her camera is doing about a picture bound for the chat, and how long is left when it can tell; sticky until the picture lands, fails or is stopped |
 | `workspace` | a desk file was written (`{action: "write", path, …}`) |
 | `shelf` | a document was added to her shelf (`{action: "add", name, bytes, replaced, unchanged, passages, calls, digested, chars}`) |
 | `block` | a block ran or was changed: a run's `{name, lane, values, moved}`, a person's edit `{name, change, by: "you"}` — the inner-life panel and the mind page redraw on it |

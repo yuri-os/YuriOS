@@ -46,6 +46,9 @@ from typing import Awaitable, Callable, Optional
 
 from ..app.core.assemble import OWN_VOICE
 from ..kernel.clock import Clock
+from ..mind.util import jsonl_reverse
+from .gallery import LEDGER
+from .shot_progress import ShotProgress, typical_seconds
 from .vram import (
     cancel_idle_unload,
     claim_card,
@@ -362,6 +365,7 @@ class SelfieLab:
                  situation: Optional[Callable[[], str]] = None,
                  signal: Optional[Callable[..., object]] = None,
                  after: Optional[Callable[[], None]] = None,
+                 show: Optional[Callable[[str, Optional[dict]], None]] = None,
                  unload_after_s: float = -1.0):
         self.forge = forge
         self.clock = clock
@@ -376,6 +380,9 @@ class SelfieLab:
         # the mind, which is not, and whose goal is sitting in `waiting` on it.
         self.signal = signal
         self.after = after                     # every job's end, however it ended
+        # (id, where it has got to), and (id, None) when it is over (§7.6b).
+        self.show = show
+        self._shot = ShotProgress(clock, None)  # the one under the render lock
         # Idle unload of a warm local pipeline (SPEC §7.6a). Default -1 here
         # so tests that construct a lab directly keep today's behaviour
         # (never time out); `build_camera` passes `SELFIE_UNLOAD_AFTER_S`
@@ -453,19 +460,30 @@ class SelfieLab:
         copy that still answers to the same name."""
         self._kept_warm = False
         self._claim_card()
+        shot = self._shot
+        backend = getattr(self.forge, "backend", None)
         if self.parker is None:
-            result = self._compose(kind, kw)
+            try:
+                if backend is not None:
+                    backend.progress = shot.say
+                shot.say("drawing")
+                result = self._compose(kind, kw)
+            finally:
+                if backend is not None:
+                    backend.progress = None
             if self.unload_after_s == 0:
                 self._release()
             else:
                 self._kept_warm = self._resident
             return result
         result = error = None
-        backend = getattr(self.forge, "backend", None)
         with self.parker.parked() as borrowed:
             try:
                 if getattr(backend, "can_pause", False):
                     backend.on_step = lambda: self._between_steps(bool(borrowed))
+                if backend is not None:
+                    backend.progress = shot.say
+                shot.say("drawing")
                 result = self._compose(kind, kw)
             except RenderStopped as exc:
                 error = exc.with_traceback(None)
@@ -475,6 +493,10 @@ class SelfieLab:
             finally:
                 if getattr(backend, "can_pause", False):
                     backend.on_step = None
+                if backend is not None:
+                    backend.progress = None
+                # Her model is on its way back, which can be most of a minute.
+                shot.say("finishing")
                 # A failed render always gives the pipeline back, whatever the
                 # card looks like: the likeliest way to get here is OOM, and a
                 # half-run pipeline is the last thing worth keeping warm.
@@ -508,6 +530,7 @@ class SelfieLab:
             return
         backend = self.forge.backend
         log.info("selfie: somebody is waiting for her — pausing the render")
+        self._shot.pause()
         backend.set_down()
         self.parker.give_back()
         self._pause = asyncio.run_coroutine_threadsafe(self._lull(gate), self._loop)
@@ -522,6 +545,7 @@ class SelfieLab:
         log.info("selfie: going on with the render")
         self.parker.lend()
         backend.pick_up()
+        self._shot.resume()
 
     async def _lull(self, gate) -> None:
         """Until nobody needs her; the door is shut again as this returns."""
@@ -678,13 +702,41 @@ class SelfieLab:
         if self._resident:
             cancel_idle_unload()
         self._kept_warm = False
-        async with self._render_lock:
-            try:
-                await self._serial_job(c)
-            finally:
-                self._arm_idle_unload()
-                if self.after is not None:
-                    self.after()
+        shot = self._progress(c)
+        try:
+            if self._render_lock.locked():
+                shot.say("queued")
+            async with self._render_lock:
+                self._shot = shot
+                try:
+                    await self._serial_job(c)
+                finally:
+                    self._arm_idle_unload()
+                    if self.after is not None:
+                        self.after()
+        finally:
+            shot.end()
+
+    def _progress(self, c: dict) -> ShotProgress:
+        """This shot's line in the room (§7.6b). One bound for the vault has
+        none: its picture never lands in the chat, so nothing would end it."""
+        shot_id, show = str(c.get("id", "")), self.show
+        who = {"id": shot_id, "noun": _noun(str(c.get("kind") or "selfie"))}
+        if c.get("_client_id"):
+            who["client_id"] = str(c["_client_id"])
+        return ShotProgress(
+            self.clock, None if show is None or _to_vault(c)
+            else lambda event: show(shot_id, event), **who)
+
+    def _typical(self) -> Optional[float]:
+        """What this camera usually takes, off the ledger; None if it can't say."""
+        try:
+            return typical_seconds(
+                jsonl_reverse(Path(self.forge.out_dir) / LEDGER),
+                getattr(self.forge, "backend", None))
+        except Exception:
+            log.exception("selfies: couldn't read how long the last ones took")
+            return None
 
     def _arm_idle_unload(self) -> None:
         """If this render left a local pipeline warm, drop it after the idle
@@ -736,11 +788,13 @@ class SelfieLab:
         # fits alongside her brain starts at once.
         failed = False
         gate = self._gate()
+        shot = self._shot
         try:
             # Before the park: a camera that can't run must not unload her
             # brain first. Off the loop, because the answer is a file stat, and
             # on a FUSE drive a stat is not free.
             await asyncio.to_thread(self._ready)
+            shot.typical = await asyncio.to_thread(self._typical)
             # Also off the loop: `applicable` may ask LM Studio what else it
             # has loaded (a neighbour's brain is in the way too — world/vram).
             parker = self.parker
@@ -749,12 +803,17 @@ class SelfieLab:
                         lambda: parker.applicable() and parker.needs_park())):
                 log.info("selfie: parking needs the GPU — waiting for a quiet "
                          "moment before the render")
+                shot.say("waiting")
                 # The cleanup scope starts before this close: cancellation while
                 # draining the current turn must never strand the gate shut.
                 if gate is not None:
                     gate.close(self.parker, patience_s=getattr(
                         self.parker, "patience_s", 0.0))
                 await self.quiet()
+                shot.begin()
+                shot.say("parking")
+            else:
+                shot.begin()
             self._loop, self._stopping = asyncio.get_running_loop(), False
             worker = asyncio.create_task(asyncio.to_thread(
                 self._render, kind, save=False, **kw))
@@ -793,12 +852,14 @@ class SelfieLab:
             # her list of pictures not yet sent (§18.2a) must leave out the ones
             # the owner rendered from the gallery.
             result.meta["kind"] = kind
+            result.meta["seconds"] = round(shot.seconds, 1)
             if c.get("_by"):
                 result.meta["by"] = str(c["_by"])
             self.forge._write_provenance(path, result.meta)   # the ledger (→ ch. 26)
         except Exception as e:                 # render failed: say so, quietly
             failed = True
             log.exception("%s render failed", noun)
+            shot.end()
             if not _to_vault(c):
                 post_kw = {"proactive": _unprompted(c)}
                 if c.get("_channel"):
@@ -839,6 +900,7 @@ class SelfieLab:
         # clears it on arrival; one rendered into an empty room keeps its badge.
         # Only the successful render — a badge that resolves to "it didn't come
         # out" is a notification about nothing.
+        shot.end()                             # before the picture it stood for
         if not _to_vault(c):
             post_kw = {"image_url": f"/selfies/{name}",
                        "proactive": _unprompted(c),

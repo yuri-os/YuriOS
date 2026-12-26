@@ -1950,6 +1950,25 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   renderer's — each turn is entered on the process-wide `ParkGate` after its `wait()` — so the
   model is never pulled out from under a neighbour's reply. Asking the server what is loaded is an
   HTTP call and **MUST** stay off the event loop.
+- §7.6b **A picture on its way says how far it has got.** From the moment a shot bound for the chat
+  waits or renders until it lands, fails or is stopped, the lab **MUST** say so on the bus:
+  `selfie_progress` `{id, noun, phase, label, started, client_id?, step?, steps?, percent?, eta_s?}`,
+  sticky under its id so a room opened halfway through knows too, and cleared before the picture is
+  posted. `label` is the host's sentence for the phase (`world/shot_progress.py`): queued behind
+  another picture, waiting for a quiet moment, making room, loading, drawing, sharpening (the
+  second pass), paused to answer somebody (§7.6a), finishing. A shot bound for the vault says
+  nothing: no picture would arrive to end it.
+  A local camera reports its load and each step (`ImageBackend.progress`), on the render's own
+  thread and, on Metal, only once the step has really been drawn. `percent` is of the whole render,
+  a step of the larger second pass counting for the pixels it draws. `eta_s` **MUST** come from
+  evidence: this render's own steps once two are done, before that the median of the same camera's
+  last five renders (the ledger's `seconds`, which leaves out any pause), and with neither there is
+  none. A camera that reports no steps gets no `percent`, and a room **MUST NOT** draw one for it.
+  A failure to report **MUST NOT** fail the render.
+  Each room draws one row per shot at the bottom of the column, with a clock of its own so a phase
+  that sends nothing still visibly moves, and takes it down on the picture's `message`, on any
+  `selfie_status` but `started`, and when its stream reopens (the replay redraws a live one). Only
+  the sentence is announced to a screen reader, not each step.
 - §7.7 **The web: `web_search` / `read_page` / `research`, and what she reads she keeps.** The
   three hands arrive together or not at all — searching with no way to open what you found is half
   a capability — behind one `SEARCH_BACKEND` knob whose default is `off`.

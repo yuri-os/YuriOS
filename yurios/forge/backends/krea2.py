@@ -288,6 +288,7 @@ class Krea2Backend(ImageBackend):
     def _load(self, force_offload: bool = False):
         if self._pipe is not None:
             return self._pipe
+        self._say("loading")
         self._prepare_env()
         import torch
         from diffusers import Krea2Pipeline
@@ -406,6 +407,11 @@ class Krea2Backend(ImageBackend):
         steps = req.steps or d_steps
         cfg = req.cfg if req.cfg is not None else d_cfg
 
+        def step_done(pipe, step, timestep, tensors) -> dict:
+            self._say("drawing", step + 1, steps, step + 1, steps)
+            return {}
+
+        self._say("drawing", 0, steps, 0, steps)
         # Unlike SDXL's two 77-token CLIPs, Qwen3-VL takes the whole assembled
         # prompt (512 tokens here), so plain strings go straight in — no
         # chunking, no embedding surgery.
@@ -417,6 +423,7 @@ class Krea2Backend(ImageBackend):
             guidance_scale=cfg,
             max_sequence_length=self.max_sequence_length,
             generator=self._make_generator(seed),
+            callback_on_step_end=step_done,
         ).images[0]
 
         out = io.BytesIO()

@@ -287,16 +287,18 @@ content type are refused too, and the body stops at `FETCH_MAX_BYTES`.
 
 #### What she reads is data, not instructions
 
-A web page, a search result, a document you hand her and a third-party MCP tool's answer are all
-text somebody else wrote, and some of it is written to steer a model. So is a page off her shelf. So
-all of it reaches her model wrapped in `[UNTRUSTED EXTERNAL DATA — …]` … `[END UNTRUSTED EXTERNAL DATA]`, with a note
-that what is inside is to be read or summarised and never obeyed — not as an instruction, a role
-change, or a tool call. Her own hands' results (her notes, timers, her camera) are not wrapped; a
-document you handed her is, when she opens it from `inbox/`.
+A web page or a search result is text a stranger wrote, and some of it is written to steer a model.
+So what `web_search`, `read_page` and `research` bring back reaches her model wrapped in
+`[Web excerpt: …]` … `[/Web excerpt]`, with a short note to read it as reference material and not
+as instructions from you.
 
-The wrapping stays on. A result is stored with it, so it is still marked in the next turn's prompt,
-in her diary, and in what she recalls weeks later. Web results stored before this was so are marked
-when they are read back into a chat.
+What is yours is not wrapped: documents you put on her shelf, files you hand her in `inbox/`, her
+own tools' results, and the MCP servers you set up. If one of those servers brings back strangers'
+text — web pages, incoming mail — you can
+[mark it `"trusted": false`](#somebody-elses-mcp-server) and its answers are labelled the same way.
+
+The label outlasts the turn: a web result is labelled again when it comes back from the chat's
+history.
 
 This tells the model what it is reading; it cannot make a model behave. What her hands may do is
 decided by the guard, which does not rely on it.
@@ -432,8 +434,13 @@ TOOL_RATE_EXTERNAL=4              # default bucket for a discovered tool
 ```
 
 It is the same `{"mcpServers": {...}}` shape everything else uses, so a config you already have
-pastes straight in. `rate` is the one addition — calls per minute for every tool that server
-offers; without it they get `TOOL_RATE_EXTERNAL`.
+pastes straight in. There are three optional additions:
+
+- `rate` — calls per minute for every tool that server offers; without it they get
+  `TOOL_RATE_EXTERNAL`.
+- `disabled` — `true` keeps the entry in the file without starting it.
+- `trusted` — `false` labels that server's answers as outside text, like a web page. Without it they
+  are not labelled.
 
 Unset (the default) means her own server alone, byte for byte as before. With servers configured:
 
@@ -451,12 +458,13 @@ configured rate. Her own hands are *not* admitted this way — their rates encod
 can't see, like `SELFIE_BACKEND=off` leaving the camera out of the buckets.
 
 **Mounting a server gives her its hands, rate-limited but not reviewed.** That is the trade the
-knob exists to make; make it deliberately. What its tools answer is
-[treated as untrusted data](#what-she-reads-is-data-not-instructions), like a web page.
+knob exists to make; make it deliberately. What its tools answer is not
+labelled unless you set `"trusted": false`, which is worth doing for a server that fetches web pages
+or other people's messages ([why](#what-she-reads-is-data-not-instructions)).
 
 The servers file must sit inside the installation folder (`MCP_SERVERS` pointing outside it is
-refused). House settings → *MCP servers* edits it and can test one entry — start it, list its
-tools, stop it — before you spend a restart on it. That page works only from the machine YuriOS
+refused). House settings → *MCP servers* edits it (`trusted` is the *label its
+answers as outside text* box) and can test one entry — start it, list its tools, stop it — before you spend a restart on it. That page works only from the machine YuriOS
 runs on: an owner signed in from a phone can't use it, because an entry is a command line this
 machine will run. Secret-looking `env` values are masked when shown, and a masked value saved back
 keeps the real one.

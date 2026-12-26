@@ -287,6 +287,7 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .mcp-card-head .set-input { flex: 1; max-width: 22em; font-weight: 600; }
 .mcp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 20px; }
 .mini-field { display: flex; flex-direction: column; gap: 5px; }
+.mcp-trust { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; }
 .mcp-result { margin: 10px 0 0; font: 11px/1.5 var(--font-mono); color: var(--soft); overflow-wrap: anywhere; }
 .mcp-result[hidden] { display: none; }
 

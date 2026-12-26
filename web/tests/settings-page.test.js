@@ -135,7 +135,10 @@ const PROFILE = { settings: { name: 'Mia', voice: '', connection_profile: 'defau
 let calls;
 const json = (data, ok = true) => ({ ok, status: ok ? 200 : 409, json: async () => structuredClone(data) });
 
-async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_not: '' } } = {}) {
+const FETCH = { command: 'uvx', args: ['mcp-server-fetch'], env: {} };
+
+async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_not: '' },
+  servers = { fetch: FETCH } } = {}) {
   posted = [];
   calls = [];
   let skillText = null;
@@ -164,8 +167,7 @@ async function open(hash = '', { house = { boot_id: 'a', restartable: true, why_
     });
     if (path === '/api/characters/mia/skills/tea-timer') return json({ text: skillText });
     if (path === '/api/house/mcp-servers')
-      return json({ path: '/x/mcp-servers.json', configured: true, servers: {
-        fetch: { command: 'uvx', args: ['mcp-server-fetch'], env: {} } } });
+      return json({ path: '/x/mcp-servers.json', configured: true, servers });
     return json(DATA);
   }));
   history.replaceState(null, '', '/settings/' + hash);
@@ -341,5 +343,53 @@ describe('the page', () => {
     await vi.waitFor(() => expect(document.querySelector('.mcp-card')).toBeTruthy());
     expect(document.getElementById('stage-extra').hidden).toBe(false);
     expect(document.querySelector('.mcp-card input.set-input').value).toBe('fetch');
+  });
+
+  const press = (name) => [...document.querySelectorAll('#stage-extra button')]
+    .find((button) => button.textContent === name).click();
+  const savedServers = async () => {
+    press('Save servers');
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ path: '/api/house/mcp-servers', method: 'PUT' });
+    return posted[0].body.servers;
+  };
+
+  it('keeps every field of a server file it only opened and saved', async () => {
+    // Save rewrites the whole file, so a field the card does not carry is deleted.
+    const servers = { fetch: { ...FETCH, trusted: false },
+      desk: { command: 'node', args: ['x.js'], env: { A: '1' }, rate: 4, disabled: true } };
+    await open('#/mcp', { servers });
+    await vi.waitFor(() => expect(document.querySelectorAll('.mcp-card')).toHaveLength(2));
+    expect([...document.querySelectorAll('.mcp-outside')].map((box) => box.checked))
+      .toEqual([true, false]);
+    expect(await savedServers()).toEqual(servers);
+  });
+
+  it('marks a server as outside text only when the box is ticked', async () => {
+    await open('#/mcp');
+    const box = await vi.waitFor(() => {
+      const found = document.querySelector('.mcp-outside');
+      expect(found).toBeTruthy();
+      return found;
+    });
+    expect(box.checked).toBe(false);
+    box.checked = true;
+    expect((await savedServers()).fetch.trusted).toBe(false);
+  });
+
+  it('carries the outside-text mark through an imported config', async () => {
+    await open('#/mcp', { servers: {} });
+    const box = await vi.waitFor(() => {
+      const found = document.querySelector('#stage-extra textarea');
+      expect(found).toBeTruthy();
+      return found;
+    });
+    box.value = JSON.stringify({ mcpServers: { mail: { command: 'x', trusted: false },
+      sloppy: { command: 'y', trusted: 'false' }, mine: { command: 'z', trusted: true } } });
+    press('Add from text');
+    const saved = await savedServers();
+    expect(saved.mail.trusted).toBe(false);
+    expect(saved.sloppy.trusted).toBe(false);
+    expect(saved.mine).not.toHaveProperty('trusted');
   });
 });

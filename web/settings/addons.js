@@ -29,6 +29,10 @@ function serverCard(name, entry, { onRemove, onTest }) {
   const rate = el("input", { className: "set-input", type: "number", min: "1", step: "1",
     value: entry.rate ?? "", placeholder: "house default" });
   const enabled = el("input", { type: "checkbox", className: "set-check", checked: !entry.disabled });
+  // The loader's `trusted: false` (SPEC §7.4). Anything but absent or true ticks
+  // it, so a pasted "false" lands on the careful side instead of vanishing.
+  const outside = el("input", { type: "checkbox", className: "set-check mcp-outside",
+    checked: (entry.trusted ?? true) !== true });
   const result = status("mcp-result");
 
   const read = () => {
@@ -36,6 +40,7 @@ function serverCard(name, entry, { onRemove, onTest }) {
       env: textToEnv(env.value) };
     if (rate.value !== "") out.rate = Number(rate.value);
     if (!enabled.checked) out.disabled = true;
+    if (outside.checked) out.trusted = false;
     return { name: nameBox.value.trim(), entry: out };
   };
 
@@ -67,6 +72,11 @@ function serverCard(name, entry, { onRemove, onTest }) {
       field("Rate (calls/minute)", rate, "blank = TOOL_RATE_EXTERNAL"),
       field("Arguments", args),
       field("Environment", env, "what the server needs to run — keys stay in this file")),
+    el("div", { className: "mcp-trust" },
+      el("label", { className: "switch-label" }, outside,
+        el("span", { textContent: "label its answers as outside text" })),
+      el("span", { className: "mini-help", textContent:
+        "for a server that brings back web pages or strangers' messages; off for your own tools" })),
     result.node);
   card.read = read;
   return card;

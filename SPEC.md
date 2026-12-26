@@ -1658,17 +1658,16 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **Ambient and compose lines (`stream_ambient`, `MindLoop._compose`) MUST be tool-free by default.**
   Because ambient cues (such as `RESEARCH_TELL_CUE`) may carry untrusted external excerpts and run
   outside Mind `Hands` guardrails (§26.3), `_stream_unprompted` **MUST NOT** add `## TOOLS` or
-  enter `_stream_with_tools` unless a trusted caller explicitly passes `allow_tools=True`. External
-  tool outputs (`web_search`, `read_page`, `research`, third-party MCP tools) and handed documents
-  **MUST** be wrapped in explicit untrusted-data delimiters, and autonomous `read_page` calls
+  enter `_stream_with_tools` unless a trusted caller explicitly passes `allow_tools=True`. Outside
+  text, as defined below, **MUST** be wrapped in its delimiters, and autonomous `read_page` calls
   **MUST** be restricted to URLs returned by `web_search` in the same session, named in the task/brief,
   or already shelved locally.
   **The label goes where outside web text goes.** Outside text is the result of `web_search`,
   `read_page`, `research`, or an MCP server explicitly configured with `"trusted": false` (an error
   included). Owner-uploaded shelf documents (§20.2), owner-handed `inbox/` files (§34.6), built-in
-  tools, and local trusted MCP servers are not wrapped as untrusted external data. Outside text
-  **MUST** be wrapped in compact attribution delimiters (`[Web excerpt: …]` … `[/Web excerpt]`)
-  whenever it enters a prompt, with forged delimiters neutralised regardless of case or spacing.
+  tools, and MCP servers without that setting are the owner's own, and **MUST NOT** be wrapped as
+  untrusted external data. Outside text **MUST** be wrapped in compact attribution delimiters
+  (`[Web excerpt: …]` … `[/Web excerpt]`) whenever it enters a prompt, with forged delimiters neutralised regardless of case or spacing.
   Built-in web results **MAY** be stored clean in the verbatim record and diary so persistent files
   stay compact, and **MUST** be wrapped on read when entering a prompt (`mend`); explicitly untrusted
   MCP results stay framed so later turns still recognize them. A cut that takes one end of a block
@@ -2671,11 +2670,14 @@ what is saved but waiting for a restart.
   what to do instead; "restart to apply" with nothing to press leaves you stuck.
 - §11.3.2 **Her other people's hands.** `MCP_SERVERS` names a JSON file, and the **MCP servers**
   page edits that file: one card per server (command, one argument per line, `KEY=value`
-  environment, rate, on/off), import of a pasted or loaded `{"mcpServers": …}` block, export, and
+  environment, rate, on/off, and whether its answers are labelled as outside text — `"trusted":
+  false`, §7.4, off by default), import of a pasted or loaded `{"mcpServers": …}` block, export, and
   **Test**, which spawns that one entry and lists the tools it offers before anything is saved.
   Saving validates through `tools.client.check_servers` — the loader's own rules, so the form
-  refuses what the boot would — and, when `.env` names no file yet, creates `mcp-servers.json` beside
-  it and names it. An entry may be `disabled`: kept in the file, never spawned.
+  refuses what the boot would. A save rewrites the whole file, so the page **MUST** carry every
+  field the loader accepts through load, import, save and export. When `.env` names no file yet,
+  saving creates `mcp-servers.json` beside it and names it. An entry may be `disabled`: kept in the
+  file, never spawned.
 - §11.3.3 **The house scene overlay.** `SELFIE_TEMPLATES_EXTRA` is edited the same way: the YAML is
   checked with `selfiebook.parse_text` and written **verbatim**, comments kept, creating
   `data/selfie-extra.yaml` and naming it when nothing is named yet.

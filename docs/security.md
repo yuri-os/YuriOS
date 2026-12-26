@@ -57,8 +57,9 @@ Three passes on 2026-12-15 tightened the boundaries the November work left. What
   body (a `text/plain` form post is refused), a loopback `Origin` must match host *and* port
   exactly, and a cross-site `GET` cannot change state either. Every page is served with security
   headers, and anything a model or a file wrote is escaped before the page draws it.
-- **Her hands.** Web pages, search results, handed documents and third-party MCP output reach her
-  model marked as untrusted data, her unprompted lines are written with no tools offered, and her
+- **Her hands.** Web pages and search results reach her model labelled as outside text, and so do
+  the answers of an MCP server you mark `"trusted": false`. Documents you hand her and your other
+  MCP servers are not labelled. Her unprompted lines are written with no tools offered, and her
   mind's own `read_page` opens only pages it was pointed at
   ([Tools](tools.md#what-she-reads-is-data-not-instructions)). A block she proposes that would put
   a line in every prompt, take hands, or write research, skills or goals waits for your yes

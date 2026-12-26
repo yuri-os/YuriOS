@@ -329,7 +329,7 @@ See [Tools](tools.md).
 | `SEARXNG_URL` | `http://localhost:8080` | a loopback URL is the container YuriOS manages; anything else is yours |
 | `SEARCH_RESULTS` | `5` | rows per `web_search` |
 | `SEARCH_LANGUAGE` | `auto` | `auto` · `all` · a language code. A code has SearXNG's engines search one region; on one instance DuckDuckGo answered that with a CAPTCHA every time where `auto` got results. **Upgrading:** installs before 2026-12-05 copied `en` from the template and keep it — unless you chose it, set `auto`; `yurios doctor` shows the value |
-| `SEARCH_SAFESEARCH` | `1` | `0` none · `1` moderate · `2` strict |
+| `SEARCH_SAFESEARCH` | `0` | `0` none · `1` moderate · `2` strict. **Upgrading:** installs before 2026-12-26 copied `1` from the template and keep it — set `0` to turn the filter off |
 | `FETCH_TIMEOUT_S` | `8` | one page, kept inside `TOOL_TIMEOUT_S` |
 | `FETCH_MAX_BYTES` | `2000000` | `read_page` stops here |
 | `RESEARCH_MAX_PAGES` | `5` | ceiling on `research(depth=…)` |

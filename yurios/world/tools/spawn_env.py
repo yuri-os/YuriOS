@@ -82,7 +82,7 @@ class ToolServerEnv:
     searxng_url: str = "http://localhost:8080"
     search_results: int = 5
     search_language: str = "auto"
-    search_safesearch: int = 1
+    search_safesearch: int = 0
     fetch_timeout_s: float = 8.0
     fetch_max_bytes: int = 2_000_000
     research_max_pages: int = 5
@@ -152,7 +152,7 @@ class ToolServerEnv:
             searxng_url=env.get("SEARXNG_URL", "http://localhost:8080"),
             search_results=int(env.get("SEARCH_RESULTS", "5")),
             search_language=(env.get("SEARCH_LANGUAGE") or "").strip() or "auto",
-            search_safesearch=int(env.get("SEARCH_SAFESEARCH", "1")),
+            search_safesearch=int(env.get("SEARCH_SAFESEARCH", "0")),
             fetch_timeout_s=float(env.get("FETCH_TIMEOUT_S", "8")),
             fetch_max_bytes=int(env.get("FETCH_MAX_BYTES", "2000000")),
             research_max_pages=int(env.get("RESEARCH_MAX_PAGES", "5")),

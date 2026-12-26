@@ -62,7 +62,7 @@ class Config(VoiceConfig):
     searxng_url: str = "http://localhost:8080"
     search_results: int = 5                     # rows per web_search
     search_language: str = "auto"               # SearXNG decides; see SPEC §7.7
-    search_safesearch: int = 1                  # 0 none | 1 moderate | 2 strict
+    search_safesearch: int = 0                  # 0 none | 1 moderate | 2 strict
     fetch_timeout_s: float = 8.0                # one page, inside TOOL_TIMEOUT_S
     fetch_max_bytes: int = 2_000_000            # read_page stops here
     research_max_pages: int = 5                 # ceiling on `research(depth=…)`

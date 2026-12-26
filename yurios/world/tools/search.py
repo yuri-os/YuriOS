@@ -63,7 +63,7 @@ class SearxngProvider:
     """One GET against your own SearXNG instance. Keyless, and nobody else's."""
 
     def __init__(self, base_url: str, *, language: str = "auto",
-                 safesearch: int = 1, transport: httpx.AsyncBaseTransport | None = None,
+                 safesearch: int = 0, transport: httpx.AsyncBaseTransport | None = None,
                  timeout: float = 8.0):
         # `transport` is the test seam: httpx.MockTransport serves canned payloads
         # so the parser is pinned without the network (SPEC §27) — fetch.py's rule.
@@ -208,7 +208,7 @@ def _trim(text: str) -> str:
 
 
 def build_provider(backend: str, *, base_url: str, language: str = "auto",
-                   safesearch: int = 1) -> SearchProvider | None:
+                   safesearch: int = 0) -> SearchProvider | None:
     """The backend named by config, or None when she has no search at all.
 
     `off` returning None is what keeps the tools unadvertised (server.py) —

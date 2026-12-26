@@ -5,8 +5,8 @@ import { createBodyPage } from "./bodies.js";
 import { createBodyPreview } from "./bodypreview.js";
 import { createOptimizer } from "./optimize.js";
 import { carried, growthControl, loadGrowth, overlaidNote } from "./growth.js";
-import { EVERY_MODEL, archTarget, assemble, cellOf, inherited, modelTarget,
-         parseTarget, resolve, usedTargets, withField } from "./wording.js";
+import { EVERY_MODEL, archTarget, tokenSummary, cellOf, inherited, modelTarget,
+         parseTarget, usedTargets, withField } from "./wording.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -36,6 +36,7 @@ const state = {
   wordingScope: "her",
   wordingTarget: null,
   wordingDirty: new Set(),
+  wordingSaves: 0,
   wordingResetArmed: false,
   // Where she is — a Vault file like the library above, arriving with the card
   // draft and saved on its own. `derived` is whether it is still the machine's
@@ -469,7 +470,7 @@ function selfieWordingControl() {
       note.classList.toggle("own", set);
       state.wordingResetArmed = false;
       state.wordingDirty.add(scope);
-      renderWordingPreview();
+      document.getElementById("shot-result")?.replaceChildren();
       scheduleWordingSave();
     });
     fields.append(element("label", { className: "field field-textarea" },
@@ -541,28 +542,96 @@ function targetPicker(target, used) {
     element("span", { className: "field-label", text: "For" }), select, other);
 }
 
-/* What her camera sends right now, with whatever is in the boxes — the scene
-   left as a marker, because the library below picks that per shot. */
-function renderWordingPreview(node = document.getElementById("wording-preview")) {
-  if (!node || !state.wording) return;
+function renderWordingPreview(node) {
   const w = state.wording;
-  const camera = w.camera;
-  const resolved = resolve(w.layers, camera.architecture || "", camera.model || "");
-  const prompt = assemble(resolved, w.identity, w.negative_extra);
-  const sources = w.fields.filter((f) => resolved[f.key].source).map((f) =>
-    element("li", {}, element("strong", { text: f.label }), ` ← ${resolved[f.key].source}`));
-  node.replaceChildren(
-    element("p", { className: "field-label", text: `What her camera sends now — ${cameraLabel(camera)}` }),
-    element("p", { className: "wording-prompt", text: prompt.positive }),
-    element("p", { className: "field-label", text: "Negative" }),
-    element("p", { className: "wording-prompt negative", text: prompt.negative || "(none)" }),
-    element("ul", { className: "wording-sources" }, ...sources));
+  const id = state.id;
+  const label = (text) => element("p", { className: "field-label", text });
+  const prose = (text) => element("p", { className: "wording-prompt", text });
+  function action(text, handler) {
+    const button = element("button", { className: "button button-quiet", attrs: { type: "button" }, text });
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try { await handler(); }
+      catch (e) { toast(e.message, "error"); }
+      finally { button.disabled = false; }
+    });
+    return button;
+  }
+  const face = prose(w.identity);
+  const review = element("div", { className: "wording-fields" });
+  async function compare(utility) {
+    const candidate = await studioApi.previewIdentity(id, utility);
+    review.replaceChildren(label("Suggested identity"), prose(candidate.identity),
+      label("Personal exclusions"), prose(candidate.negative || "(none)"),
+      element("details", {}, element("summary", { text: "Check against source" }), prose(candidate.source)));
+    if (!candidate.editable) {
+      review.append(prose("Your appearance file has custom edits. It will stay unchanged."));
+    } else if (candidate.identity !== w.identity || candidate.negative !== w.negative_extra) {
+      review.append(action("Use this identity", async () => {
+        const saved = await studioApi.applyIdentity(id, candidate);
+        w.identity = saved.identity;
+        w.negative_extra = saved.negative_extra;
+        face.textContent = saved.identity;
+        review.replaceChildren();
+        result.replaceChildren();
+      }));
+    }
+  }
+  const inputs = {};
+  const fields = element("div", { className: "wording-fields" });
+  const optional = element("details", {}, element("summary", { text: "Additional shot details" }));
+  for (const key of ["look", "style", "avoid", "wardrobe", "scene", "framing", "mood", "lighting"]) {
+    const box = element("textarea", { attrs: { rows: key === "look" ? 2 : 1 } });
+    inputs[key] = box;
+    (key === "look" ? fields : optional).append(
+      element("label", { className: "field field-textarea" }, label(key), box));
+  }
+  const rating = element("select", {},
+    element("option", { attrs: { value: "" }, text: "Automatic" }),
+    ...(w.ratings || []).map(({ tag, meaning }) =>
+      element("option", { attrs: { value: tag, title: meaning }, text: tag })),
+    element("option", { attrs: { value: "off" }, text: "No rating (owner shot)" }));
+  fields.append(element("label", { className: "wording-picker" }, label("Rating"), rating), optional);
+  const minimal = element("input", { attrs: { type: "checkbox" } });
+  const result = element("div", { attrs: { id: "shot-result", "aria-live": "polite" } });
+  let revision = 0;
+  const preview = action("Preview saved wording", async () => {
+    const current = ++revision;
+    if (state.wordingDirty.size || state.wordingSaves) throw new Error("Wait for wording to finish saving.");
+    const body = Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, v.value]));
+    if (rating.value) body.rating = rating.value;
+    body.mode = minimal.checked ? "minimal" : "auto";
+    const shot = await studioApi.previewSelfie(id, body);
+    if (current !== revision || state.wordingDirty.size || state.wordingSaves) return;
+    const plan = shot.plan;
+    const rows = (obj) => Object.entries(obj).map(([key, value]) =>
+      element("li", { text: key + " · " + value }));
+    result.replaceChildren(label("Rating"),
+      prose([plan.rating || "No tag", plan.rating_meaning, plan.rating_source, plan.rating_profile]
+        .filter(Boolean).join(" · ")),
+      label("Positive"), prose(shot.prompt),
+      label(plan.negative_input === "inline" ? "Appended as Avoid" : "Negative"),
+      prose(shot.negative || "(none)"), prose(tokenSummary(plan.tokens)),
+      element("ul", { className: "wording-sources" }, ...rows(plan.sources),
+        ...rows(plan.omitted).map((li) => { li.prepend("Omitted "); return li; }),
+        ...rows(shot.template)));
+  });
+  node.replaceChildren(label("Visual identity"), face,
+    element("details", {}, element("summary", { text: "Review visual traits" }),
+      action("Extract locally", () => compare(false)),
+      action("Send appearance material to the configured utility model", () => compare(true)), review),
+    label("Try a shot · " + cameraLabel(w.camera)),
+    fields, element("label", {}, minimal, " Minimal wording"),
+    prose("Automatic rating sends the scene to the character’s chat model when running. Empty shots may rotate. Preview generates no image."),
+    preview, result);
+  node.addEventListener("input", () => { revision++; result.replaceChildren(); });
 }
 
 const scheduleWordingSave = debounce(async () => {
   if (!state.id || !state.wording) return;
   const scopes = [...state.wordingDirty];
   state.wordingDirty.clear();
+  state.wordingSaves++;
   setSaveState("saving her camera's wording", true);
   try {
     for (const scope of scopes) {
@@ -581,6 +650,8 @@ const scheduleWordingSave = debounce(async () => {
     for (const scope of scopes) state.wordingDirty.add(scope);
     setSaveState("wording not saved");
     notice(error.message || "Could not save her camera's wording.");
+  } finally {
+    state.wordingSaves--;
   }
 }, 1200);
 

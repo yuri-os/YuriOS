@@ -7,7 +7,9 @@ bubble, so a CLI render does not inject a blank selfie into an open room.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -17,6 +19,9 @@ router = APIRouter()
 
 class SelfieRequest(BaseModel):
     look: str = ""
+    rating: str | None = Field(default=None, max_length=80)
+    style: str = ""
+    mode: Literal["auto", "minimal"] = "auto"
     scene: str = ""
     framing: str = ""
     lighting: str = ""
@@ -47,9 +52,17 @@ async def owner_selfie(request: Request, body: SelfieRequest | None = None) -> d
     """Start a selfie. Returns immediately; the PNG lands on the gallery."""
     body = body or SelfieRequest()
     lab = _lab(request)
+    if body.rating:
+        from yurios.forge.ratings import select
+        try:
+            select(await asyncio.to_thread(lab.forge.rating_vocabulary), body.rating, origin="owner")
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     contract = {
         "id": uuid.uuid4().hex[:8],
         "look": body.look.strip() or None,
+        "rating": body.rating,
+        "style": _slot(body.style), "mode": body.mode,
         "scene": _slot(body.scene),
         "framing": _slot(body.framing),
         "lighting": _slot(body.lighting),

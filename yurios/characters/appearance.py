@@ -31,6 +31,8 @@ still has to end up with a character who looks like herself, so
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -39,6 +41,8 @@ from typing import Any, Mapping
 
 import yaml
 
+from .cardsplit import split_description
+from .registry import atomic_write_bytes, atomic_write_json
 from .soulfiles import parse_md, split_sections
 
 log = logging.getLogger("characters.appearance")
@@ -78,8 +82,7 @@ anything you put here would fight them.
 - NO age in years, occupation, personality, backstory, powers, relationships or \
 mood. "19" and "night-shift nurse" draw nothing.
 - NO scene, pose, camera, lighting or background. Only the person.
-- Prefer what the card actually says. Invent only what is needed to make an \
-under-described feature renderable, and keep any invention plain.
+- Only include traits stated in the source. Never invent details.
 - If the card describes something a renderer commonly gets wrong (unusual skin \
 tone, a precise number of a feature, a mark that must stay small), add a short \
 negative phrasing it as what must NOT appear.
@@ -122,10 +125,45 @@ def visual_excerpt(description: str) -> str:
     return " ".join(kept).strip()
 
 
+_TRAIT = re.compile(
+    r"\b(?:hair|haired|braids?|curls?|bangs|bald|eyes?|pupils?|irises|lashes|skin|"
+    r"complexion|freckles|scars?|birthmarks?|tattoos?|marks?|markings|stripes?|"
+    r"face|featured|features|cheeks?|nose|lips|beard|moustache|teeth|fangs?|"
+    r"species|human|elf|elven|dwarf|android|dragon|fairy|mermaid|woman|man|"
+    r"female|male|nonbinary|tall|short|build|petite|slender|slim|stocky|muscular|"
+    r"athletic|curvy|height|stature|frame|ears?|horns?|wings?|tails?|fur|scales|"
+    r"feathers?|antennae|tentacles?|paws?|claws?|hooves|luminous|prosthetic)\b"
+    r"|머리|눈동자|피부|꼬리|날개|귀|뿔|髪|髮|发色|瞳|眼睛|肌|尻尾|翼|耳|角",
+    re.I)
+_VARIABLE = re.compile(
+    r"\b(?:wears?|wearing|dressed|clothing|clothes|outfit|uniform|attire|wardrobe|"
+    r"shirt|blouse|sweater|hoodie|dress|skirt|suit|pants|trousers|jeans|jacket|"
+    r"boots|hat|scarf|armor|armour|necklace|choker|gloves|accessories|"
+    r"loves?|likes?|hates?|works?|born|lives?|friends?|user|personality)\b"
+    r"|의상|입고|着て|服装|穿着", re.I)
+
+
 def mechanical_identity(name: str, description: str) -> str:
-    """The no-model fallback: her appearance section, stripped of the lines that
-    are plainly not about her body. Worse prose than the model writes, and still
-    unmistakably *her* rather than somebody else — which is the whole job."""
+    """Conservative offline fallback. Never fill spare space with card prose."""
+    sections = split_description(description)
+    source = visual_excerpt(description) or sections["appearance"] or sections["identity"]
+    traits: list[str] = []
+    for line in source.splitlines():
+        if _NON_VISUAL.match(line):
+            continue
+        for part in re.split(r"[,;.!?\n。；、，]|(?:\s+(?:and\s+)?(?=(?:wears?|wearing|dressed)\b))",
+                             line, flags=re.I):
+            part = _clean(part).strip(" -*")
+            if (not _TRAIT.search(part) or _VARIABLE.search(part) or "{{" in part
+                    or len(part) > 96 or part in traits):
+                continue
+            if len(", ".join([*traits, part])) <= 150:
+                traits.append(part)
+    return ", ".join(traits) or "a person, appearance unspecified"
+
+
+def _legacy_identity(name: str, description: str) -> str:
+    """Frozen pre-migration output for byte comparisons only."""
     excerpt = visual_excerpt(description)
     if not excerpt:
         # No appearance section: keep only description lines that aren't
@@ -210,7 +248,7 @@ def write_appearance(path: str | Path, name: str, identity: str,
                      negative: str = "") -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_yaml(name, identity, negative), encoding="utf-8")
+    atomic_write_bytes(path, render_yaml(name, identity, negative).encode())
     return path
 
 
@@ -222,7 +260,7 @@ def card_fields(card: Mapping[str, Any]) -> tuple[str, str, str]:
             str(data.get("personality", "") or ""))
 
 
-def soul_material(record) -> tuple[str, str]:
+def soul_material(record, *, legacy: bool = False) -> tuple[str, str]:
     """(name, appearance prose) read straight out of her SOUL folder.
 
     The fallback for a character with no `card.json` — which is every install
@@ -242,6 +280,8 @@ def soul_material(record) -> tuple[str, str]:
     parts: list[str] = []
     for filename, headings in (("PERSONA.md", ("Appearance",)),
                                ("CONSTITUTION.md", ("Identity",))):
+        if filename == "CONSTITUTION.md" and not legacy:
+            continue
         path = soul / filename
         if not path.is_file():
             continue
@@ -280,8 +320,8 @@ def _borrowed_house_face(record, path: Path) -> bool:
     A repair, not a rule. An earlier `ensure_appearance` copied the shipped
     appearance file to *any* character with no card, so installs already exist
     where a renamed legacy companion renders as Yuri — and because that copy
-    carries no `render_yaml` marker, `refine_appearance` reads it as
-    hand-edited and will never replace it. Detecting the verbatim copy is what
+    does not match a generated identity, it would be treated as hand-edited.
+    Detecting the verbatim copy is what
     lets one restart put her own face back.
     """
     try:
@@ -297,44 +337,71 @@ def _borrowed_house_face(record, path: Path) -> bool:
     return True
 
 
-def ensure_appearance(record) -> Path | None:
-    """Make sure this character has a face of her *own* before her camera is
-    built. Cheap, synchronous, and safe to call on every start.
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
-    Four cases, in order:
 
-    1. She already has an appearance file — hers, untouched.
-    2. She has a card — derive from it mechanically, right now. Every character
-       who arrived through import or the creator has one, so this is the path
-       almost everyone takes; the utility model improves on it later.
-    3. No card, but a SOUL — derive from `PERSONA.md#Appearance`. This is the
-       migrated pre-registry install, and her looks are already written down.
-    4. Neither, and she is the companion this repo ships — the shipped file is
-       genuinely hers, verbatim, register and wardrobe tiers included.
+def write_mechanical(path: Path, name: str, source: str, *, before: bytes = b"") -> Path:
+    """Track machine-owned output separately so even edits below the header win."""
+    data = render_yaml(name, mechanical_identity(name, source)).encode()
+    if before != data:
+        if before:
+            backup = path.with_suffix(".yaml.bak")
+            if not backup.exists():
+                atomic_write_bytes(backup, before)
+        if (path.read_bytes() if path.exists() else b"") != before:
+            return path
+        atomic_write_bytes(path, data)
+    state = {"version": 2, "source": _digest((name + "\0" + source).encode()),
+             "output": _digest(data)}
+    stamp = path.with_suffix(".derived.json")
+    try:
+        previous = json.loads(stamp.read_bytes())
+    except (FileNotFoundError, ValueError):
+        previous = None
+    if previous != state:
+        atomic_write_json(stamp, state)
+    return path
 
-    A character who is none of those gets None, and the caller renders the
-    neutral stand-in: a photo of no one beats a photo of the wrong person.
-    """
-    path = Path(record.paths.appearance)
-    display = record.display.name
-    if path.is_file() and not _borrowed_house_face(record, path):
-        return path
-    card_path = Path(record.paths.card_json)
-    if card_path.is_file():
+
+def appearance_material(record) -> tuple[str, str]:
+    card = Path(record.paths.card_json)
+    if card.is_file():
         try:
-            card = json.loads(card_path.read_text(encoding="utf-8"))
-            name, description, _ = card_fields(card)
-            return write_appearance(path, name or display,
-                                    mechanical_identity(name or display, description))
-        except (OSError, ValueError):
-            log.exception("appearance: couldn't read %s's card", record.id)
-            return None
-    soul_name, prose = soul_material(record)
-    name = soul_name or display
-    if prose.strip():
-        log.info("appearance: %s has no card — deriving her likeness from her "
-                 "own PERSONA.md", record.id)
-        return write_appearance(path, name, mechanical_identity(name, prose))
+            name, prose, _ = card_fields(json.loads(card.read_text(encoding="utf-8")))
+            if prose.strip():
+                return name or record.display.name, prose
+        except (OSError, ValueError, AttributeError):
+            log.warning("appearance: unreadable card for %s", record.id)
+    name, prose = soul_material(record)
+    return name or record.display.name, prose
+
+
+def _machine_owned(record, path: Path, before: bytes, name: str, source: str) -> bool:
+    stamp = path.with_suffix(".derived.json")
+    if stamp.exists():
+        try:
+            return json.loads(stamp.read_bytes()).get("output") == _digest(before)
+        except (ValueError, AttributeError, OSError):
+            return False
+    if not Path(record.paths.card_json).is_file():
+        _, source = soul_material(record, legacy=True)
+    return before == render_yaml(name, _legacy_identity(name, source)).encode()
+
+
+def ensure_appearance(record) -> Path | None:
+    """Refresh generated files at startup, preserving all unverified edits."""
+    path = Path(record.paths.appearance)
+    before = path.read_bytes() if path.is_file() else b""
+    name, prose = appearance_material(record)
+    if path.is_file() and not _borrowed_house_face(record, path):
+        if not _machine_owned(record, path, before, name, prose):
+            return path
+        if not prose.strip() and path.with_suffix(".derived.json").exists():
+            return path  # A missing or temporarily unreadable source is not a new likeness.
+        return write_mechanical(path, name, prose, before=before)
+    if prose.strip() or Path(record.paths.card_json).is_file():
+        return write_mechanical(path, name, prose, before=before)
     if _shipped_house_character(name):
         log.info("appearance: %s predates the character registry — seeding her "
                  "appearance from the shipped %s", record.id, HOUSE_CHARACTER.name)
@@ -353,47 +420,56 @@ def ensure_appearance(record) -> Path | None:
     return None
 
 
-async def refine_appearance(record, utility, *, force: bool = False) -> bool:
-    """Rewrite a character's appearance file with the utility model's version.
-
-    The importer already left a mechanical one behind, so this is an
-    improvement pass, not a repair: it runs after import, and again on demand
-    for characters imported before any of this existed. Returns whether the
-    file changed.
-
-    `force=False` still rewrites — the mechanical file is exactly what this
-    replaces. What it won't do is touch a file a human has edited, which is the
-    point of the marker line: once you have written her face yourself, no
-    background pass gets to overwrite it.
-    """
+def identity_review(record) -> dict[str, Any]:
+    """Only owner-requested review exposes source material for comparison."""
     path = Path(record.paths.appearance)
-    if not force and path.is_file() and not _is_derived(path):
-        log.info("appearance: %s has a hand-edited appearance file — leaving it",
-                 record.id)
-        return False
-    card_path = Path(record.paths.card_json)
-    if not card_path.is_file():
-        log.warning("appearance: %s has no card.json to read a likeness from",
-                    record.id)
-        return False
-    try:
-        card = json.loads(card_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        log.exception("appearance: %s has an unreadable card.json", record.id)
-        return False
-    before = path.read_text(encoding="utf-8") if path.is_file() else ""
-    await derive_for_card(utility, card, path)
-    return path.read_text(encoding="utf-8") != before
+    before = path.read_bytes() if path.is_file() else b""
+    name, source = appearance_material(record)
+    return {"revision": _digest(before + b"\0" + source.encode()),
+            "editable": not path.exists() or _machine_owned(record, path, before, name, source),
+            "name": name, "source": (visual_excerpt(source) or source)[:6000],
+            "identity": mechanical_identity(name, source), "negative": ""}
 
 
-def _is_derived(path: Path) -> bool:
-    """Whether this file is still the machine's work. The header `render_yaml`
-    writes is the marker — remove or edit past it and the file is yours."""
-    try:
-        return "Derived from her character card at import" in path.read_text(
-            encoding="utf-8")
-    except OSError:
+def apply_identity(record, revision: str, identity: str, negative: str,
+                   *, force: bool = False) -> bool:
+    """Reject stale proposals and preserve edits, including below the generated header."""
+    current = identity_review(record)
+    if (not identity.strip() or revision != current["revision"]
+            or not (current["editable"] or force)):
         return False
+    path = Path(record.paths.appearance)
+    before = path.read_bytes() if path.is_file() else b""
+    after = render_yaml(current["name"], identity, negative).encode()
+    if before == after:
+        return False
+    if before and not path.with_suffix(".yaml.bak").exists():
+        atomic_write_bytes(path.with_suffix(".yaml.bak"), before)
+    if identity_review(record)["revision"] != revision:
+        return False
+    atomic_write_bytes(path, after)
+    return True
+
+
+async def propose_identity(record, utility) -> dict[str, Any]:
+    review = await asyncio.to_thread(identity_review, record)
+    if utility is not None and review["source"]:
+        review["identity"], review["negative"] = await derive_identity(
+            utility, name=review["name"], description=review["source"])
+    return review
+
+
+async def refine_appearance(record, utility, *, force: bool = False) -> bool:
+    """One explicit refinement for generated card or SOUL identities."""
+    review = await asyncio.to_thread(identity_review, record)
+    if not review["source"] or not (force or review["editable"]):
+        return False
+    identity, negative = await derive_identity(
+        utility, name=review["name"], description=review["source"])
+    if identity == review["identity"] and not negative:
+        return False
+    return await asyncio.to_thread(apply_identity, record, review["revision"],
+                                   identity, negative, force=force)
 
 
 async def derive_for_card(utility, card: Mapping[str, Any],
@@ -404,7 +480,7 @@ async def derive_for_card(utility, card: Mapping[str, Any],
     own, and that is the bug this whole module exists to close."""
     name, description, personality = card_fields(card)
     if utility is None:
-        return write_appearance(path, name, mechanical_identity(name, description))
+        return write_mechanical(Path(path), name, description)
     identity, negative = await derive_identity(
         utility, name=name, description=description, personality=personality)
     return write_appearance(path, name, identity, negative)

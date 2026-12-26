@@ -239,10 +239,9 @@ async def test_selfie_jobs_are_serialized(cfg, clock, forge):
     assert len(rec.posts) == 2
 
 
-async def test_wardrobe_rides_the_contract_and_defaults_to_everyday(cfg, clock, forge):
+async def test_scene_alone_does_not_choose_a_wardrobe(cfg, clock, forge):
     """The asked-for wardrobe reaches the forge (a named tier, or free-form —
-    the contract refuses nothing); a contract with nothing to go on at all
-    stays everyday."""
+    the contract refuses nothing); a named scene leaves wardrobe alone."""
     rec = Recorder()
     lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak)
     lab.start({"id": "w1", "scene": "bed", "mood": "tender",
@@ -254,8 +253,8 @@ async def test_wardrobe_rides_the_contract_and_defaults_to_everyday(cfg, clock, 
     for post in rec.posts:
         png = cfg.selfie_dir / post["image_url"].removeprefix("/selfies/")
         meta = json.loads(png.with_suffix(".json").read_text())
-        tiers[post["image_url"].split("-")[-1]] = meta["template"]["wardrobe"]
-    assert tiers == {"w1.png": "dressy", "w2.png": "everyday"}
+        tiers[post["image_url"].split("-")[-1]] = meta["template"].get("wardrobe")
+    assert tiers == {"w1.png": "dressy", "w2.png": None}
 
 
 async def test_the_default_wardrobe_shuts_up_when_she_dressed_herself(cfg, clock,
@@ -1260,3 +1259,77 @@ async def test_every_render_ends_by_saying_her_model_is_back(cfg, clock, dies):
     lab.start({"id": "p1", "scene": "window", "status": "started"})
     await settle(lab)
     assert told == [1]
+
+
+def test_unsupported_checkpoint_fails_before_parking(forge, tmp_path, clock, monkeypatch):
+    from yurios.world.selfies import CameraUnavailable
+
+    path = tmp_path / "unknown.safetensors"
+    path.write_bytes(b"incomplete")
+    backend = forge.set_backend("diffusers", model_path=str(path))
+    monkeypatch.setattr(backend, "health", lambda: True)
+    rec = Recorder()
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak)
+    with pytest.raises(CameraUnavailable, match="unreadable"):
+        lab._ready()
+
+
+@pytest.mark.parametrize(("look", "fields", "expected", "source"), [
+    ("adult figure completely bare in a studio", {}, "nsfw", "model"),
+    ("adult model with nothing on at all", {}, "nsfw", "model"),
+    ("adult model completely naked", {"rating": "unlisted"}, "nsfw", "model"),
+    ("graphic adult content", {}, "explicit", "model"),
+    ("lingerie portrait", {}, "sensitive", "model"),
+    ("a coat in winter", {}, "general", "model"),
+    ("a coat in winter", {"rating": "sensitive"}, "sensitive", "character"),
+])
+async def test_mcp_rating_reaches_sdxl_request_sidecar_and_ledger(
+        cfg, clock, forge, monkeypatch, look, fields, expected, source):
+    from .test_mcp_contract import create_connected_server_and_client_session, result_text, server
+
+    async with create_connected_server_and_client_session(server()._mcp_server) as session:
+        result = await session.call_tool("take_selfie", {
+            "scene": "window", "framing": "close", "wardrobe": "signature",
+            "lighting": "lamplit", "mood": "tender", "look": look, **fields})
+        assert not result.isError
+        contract = json.loads(result_text(result))
+    assert contract["rating"] == fields.get("rating")
+
+    # Use the actual SDXL prompt path and capture what reaches the renderer.
+    placeholder = forge.backend
+    backend = forge.set_backend("diffusers", model_path="")
+    requests = []
+
+    def capture(request):
+        requests.append(request)
+        return placeholder.generate(request)
+
+    monkeypatch.setattr(backend, "health", lambda: True)
+    monkeypatch.setattr(backend, "generate", capture)
+    rec = Recorder()
+    calls = []
+
+    async def rate(messages):
+        calls.append(messages)
+        return expected
+
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, rate=rate)
+    lab.start(contract)
+    await settle(lab)
+    request, = requests
+    assert request.prompt.startswith(f"masterpiece, best quality, amazing quality, {expected}, ")
+    assert look in request.prompt and expected not in request.negative_prompt
+    png = cfg.selfie_dir / rec.posts[0]["image_url"].removeprefix("/selfies/")
+    meta = json.loads(png.with_suffix(".json").read_text())
+    ledger = json.loads((cfg.selfie_dir / "generations.jsonl").read_text())
+    assert ledger["plan"] == meta["plan"] and meta["prompt"] == request.prompt
+    plan = meta["plan"]
+    assert plan["rating_requested"] == fields.get("rating")
+    assert plan["rating_source"] == source and plan["rating_profile"] == "shipped"
+    assert plan["rating"] == expected
+    if source == "model":
+        messages, = calls
+        assert json.loads(messages[1]["content"])["description"] == look
+        assert all(name in messages[0]["content"] for name in ("general", "sensitive", "nsfw", "explicit"))
+    else:
+        assert not calls

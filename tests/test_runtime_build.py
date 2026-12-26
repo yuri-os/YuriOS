@@ -260,3 +260,106 @@ def test_the_embedder_load_starts_after_the_brain_is_built(monkeypatch):
     assert runtime.build_brain(rt, chat_model=None, utility_model=None,
                                embedder=None) == "brain"
     assert events == ["brain built", "load begins"]
+
+
+async def test_rating_uses_live_chat_and_current_definitions_before_render(cfg, clock):
+    import asyncio
+    import json
+
+    from tests.conftest import ScriptedChat
+    from yurios.forge.ratings import FILE
+
+    rt = _half_built(cfg, clock)
+    lab, _ = runtime.build_camera(rt)
+    idle = asyncio.Event()
+    rt.wait_no_turn = idle.wait
+    rt.autonomous = True
+    first = ScriptedChat([["ns", "fw"]])
+    rt.brain = types.SimpleNamespace(state=types.SimpleNamespace(chat=first))
+    lab.forge.book.wardrobe["custom"] = "an unclothed adult model"
+    fields = dict(wardrobe="custom", avoid="excluded words", situation="private context",
+                  rating_origin="character")
+    job = asyncio.create_task(lab.rated_draft(fields))
+    await asyncio.sleep(0)
+    assert not first.calls
+    idle.set()
+    draft = await job
+    assert draft.decision.source == "model" and draft.decision.selected.tag == "nsfw"
+    assert json.loads(first.calls[0][1]["content"]) == {"description": "an unclothed adult model"}
+    assert first.params[0]["thinking"] is False
+    assert "nsfw" in lab.forge.preview(draft=draft).prompt
+
+    # Change both models' settings while the lab stays alive. The tag and
+    # definitions are independent of all four built-in categories.
+    path = cfg.data_dir / FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"models": {"mock": [
+        {"tag": "stage", "meaning": "A staged composition with a professional model"},
+        {"tag": "candid", "meaning": "An unposed moment"},
+    ]}}))
+    current = ScriptedChat([["unsupported"], ['{"rating":"stage"}']])
+    rt.brain.state.chat = current
+    draft = await lab.rated_draft(dict(fields, rating="general"))
+    assert len(current.calls) == 2
+    system = current.calls[0][0]["content"]
+    assert "A staged composition" in system and "An unposed moment" in system
+    assert "general" not in system and "nsfw" not in system
+    path.unlink()  # the classified draft must still use exactly the rated scene and tag
+    preview = lab.forge.preview(draft=draft)
+    rendered = lab.forge.selfie(draft=draft, save=False).meta
+    assert rendered["plan"] == preview.plan and rendered["prompt"] == preview.prompt
+    assert preview.plan["rating"] == "stage" and preview.plan["rating_requested"] == "general"
+    assert preview.plan["rating_profile"] == "model"
+    assert preview.prompt.startswith("stage ") and "A staged composition" not in preview.prompt
+
+
+@pytest.mark.parametrize(("output", "reason"), [
+    ("unlisted tag", "invalid-answer"), ("", "invalid-answer"),
+    (TimeoutError(), "timeout"), (RuntimeError("offline"), "model-error"),
+])
+async def test_bad_rating_never_injects_a_tag_or_costs_a_render(cfg, clock, output, reason):
+    import asyncio
+    import json
+
+    rt = _half_built(cfg, clock)
+    rt.readahead = types.SimpleNamespace(nudge=lambda: None)
+    lab, _ = runtime.build_camera(rt)
+    calls = []
+
+    async def rate(messages):
+        calls.append(messages)
+        if isinstance(output, Exception):
+            raise output
+        return output
+
+    lab.rate = rate
+    lab.start({"kind": "selfie", "id": "unrated", "look": "a portrait",
+               "rating": "invalid", "_deliver": "vault"})
+    await asyncio.gather(*lab._tasks)
+    row = json.loads((cfg.selfie_dir / "generations.jsonl").read_text())
+    assert row["plan"]["rating"] is None and row["plan"]["rating_source"] == reason
+    assert row["plan"]["omitted"]["rating"] == reason
+    assert row["plan"]["rating_requested"] == "invalid"
+    assert "unlisted tag" not in row["prompt"] and "general" not in row["prompt"]
+    assert len(calls) == (1 if isinstance(output, Exception) else 2)
+
+
+async def test_no_extra_model_call_for_explicit_choice_or_picture(cfg, clock):
+    import asyncio
+    rt = _half_built(cfg, clock)
+    rt.readahead = types.SimpleNamespace(nudge=lambda: None)
+    lab, _ = runtime.build_camera(rt)
+    calls = []
+
+    async def rate(messages):
+        calls.append(messages)
+        return "general"
+
+    lab.rate = rate
+    for origin, key in (("character", "general"), ("dream", "explicit"),
+                        ("owner", "off"), ("owner", "sensitive")):
+        draft = await lab.rated_draft(dict(look="portrait", rating=key, rating_origin=origin))
+        assert draft.decision.source == ("off" if key == "off" else origin)
+    lab.start({"kind": "picture", "id": "pic", "subject": "a lake", "_deliver": "vault"})
+    await asyncio.gather(*lab._tasks)
+    assert not calls

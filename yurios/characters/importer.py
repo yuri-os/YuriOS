@@ -27,7 +27,7 @@ from yurios.mind.dreamjobs import DREAMS_README, seed_job_files
 from yurios.mind.workspace import WORKSPACE_GITIGNORE
 from yurios.world.inbox import GITIGNORE as INBOX_GITIGNORE
 
-from .appearance import mechanical_identity, write_appearance
+from .appearance import write_mechanical
 from .card import (CardLimits, CardParseError, card_fields, parse_png_card,
                    preflight_image)
 from .cardsplit import clean_version, split_description
@@ -812,14 +812,7 @@ class CharacterImporter:
                 encoding="utf-8",
             )
             staged.portrait.write_bytes(portrait)
-            # Her face, before anything can go wrong with it (§7.6). Written
-            # from the card's own words, synchronously, so a character always
-            # leaves the importer with a likeness of her own — the utility model
-            # rewrites this into better prose when one is reachable
-            # (`refine_appearance`), but an import that never gets that far must
-            # not leave her borrowing whoever is shipped in the repo.
-            write_appearance(staged.appearance, name,
-                             mechanical_identity(name, _text(fields.get("description"))))
+            write_mechanical(staged.appearance, name, _text(fields.get("description")))
             _create_vault(staged.vault, fields, name, soul_files, parsed.warnings,
                           carried_blocks)
             for directory in (staged.corpus, staged.traces, staged.tool_logs, staged.selfies):

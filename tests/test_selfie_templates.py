@@ -43,7 +43,8 @@ def test_unasked_slots_stay_unasked_by_default():
     back as two different photos, and how every shot arrived with a costume and
     a light she hadn't chosen. Now silence means silence."""
     prompt, chosen, _ = BOOK.compose(mood="happy")
-    assert set(chosen) == {"mood", "wardrobe"}    # wardrobe is a passed default
+    assert set(chosen) == {"mood"}
+    assert "WARDROBE-" not in prompt
     assert "SCENE-" not in prompt and "LIGHT-" not in prompt
     assert "FRAMING-" not in prompt
 
@@ -88,9 +89,8 @@ def test_freeform_still_works_when_a_table_is_empty():
     book = SelfieBook(scenes={}, framings={}, lighting={}, moods={}, wardrobe={})
     prompt, chosen, _ = book.compose(scene="anywhere at all", mood="anything")
     assert "anywhere at all" in prompt and "anything" in prompt
-    # the wardrobe default ("everyday") rides the same pass-through when the
-    # table has no such entry — the word itself, no crash, no refusal
-    prompt2, chosen2, _ = book.compose(seed=1)
+    assert book.compose(seed=1) == ("", {}, "")
+    prompt2, chosen2, _ = book.compose(wardrobe="everyday", seed=1)
     assert chosen2 == {"wardrobe": "everyday"} and "everyday" in prompt2
 
 

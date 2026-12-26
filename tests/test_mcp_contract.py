@@ -162,7 +162,7 @@ async def test_a_look_is_freestyle_and_presets_beside_it_step_aside(tmp_path,
         assert data["look"] == look
         assert not any(data[k] for k in ("scene", "framing", "lighting", "mood",
                                          "wardrobe"))
-        data = await ask(look=look, mood="laughing at the cold", wardrobe="oilskin")
+        data = await ask(look=look, mood="laughing at the cold", wardrobe="Oilskin")
         assert data["mood"] == "laughing at the cold" and data["wardrobe"] == "oilskin"
         # nothing described: the shorthands are the picture
         assert (await ask(look="  ", wardrobe="signature"))["wardrobe"] == "signature"
@@ -187,6 +187,7 @@ async def test_take_selfie_contract_and_freeform_passthrough():
         data = json.loads(result_text(r))
         assert data["status"] == "started" and data["id"]
         assert data["scene"] == "window" and data["mood"] == "happy"
+        assert data["rating"] is None
 
         r = await s.call_tool("take_selfie", {})       # empty = her choice
         data = json.loads(result_text(r))
@@ -223,14 +224,16 @@ async def test_take_selfie_contract_and_freeform_passthrough():
         # in — because a menu of five slots is what made every selfie the same
         assert "`look`" in selfie.description
         assert set(selfie.inputSchema["properties"]) == {
-            "look", "scene", "mood", "wardrobe", "framing", "lighting", "avoid",
+            "look", "scene", "mood", "wardrobe", "framing", "lighting", "avoid", "style", "mode", "rating",
             "goal_id", "completes_goal"}
         assert "closes only after the render succeeds" in selfie.description
 
         r = await s.call_tool("take_selfie", {
             "look": "the promised frame", "goal_id": "g-promised",
-            "completes_goal": True})
+            "style": "ink", "mode": "minimal", "rating": "sensitive", "completes_goal": True})
         data = json.loads(result_text(r))
+        assert data["rating"] == "sensitive"
+        assert data["mode"] == "minimal" and data["style"] == "ink"
         assert data["goal_id"] == "g-promised" and data["completes_goal"] is True
 
 
@@ -791,7 +794,7 @@ def test_a_listing_fits_as_it_is_sent():
 #: was, and she paged a document by deleting it.
 UNSHOWN_TO_THE_MIND = {
     "web_search": {"k"},                          # the default count is the right one
-    "take_selfie": {"scene", "mood", "wardrobe", "framing", "lighting", "avoid",
+    "take_selfie": {"scene", "mood", "wardrobe", "framing", "lighting", "avoid", "style", "mode",
                     "goal_id", "completes_goal"},  # `look` carries all of it
     "show_picture": {"avoid"},
     "set_timer": {"goal_id", "completes_goal"},

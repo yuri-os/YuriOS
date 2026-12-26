@@ -81,6 +81,15 @@ export const studioApi = Object.freeze({
   resetSelfieBook: (id) => request(at(id, "/selfie-templates"), { method: "DELETE" }),
   // How her camera words a picture, per model. Two editable scopes — hers and
   // the house's — each saved whole; read per render, so no restart follows.
+  previewSelfie: (id, body) => request(at(id, "/selfie-prompts/preview"), {
+    method: "POST", body: JSON.stringify(body),
+  }),
+  previewIdentity: (id, utility) => request(at(id, "/appearance/preview"), {
+    method: "POST", body: JSON.stringify({ utility }),
+  }),
+  applyIdentity: (id, { identity, negative, revision }) => request(at(id, "/appearance"), {
+    method: "PUT", body: JSON.stringify({ identity, negative, revision }),
+  }),
   selfiePrompts: (id) => request(at(id, "/selfie-prompts")),
   saveSelfiePrompts: (id, scope, profile) => request(at(id, "/selfie-prompts"), {
     method: "PUT", body: JSON.stringify({ scope, profile }),

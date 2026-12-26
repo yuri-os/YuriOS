@@ -4,7 +4,7 @@ ch. 26 names the failure: every "selfie" collapsing to the same five
 framings. The fix is a rotated library of *settings × framing × lighting × mood
 × wardrobe*, composed at request time. This loads that library from
 ``templates/selfie.yaml`` and composes one scene line from it — naming a slot
-picks it, leaving it ``None`` rotates one in (seeded, so a seed reproduces a shot).
+picks it. Only explicit rotation fills unnamed slots, seeded for repeatability.
 
 Wardrobe is a *tier*, not a gate: whether a given tier actually renders is decided
 by the *backend* you point at, never by this file refusing it (→ ch. 26, no
@@ -127,7 +127,7 @@ class SelfieBook:
             name = value.strip().casefold()
             preset = next((k for k in tables[label] if k.casefold() == name), None)
             drop = preset is not None and f"{SECTIONS[label]}/{preset}" not in self.pinned
-            out[label] = "" if drop else value
+            out[label] = "" if drop else (preset or value)
         return out
 
     def _pick(self, label: str, table: Dict[str, str], key: Optional[str],
@@ -154,7 +154,7 @@ class SelfieBook:
         framing: Optional[str] = None,
         lighting: Optional[str] = None,
         mood: Optional[str] = None,
-        wardrobe: Optional[str] = "everyday",
+        wardrobe: Optional[str] = None,
         situation: str = "",
         seed: Optional[int] = None,
         rotate: bool = False,

@@ -40,7 +40,7 @@ from typing import Any, Optional
 
 from ...kernel.heap import trim_heap
 from ..types import Capabilities, GenRequest, ImageResult
-from .base import ImageBackend
+from .base import ImageBackend, sequence_counts
 from .sniff import ANIMA_PREFIXES
 
 log = logging.getLogger("forge.anima")
@@ -388,14 +388,21 @@ class AnimaBackend(ImageBackend):
         finally:
             del scheduler.step                  # the class's own is back
 
+    def prompt_counts(self, positive: str, negative: str) -> dict | None:
+        return sequence_counts(self._pipe, positive, negative, self.max_sequence_length)
+
     def _render(self, req: GenRequest, force_offload: bool = False) -> ImageResult:
         pipe = self._load(force_offload)
+        counts = sequence_counts(pipe, req.prompt, req.negative_prompt, self.max_sequence_length)
+        limit = counts["budget"] if counts else self.max_sequence_length
+        if counts and counts["overflow"]:
+            log.warning("camera prompt exceeds %d tokens, the encoder will truncate it", limit)
         seed = req.seed if req.seed is not None else secrets.randbelow(2**31)
         steps = req.steps or self.steps
         cfg = req.cfg if req.cfg is not None else self.cfg
         self._set_guidance(pipe, cfg)
 
-        # Qwen3 reads the whole assembled prompt (up to 512 tokens), so plain
+        # Qwen3 reads the whole assembled prompt (normally 512 tokens), so plain
         # strings go straight in — no CLIP chunking, no embedding surgery.
         self._say("drawing", 0, steps, 0, steps)
         with self._counting(pipe, steps):
@@ -404,7 +411,7 @@ class AnimaBackend(ImageBackend):
                 negative_prompt=req.negative_prompt or None,
                 width=req.width, height=req.height,
                 num_inference_steps=steps,
-                max_sequence_length=self.max_sequence_length,
+                max_sequence_length=limit,
                 generator=self._make_generator(seed),
                 output="images",
             )[0]
@@ -420,7 +427,7 @@ class AnimaBackend(ImageBackend):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            name=self.name,
+            name=self.name, text_budget=self.max_sequence_length,
             uncensored=True,                  # a local checkpoint refuses nothing
             notes=f"local Anima checkpoint {self.model_path or '(unset)'} via "
                   f"diffusers; text encoder/VAE from {COMPANION_REPO}; no LoRA "

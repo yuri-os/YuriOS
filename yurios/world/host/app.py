@@ -116,6 +116,7 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     app.state.worlds = worlds
     app.state.desktop_windows = windows
     app.state.lifecycle_lock = asyncio.Lock()
+    app.state.prompt_writes = asyncio.Lock()
     app.state.purge_challenges = {}
     # The house's background lane (SPEC §44): every character's own thinking
     # queues in it, on this node's settings.

@@ -1,10 +1,7 @@
 """Her *own* selfie library — the per-character override of the shipped book.
 
-The shipped ``forge/templates/selfie.yaml`` describes one character's world: a
-sanctuary above a rainy megacity, magenta/cyan/amber, a tail in half the scenes.
-It is a fine starting point and a bad description of anybody else. An overlay
-(``SELFIE_TEMPLATES_EXTRA``) can *add* to it, but it cannot take the tail back
-out — and a house running four characters has one env var to share between them.
+The shipped library is shared. An overlay can add or replace rows, but
+cannot remove inherited scenes a particular character would never use.
 
 So a character may carry her own ``selfie.yaml`` beside her ``appearance.yaml``,
 and when she does it **replaces** the shipped library outright rather than

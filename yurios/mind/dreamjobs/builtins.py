@@ -16,6 +16,7 @@ import logging
 import re
 from dataclasses import dataclass
 
+from yurios.forge.ratings import RATING_GUIDE, rated_description
 from yurios.kernel.modeljson import closed
 
 from .context import (JobLedger, JOURNAL_CHARS, PROMPT_OVERHEAD_CHARS, DreamContext, JobReport)
@@ -633,8 +634,10 @@ class SelfieJob(DreamJob):
         # answered with the message itself, which was then rendered as a look.
         look = await ctx.ask(
             fill(self.system(SELFIE_SYSTEM), char=ctx.char_name,
-                 user=ctx.user_name),
+                 user=ctx.user_name) + f" {RATING_GUIDE} For a picture, first write "
+            "'Rating: <rating>' on its own line, then the description.",
             f"The day: {day}\n\n{text}", hands=False)
+        rating, look = rated_description(look or "")
         if not look or look.strip().upper().startswith("NOTHING"):
             out.result = "no picture in that day"
             return out
@@ -652,14 +655,14 @@ class SelfieJob(DreamJob):
         elif ctx.selfie is not None:
             # start-don't-await (§7.6): the render happens off-tick and arrives
             # in the chat when it's done, exactly as a daytime selfie does
-            ctx.selfie({"id": f"dream-{day}", "kind": "selfie", "look": look,
+            ctx.selfie({"id": f"dream-{day}", "kind": "selfie", "look": look, "rating": rating,
                         "status": "started", "_dream": True,
                         "_corr_id": ctx.corr_id()})
             # The audit line goes in at dispatch, not at delivery — this is
             # start-don't-await, and the render lands minutes later. Same shape
             # as the `take_selfie` line a daytime shot leaves; the photo it
             # produced joins it on the Tools page through the shared selfie id.
-            ctx.note_call("take_selfie", {"look": look, "id": f"dream-{day}"},
+            ctx.note_call("take_selfie", {"look": look, "rating": rating, "id": f"dream-{day}"},
                           result="started")
             out.result = "described it and sent it to the camera"
             # What the note may claim is what start-don't-await can know at

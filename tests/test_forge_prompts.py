@@ -182,10 +182,10 @@ def test_an_unreadable_file_costs_its_wording_not_the_camera(tmp_path, caplog):
 
 def test_the_shipped_register_words_anima_its_own_way():
     out = values(resolve([("shipped", load(REGISTER_PATH, strict=False))], "anima", "x"))
-    assert "score_7" in out["quality_preamble"]
+    assert "score_7" in out["quality_positive"]
     assert "score_1" in out["base_negative"]
     sdxl = values(resolve([("shipped", load(REGISTER_PATH, strict=False))], "sdxl", "x"))
-    assert "score_7" not in sdxl["quality_preamble"]
+    assert "score_7" not in sdxl["quality_positive"]
 
 
 # ---- the forge uses it, per render --------------------------------------------------
@@ -310,3 +310,129 @@ def test_the_route_refuses_a_bad_profile_or_scope(node):
         "default": {"identity": "no"}}}).status_code == 422
     assert client.put(url, json={"scope": "everyone", "profile": {}}).status_code == 400
     assert not registry.require("subject").paths.selfie_prompts.exists()
+
+
+def test_selfie_preview_and_render_share_identity_and_wording(cfg, tmp_path):
+    path = tmp_path / "appearance.yaml"
+    path.write_text("name: A\nidentity: blue eyes\n")
+    cfg.selfie_character = str(path)
+    camera, _ = build_forge(cfg)
+    path.write_text("name: A\nidentity: two wings\ntrigger: feather\n")
+    fields = dict(look="adult NSFW illustration in ink", style="monochrome",
+                  avoid="lettering", mode="minimal")
+    shot = camera.preview(**fields)
+    assert shot.prompt == "feather two wings adult NSFW illustration in ink monochrome"
+    assert shot.negative == "lettering"
+    assert "quality_preamble" in shot.plan["omitted"]
+    result = camera.selfie(**fields, save=False)
+    assert result.meta["prompt"] == shot.prompt
+    assert result.meta["negative"] == shot.negative
+    assert result.meta["plan"] == shot.plan
+    assert camera.preview(wardrobe="green coat").template == {"wardrobe": "green coat"}
+    assert "two wings" not in camera.picture("a lake", save=False).meta["prompt"]
+    assert "tail" not in camera.preview(scene="portrait").prompt.split()
+    assert "techwear" not in camera.preview(wardrobe="signature").prompt
+
+
+@pytest.mark.parametrize("arch", ["diffusers", "anima", "krea2", "openrouter"])
+def test_freestyle_keeps_the_whole_ask_without_shipped_style(forge, arch):
+    forge.wording.register = REGISTER_PATH
+    forge.set_backend(arch)
+    look = "in a green raincoat " + "long scene " * 90 + "final detail"
+    shot = forge.preview(look=look, avoid="fog")
+    assert look in shot.prompt and "anime" not in shot.prompt
+    assert shot.negative.startswith("fog")
+    assert shot.plan["negative_input"] == ("inline" if arch == "openrouter" else "separate")
+    if arch == "diffusers":
+        assert shot.plan["tokens"]["budget"] == 75
+        forge.character.identity = "very long identity " * 30
+        assert forge.preview(look=look).prompt.startswith("masterpiece, best quality, amazing quality, " + look)
+
+
+def test_studio_can_preview_without_render_and_rejects_stale_identity(node):
+    client, registry = node
+    record = registry.require("subject")
+    url = "/api/characters/subject"
+    response = client.post(url + "/selfie-prompts/preview", json={
+        "look": "jumping", "mode": "minimal", "style": "ink", "avoid": "rain"})
+    assert response.status_code == 200, response.text
+    assert response.json()["prompt"].endswith("jumping ink")
+    assert response.json()["negative"] == "rain"
+    assert not list(record.paths.selfies.glob("*.png"))
+    review = client.post(url + "/appearance/preview", json={}).json()
+    assert review["editable"]
+    review["identity"] = "blue eyes"
+    assert client.put(url + "/appearance", json=review).json()["identity"] == "blue eyes"
+    assert client.put(url + "/appearance", json=review).status_code == 409
+
+
+def test_sequence_budget_uses_both_tokenizers_and_template_overhead():
+    from types import SimpleNamespace
+    from yurios.forge.backends.base import sequence_counts
+
+    def tokenize(text, **kwargs):
+        return SimpleNamespace(input_ids=list(text))
+
+    pipe = SimpleNamespace(tokenizer=tokenize,
+                           t5_tokenizer=lambda text, **kw: tokenize(text * 2))
+    counts = sequence_counts(pipe, "x" * 300, "n", 512)
+    assert counts == {"estimated": False, "positive": 600, "negative": 2,
+                      "budget": 600, "overflow": False}
+    pipe = SimpleNamespace(tokenizer=tokenize, prompt_template_encode_prefix="before",
+                           prompt_template_encode_start_idx=6,
+                           prompt_template_encode_num_suffix_tokens=5)
+    counts = sequence_counts(pipe, "x" * 510, "n" * 5000, 512)
+    assert counts["positive"] == 515 and counts["overflow"] and counts["budget"] == 4096
+
+
+@pytest.mark.parametrize("rating", ["general", "sensitive", "nsfw", "explicit"])
+def test_each_rating_is_for_one_shot_and_quality_survives_style(forge, rating):
+    forge.wording.register = REGISTER_PATH
+    forge.set_backend("diffusers")
+    shot = forge.preview(look="adult character portrait", style="watercolor", rating=rating)
+    assert shot.prompt.startswith(f"masterpiece, best quality, amazing quality, {rating}, ")
+    assert shot.plan["rating"] == rating
+    assert rating not in shot.negative
+    assert "soft shading" not in shot.prompt
+    assert forge.preview(look="a new shot").plan["rating"] is None
+    minimal = forge.preview(look="a portrait", mode="minimal", rating=rating)
+    assert minimal.prompt == f"{rating}, IDENTITY, a portrait"
+    assert not minimal.negative
+
+
+def test_rating_contract_for_legacy_and_invalid_calls(forge):
+    from yurios.forge.ratings import rated_description
+    assert rated_description("A general view of the city") == (None, "A general view of the city")
+    assert rated_description("Rating: NSFW\nA portrait") == ("nsfw", "A portrait")
+    with pytest.raises(ValueError):
+        forge.preview(look="portrait", rating="unexpected")
+
+
+@pytest.mark.parametrize("look", [
+    "bare shoulders, nude lipstick", "completely bare", "adult nudity",
+    "explicit sexual content", "suggestive portrait", "성인 알몸", "blue jacket",
+])
+def test_standalone_forge_never_classifies_by_text_or_invents_a_default(forge, look):
+    shot = forge.preview(look=look)
+    assert shot.plan["rating"] is None
+    assert shot.plan["omitted"]["rating"] == "unavailable"
+    assert forge.preview(look=look, rating="general", rating_origin="character").plan["rating"] == "general"
+
+
+@pytest.mark.parametrize("arch", ["diffusers", "anima", "krea2", "openrouter", "mock"])
+def test_unconfigured_cameras_use_all_four_ratings(forge, arch):
+    forge.set_backend(arch)
+    for level in ("general", "sensitive", "nsfw", "explicit"):
+        shot = forge.preview(look="portrait", rating=level, rating_origin="character", mode="minimal")
+        tag = f"Content rating: {level}." if arch in ("krea2", "openrouter") else level
+        assert shot.prompt.startswith(tag)
+        assert shot.plan["rating_source"] == "character"
+        assert shot.plan["rating_profile"] == "shipped"
+
+
+def test_only_owner_can_disable_ratings(forge):
+    assert forge.preview(look="portrait", rating="off").plan["rating_source"] == "off"
+    for key in (None, "off", "invalid"):
+        shot = forge.preview(look="portrait", rating=key, rating_origin="dream")
+        assert shot.plan["rating"] is None and shot.plan["rating_source"] == "unavailable"
+    assert "plan" not in forge.picture("a lake", save=False).meta

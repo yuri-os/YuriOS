@@ -265,3 +265,48 @@ async def test_refine_will_not_touch_a_file_you_wrote_yourself(tmp_path):
     utility = FakeUtility('{"identity": "the model\'s idea", "negative": ""}')
     assert await refine_appearance(record, utility) is False
     assert "mine, by hand" in record.paths.appearance.read_text()
+
+
+def test_legacy_repair_is_exact_reversible_and_idempotent(tmp_path):
+    from yurios.characters.appearance import _legacy_identity, soul_material
+    record = _record(tmp_path / "lumi")
+    _seed_soul(record, name="Lumi", appearance=(
+        "Silver hair and wears a red jacket. Two horns. Dark clothing with stripes."))
+    soul = record.paths.vault / "soul"
+    (soul / "CONSTITUTION.md").write_text("## Identity\n\nBorn in a city. {{user}} " * 90)
+    name, source = soul_material(record, legacy=True)
+    path = write_appearance(record.paths.appearance, name, _legacy_identity(name, source))
+    old = path.read_bytes()
+    assert b"{{user}}" in old
+    ensure_appearance(record)
+    assert path.with_suffix(".yaml.bak").read_bytes() == old
+    assert Character.load(path).identity == "Silver hair, Two horns"
+    first = path.stat().st_mtime_ns
+    ensure_appearance(record)
+    assert path.stat().st_mtime_ns == first
+    _seed_soul(record, name="Lumi", appearance="Black scales and wings.")
+    ensure_appearance(record)
+    assert Character.load(path).identity == "Black scales and wings"
+    edited = path.read_bytes() + b"trigger: owner\n"
+    path.write_bytes(edited)
+    ensure_appearance(record)
+    assert path.read_bytes() == edited
+
+
+def test_mixed_card_extracts_distinct_traits_without_the_story():
+    description = ("Works in a restaurant. 긴 은색 머리, violet eyes, wearing a hoodie. "
+                   "Four feathered wings. Likes long walks. {{user}} has red hair.")
+    assert mechanical_identity("B", description) == "긴 은색 머리, violet eyes, Four feathered wings"
+    assert "unspecified" in mechanical_identity("B", "Raised in the capital.")
+
+
+async def test_soul_refinement_and_edits_with_header(tmp_path):
+    record = _record(tmp_path / "lumi")
+    _seed_soul(record, name="Lumi", appearance="She has silver hair.")
+    path = ensure_appearance(record)
+    utility = FakeUtility('{"identity":"silver hair"}')
+    assert await refine_appearance(record, utility)
+    assert Character.load(path).identity == "silver hair"
+    path.write_text(path.read_text() + "width: 1024\n")
+    assert not await refine_appearance(record, utility)
+    assert len(utility.calls) == 1

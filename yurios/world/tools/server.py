@@ -22,6 +22,7 @@ from typing import Callable, Literal
 import pydantic_core
 from mcp.server.fastmcp import FastMCP
 
+from yurios.forge.ratings import RATING_GUIDE
 from yurios.characters.soulfiles import shape_complaint
 from yurios.mind.vaultio import MindVault
 from yurios.mind.workspace import (DeskFull, OutsideTheDesk, SkillStore,
@@ -484,13 +485,12 @@ def build_server(*, max_minutes: float | None = None,
         # description has to name *her* rows or she is offered scenes her
         # camera would never compose.
         book = SelfieBook.load(book_path(env.selfie_templates), overlays=overlays)
-        desc = ("Take a photo of yourself. `look` is freestyle: the whole "
-                "picture in your own words — any place, pose, framing, mood or "
-                "outfit, not limited to the lists here. When they ask for "
-                "something specific, write exactly that in `look` and leave the "
-                "rest empty; library keys are ignored beside it. For a quick "
-                "shot without a `look`, use shorthands (library key or any "
-                "phrase): "
+        desc = ("Take a photo of yourself. Describe the whole shot in your own words "
+                "in `look`, leading with the most important visible detail. "
+                f"{RATING_GUIDE} Pass it in `rating`, separately from the description. "
+                "Leave unused fields empty. With `look`, ordinary presets are ignored, "
+                "pinned keys and free text still apply. Use `style` for a requested medium "
+                "and `mode` minimal to omit house wording. Optional keys or phrases: "
                 f"`scene` ({', '.join(sorted(book.scenes))}); "
                 f"`framing` ({', '.join(sorted(book.framings))}); "
                 f"`lighting` ({', '.join(sorted(book.lighting))}); "
@@ -506,7 +506,8 @@ def build_server(*, max_minutes: float | None = None,
         @mcp.tool(description=desc)
         def take_selfie(look: str = "", scene: str = "", mood: str = "",
                         wardrobe: str = "", framing: str = "",
-                        lighting: str = "", avoid: str = "",
+                        lighting: str = "", avoid: str = "", style: str = "",
+                        rating: str = "", mode: Literal["auto", "minimal"] = "auto",
                         goal_id: str = "", completes_goal: bool = False) -> dict:
             # Everything passes through: `look` verbatim, named template keys
             # from the library, anything else as her own words
@@ -521,6 +522,7 @@ def build_server(*, max_minutes: float | None = None,
             return {"id": uuid.uuid4().hex[:8],
                     "look": look or None,
                     **{slot: value or None for slot, value in slots.items()},
+                    "style": style or None, "mode": mode, "rating": rating.strip() or None,
                     "avoid": avoid or None,
                     "goal_id": goal_id.strip() or None,
                     "completes_goal": bool(completes_goal),

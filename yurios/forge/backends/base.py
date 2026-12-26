@@ -9,7 +9,7 @@ model-agnostic runtime (→ ch. 07; → ch. 26, the consistency machinery is gen
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from ..types import Capabilities, EditRequest, GenRequest, ImageResult
 
@@ -59,6 +59,35 @@ class ImageBackend(ABC):
     def capabilities(self) -> Capabilities:
         ...
 
+    def prompt_counts(self, positive: str, negative: str) -> dict | None:
+        """Optional measurement using resident tokenizers only."""
+        return None
+
     def health(self) -> bool:
         """Cheap reachability check. Override for networked backends."""
         return True
+
+def sequence_counts(pipe: Any, positive: str, negative: str, budget: int) -> dict | None:
+    """Measure transformer prompts before the pipeline would truncate them.
+
+    Anima has two tokenizers. Krea wraps the text in a template and discards
+    the leading tokens before attending to it. Use the pipeline's own offsets.
+    """
+    tokenizer = getattr(pipe, "tokenizer", None)
+    if tokenizer is None:
+        return None
+    other = getattr(pipe, "t5_tokenizer", None)
+    prefix = getattr(pipe, "prompt_template_encode_prefix", "")
+    offset = (getattr(pipe, "prompt_template_encode_num_suffix_tokens", 0)
+              - getattr(pipe, "prompt_template_encode_start_idx", 0))
+
+    def length(text: str) -> int:
+        n = len(tokenizer(prefix + text, truncation=False).input_ids) + offset
+        return max(n, len(other(text, truncation=False).input_ids)) if other else n
+
+    pos, neg = length(positive), length(negative)
+    # Preserve the usual memory footprint for short requests. Bound growth on
+    # arbitrary input at Anima's maximum, also our upper allocation for Krea.
+    limit = max(budget, min(max(pos, neg), 4096))
+    return {"estimated": False, "positive": pos, "negative": neg,
+            "budget": limit, "overflow": max(pos, neg) > limit}

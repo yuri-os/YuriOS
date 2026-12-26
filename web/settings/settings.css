@@ -459,7 +459,26 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .ck-actions { display: flex; flex-direction: column; gap: 7px; margin-top: auto; padding-top: 4px; }
 .ck-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ck-row .settings-save, .ck-row .button { flex: none; }
+.ck-file-actions, .ck-actions .ck-row { flex-wrap: wrap; }
 .ck-file-actions { justify-content: flex-end; }
+.ck-prompts {
+  width: min(540px, 90vw); max-height: 90vh; padding: 24px; overflow: auto;
+  border: 1px solid var(--rule); border-radius: 13px; color: var(--ink); background: var(--panel);
+}
+.ck-prompts::backdrop { background: rgb(0 0 0 / 58%); }
+.ck-prompts h2 { margin: 0 0 8px; font-size: 18px; }
+.ck-prompts code, .ck-prompts small { overflow-wrap: anywhere; }
+.ck-prompts label { display: grid; gap: 7px; margin: 18px 0; font-weight: 600; }
+.ck-prompts textarea { width: 100%; resize: vertical; font: 13px/1.5 var(--font-mono); }
+.ck-prompts p, .ck-prompts small { color: var(--soft); font-size: 13px; line-height: 1.5; font-weight: 400; }
+.ck-prompts .ck-row { justify-content: flex-end; flex-wrap: wrap; }
+.ck-ratings { width: min(760px, 94vw); }
+.ck-rating { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 12px 0; border-top: 1px solid var(--rule); }
+.ck-rating label { margin: 0; font-size: 12px; flex: 1 1 120px; min-width: 0; }
+.ck-rating label:last-of-type { flex-grow: 2; flex-basis: 190px; }
+.ck-rating .set-input { width: 100%; min-width: 0; }
+.ck-ratings .ck-row { margin-top: 16px; }
+.ck-prompts .ck-row > :first-child { margin-right: auto; }
 .ck-progress { min-width: 0; font: 11px/1.4 var(--font-mono); color: var(--soft); font-variant-numeric: tabular-nums; }
 .ck-progress.error { color: var(--red); }
 .ck-bar { height: 5px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }

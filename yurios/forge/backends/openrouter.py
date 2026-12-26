@@ -125,7 +125,7 @@ class OpenRouterBackend(ImageBackend):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            name=self.name, supports_edit=self._supports_edit,
+            name=self.name, negative_input="inline", supports_edit=self._supports_edit,
             supports_reference_images=self._supports_edit, max_reference_images=1,
             uncensored=self._uncensored,
             notes=f"OpenRouter model {self.model}",

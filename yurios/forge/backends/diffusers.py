@@ -363,6 +363,20 @@ class DiffusersBackend(ImageBackend):
         room = pipe.tokenizer.model_max_length - 2   # BOS + EOS
         return max(1, -(-longest // room))
 
+    def prompt_counts(self, positive: str, negative: str) -> dict | None:
+        """Only count on a resident pipeline. Preview must never load weights."""
+        pipe = self._pipe
+        if pipe is None or not hasattr(pipe, "tokenizer_2"):
+            return None
+        encoders = (pipe.tokenizer, pipe.tokenizer_2)
+        counts = [[len(_tokens(tok, text)) for tok in encoders]
+                  for text in (positive, negative)]
+        budget = pipe.tokenizer.model_max_length - 2
+        return {"estimated": False, "budget": budget,
+                "positive": max(counts[0]), "negative": max(counts[1]),
+                "per_encoder": counts,
+                "chunks": max(1, -(-max(map(max, counts)) // budget))}
+
     def _encode_text(self, pipe, text: str, n_chunks: int):
         """One text → (embeds, pooled) for BOTH SDXL encoders, chunked."""
         import torch
@@ -377,7 +391,8 @@ class DiffusersBackend(ImageBackend):
             embeds = []
             for ci, chunk in enumerate(chunks):
                 row = [tok.bos_token_id, *chunk, tok.eos_token_id]
-                row += [tok.eos_token_id] * (tok.model_max_length - len(row))
+                pad = getattr(tok, "pad_token_id", None)
+                row += [tok.eos_token_id if pad is None else pad] * (tok.model_max_length - len(row))
                 out = enc(torch.tensor([row], device=enc.device),
                           output_hidden_states=True)
                 embeds.append(out.hidden_states[-2])     # SDXL: penultimate layer
@@ -486,7 +501,7 @@ class DiffusersBackend(ImageBackend):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            name=self.name,
+            name=self.name, prompt_format="compact", text_budget=75,
             uncensored=True,                  # a local checkpoint refuses nothing
             notes=f"local SDXL checkpoint {self.model_path or '(unset)'} "
                   f"via diffusers; no LoRA in this build",

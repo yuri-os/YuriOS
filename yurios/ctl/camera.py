@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+
 from .client import HostClient, HostDown, HostError, character_path, connect, fail
 from .util import add_json, emit
 
@@ -36,6 +37,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     selfie = sub.add_parser("selfie", help="ask her camera for a picture of her")
     selfie.add_argument("id", help="character id")
     selfie.add_argument("--look", default="")
+    selfie.add_argument("--rating", help="auto, off or configured model tag")
+    selfie.add_argument("--style", default="")
+    selfie.add_argument("--mode", choices=("auto", "minimal"))
     selfie.add_argument("--scene", default="")
     selfie.add_argument("--framing", default="")
     selfie.add_argument("--lighting", default="")
@@ -191,7 +195,8 @@ def _finish_shot(host: HostClient, args: argparse.Namespace, result: dict[str, A
 @_run
 def command_selfie(host: HostClient, args: argparse.Namespace) -> int:
     body = {key: getattr(args, key) for key in
-            ("look", "scene", "framing", "lighting", "mood", "wardrobe", "avoid")
+            ("look", "scene", "framing", "lighting", "mood", "wardrobe", "avoid",
+                                    "style", "mode", "rating")
             if getattr(args, key)}
     result = host.json("POST", character_path(args.id, "selfie"), json=body,
                        timeout=30.0)

@@ -110,10 +110,8 @@ _NOTES = {
     "Illustrious": ("best", "Illustrious-lineage, the family her camera's defaults and "
                             "prompt wording are tuned for. Loads as-is."),
     "NoobAI": ("best", "Illustrious-derived. Loads as-is."),
-    "Pony": ("works", "Loads, but Pony expects score_9 style tags her prompt "
-                      "wording doesn't add."),
-    "SDXL 1.0": ("works", "Plain SDXL. Loads; her booru-style prompt wording suits "
-                          "anime fine-tunes best."),
+    "Pony": ("works", "Loads with Pony score tags for catalogued files."),
+    "SDXL 1.0": ("works", "Plain SDXL. Loads with general quality wording."),
 }
 _VPRED = re.compile(r"v-?pred", re.I)
 _KREA_INT4 = re.compile(r"int4|convrot", re.I)
@@ -530,7 +528,7 @@ def carry_searches(old: Optional[dict], new: dict) -> dict:
         else:
             models.append({**card, "source": "search"})
             by_model[card.get("id")] = models[-1]
-    return {**new, "models": models}
+    return {**new, "models": models, "file_families": catalog_families(old)}
 
 
 def _why(exc: BaseException) -> str:
@@ -544,6 +542,21 @@ def _why(exc: BaseException) -> str:
     if isinstance(exc, httpx.HTTPError):
         return f"couldn't reach Civitai ({exc.__class__.__name__})"
     return str(exc) or exc.__class__.__name__
+
+
+CATALOG_FILE = "civitai/catalog.json"
+
+
+def catalog_families(catalog: dict) -> dict[str, str]:
+    """Keep the family for older variants after a refreshed list drops a version."""
+    families = dict(catalog.get("file_families") or {})
+    for card in catalog.get("models", []):
+        family = card.get("base_model")
+        if family in _BY_BASE:
+            for variant in variants_of(card):
+                if name := safe_name(variant.get("file", "")):
+                    families[name] = family
+    return families
 
 
 class CatalogStore:

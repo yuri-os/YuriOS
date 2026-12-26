@@ -58,13 +58,13 @@ def test_selfie_no_wait_prints_the_id(tmp_path, monkeypatch, capsys):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/characters/yuri/selfie":
             body = json.loads(request.content)
-            assert body.get("scene") == "window"
+            assert body.get("scene") == "window" and body["rating"] == "general"
             return httpx.Response(200, json={
                 "id": "abc123", "kind": "selfie", "status": "started"})
         return httpx.Response(404)
 
     install_host(monkeypatch, handler, tmp_path)
-    assert cli_main(["selfie", "yuri", "--scene", "window", "--no-wait"]) == 0
+    assert cli_main(["selfie", "yuri", "--scene", "window", "--rating", "general", "--no-wait"]) == 0
     assert "abc123" in capsys.readouterr().out
 
 

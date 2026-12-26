@@ -4,7 +4,7 @@
 for*, which depends on the model doing the asking. An SDXL base answers to booru
 quality tags, an Anima checkpoint to its own `score_*` tags and a tag-shaped
 negative, a hosted model to plain prose — and two checkpoints of the same
-family can still want different words. So the four "how" fields
+family can still want different words. So the wording fields
 (`FIELDS`) can be set at three targets:
 
     every model  <  one architecture  <  one model (checkpoint file / hosted id)
@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -37,14 +38,16 @@ log = logging.getLogger("forge.prompts")
 
 #: The fields a profile may set, in prompt order, with what the studio calls them.
 FIELDS: tuple[tuple[str, str, str], ...] = (
-    ("quality_preamble", "Prefix",
-     "Leads every prompt, before who she is — quality and style tags."),
+    ("quality_positive", "Positive quality prompt",
+     "Stays on freestyle shots and with a requested style. Leave the rating to the character."),
+    ("quality_preamble", "Style prefix",
+     "Optional art direction. SDXL places this after the shot. A freestyle look skips the shipped prefix."),
     ("quality_postfix", "Postfix",
-     "Closes every prompt, after the scene."),
-    ("base_negative", "Negative",
-     "Every render's negative prompt."),
+     "Closes the prompt unless a requested style or minimal mode replaces it."),
+    ("base_negative", "Negative prompt",
+     "General exclusions, skipped in minimal mode."),
     ("character_negative", "Negative, when she's in the shot",
-     "Added to the negative whenever a person is in frame — the anatomy guard."),
+     "Anatomy exclusions for portraits, skipped in minimal mode."),
 )
 FIELD_KEYS = tuple(key for key, _label, _hint in FIELDS)
 
@@ -224,6 +227,29 @@ def camera_of(backend: Any) -> tuple[str, str]:
     return arch, model
 
 
+# Narrower quality defaults for known SDXL training families. Unlisted SDXL
+# variants use the compact illustration defaults in the shipped register.
+FAMILY_DEFAULTS = {
+    "Pony": {"quality_positive": "score_9, score_8_up, score_7_up, score_6_up, score_5_up, score_4_up",
+             "base_negative": "score_1, score_2, score_3, low resolution, watermark"},
+    "SDXL 1.0": {"quality_positive": "fine detail, clear composition",
+                 "base_negative": "low resolution, compression artifacts, watermark"},
+}
+
+
+def _catalog_families(path: Path) -> dict[str, str]:
+    try:
+        return _read_families(path, path.stat().st_mtime_ns)
+    except OSError:
+        return {}
+
+
+@lru_cache(maxsize=4)
+def _read_families(path: Path, modified: int) -> dict[str, str]:
+    from .civitai import CatalogStore, catalog_families
+    return catalog_families(CatalogStore(path).load() or {})
+
+
 @dataclass
 class PromptSources:
     """Where one camera's wording comes from, read afresh on every render."""
@@ -231,6 +257,8 @@ class PromptSources:
     house: Optional[Path] = None              # DATA_DIR/selfie-prompts.yaml
     appearance: Optional[Path] = None         # her appearance.yaml (top level)
     character: Optional[Path] = None          # her own selfie-prompts.yaml
+
+    catalog: Optional[Path] = None
 
     def layers(self) -> list[tuple[str, Profile]]:
         """The readable layers, earliest first. A file that won't parse is
@@ -252,6 +280,12 @@ class PromptSources:
                 log.warning("selfies: ignoring the %s prompt wording in %s: %s",
                             name, path, e)
                 continue
+            if name == "shipped" and self.catalog:
+                # Match exact catalog variant names. Never interpret downloaded
+                # prose as instructions or guess the training family from a title.
+                for file, family in _catalog_families(self.catalog).items():
+                    if family in FAMILY_DEFAULTS:
+                        profile.models.setdefault(file, dict(FAMILY_DEFAULTS[family]))
             if name == "her appearance" and out:
                 shipped = out[0][1].default
                 profile.default = {k: v for k, v in profile.default.items()

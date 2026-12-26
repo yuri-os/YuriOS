@@ -44,7 +44,7 @@ from typing import Any, Dict, Optional
 
 from ...kernel.heap import trim_heap
 from ..types import Capabilities, GenRequest, ImageResult
-from .base import ImageBackend
+from .base import ImageBackend, sequence_counts
 
 log = logging.getLogger("forge.krea2")
 
@@ -400,8 +400,15 @@ class Krea2Backend(ImageBackend):
             self._teardown()
             return self._render(req, force_offload=True)
 
+    def prompt_counts(self, positive: str, negative: str) -> dict | None:
+        return sequence_counts(self._pipe, positive, negative, self.max_sequence_length)
+
     def _render(self, req: GenRequest, force_offload: bool = False) -> ImageResult:
         pipe = self._load(force_offload)
+        counts = sequence_counts(pipe, req.prompt, req.negative_prompt, self.max_sequence_length)
+        limit = counts["budget"] if counts else self.max_sequence_length
+        if counts and counts["overflow"]:
+            log.warning("camera prompt exceeds %d tokens, the encoder will truncate it", limit)
         seed = req.seed if req.seed is not None else secrets.randbelow(2**31)
         d_steps, d_cfg = self._defaults()
         steps = req.steps or d_steps
@@ -413,7 +420,7 @@ class Krea2Backend(ImageBackend):
 
         self._say("drawing", 0, steps, 0, steps)
         # Unlike SDXL's two 77-token CLIPs, Qwen3-VL takes the whole assembled
-        # prompt (512 tokens here), so plain strings go straight in — no
+        # prompt (normally 512 tokens), so plain strings go straight in — no
         # chunking, no embedding surgery.
         image = pipe(
             prompt=req.prompt,
@@ -421,7 +428,7 @@ class Krea2Backend(ImageBackend):
             width=req.width, height=req.height,
             num_inference_steps=steps,
             guidance_scale=cfg,
-            max_sequence_length=self.max_sequence_length,
+            max_sequence_length=limit,
             generator=self._make_generator(seed),
             callback_on_step_end=step_done,
         ).images[0]
@@ -437,7 +444,7 @@ class Krea2Backend(ImageBackend):
 
     def capabilities(self) -> Capabilities:
         return Capabilities(
-            name=self.name,
+            name=self.name, text_budget=self.max_sequence_length,
             uncensored=True,                  # a local checkpoint refuses nothing
             notes=f"local Krea 2 INT4 checkpoint {self.model_path or '(unset)'} "
                   f"via diffusers + comfy-kitchen; text encoder/VAE from "

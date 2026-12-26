@@ -584,3 +584,105 @@ def test_a_cancel_the_connection_drops_under_is_still_a_cancel(tmp_path, monkeyp
     monkeypatch.setattr(downloads, "_stream", dropped)
     downloads._run(job, "key")
     assert (job.state, job.error, part.exists()) == ("cancelled", "", left)
+
+
+def test_prompts_are_scoped_to_one_local_file_and_reset_without_losing_other_fields(board):
+    from yurios.forge import prompts
+    from yurios.world.selfies import build_forge
+
+    name = "first.safetensors"
+    path = write_safetensors_header(board.folder / name, SDXL_KEYS)
+    second = write_safetensors_header(board.folder / "second.safetensors", SDXL_KEYS)
+    url = "/api/house/checkpoints/prompts/"
+    house = board.root / prompts.HOUSE_FILE
+    prompts.write(house, prompts.parse({"models": {
+        name: {"quality_postfix": "finish"}, second.name: {"base_negative": "unchanged"}}}))
+    camera, _ = build_forge(Config(_env_file=None, data_dir=board.root, selfie_backend="diffusers",
+                                  selfie_local_model=str(path)))
+    fields = board.client.get(url + name).json()["fields"]
+    assert fields["quality_positive"]["inherited"] == "masterpiece, best quality, amazing quality"
+    assert fields["base_negative"]["inherited"] == "bad quality, worst quality, worst detail, sketch, censor"
+    assert board.client.put(url + name, json={"base_negative": "missing positive"}).status_code == 422
+    assert board.client.get(url + "absent.safetensors").status_code == 404
+    payload = {"base_negative": "blur", "quality_positive": "crisp focus"}
+    assert board.client.put(url + name, json=payload).status_code == 200
+    shot = camera.preview(look="at the lake", rating="general", style="oil painting")
+    assert shot.prompt.startswith("crisp focus, general, ") and "oil painting" in shot.prompt
+    assert "blur" in shot.negative and "worst quality" not in shot.negative
+    assert board.client.get(url + second.name).json()["fields"]["base_negative"]["override"] == "unchanged"
+    assert board.client.put(url + name, json=dict.fromkeys(payload, "")).status_code == 200
+    assert prompts.load(house).models[name] == {"quality_postfix": "finish"}
+    assert camera.preview(look="outside").prompt.startswith("masterpiece, best quality")
+
+
+def test_catalog_family_defaults_cover_variants_and_survive_refresh(board):
+    from yurios.world.host.checkpoints import CATALOG_FILE
+
+    path = write_safetensors_header(board.folder / "variant.safetensors", SDXL_KEYS)
+    catalog = {"models": [{"base_model": "Pony", "variants": [{"file": path.name}]}]}
+    store = civitai.CatalogStore(board.root / CATALOG_FILE)
+    url = "/api/house/checkpoints/prompts/" + path.name
+    for contents in (catalog, civitai.carry_searches(catalog, {"models": []})):
+        store.save(contents)
+        fields = board.client.get(url).json()["fields"]
+        assert fields["quality_positive"]["inherited"].startswith("score_9, score_8_up")
+        assert fields["base_negative"]["inherited"].startswith("score_1")
+
+
+def test_ratings_edit_live_across_cameras_and_can_revert_one_scope(board):
+    from yurios.world.selfies import build_forge
+
+    url = "/api/house/selfie-ratings"
+    name = "one & two.safetensors"
+    path = write_safetensors_header(board.folder / name, SDXL_KEYS)
+    camera, _ = build_forge(Config(_env_file=None, data_dir=board.root, selfie_backend="diffusers",
+                                  selfie_local_model=str(path)))
+
+    def save(model, rows):
+        response = board.client.put(url, json={"model": model, "ratings": rows})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    initial = board.client.get(url, params={"model": name}).json()
+    assert initial["source"] == "shipped"
+    assert [row["tag"] for row in initial["ratings"]] == ["general", "sensitive", "nsfw", "explicit"]
+    house = initial["ratings"]
+    house[2]["tag"] = "rating:adult"
+    save("", house)
+    assert camera.preview(look="portrait", rating="rating:adult").plan["rating"] == "rating:adult"
+    local = house[:-1] + [{"tag": "studio", "meaning": "A professionally staged scene"}]
+    local[2] = {"tag": "custom_adult", "meaning": "Artistic adult nudity"}
+    assert save(name, local)["inherited"] == house
+    assert camera.preview(look="portrait", rating="custom_adult").prompt.startswith(
+        "masterpiece, best quality, amazing quality, custom_adult, ")
+    with pytest.raises(ValueError):
+        camera.preview(look="portrait", rating="explicit")
+    assert camera.preview(look="portrait", rating="studio").plan["rating"] == "studio"
+    camera.set_backend("openrouter", model="vendor/another")
+    assert camera.preview(look="adult nudity").plan["rating_profile"] == "house"
+    save("vendor/another", [{"tag": "adults", "meaning": "For adult audiences"}])
+    assert "Content rating: adults." in camera.preview(look="portrait", rating="adults").prompt
+    assert save(name, None)["source"] == "house"
+    assert save("", None)["source"] == "shipped"
+    assert camera.preview(look="portrait", rating="adults").plan["rating"] == "adults"
+    camera.set_backend("diffusers", model_path=str(path))
+    assert camera.preview(look="portrait", rating="nsfw").plan["rating"] == "nsfw"
+
+
+def test_rating_errors_never_clobber_saved_profiles(board):
+    from yurios.forge import ratings
+    url = "/api/house/selfie-ratings"
+    row = {"tag": "safe", "meaning": "Everyday"}
+    valid = {"model": "", "ratings": [row]}
+    assert board.client.put(url, json=valid).status_code == 200
+    path = board.root / ratings.FILE
+    original = path.read_bytes()
+    for rows in ([], [row, dict(row, tag="SAFE")], [None], [dict(row, tag="")],
+                 [dict(row, meaning="")], [dict(row, tag="off")], [dict(row, cues=42)]):
+        assert board.client.put(url, json=dict(valid, ratings=rows)).status_code == 422
+    assert board.client.put(url, json={"ratings": None}).status_code == 422
+    assert path.read_bytes() == original
+    path.write_text("{")
+    assert board.client.put(url, json=valid).status_code == 422
+    assert path.read_text() == "{"
+    assert ratings.for_camera(board.root, "new").rows == ratings.DEFAULTS

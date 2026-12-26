@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { EVERY_MODEL, archTarget, assemble, cameraFor, cellOf, inherited, modelTarget,
+import { EVERY_MODEL, archTarget, tokenSummary, cameraFor, cellOf, inherited, modelTarget,
          resolve, usedTargets, withField } from '../studio/wording.js';
 
-// The page resolves her camera's wording itself so the preview follows each
-// keystroke. The rule must be forge/prompts.py's exactly — these mirror the
+// The page resolves her camera's wording itself for the inherited field hints. The rule must be forge/prompts.py's exactly — these mirror the
 // cases tests/test_forge_prompts.py pins on the Python side.
 
 const layer = (name, profile, editable = false) => ({
@@ -91,14 +90,10 @@ describe('editing one cell', () => {
 });
 
 describe('the preview', () => {
-  it('assembles the prompt the way Character.assemble does', () => {
-    const resolved = resolve([layer('house', {
-      default: { quality_preamble: 'PRE', quality_postfix: 'POST',
-                 base_negative: 'NEG', character_negative: 'PERSON' },
-    })], 'sdxl', '');
-    expect(assemble(resolved, 'ID', 'HERS')).toEqual({
-      positive: 'PRE ID ‹scene› POST',
-      negative: 'NEG PERSON HERS',
-    });
+  it('distinguishes estimates from padded encoder chunk counts', () => {
+    expect(tokenSummary({ estimated: true, positive: 76, negative: 2, budget: 75 }))
+      .toBe('Estimated · 76 positive / 2 negative tokens · 75 per context · crosses context boundary');
+    expect(tokenSummary({ estimated: false, positive: 10, negative: 76, budget: 75, chunks: 2 }))
+      .toBe('10 positive / 76 negative tokens · 2 chunks of 75');
   });
 });

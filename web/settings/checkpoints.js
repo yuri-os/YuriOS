@@ -62,6 +62,54 @@ function verdictChip(verdict) {
     textContent: `${word} · ${verdict.note}` });
 }
 
+// A checkpoint edit patches just this file's two fields in the house profile.
+// Show inherited text in full without freezing it into an override on Save.
+export async function editCheckpointPrompts(file, note) {
+  const path = "/api/house/checkpoints/prompts/" + encodeURIComponent(file);
+  let data;
+  try { data = await api(path); }
+  catch (e) { note.say(e.message, "error"); return; }
+  const dialog = el("dialog", { className: "ck-prompts" });
+  dialog.setAttribute("aria-label", "Checkpoint prompts");
+  const fields = {};
+  const error = status();
+  function input(key, title) {
+    const { override, inherited } = data.fields[key];
+    const box = el("textarea", { className: "set-input", rows: 3, spellcheck: false,
+      value: override || inherited, placeholder: inherited });
+    fields[key] = box;
+    return el("label", {}, title, box,
+      el("small", { textContent: "Default · " + (inherited || "none") }));
+  }
+  const save = button("Save prompts", async () => {
+    save.disabled = true;
+    const body = Object.fromEntries(Object.entries(fields).map(([key, box]) => {
+      const text = box.value.trim();
+      return [key, text === data.fields[key].inherited ? "" : text];
+    }));
+    try {
+      await api(path, { method: "PUT", body });
+      dialog.close();
+      note.say("Saved for " + file + ". Applies on the next shot.");
+    } catch (e) { error.say(e.message, "error"); }
+    finally { save.disabled = false; }
+  }, "settings-save");
+  dialog.append(el("h2", { textContent: "Checkpoint prompts" }),
+    el("code", { textContent: file }),
+    el("p", { textContent: "Shared across characters unless overridden in Studio. "
+      + "Quality stays with a requested style. The character adds a rating for each selfie." }),
+    input("quality_positive", "Positive quality prompt"),
+    input("base_negative", "Negative prompt"),
+    el("p", { textContent: "Clear a field to inherit its default. Character and shot exclusions are added separately." }),
+    error.node, el("div", { className: "ck-row" },
+      button("Restore defaults", () => {
+        for (const [key, box] of Object.entries(fields)) box.value = data.fields[key].inherited;
+      }), button("Cancel", () => dialog.close()), save));
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export async function renderCheckpoints(container, ctx) {
   const mine = ++visit;
   const here = () => mine === visit && container.isConnected;
@@ -211,6 +259,8 @@ export async function renderCheckpoints(container, ctx) {
         using ? el("span", { className: "ck-using", textContent: data.current.pending
           ? "Set for her camera · waits for a restart" : "Her camera uses this" })
           : button("Use for her camera", () => useFile(view.file, note), "settings-save"),
+        button("Prompts", () => editCheckpointPrompts(view.file, note)),
+        button("Ratings", () => editRatings(view.file, note)),
         using ? confirmButton("Stop using", "Stop using it?", () => stopUsing(note))
           : deleteButton(view.file, found?.size_bytes, note),
       )];
@@ -304,9 +354,14 @@ export async function renderCheckpoints(container, ctx) {
         c.pending ? " — saved, and waiting for a restart." : "."),
       found ? el("div", { className: "ck-inline" }, verdictChip(found)) : null,
       el("div", { className: "row-actions" },
-        confirmButton("Stop using", "Stop using it?", () => stopUsing(note)), note.node)]
+        confirmButton("Stop using", "Stop using it?", () => stopUsing(note)))]
       : [el("p", { className: "sec-text", textContent: "No checkpoint is set. Download "
         + "one below, or pick one on this machine, then press Use." })];
+    body.push(el("div", { className: "row-actions" },
+      button("Default ratings", () => editRatings("", note)),
+      c.file && button("Checkpoint ratings", () => editRatings(c.file, note)),
+      data.hosted_model && button("Hosted model ratings", () => editRatings(data.hosted_model, note))),
+    note.node);
     if (!["diffusers", "krea2", "anima"].includes(data.backend))
       body.push(el("p", { className: "sec-text warn", textContent: `Her camera is set to `
         + `${data.backend || "off"}. Choosing a checkpoint here switches it to the local renderer.` }));
@@ -368,7 +423,10 @@ export async function renderCheckpoints(container, ctx) {
               ? "not in the list below" : ""].filter(Boolean).join(" · ") }) : null),
           el("td", {}, verdictChip(f)),
           el("td", { className: "mono muted", textContent: bytes(f.size_bytes) }),
-          el("td", {}, el("div", { className: "ck-row ck-file-actions" }, ...(using
+          el("td", {}, el("div", { className: "ck-row ck-file-actions" },
+            f.status === "unsupported" ? null : button("Ratings", () => editRatings(f.file, note)),
+            f.status === "unsupported" ? null : button("Prompts", () => editCheckpointPrompts(f.file, note)),
+            ...(using
             ? [el("span", { className: "ck-using", textContent: "in use" }),
               confirmButton("Stop using", "Stop using it?", () => stopUsing(note))]
             : [f.status === "unsupported" ? null : button("Use", () => useFile(f.file, note)),
@@ -557,4 +615,58 @@ export async function renderCheckpoints(container, ctx) {
   draw();
   if (!data.catalog?.fetched_at || data.catalog.stale) refresh();
   poll();
+}
+
+// Ratings are a complete vocabulary per model. Saving an unchanged inherited
+// list must leave that model following future house changes.
+export async function editRatings(model, note) {
+  const path = "/api/house/selfie-ratings";
+  let data;
+  try { data = await api(path + "?model=" + encodeURIComponent(model)); }
+  catch (e) { note.say(e.message, "error"); return; }
+  const dialog = el("dialog", { className: "ck-prompts ck-ratings" });
+  const title = model ? "Model ratings" : "Default ratings";
+  dialog.setAttribute("aria-label", title);
+  const error = status();
+  const list = el("div");
+  function add({ tag = "", meaning = "" } = {}) {
+    const name = el("input", { className: "set-input", value: tag, maxLength: 80 });
+    const definition = el("textarea", { className: "set-input", value: meaning,
+      rows: 2, maxLength: 1200, placeholder: "When should the character choose this rating?" });
+    const row = el("div", { className: "ck-rating" },
+      el("label", {}, "Prompt tag", name), el("label", {}, "Meaning", definition),
+      button("Remove", () => row.remove()));
+    list.append(row);
+    return name;
+  }
+  data.ratings.forEach(add);
+  const save = button("Save ratings", async () => {
+    const ratings = Array.from(list.children, row => {
+      const [tag, meaning] = row.querySelectorAll("input,textarea");
+      return { tag: tag.value.trim(), meaning: meaning.value.trim() };
+    });
+    const inherit = ratings.length === data.inherited.length && ratings.every((row, i) =>
+      Object.keys(row).every(key => row[key] === data.inherited[i][key]));
+    save.disabled = true;
+    try {
+      await api(path, { method: "PUT", body: { model, ratings: inherit ? null : ratings } });
+      dialog.close();
+      note.say("Ratings saved. Applies on the next shot.");
+    } catch (e) { error.say(e.message, "error"); }
+    finally { save.disabled = false; }
+  }, "settings-save");
+  dialog.append(el("h2", { textContent: title }),
+    el("code", { textContent: (model || "All models without overrides") + " · " + data.source }),
+    el("p", { textContent: "Describe each rating in your own words. The character’s chat model chooses one tag for the scene using these definitions. Only the tag goes into the image prompt." }),
+    el("p", { textContent: "Custom definitions require a separate chat model call for automatic ratings. If the model cannot choose a valid tag, the shot continues without one." }),
+    list, button("Add rating", () => add().focus()), error.node,
+    el("div", { className: "ck-row" },
+      button(model ? "Use default ratings" : "Restore built-in ratings", () => {
+        list.replaceChildren();
+        data.inherited.forEach(add);
+      }),
+      button("Cancel", () => dialog.close()), save));
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
 }

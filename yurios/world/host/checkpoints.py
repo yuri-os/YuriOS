@@ -42,7 +42,9 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 
 from yurios import envfile
-from yurios.forge import civitai
+from yurios.characters.registry import atomic_write_json
+from yurios.forge import civitai, prompts, ratings
+from yurios.forge.character import REGISTER_PATH
 from yurios.forge.backends.sniff import verify_local_checkpoint
 from yurios.security import json_object
 
@@ -50,7 +52,7 @@ from .hosting import CharacterHost
 from .house import _configured, _env_path, _require_local, _resolve
 
 DEFAULT_FOLDER = "models/checkpoints"
-CATALOG_FILE = "civitai/catalog.json"
+CATALOG_FILE = civitai.CATALOG_FILE
 LOCAL_BACKENDS = ("diffusers", "krea2", "anima")
 
 
@@ -106,6 +108,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             "current": {"path": model, "file": Path(model).name if model else "",
                         "in_folder": bool(model) and _resolve(model).parent == where,
                         "pending": model != running},
+            "hosted_model": _configured("SELFIE_MODEL", getattr(base, "selfie_model", "")),
             "backend": _configured("SELFIE_BACKEND", getattr(base, "selfie_backend", "off")),
             "catalog": catalog_view(await asyncio.to_thread(store.load)),
             "local": local,
@@ -113,6 +116,99 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             "downloads": downloads.snapshot(),
             "families": [*(f.label for f in civitai.FAMILIES), civitai.OTHER_FAMILY],
         }
+
+    def rating_profile(model: str, update: dict | None = None) -> dict:
+        # Keys are opaque: a hosted id may include slashes. They never name a path.
+        if (not isinstance(model, str) or len(model) > 512 or not model.isprintable()
+                or model.strip() != model):
+            raise HTTPException(422, "Use a model id, filename or empty string for house defaults.")
+        path = Path(base.data_dir) / ratings.FILE
+        try:
+            data = ratings.load(path)
+            if update is not None:
+                scope = data.setdefault("models", {}) if model else data
+                if update["ratings"] is None:
+                    scope.pop(model or "default", None)
+                else:
+                    scope[model or "default"] = ratings.Vocabulary(
+                        ratings.rules(update["ratings"])).public()["ratings"]
+            result = ratings.resolve(data, model)
+            inherited = ratings.resolve(data, "") if model else ratings.Vocabulary()
+            if update is not None:
+                atomic_write_json(path, data)
+            return {**result.public(), "model": model,
+                    "inherited": inherited.public()["ratings"]}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(500, f"Could not access selfie ratings: {exc}") from exc
+
+    @app.get("/api/house/selfie-ratings")
+    async def get_ratings(request: Request, model: str = ""):
+        _require_local(request)
+        return await asyncio.to_thread(rating_profile, model)
+
+    @app.put("/api/house/selfie-ratings")
+    async def put_ratings(request: Request):
+        _require_local(request)
+        body = await json_object(request)
+        if not isinstance(body, dict) or set(body) != {"model", "ratings"}:
+            raise HTTPException(422, "Supply both model and ratings.")
+        async with app.state.prompt_writes:
+            return await asyncio.to_thread(rating_profile, body["model"], body)
+
+    def model_prompts(path: Path, edits: dict | None = None) -> dict:
+        if not path.is_file():
+            raise HTTPException(404, "Checkpoint is no longer in the folder.")
+        verdict = verify_local_checkpoint(path)
+        if not verdict.usable:
+            raise HTTPException(422, verdict.note)
+        file, arch = path.name, verdict.architecture
+        house = Path(base.data_dir) / prompts.HOUSE_FILE
+        sources = prompts.PromptSources(register=REGISTER_PATH, house=house,
+                                        catalog=store.path)
+        try:
+            profile = prompts.load(house)
+            if edits is not None:
+                fields = {"quality_positive", "base_negative"}
+                if set(edits) != fields or not all(isinstance(v, str) for v in edits.values()):
+                    raise ValueError("Send both quality_positive and base_negative as text.")
+                parsed = prompts.parse({"models": {file: edits}})
+                cell = profile.models.setdefault(file, {})
+                for key in fields:
+                    cell.pop(key, None)
+                cell.update(parsed.models.get(file, {}))
+                if not cell:
+                    del profile.models[file]
+                prompts.write(house, profile)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        # Show what clearing each override inherits, including the house's
+        # architecture and all-model choices. Other model fields stay intact.
+        overrides = profile.models.pop(file, {})
+        shipped = sources.layers()[0]
+        inherited = prompts.resolve([shipped, ("house", profile)], arch, file)
+        return {"file": file, "architecture": arch,
+                "fields": {key: {"override": overrides.get(key, ""),
+                                 "inherited": inherited[key]["value"]}
+                           for key in ("quality_positive", "base_negative")}}
+
+    async def checkpoint_prompts(request: Request, file: str, edits: dict | None = None):
+        _require_local(request)
+        name = civitai.safe_name(file)
+        if not name:
+            raise HTTPException(422, "Name a checkpoint in the local folder.")
+        async with app.state.prompt_writes:
+            return await asyncio.to_thread(model_prompts, folder() / name, edits)
+
+    @app.get("/api/house/checkpoints/prompts/{file}")
+    async def get_prompts(file: str, request: Request):
+        return await checkpoint_prompts(request, file)
+
+    @app.put("/api/house/checkpoints/prompts/{file}")
+    async def put_prompts(file: str, request: Request):
+        _require_local(request)
+        return await checkpoint_prompts(request, file, await json_object(request))
 
     @app.post("/api/house/checkpoints/refresh")
     async def refresh(request: Request):

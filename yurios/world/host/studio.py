@@ -26,7 +26,8 @@ from yurios.characters import (
     CharacterImporter,
     CharacterRecord,
 )
-from yurios.characters import selfiebook, shipped, thumbs
+from yurios.characters import appearance, selfiebook, shipped, thumbs
+from yurios.world.routes.camera import SelfieRequest
 from yurios.characters import studio as studio_model
 from yurios.characters import setting as setting_model
 from yurios.characters.creator import create_character, template_draft
@@ -484,7 +485,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         return base.model_copy(update={"selfie_character": str(record.paths.appearance)})
 
     def _wording(record: CharacterRecord) -> dict[str, Any]:
-        from yurios.forge import prompts
+        from yurios.forge import prompts, ratings
         from yurios.world.selfies import (_identity, camera_identity,
                                           local_checkpoints, wording_for)
 
@@ -506,6 +507,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             "architectures": [{"key": k, "label": label}
                               for k, label in prompts.ARCHITECTURES],
             "camera": {"architecture": arch, "model": model},
+            "ratings": ratings.for_camera(Path(cfg.data_dir), model or arch).public()["ratings"],
             "models": [{"key": k, "architecture": a} for k, a in sorted(models.items())],
             "layers": [{"name": name, "profile": profile.to_dict(),
                         "editable": name in ("house", "her")}
@@ -527,6 +529,60 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             raise HTTPException(400, "scope must be 'her' or 'house'")
         return path
 
+    @app.post("/api/characters/{character_id}/selfie-prompts/preview")
+    async def preview_selfie(character_id: str, body: SelfieRequest):
+        from dataclasses import asdict
+        from yurios.world.selfies import build_forge
+
+        record = require(character_id)
+        rt = host.runtime(character_id)
+        lab = getattr(rt, "selfies", None)
+        fields = body.model_dump()
+        if lab is not None:
+            forge = lab.forge
+            fields["situation"] = lab.visual_situation()
+        else:
+            cfg = host.effective_config(record)
+            if cfg.selfie_backend == "off":
+                raise HTTPException(409, "Choose a camera to preview a shot.")
+            forge, _ = await asyncio.to_thread(build_forge, cfg)
+        try:
+            if lab is not None:
+                fields = {"draft": await lab.rated_draft(fields)}
+            shot = await asyncio.to_thread(forge.preview, **fields)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return asdict(shot)
+
+    @app.post("/api/characters/{character_id}/appearance/preview")
+    async def preview_identity(character_id: str, request: Request):
+        record = require(character_id)
+        body = await json_object(request)
+        utility = None
+        if body.get("utility") is True:
+            from yurios.app.main import model_api_base, model_api_key
+            from yurios.app.providers.openrouter import LiteLLMUtilityModel
+            cfg = host.effective_config(record)
+            model = cfg.utility_model
+            if not cfg.utility_enabled or not model:
+                raise HTTPException(409, "No utility model enabled for this character.")
+            utility = LiteLLMUtilityModel(
+                model, model_api_key(cfg, model), thinking=cfg.utility_thinking,
+                api_base=model_api_base(cfg, model))
+        return await appearance.propose_identity(record, utility)
+
+    @app.put("/api/characters/{character_id}/appearance")
+    async def save_identity(character_id: str, request: Request):
+        record = require(character_id)
+        body = await json_object(request)
+        changed = await asyncio.to_thread(
+            appearance.apply_identity, record, sent(body, "revision", str, "preview revision"),
+            sent(body, "identity", str, "visual traits"),
+            sent(body, "negative", str, "personal exclusions"))
+        if not changed:
+            raise HTTPException(409, "Identity unchanged, edited or stale. Review the file again.")
+        return await asyncio.to_thread(_wording, record)
+
     @app.get("/api/characters/{character_id}/selfie-prompts")
     async def selfie_prompts(character_id: str):
         return await asyncio.to_thread(_wording, require(character_id))
@@ -541,7 +597,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
         wording = sent(body, "profile", dict, "the whole wording profile, as an object")
         try:
             profile = prompts.parse(wording, strict=True)
-            prompts.write(path, profile)
+            async with app.state.prompt_writes:
+                await asyncio.to_thread(prompts.write, path, profile)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except OSError as exc:
@@ -551,7 +608,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
     @app.delete("/api/characters/{character_id}/selfie-prompts")
     async def reset_selfie_prompts(character_id: str, scope: str = ""):
         record = require(character_id)
-        _wording_path(record, scope).unlink(missing_ok=True)
+        async with app.state.prompt_writes:
+            _wording_path(record, scope).unlink(missing_ok=True)
         return await asyncio.to_thread(_wording, record)
 
     @app.post("/api/characters/{character_id}/portrait")

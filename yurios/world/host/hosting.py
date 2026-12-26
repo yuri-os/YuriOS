@@ -781,9 +781,9 @@ class CharacterHost:
             if record.lifecycle.review_required or not record.lifecycle.enabled:
                 raise RuntimeError("character is disabled or still requires review")
             self.states[character_id] = "starting"
-            ensure_appearance(record)   # her own face, before her camera (§7.6)
             ensure_setting(record)      # …and her own room, before her prompt (§2.5)
             try:
+                await asyncio.to_thread(ensure_appearance, record)
                 # Off the event loop. Building a character is not a quick
                 # object graph: with LMSTUDIO_PRELOAD on — the default — it
                 # waits on LM Studio seating her chat model, which for a cold

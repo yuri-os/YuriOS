@@ -54,6 +54,7 @@ class Character:
     reference_images: List[Path] = field(default_factory=list)
     width: int = 832
     height: int = 1216
+    quality_positive: str = ""  # Independent of the art style, including on freestyle shots.
 
     @classmethod
     def register(cls) -> "Character":
@@ -103,6 +104,7 @@ class Character:
         refs = [r if r.is_absolute() else (path.parent / r) for r in refs]
         return cls(
             name=d.get("name", base.name),
+            quality_positive=d.get("quality_positive", base.quality_positive),
             quality_preamble=d.get("quality_preamble", base.quality_preamble),
             quality_postfix=d.get("quality_postfix", base.quality_postfix),
             identity=d.get("identity", base.identity),
@@ -130,7 +132,7 @@ class Character:
         → ch. 26) and drops the anatomy/clothing guard so no figure is primed
         into an empty room — the exact rule generate.py uses.
         """
-        parts = [self.quality_preamble]
+        parts = [self.quality_positive, self.quality_preamble]
         if include_character:
             if self.trigger:
                 parts.append(self.trigger)          # LoRA path uses the token

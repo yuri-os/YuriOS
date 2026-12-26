@@ -333,3 +333,43 @@ def test_the_resident_fit_threshold():
     assert DiffusersBackend._needs_offload(10.9) is True
     assert DiffusersBackend._needs_offload(11.0) is False
     assert DiffusersBackend._needs_offload(24.0) is False
+
+
+@pytest.mark.parametrize("length", [74, 75, 76])
+def test_encoder_boundaries_and_zero_padding(length):
+    from types import SimpleNamespace
+    torch = pytest.importorskip("torch")
+
+    class Tokenizer:
+        model_max_length, bos_token_id, eos_token_id = 77, 1, 99
+
+        def __init__(self, pad):
+            self.pad_token_id = pad
+
+        def __call__(self, text, **kwargs):
+            return SimpleNamespace(input_ids=[2] * len(text))
+
+    class Encoder:
+        device = "cpu"
+
+        def __init__(self):
+            self.rows = []
+
+        def __call__(self, row, **kwargs):
+            self.rows.append(row.tolist()[0])
+            return SimpleNamespace(hidden_states=[row.unsqueeze(-1), None],
+                                   text_embeds=torch.tensor([len(self.rows)]))
+
+    backend = DiffusersBackend()
+    pipe = SimpleNamespace(tokenizer=Tokenizer(None), tokenizer_2=Tokenizer(0),
+                           text_encoder=Encoder(), text_encoder_2=Encoder(),
+                           device="cpu", dtype=torch.float32)
+    backend._pipe = pipe
+    pos, pooled, neg, _ = backend._encode_prompts(pipe, "p" * length, "n")
+    chunks = 2 if length > 75 else 1
+    assert pos.shape == neg.shape == (1, 77 * chunks, 2)
+    assert pooled.item() == 1
+    assert pipe.text_encoder.rows[chunks] == [1, 2, 99] + [99] * 74
+    assert pipe.text_encoder_2.rows[chunks] == [1, 2, 99] + [0] * 74
+    assert pipe.text_encoder_2.rows[0] == [1] + [2] * min(length, 75) + [99] + [0] * (75 - length)
+    assert backend.prompt_counts("p" * length, "n")["chunks"] == chunks

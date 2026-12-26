@@ -82,6 +82,9 @@ SPECS = [
              "`look` describes the picture in your own words; the rest are "
              "optional shorthands.",
              {"properties": {"look": {"type": "string"},
+                             "rating": {"type": "string"},
+                             "style": {"type": "string"},
+                             "mode": {"type": "string", "enum": ["auto", "minimal"]},
                              "scene": {"type": "string"},
                              "mood": {"type": "string"},
                              "wardrobe": {"type": "string"},
@@ -264,6 +267,9 @@ class FakeToolRunner:
         if tool == "take_selfie":
             return json.dumps({"id": f"fake{len(self.calls)}",
                                "look": args.get("look") or None,
+                               "rating": (args.get("rating") or "").strip() or None,
+                               "style": args.get("style") or None,
+                               "mode": args.get("mode") or "auto",
                                "scene": args.get("scene") or None,
                                "mood": args.get("mood") or None,
                                "wardrobe": args.get("wardrobe") or None,

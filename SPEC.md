@@ -1778,8 +1778,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   or refused for its content; only where it sits is checked (§11.3). A character **MAY** carry her own library at
   `data/characters/<id>/selfie.yaml` (`SELFIE_TEMPLATES`, edited in the card studio), and when
   she does it **MUST** *replace* the shipped book rather than merge over it — an overlay can only
-  add rows, and the shipped book describes one character's world down to the tail in half its
-  scenes. The tool description **MUST** be built from the same merged book, so what she is
+  add rows. Shipped scenes **MUST NOT** assume a particular character's anatomy or signature outfit. The tool description **MUST** be built from the same merged book, so what she is
   offered is always what her camera would compose. The env overlay still layers over whichever
   base wins.
 
@@ -1823,9 +1822,53 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   like any other render. A failed render **MUST** become a quiet chat message, never a crash and
   never silence — one refused for an unavailable camera names why.
 
-  **How the camera words a picture** (`forge/prompts.py`): every prompt is prefix, who she is, the
-  scene and a postfix; every negative is the base negative plus, with a person in frame, the
-  anatomy guard and her own. Those four "how" fields — prefix, postfix, negative, person negative —
+  **Visual identity.** Import and first start **MUST** derive a compact likeness from visual
+  traits, excluding outfits and lore to the extent identifiable. A SOUL-only character's
+  source is PERSONA Appearance, never CONSTITUTION Identity. Automatic refresh **MUST**
+  preserve owner edits. Only a verified generated output or exact legacy reproduction may
+  be migrated, with a backup before replacement. Studio **MAY** propose a utility-model
+  refinement on explicit request. Applying it **MUST** reject stale or custom files.
+  The next shot **MUST** read the current appearance, including triggers and references.
+
+  **Selfie planning.** The tool and owner accept optional free-form `style` and `mode`
+  (`auto` by default or `minimal`). Only an entirely empty shot, with no live situation,
+  **MAY** rotate or receive an everyday wardrobe. No preset is required for any request.
+  A freestyle look or free-text slot **MUST** omit shipped art wording, explicit style **MUST** replace all
+  art wording. A separate `quality_positive` **MUST** survive both in auto mode.
+  Minimal mode **MUST** omit all five wording fields and live situation.
+  The character **MUST** be asked to select a rating from the visible content of
+  each selfie in the same call that describes it. The shipped tags are general,
+  sensitive, nsfw and explicit. The tool and DREAM **MUST** preserve a missing rating.
+  Every camera **MUST** inherit house ratings unless overridden by exact checkpoint
+  filename or hosted model id. Each list defines its own tags and meanings.
+  The owner **MAY** supply a configured tag or disable tagging with `off`.
+  For automatic owner requests, an absent or invalid character rating, or a list
+  different from the one shown in the original character prompt, the running camera
+  **MUST** ask the character's chat model to choose from the active definitions.
+  It **MUST** use the expanded visual description that will be rendered, excluding
+  exclusions, identity, live situation, model wording, chat history and prior ratings.
+  This call **MUST** run off-turn before any VRAM loan and respect the park gate.
+  It **MUST NOT** classify by word matching or substitute a default rating. Only an
+  exact configured tag (case and surrounding whitespace aside) **MAY** be emitted.
+  An invalid answer **MAY** be retried once. If unresolved, including when the model
+  is offline, the shot **MUST** proceed untagged with the reason in the plan.
+  The planner **MUST** include a selected tag in the positive prompt even in minimal
+  mode and record the original request, definition, emitted tag, decision source and
+  profile in the shot plan. It **MUST NOT** add a selfie rating to `show_picture`.
+  Preserve explicit exclusions first, then template and personal exclusions before generic
+  negatives. SDXL **MUST** put optional art wording last, move a long identity after the
+  scene while keeping its trigger, retain the full text across chunks and use each tokenizer's
+  padding ID after EOS when available. Pool from the second encoder's first chunk.
+  Anima and Krea 2 **SHOULD** expand the text context to fit longer requests up to
+  4,096 tokens, recording overflow beyond that limit. Unsupported local checkpoint
+  layouts **MUST** fail before parking. Studio shot preview
+  **MUST** use the same planner without loading weights or generating an image. Report
+  estimated counts as estimates, record the plan in the sidecar, and leave picture-only
+  requests free of likeness and personal exclusions.
+
+  **How the camera words a picture** (`forge/prompts.py`): the general register is prefix,
+  identity when present, scene and postfix, with base and applicable personal negatives.
+  Selfie planning above determines which fields apply and their order. The five fields — positive quality, style prefix, postfix, negative, person negative —
   **MUST** be settable for every model, for one architecture (`sdxl`, `krea2`, `anima`,
   `openrouter`, `mock`) and for one model (a checkpoint's file name, or a hosted model id), so two
   checkpoints of one family can be worded differently. They resolve through four layers, each
@@ -2858,6 +2901,16 @@ Pictures in the rail and linked from the top of it) is where that file comes fro
 - §11.5.5 **Use for her camera.** Writes `SELFIE_LOCAL_MODEL` to the checked file and, when
   `SELFIE_BACKEND` names something that can't render it, `diffusers`, which routes by the file's
   header. Like any `.env` edit, it applies on the next restart, and the page says so.
+  A usable file **MUST** have automatic quality defaults, using the cached base family
+  of an exact variant filename when available and otherwise its detected architecture.
+  Refresh **MUST** retain known variant families. The owner **MAY** edit or reset
+  the house positive quality and negative fields for that file independently. Changes
+  **MUST** preserve other settings and take effect on the next shot under §7.6 precedence.
+  The local owner **MUST** be able to add, edit, remove and reset ratings for the house
+  or a model through `/api/house/selfie-ratings`. Each scope **MUST** store an ordered
+  list of 1–64 unique tags, each with an editable plain-language definition,
+  or inherit on reset. Saving one scope **MUST** preserve all others. The camera
+  **MUST** read this file (`DATA_DIR/selfie-ratings.json`) on each shot.
 - §11.5.6 **Search.** The search box filters the cached list as you type, by name, version, creator,
   file and family; that **MUST NOT** call Civitai. A search of three or more characters that
   nothing cached answers asks Civitai after a pause in typing, at most once per search per visit,

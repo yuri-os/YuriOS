@@ -200,7 +200,8 @@ def test_rating_over_the_route_lands_on_the_next_page_and_the_bus(
 def test_owner_selfie_starts_the_lab_and_skips_chat(client, cfg):
     import time
 
-    response = client.post("/api/selfie", json={"scene": "window"})
+    response = client.post("/api/selfie", json={
+        "scene": "window", "style": "ink", "rating": "sensitive", "mode": "minimal", "avoid": "fog"})
     assert response.status_code == 200
     body = response.json()
     assert body["kind"] == "selfie" and body["status"] == "started"
@@ -211,7 +212,13 @@ def test_owner_selfie_starts_the_lab_and_skips_chat(client, cfg):
         time.sleep(0.05)
     else:
         raise AssertionError("owner selfie never reached the gallery")
-    assert page["items"][0]["name"].endswith(".png")
+    name = page["items"][0]["name"]
+    assert name.endswith(".png")
+    meta = json.loads((cfg.selfie_dir / name).with_suffix(".json").read_text())
+    assert meta["plan"]["mode"] == "minimal" and meta["prompt"].endswith("ink")
+    assert meta["negative"].startswith("fog")
+    assert meta["plan"]["rating"] == "sensitive" and "sensitive" in meta["prompt"]
+    assert "wardrobe" not in meta["template"]
 
 
 def test_owner_picture_refuses_an_empty_subject(client):

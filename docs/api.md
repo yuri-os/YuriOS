@@ -108,6 +108,10 @@ Websockets follow the same shape: `/ws/voice` and `/ws/characters/<id>/voice`.
 | `GET /api/house/checkpoints/downloads` | `{downloads: [{version_id, file, total, done, state, error, verdict, speed}]}`, polled while one runs |
 | `POST /api/house/checkpoints/downloads` | `{"version_id": n, "file"?: "…"}` — fetch the recommended file of a cached version, or another of its `variants`; the address and size come from the cache, never the request |
 | `DELETE /api/house/checkpoints/downloads/{file}` | stop one and delete its `.part` |
+| `GET /api/house/selfie-ratings` | Optional `?model=` checkpoint filename or hosted id. Returns the effective rating rows, source and inherited rows. Omit model for house defaults |
+| `PUT /api/house/selfie-ratings` | Local owner only. `{model, ratings}` replaces one list with ordered `{tag, meaning}` rows. Use an empty model string for house defaults and `null` ratings to reset that scope |
+| `GET /api/house/checkpoints/prompts/{file}` | positive quality and negative fields for a usable local checkpoint, with house overrides and inherited values |
+| `PUT /api/house/checkpoints/prompts/{file}` | `{quality_positive, base_negative}` strings for that filename only. An empty string restores inheritance |
 | `POST /api/house/checkpoints/use` | `{"file": "…"}` — check the file's header and set `SELFIE_LOCAL_MODEL` (and `SELFIE_BACKEND=diffusers` if needed); `restart_required: true`. `{"file": null}` stops using the current one and keeps the file |
 | `DELETE /api/house/checkpoints/files/{file}` | delete a checkpoint, and any partial download of it, from the folder → `{deleted, freed_bytes, restart_required}`; 409 for the one her camera is set to or one still downloading |
 | `GET /api/house` | `{boot_id, restartable, why_not}` — whether `POST /api/house/restart` can bring her back (only under `yurios start`'s supervisor). Owner or loopback |
@@ -181,6 +185,9 @@ These are the host's, so they work with her stopped. Each write commits to her V
 | `PUT\|DELETE /api/characters/{id}/selfie-templates` | `{book}` — save hers (at least one row); `DELETE` throws hers away and she uses the shipped one |
 | `GET /api/characters/{id}/selfie-templates/export` | her library as YAML |
 | `POST /api/selfie-templates/parse` | `{text}` — a YAML library as the studio's rows, for an import; refuses what the camera would |
+| `POST /api/characters/{id}/selfie-prompts/preview` | owner selfie fields with optional rating (auto, off or configured tag), returns prompt, negative, template and plan without rendering. Automatic rating uses the running character’s chat model |
+| `POST /api/characters/{id}/appearance/preview` | `{utility?: boolean}` extracts a candidate identity, locally unless explicitly sent to the configured utility model |
+| `PUT /api/characters/{id}/appearance` | `{revision, identity, negative}` applies a reviewed identity to an unchanged generated file |
 | `GET /api/characters/{id}/selfie-prompts` | the camera's wording layers (`house` and `her` editable), the fields, architectures and the resolved `effective` prompt |
 | `PUT /api/characters/{id}/selfie-prompts` | `{scope: "her"\|"house", profile}`; `DELETE …?scope=` resets that layer |
 
@@ -596,7 +603,7 @@ the value.
 | Route | |
 |---|---|
 | `GET /selfies/{name}` | one saved photo from the runtime's `SELFIE_DIR` |
-| `POST /api/selfie` | owner-requested selfie: `{look?, scene?, framing?, lighting?, mood?, wardrobe?, avoid?}` → `{id, kind, status: "started"}`. Gallery only; does not post a chat bubble |
+| `POST /api/selfie` | owner-requested selfie: `{look?, scene?, framing?, lighting?, mood?, wardrobe?, avoid?, style?, mode?, rating?}` → `{id, kind, status: "started"}`. Gallery only; does not post a chat bubble |
 | `POST /api/picture` | owner-requested picture of something else: `{subject, avoid?}` |
 | `GET /api/gallery?page=&limit=&view=` | Apply `all`, `waiting`, `sent`, `seen` or `unrated` before paging. For viewer navigation supply `anchor` (picture name) and `direction` (`next` or `previous`) to request the page containing the adjacent matching picture. Its name is returned in `target`. Counts cover the whole gallery. Returns `{items: [{name, url, caption, created_at, backend, model, seed, prompt, negative, bytes, score, rated_at}], page, limit, has_more, total, rated}`. Limit caps at 60; a shelf with no ledger is an empty page, not a 404 |
 | `POST /api/gallery/seen` | `{name, seen}` marks a picture as seen or undoes an owner mark |

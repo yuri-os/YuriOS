@@ -88,6 +88,17 @@ what this build will do with it:
    **Use for her camera**, then restart. That sets `SELFIE_LOCAL_MODEL`, and `SELFIE_BACKEND` to
    `diffusers` if it named something that can't render the file.
 
+Select **Prompts** beside a downloaded checkpoint to edit its positive quality and negative
+prompts. **Restore defaults** followed by **Save prompts** removes both overrides. Clear just
+one box to reset that field. Edits apply to the next shot across the house unless the character
+has her own override. They work even before you select **Use**.
+
+Illustrious, NoobAI and unlisted SDXL checkpoints start with `masterpiece, best quality, amazing quality`
+and the base negative `bad quality, worst quality, worst detail, sketch, censor`. The cached
+catalog identifies Pony and plain SDXL variants by exact filename for score tags or general
+quality wording. Anima has its own quality tags. Krea 2 and hosted cameras use prose. These
+are starting points. For example, remove `sketch` from a model’s negative if you want sketches.
+
 The page shows SFW models and PG/PG-13 previews by default. **Include NSFW** shows the rest.
 **Downloaded** narrows the list to what is already on this machine, and **On this machine** lists
 every checkpoint in the folder with its check, including ones you fetched yourself.
@@ -187,10 +198,25 @@ override what the checkpoint says.
 
 ## Prompt wording — prefix, postfix, negatives, per model
 
-Every prompt her camera sends is **prefix + who she is + the scene + postfix**, and every negative
-is **the base negative + (with her in frame) the anatomy guard + her own**. Different models want
-those words said differently — SDXL bases answer to booru quality tags, Anima to its own `score_*`
-tags and a tag-shaped negative, a hosted model to plain prose — so all four can be set:
+A selfie starts from the current character’s visual traits and the shot you describe.
+On import and startup, the camera extracts short visual clauses from the card or the SOUL
+appearance section. It leaves the SOUL untouched. At startup, untouched legacy files that
+can be reproduced exactly get a one-time backup in `appearance.yaml.bak`. The camera tracks
+generated output in `appearance.derived.json`. Custom files stay yours. Use **Review visual
+traits** to compare the source with a candidate. Extraction runs locally by default. The
+utility button sends the displayed character’s appearance material (up to 6,000 characters,
+possibly from an unstructured card) to the configured utility model. Review the suggestion
+before applying. An accepted edit becomes your own and automatic refresh stops.
+
+A free-form `look` or slot removes shipped style text. A requested `style` replaces even custom
+style prefixes and postfixes. Both keep quality wording. With `mode: minimal` you skip quality, style defaults, generic negatives and live
+context. Your `avoid`, selected template exclusions, personal exclusions, trigger and
+identity still apply. SDXL moves long identity descriptions behind the shot and style to
+the end. Other cameras use prose. OpenRouter appends exclusions once as an Avoid section.
+An unfamiliar checkpoint in a supported family needs no separate profile. The camera cannot
+guarantee a particular model will follow every description.
+
+You can set positive quality, style prefix, postfix, base negative and person negative:
 
 - for **every model**, for **one kind of model** (`sdxl`, `krea2`, `anima`, `openrouter`, `mock`),
   or for **one model** — a checkpoint's file name, or a hosted model id — so two checkpoints of the
@@ -199,8 +225,13 @@ tags and a tag-shaped negative, a hosted model to plain prose — so all four ca
 
 Edit them in the studio: her page → **Selfies** → **Prompt wording**. Pick *Her* or *Every
 character*, pick what it's for (her camera's own model is preselected), and type. Each field says
-where its current value comes from, an empty one inherits, and the box underneath shows the full
-prompt her camera sends right now. It applies to her next shot — no restart.
+where its current value comes from, an empty one inherits, and **Preview saved wording** shows
+the prompt, exclusions, sources, omissions and token counts for a sample shot without rendering.
+Counts are estimates unless local tokenizers are already loaded. Each SDXL chunk holds 75
+content tokens. Krea 2 and Anima expand their usual 512-token context for longer prompts up to
+4,096 tokens, which can cost more memory. Longer inputs may be truncated. Check the preview
+and the sidecar’s `plan.tokens` for overflow. Empty shots can rotate, and live context can change between preview and render.
+The next shot picks up saved wording and identity changes without a restart.
 
 On disk it's YAML, and hand-editable:
 
@@ -235,9 +266,8 @@ Sampling is SDXL's own, so it shares `SELFIE_LOCAL_STEPS` / `SELFIE_LOCAL_CFG`: 
 recommends 30–50 steps at guidance 4–5 (a Turbo export: ~10 steps at 1.0). The hires pass is
 SDXL-only. ~5.3 GB resident, ~9.3 GB at peak for a selfie-sized render.
 
-The shipped register words Anima its own way — its card's quality tags (`score_7` …) and a
-tag-shaped negative — with no rating tag; add `safe` / `sensitive` to its prefix under
-[Prompt wording](#prompt-wording--prefix-postfix-negatives-per-model) if you want one.
+Anima uses its own quality tags (including `score_7`) and a tag-shaped negative.
+The character supplies the rating for each shot.
 
 ### VRAM lending
 
@@ -308,10 +338,39 @@ minutes later still hits a warm pipeline.
 
 ## What she can ask for
 
-`look` is the important one: **the whole picture in her own words**, written the way you'd
-describe a photo rather than as keywords. It leads the prompt and overrides everything else. Five
-dropdowns could never express *"curled on the window seat with my sleeves over my hands, grinning
-at you sideways"*, and a companion who can only pick from a menu takes the same photo forever.
+When the character describes a selfie in chat, on an autonomous turn or in a dream, she
+chooses one rating from what will be visible. The choices are `general` (everyday),
+`sensitive` (suggestive), `nsfw` (adult nudity) and `explicit` (graphic adult content).
+These four definitions apply to every new model by default. A valid character choice
+uses no extra call. For an omitted or invalid answer, the camera asks the character’s
+chat model to choose a tag using the full visual description and the current definitions.
+The same happens for automatic owner shots and for custom lists, since the original
+character prompt describes the built-in choices.
+
+In **Settings → Pictures → Checkpoints**, open **Default ratings** for all models or
+**Ratings** beside a checkpoint. **Hosted model ratings** edits the configured hosted
+model. Each row has a prompt tag and a description of when to use it. You can add or
+remove rows and define entirely different categories. The model reads the definitions.
+Only the selected tag goes into the positive image prompt, including in minimal mode.
+
+A model override replaces the whole list. Choose **Use default ratings** and save to
+resume inheritance. **Restore built-in ratings** resets the house list. Changes apply to
+the next shot for all characters. These settings are separate from the catalog’s
+preview filter and the gallery’s 1–10 scores.
+
+Studio previews the resolved tag and its source. Automatic rating can send the scene
+and definitions to the configured chat provider, including during preview. A malformed
+reply gets one retry. If the model is unavailable, times out or cannot return a valid
+tag, the shot continues untagged. A stopped character can preview explicit choices.
+The CLI accepts `--rating auto` (the default), a configured tag or `off`.
+
+The saved sidecar records the original choice in `plan.rating_requested`, the definition
+in `rating_meaning`, the emitted tag in `rating`, the decision or failure reason in
+`rating_source` and the list’s origin in `rating_profile`. The rating describes the
+planned scene. No classifier inspects the resulting image.
+
+`look` describes the whole picture. Lead with the detail you care most about, then framing
+and setting. Keep narration out of the shot and put exclusions in `avoid`.
 
 That makes `look` her freestyle mode: any place, pose, framing, mood or outfit, none of it limited
 to the lists below. When she writes one, **library keys she names beside it are ignored**. Chat
@@ -388,10 +447,8 @@ that still apply when she also writes a `look`.
 
 ## A library of her own
 
-An overlay can only ever *add* to the shipped library, and the shipped library is one
-character's world — a sanctuary above a rainy megacity, and a tail in half its scenes. A
-different character needs those rows **gone**, not buried, and a house running four of them has
-only one `SELFIE_TEMPLATES_EXTRA` to share between them.
+The shared library avoids character-specific features. A house overlay can add or replace
+rows, but a character may need a completely different library.
 
 So a character may carry her own **`data/characters/<id>/selfie.yaml`**, beside her
 `appearance.yaml`. When she does, it *replaces* the shipped book outright — same schema, same
@@ -461,6 +518,7 @@ it's saved.
 ```bash
 yurios selfie yuri --scene window          # waits for the PNG on a TTY
 yurios selfie yuri --look "in the rain" --no-wait
+yurios selfie yuri --look "green coat on a pier" --style "ink wash" --rating general --mode minimal
 yurios picture yuri --subject "rain on the glass"
 yurios gallery list yuri
 yurios gallery fetch yuri 1763…-a1b2.png -o shot.png

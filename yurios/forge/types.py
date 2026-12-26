@@ -30,6 +30,9 @@ class Capabilities:
     # backend selection information, not engine policy (→ ch. 26, no posture).
     uncensored: Optional[bool] = None
     notes: str = ""
+    prompt_format: str = "prose"
+    negative_input: str = "separate"
+    text_budget: int | None = None
 
 
 @dataclass

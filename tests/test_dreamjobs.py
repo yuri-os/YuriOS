@@ -327,12 +327,18 @@ async def test_a_dreamt_selfie_carries_the_corr_id_that_joins_it_to_its_photo(ri
     _day_file(vault, "2026-07-04", ["you: hey  ⇄  her: [happy] hi"])
     sent, audited = [], []
     runner.selfie = sent.append
+
+    async def rated(*args, **kwargs):
+        return "Rating: sensitive\nOn the roof at sunset"
+
+    runner.utility = rated
     runner.audit = lambda tool, args, verdict, ms, result: audited.append(
         correlate.stamp().get("corr_id"))
     with correlate.scope(kind="dream", tick_id="t-abc"):
         await runner.run(only="selfie", token_budget=40000)
     assert sent, "the camera was never reached"
     assert sent[0]["id"] == "dream-2026-07-04"
+    assert sent[0]["rating"] == "sensitive" and sent[0]["look"] == "On the roof at sunset"
     # the photo's key and the call's key have to be the same key
     assert sent[0]["_corr_id"] and sent[0]["_corr_id"] == audited[-1]
 

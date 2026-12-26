@@ -15,6 +15,7 @@ the rest of the runtime noticing.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from dataclasses import replace
@@ -25,8 +26,10 @@ import yaml
 
 from . import provenance as _prov
 from .backends import ImageBackend, make_backend
-from .character import Character
-from .prompts import PromptSources
+from .character import Character, REGISTER_PATH
+from .ratings import Vocabulary, for_camera
+from .prompts import FIELD_KEYS, Profile, PromptSources, camera_of, resolve
+from .planning import Draft, Shot, draft_selfie, plan_selfie
 from .templates import SelfieBook
 from .types import EditRequest, GenRequest, ImageResult
 
@@ -73,13 +76,26 @@ class ImageForge:
             provenance_mode=cfg.get("provenance", "strip"),
         )
 
+    def snapshot(self) -> Character:
+        """Read identity and its rendering controls together between shots."""
+        path = self.wording.appearance if self.wording else None
+        if path is None:
+            return self.character
+        if not path.is_file():
+            return Character.neutral(self.character.name)
+        try:
+            return Character.load(path, defaults=Character.register())
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, yaml.YAMLError):
+            logging.getLogger(__name__).warning("Invalid appearance in %s, keeping startup identity", path)
+            return self.character
+
     def dressed(self) -> Character:
         """Her character, worded for the camera holding the card right now —
         resolved per render, so a studio edit reaches the next shot."""
         if self.wording is None:
             return self.character
         resolved = self.wording.resolve(self.backend)
-        return replace(self.character,
+        return replace(self.snapshot(),
                        **{key: entry["value"] for key, entry in resolved.items()})
 
     # ---- live backend swap ----
@@ -106,74 +122,85 @@ class ImageForge:
         **over: Any,
     ) -> ImageResult:
         """Assemble register + identity + scene, render, stamp, save."""
-        positive, negative = self.dressed().assemble(
+        character = self.dressed()
+        positive, negative = character.assemble(
             scene_prompt, include_character=include_character, negative_extra=negative_extra)
+        return self._generate(character, positive, negative, include_character,
+                              label, seed, save, over)
+
+    def _generate(self, character: Character, positive: str, negative: str,
+                  include_character: bool, label: str, seed: int | None,
+                  save: bool, over: dict, shot: Shot | None = None) -> ImageResult:
         req = GenRequest(
             prompt=positive, negative_prompt=negative,
-            width=over.pop("width", self.character.width),
-            height=over.pop("height", self.character.height),
-            steps=over.pop("steps", None),         # per-call override; else models.yaml default
-            cfg=over.pop("cfg", None),
-            seed=seed,
-            reference_images=list(self.character.reference_images) if include_character else [],
-            lora=self.character.lora if include_character else None,
-            extra=over,
-        )
+            width=over.pop("width", character.width),
+            height=over.pop("height", character.height),
+            steps=over.pop("steps", None), cfg=over.pop("cfg", None), seed=seed,
+            reference_images=list(character.reference_images) if include_character else [],
+            lora=character.lora if include_character else None, extra=over)
         result = self.backend.generate(req)
+        if shot:
+            self._measure(shot)
+            result.meta.update(template=shot.template, plan=shot.plan)
+        result.meta["character"] = character.name
         return self._finish(result, label, save)
 
-    def selfie(
-        self,
-        *,
-        look: str = "",
-        scene: Optional[str] = None,
-        framing: Optional[str] = None,
-        lighting: Optional[str] = None,
-        mood: Optional[str] = None,
-        # Optional like every other slot: None is "she did not ask", which
-        # `compose()` reads as leave-it-alone. The everyday default belongs to
-        # a shot with nothing to go on, and the caller decides which that is.
-        wardrobe: Optional[str] = "everyday",
-        avoid: str = "",
-        situation: str = "",
-        seed: Optional[int] = None,
-        save: bool = True,
-        **over: Any,
-    ) -> ImageResult:
-        """A selfie 'of her': her own description of the shot, refined by any
-        library slots she named, filled out by the world as it is, rendered
-        on-register.
+    def _measure(self, shot: Shot) -> None:
+        try:
+            counts = self.backend.prompt_counts(shot.prompt, shot.negative)
+        except Exception:
+            # Accounting must never cost a finished image.
+            logging.getLogger(__name__).warning("Could not measure text inputs", exc_info=True)
+            return
+        if counts:
+            shot.plan["tokens"] = counts
 
-        The library rotates a shot in only when there is genuinely nothing to go
-        on — no words of hers, no named slot, no situation. That is the honest
-        reading of an empty ask ("take a selfie", no further thought), and it is
-        the *only* case that should surprise her: everywhere else, what comes
-        back is what she described.
-        """
-        # The world fills a *gap*, never an argument. She has said where she is
-        # the moment she writes a `look` or names a `scene`, and appending "rain
-        # on the window at night" to her sunlit beach is worse than adding
-        # nothing at all — so context arrives only when nobody has set the
-        # picture's place. A mood-only or wardrobe-only ask is exactly the case
-        # it exists for.
-        placed = bool(look.strip() or scene)
-        if placed:
-            situation = ""
-        asked = bool(placed or situation.strip()
-                     or any(v is not None for v in (framing, lighting, mood)))
-        scene_prompt, chosen, negative_extra = self.book.compose(
-            look=look, scene=scene, framing=framing, lighting=lighting, mood=mood,
-            wardrobe=wardrobe, situation=situation, seed=seed, rotate=not asked)
-        if avoid.strip():
-            # Her own "not like that" (→ ch. 11: still no enforcement posture —
-            # this is her steering the picture, not the engine refusing one).
-            negative_extra = " ".join(x for x in (negative_extra, avoid.strip()) if x)
-            chosen["avoid"] = avoid.strip()
-        label = "selfie-" + "-".join(chosen.get(k, "") for k in ("scene", "wardrobe")).strip("-")
-        result = self.generate(scene_prompt, include_character=True, label=label or "selfie",
-                               negative_extra=negative_extra, seed=seed, save=save, **over)
-        result.meta["template"] = chosen
-        return result
+    def preview(self, **fields: Any) -> Shot:
+        shot = self._plan(self.snapshot(), **fields)
+        self._measure(shot)
+        return shot
+
+    def rating_vocabulary(self) -> Vocabulary:
+        house = self.wording.house if self.wording else None
+        arch, model = camera_of(self.backend)
+        return for_camera(house.parent if house else None, model or arch)
+
+    def draft(self, **fields: Any) -> Draft:
+        return draft_selfie(self.book, vocabulary=self.rating_vocabulary(), **fields)
+
+    def _plan(self, character: Character, *, draft: Draft | None = None, **fields: Any) -> Shot:
+        camera = camera_of(self.backend)
+        if self.wording:
+            resolved = self.wording.resolve(self.backend)
+        else:
+            # Direct forge callers may carry the register copied into their
+            # character. Distinguish those defaults from a deliberate edit.
+            shipped = PromptSources(register=REGISTER_PATH).layers()[0]
+            overrides = {key: getattr(character, key) for key in FIELD_KEYS
+                         if getattr(character, key) != shipped[1].default.get(key, "")}
+            resolved = resolve([shipped, ("character", Profile(default=overrides))], *camera)
+            for key, value in overrides.items():
+                if not value:
+                    resolved[key] = {"value": "", "source": ""}
+        return plan_selfie(character, self.book, camera, self.capabilities(), resolved,
+                           draft or self.draft(**fields))
+
+    def selfie(
+        self, *, look: str = "", scene: Optional[str] = None,
+        framing: Optional[str] = None, lighting: Optional[str] = None,
+        mood: Optional[str] = None, wardrobe: Optional[str] = None,
+        rating: str | None = None, rating_origin: str = "owner", draft: Draft | None = None,
+        avoid: str = "", situation: str = "", style: str = "", mode: str = "auto",
+        seed: Optional[int] = None, save: bool = True, **over: Any,
+    ) -> ImageResult:
+        character = self.snapshot()
+        shot = self._plan(character, look=look, scene=scene, framing=framing,
+                          lighting=lighting, mood=mood, wardrobe=wardrobe,
+                          avoid=avoid, situation=situation, seed=seed, style=style, mode=mode,
+                          rating=rating, rating_origin=rating_origin, draft=draft)
+        label = "selfie-" + "-".join(shot.template.get(k, "") for k in ("scene", "wardrobe")).strip("-")
+        return self._generate(character, shot.prompt, shot.negative, True, label,
+                              seed, save, over, shot)
 
     def portrait(self, *, seed: Optional[int] = None, save: bool = True, **over: Any) -> ImageResult:
         """The canonical hero portrait — the source of truth other media match
@@ -233,7 +260,7 @@ class ImageForge:
     def _finish(self, result: ImageResult, label: str, save: bool) -> ImageResult:
         result.data = _prov.apply(result.data, result.meta, self.provenance_mode)
         result.meta["provenance"] = self.provenance_mode
-        result.meta["character"] = self.character.name
+        result.meta.setdefault("character", self.character.name)
         if save:
             stamp = time.strftime("%Y%m%d-%H%M%S")
             seed = self._safe_slug(result.meta.get("seed", "x"), fallback="x", limit=32)

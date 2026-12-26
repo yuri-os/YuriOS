@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from yurios.app.core.untrusted import EXTERNAL_RESULT_TOOLS
+from yurios.forge.ratings import RATING_GUIDE
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 from yurios.models import model_is_local
@@ -169,8 +170,8 @@ HANDS: dict[str, Hand] = {
         "expensive", "search the web and read what comes back",
         '{"query": "..."}', needs="SEARCH_BACKEND"),
     "take_selfie": Hand(
-        "expensive", "make a picture of herself, onto her gallery shelf",
-        '{"look": "..."}', needs="SELFIE_BACKEND"),
+        "expensive", "make a selfie and choose its rating",
+        '{"look": "reading on a train", "rating": "general"}', needs="SELFIE_BACKEND"),
     "show_picture": Hand(
         "expensive", "make a picture of something she is thinking about",
         '{"subject": "..."}', needs="SELFIE_BACKEND"),
@@ -812,7 +813,10 @@ class Hands:
             if t == TELL:
                 return TELL_ARGS
             return HANDS[t].args if t in HANDS else '{...}'
-        return "\n".join(f"  use {t} {args(t)}" for t in tools)
+        rows = "\n".join(f"  use {t} {args(t)}" for t in tools)
+        if "take_selfie" in tools:
+            rows += f"\n  For take_selfie, set rating yourself. {RATING_GUIDE}"
+        return rows
 
 
 @dataclass(frozen=True)

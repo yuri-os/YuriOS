@@ -36,10 +36,12 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from yurios.forge import ImageForge
+    from yurios.forge.planning import Draft
     from yurios.forge.prompts import PromptSources
 
 import asyncio
 import concurrent.futures
+from dataclasses import replace
 import logging
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
@@ -68,9 +70,8 @@ def book_path(own: str | Path | None) -> Path:
     """Which library the camera composes from — hers, or the house's.
 
     A character's own `selfie.yaml` *replaces* the shipped book rather than
-    merging over it (characters/selfiebook.py): the shipped one describes one
-    character's world down to the tail in half its scenes, and an overlay can
-    add rows to that but can never take them back out. No file — which is every
+    merging over it (characters/selfiebook.py). An overlay can add or replace
+    rows but can't remove inherited scenes. No file — which is every
     character until somebody edits her library — means the shipped defaults,
     unchanged. Absence is the normal case and is not worth a warning; the
     env-level overlay still layers on top of whichever base wins.
@@ -180,9 +181,7 @@ def _identity(cfg):
         return Character.load(path, defaults=Character.register())
     log.warning(
         "selfies: %s has no appearance file at %s — rendering a neutral "
-        "stand-in rather than another character's likeness. Run "
-        "`python -m yurios.characters appearance <id>` to derive one from "
-        "her card.", getattr(cfg, "companion_name", "this character"), path)
+        "stand-in rather than another character's likeness.", getattr(cfg, "companion_name", "this character"), path)
     return Character.neutral(getattr(cfg, "companion_name", "") or "her")
 
 
@@ -338,12 +337,14 @@ def wording_for(cfg) -> "PromptSources":
     the shipped register, the house's file under DATA_DIR, her appearance file
     and her own file beside it — read per render, by forge/prompts.py."""
     from yurios.forge.character import REGISTER_PATH
+    from yurios.forge.civitai import CATALOG_FILE
     from yurios.forge.prompts import CHARACTER_FILE, HOUSE_FILE, PromptSources
 
     appearance = Path(cfg.selfie_character) if cfg.selfie_character else None
     return PromptSources(
         register=REGISTER_PATH,
         house=Path(cfg.data_dir) / HOUSE_FILE,
+        catalog=Path(cfg.data_dir) / CATALOG_FILE,
         # The bare install's house character, as `_identity` loads her.
         appearance=appearance or FORGE_DIR / "characters" / "yuri.yaml",
         character=appearance.parent / CHARACTER_FILE if appearance else None)
@@ -363,6 +364,7 @@ class SelfieLab:
                  parker=None,
                  quiet: Optional[Callable[[], Awaitable[None]]] = None,
                  situation: Optional[Callable[[], str]] = None,
+                 rate: Callable[[list[dict]], Awaitable[str | None]] | None = None,
                  signal: Optional[Callable[..., object]] = None,
                  after: Optional[Callable[[], None]] = None,
                  show: Optional[Callable[[str, Optional[dict]], None]] = None,
@@ -374,6 +376,7 @@ class SelfieLab:
         self.notify = notify                   # EventHub.publish, when hosted
         self.parker = parker                   # LLMParker | None (world/vram.py)
         self.quiet = quiet                     # Runtime.wait_turns_idle | None
+        self.rate = rate
         self.situation = situation             # () -> visual facts about now
         # SignalBus.post — the §16 return path for dispatched work. The hub's
         # `selfie_status` is for a page that is watching the render; this is for
@@ -569,6 +572,13 @@ class SelfieLab:
         health = getattr(backend, "health", None)
         if callable(health) and not health():
             raise CameraUnavailable(why_unavailable(backend))
+        if getattr(backend, "name", "") in ("diffusers", "krea2", "anima") and getattr(
+                backend, "model_path", None):
+            from yurios.forge.backends.sniff import verify_local_checkpoint
+            verdict = verify_local_checkpoint(backend.model_path)
+            expected = "sdxl" if backend.name == "diffusers" else backend.name
+            if not verdict.usable or verdict.architecture != expected:
+                raise CameraUnavailable(f"{expected} camera: {verdict.note}")
 
     def _can_stay_warm(self) -> bool:
         """Ask the parker whether a warm pipeline still leaves room for her
@@ -591,7 +601,7 @@ class SelfieLab:
                           "pipeline, which is the safe way to be wrong")
             return False
 
-    def _situation(self) -> str:
+    def visual_situation(self) -> str:
         """The visual facts about right now, or "" when nobody wired any.
 
         Never fatal and never loud: a selfie that lost its context is a slightly
@@ -605,6 +615,33 @@ class SelfieLab:
             log.exception("selfie: couldn't read the situation — rendering "
                           "without it")
             return ""
+
+    async def rated_draft(self, fields: dict) -> Draft:
+        """Freeze the actual scene and vocabulary before asking the model."""
+        draft = await asyncio.to_thread(self.forge.draft, **fields)
+        decision = draft.decision
+        if self.rate is None or decision.selected or decision.source == "off":
+            return draft
+        try:
+            async with asyncio.timeout(45):
+                messages = decision.messages(draft.visible)
+                for attempt in range(2):
+                    answer = await self.rate(messages)
+                    if answer is None:
+                        break
+                    decision = decision.answered(answer)
+                    if decision.selected:
+                        break
+                    if attempt == 0:
+                        messages[0]["content"] += " Reply with one listed tag only, without explanation."
+        except TimeoutError:
+            decision = replace(decision, source="timeout")
+        except Exception as exc:
+            log.warning("Selfie rating call failed (%s)", type(exc).__name__)
+            decision = replace(decision, source="model-error")
+        if not decision.selected:
+            log.warning("Rendering without a selfie rating (%s)", decision.source)
+        return replace(draft, decision=decision)
 
     def _gate(self):
         """The parker's ParkGate, or None when there isn't one — a stand-in
@@ -762,24 +799,18 @@ class SelfieLab:
             scene, mood = c.get("scene") or None, c.get("mood") or None
             framing, lighting = c.get("framing") or None, c.get("lighting") or None
             look, avoid = c.get("look") or "", c.get("avoid") or ""
-            wardrobe = c.get("wardrobe") or None         # the tier she asked the
-            # tool for (→ ch. 11: the yaml gates nothing — whether a tier
-            # renders is the backend's call). A shot with nothing to go on falls
-            # back to the everyday register; a shot she *described* does not.
-            # `compose()` already holds the rule — "unasked is unasked" — and
-            # forcing a tier here was the one slot that walked around it, so a
-            # look reading "a soft dark silk dress" arrived at the renderer with
-            # "Wearing a soft oversized sweater" appended after it, and the
-            # renderer believed the last thing it was told.
-            if wardrobe is None and not look.strip():
-                wardrobe = "everyday"
+            wardrobe = c.get("wardrobe") or None
             # What she didn't say, the world says (§7.6): the hour, the weather,
             # the room she is actually in this minute. Read at render time rather
             # than at ask time — a few seconds either way changes nothing, and it
             # keeps the tool contract free of host state.
             kw = {"look": look, "scene": scene, "mood": mood, "wardrobe": wardrobe,
                   "framing": framing, "lighting": lighting, "avoid": avoid,
-                  "situation": self._situation()}
+                  "rating": c.get("rating"),
+                  "rating_origin": ("owner" if c.get("_by") == "owner" else
+                                    "dream" if c.get("_dream") else "character"),
+                  "style": c.get("style") or "", "mode": c.get("mode") or "auto",
+                  "situation": self.visual_situation()}
         # A parked render unloads her LLM — never while a turn is still
         # streaming from it (killing the model kills that stream mid-reply
         # and the draft vanishes from the chat). start-don't-await means the
@@ -794,6 +825,8 @@ class SelfieLab:
             # brain first. Off the loop, because the answer is a file stat, and
             # on a FUSE drive a stat is not free.
             await asyncio.to_thread(self._ready)
+            if kind != "picture" and self.rate is not None:
+                kw = {"draft": await self.rated_draft(kw)}
             shot.typical = await asyncio.to_thread(self._typical)
             # Also off the loop: `applicable` may ask LM Studio what else it
             # has loaded (a neighbour's brain is in the way too — world/vram).

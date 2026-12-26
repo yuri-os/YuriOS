@@ -114,6 +114,20 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
     forge, status = build_forge(cfg)
     from .vram import LLMParker
 
+    async def rate(messages: list[dict]) -> str | None:
+        # Resolve the current chat model after boot and after any live rewiring.
+        # Finish the originating turn first, then count this call before a
+        # camera can park the model. No tools, transcript or persona are sent.
+        if not rt.autonomous:
+            return None
+        await rt.wait_no_turn()
+        if not await rt.park_gate.wait():
+            return None
+        async with rt.park_gate.hold():
+            stream = rt.brain.state.chat.stream(
+                messages, temperature=0, max_tokens=128, thinking=False)
+            return "".join([token async for token in stream]).strip()
+
     def show(shot_id: str, event: dict | None) -> None:
         # Sticky while it runs, so a room opened halfway through says so too.
         key = ("selfie_progress", shot_id)
@@ -135,7 +149,7 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
                         resident_free_gib=forge.backend.RESIDENT_FREE_GIB,
                         gate=rt.park_gate),
                     quiet=rt.wait_turns_idle,
-                    situation=rt.visual_situation,
+                    situation=rt.visual_situation, rate=rate,
                     signal=rt.post_signal,
                     # a loan closes her model: what changed in her prompt
                     # since it was kept is read before she is asked

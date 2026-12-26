@@ -1,0 +1,137 @@
+"""Selfie planning shared by the renderer and Studio (SPEC §7.6)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+from typing import Any
+
+from .character import Character
+from .prompts import ARCHITECTURES
+from .ratings import Decision, Vocabulary, select
+from .templates import SECTIONS, SelfieBook
+from .types import Capabilities
+
+
+@dataclass(frozen=True)
+class Shot:
+    prompt: str
+    negative: str
+    template: dict[str, str]
+    plan: dict[str, Any]
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough preview only. CJK characters and punctuation need their own space."""
+    return len(re.findall(r"[a-zA-Z]+|[^a-zA-Z\s]", text))
+
+
+@dataclass(frozen=True)
+class Draft:
+    visible: str
+    situation: str
+    chosen: dict[str, str]
+    exclusions: str
+    freestyle: bool
+    empty: bool
+    mode: str
+    decision: Decision
+
+
+def draft_selfie(book: SelfieBook, *,
+                look: str = "", scene: str | None = None, mood: str | None = None,
+                wardrobe: str | None = None, framing: str | None = None,
+                lighting: str | None = None, style: str = "", avoid: str = "",
+                rating: str | None = None, mode: str = "auto",
+                vocabulary: Vocabulary = Vocabulary(), rating_origin: str = "owner",
+                situation: str = "", seed: int | None = None) -> Draft:
+    if mode not in ("auto", "minimal"):
+        raise ValueError("mode must be auto or minimal")
+    look, style, avoid = look.strip(), style.strip(), avoid.strip()
+    slots = {"scene": scene, "mood": mood, "wardrobe": wardrobe,
+             "framing": framing, "lighting": lighting}
+    slots = {key: (v or "").strip() or None for key, v in slots.items()}
+    if look or slots["scene"] or mode == "minimal":
+        situation = ""
+    empty = mode == "auto" and not (look or style or avoid or any(slots.values()) or situation.strip())
+    if empty and "everyday" in book.wardrobe and "wardrobe/everyday" not in book.pinned:
+        slots["wardrobe"] = "everyday"
+    description, chosen, exclusions = book.compose(
+        look=look, **slots, situation="", seed=seed, rotate=empty)
+    if situation.strip():
+        chosen["situation"] = situation.strip()
+    if style:
+        chosen["style"] = style
+    if avoid:
+        chosen["avoid"] = avoid
+    freestyle = bool(look) or any(
+        v and v not in getattr(book, SECTIONS[k]) for k, v in slots.items())
+    return Draft(description, situation.strip(), chosen, exclusions, freestyle, empty, mode,
+                 select(vocabulary, rating, origin=rating_origin))
+
+
+def plan_selfie(character: Character, book: SelfieBook, camera: tuple[str, str],
+                caps: Capabilities, resolved: dict[str, dict[str, str]], draft: Draft) -> Shot:
+    arch, model = camera
+    chosen, mode, empty = draft.chosen, draft.mode, draft.empty
+    description = " ".join(filter(None, (draft.visible, draft.situation)))
+    exclusions, freestyle = draft.exclusions, draft.freestyle
+    style, avoid = chosen.get("style", ""), chosen.get("avoid", "")
+    omitted: dict[str, str] = {}
+    sources: dict[str, str] = {}
+
+    def wording(key: str, *, art: bool = False) -> str:
+        field = resolved.get(key, {})
+        value = field.get("value", getattr(character, key))
+        source = field.get("source", "character")
+        if not value:
+            return ""
+        if mode == "minimal":
+            omitted[key] = "minimal mode"
+        elif art and style:
+            omitted[key] = "explicit style"
+        elif source.startswith("shipped ·") and arch not in dict(ARCHITECTURES):
+            omitted[key] = "unknown camera"
+        elif source.startswith("shipped ·") and art and freestyle:
+            omitted[key] = "freestyle"
+        else:
+            sources[key] = source
+            return value
+        return ""
+
+    quality = wording("quality_positive")
+    prefix = wording("quality_preamble", art=True)
+    postfix = wording("quality_postfix", art=True)
+    joiner = ", " if caps.prompt_format == "compact" or arch == "anima" else " "
+
+    def join(*parts: str) -> str:
+        return joiner.join(part.strip() for part in parts if part.strip())
+
+    decision = draft.decision.metadata()
+    tag = decision["rating"] or ""
+    sources["rating"] = decision["rating_source"]
+    if not tag:
+        omitted["rating"] = decision["rating_source"]
+    if tag and arch in ("openrouter", "krea2"):
+        tag = f"Content rating: {tag}."
+    identity = join(character.trigger, character.identity)
+    # Put a long hand-authored identity after the request, never truncate it.
+    late = caps.prompt_format == "compact" and estimate_tokens(join(quality, tag, identity)) > 25
+    before = character.trigger if late else identity
+    after = character.identity if late else ""
+    if caps.prompt_format == "compact":
+        positive = join(quality, tag, before, description, after, style, prefix, postfix)
+    else:
+        positive = join(quality, tag, prefix, before, description, after, style, postfix)
+    negative = join(avoid, exclusions, character.character_negative_extra,
+                    wording("base_negative"), wording("character_negative"))
+    for key, value in chosen.items():
+        if key in SECTIONS and value in getattr(book, SECTIONS[key]):
+            sources[key] = "default" if empty else "template"
+        else:
+            sources[key] = "live context" if key == "situation" else "request"
+    plan = {"version": 4, **decision, "architecture": arch, "model": model, "mode": mode,
+            "negative_input": caps.negative_input, "sources": sources,
+            "omitted": omitted, "identity_after_request": late,
+            "tokens": {"estimated": True, "positive": estimate_tokens(positive),
+                       "negative": estimate_tokens(negative), "budget": caps.text_budget}}
+    return Shot(positive, negative, chosen, plan)

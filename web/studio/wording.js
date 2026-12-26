@@ -1,12 +1,11 @@
 /* Her camera's wording — the studio's half of forge/prompts.py (SPEC §7.6).
 
    The server sends every layer (shipped, house, her appearance, hers) and this
-   resolves them in the page, so the preview follows each keystroke instead of a
-   round trip. The rule is forge/prompts.py's, and must stay it: later layers
+   resolves them in the page, for the inherited field hints. The host assembles the shot preview. The rule is forge/prompts.py's, and must stay it: later layers
    win outright; within a layer the narrowest cell that sets a field wins; an
    empty field is never a value. tests/wording.test.js holds the two together. */
 
-export const FIELD_KEYS = ["quality_preamble", "quality_postfix", "base_negative",
+export const FIELD_KEYS = ["quality_positive", "quality_preamble", "quality_postfix", "base_negative",
                            "character_negative"];
 
 export const EVERY_MODEL = "default";
@@ -102,16 +101,14 @@ export function inherited(layers, scope, target, models) {
                  { skip: { layer: scope, target } });
 }
 
-/* The prompt skeleton her camera sends right now: register around who she is,
-   the scene left as a marker. Mirrors Character.assemble. */
-export function assemble(resolved, identity, negativeExtra = "", sceneMarker = "‹scene›") {
-  const join = (parts) => parts.map((p) => (p || "").trim()).filter(Boolean).join(" ");
-  return {
-    positive: join([resolved.quality_preamble.value, identity, sceneMarker,
-                    resolved.quality_postfix.value]),
-    negative: join([resolved.base_negative.value, resolved.character_negative.value,
-                    negativeExtra]),
-  };
+// Only the host assembles a shot. A cold camera can estimate lengths without loading weights.
+export function tokenSummary({ estimated, positive, negative, budget, chunks }) {
+  const lengths = [positive, negative].join(" positive / ") + " negative tokens";
+  const label = (estimated ? "Estimated · " : "") + lengths;
+  if (!budget) return label;
+  if (chunks) return label + " · " + chunks + " chunks of " + budget;
+  return label + " · " + budget + " per context" +
+    (Math.max(positive, negative) > budget ? " · crosses context boundary" : "");
 }
 
 /* Targets someone has already set something for, in either editable layer —

@@ -6,7 +6,9 @@ embodiment truth is present verbatim — she never answers "I have no body."
 """
 from __future__ import annotations
 
+import ast
 import datetime
+from pathlib import Path
 import re
 
 from yurios.world.avatar.controller import VrmController
@@ -67,6 +69,84 @@ def test_the_fixed_laws_say_what_to_answer_not_how_to_feel():
     # …nor a sentence to say: the one it quoted came back word for word from
     # three of four characters on the first live check (SPEC §7.4).
     assert "told me that yet" not in HONESTY
+
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+#: Paternalistic / safety-hedging cues previously injected into blocks, soul
+#: files, and mind prompts (commit b500d95, removed in 254068b and 7c4d760).
+#: A model reads these as safety-refusal cues and turns stiff on any character.
+_HEDGING_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bas\s+fiction\b", re.I),
+    re.compile(r"\breal\s+friends\b", re.I),
+    re.compile(r"\breplacing\b[^.\n]{0,40}\bagency\b", re.I),
+    re.compile(r"\bpretend\s+to\s+be\s+human\b", re.I),
+    re.compile(r"\breason\s+to\s+stay\b", re.I),
+    re.compile(r"\bnever\s+a\s+note\s+about\s+them\s+being\s+away\b", re.I),
+    re.compile(r"\bno\s+pressure\s+or\s+unsolicited\s+check-?ins\b", re.I),
+    re.compile(
+        r"\b(?:no\s+counting\s+of\s+days\s+missed"
+        r"|days\s+you\s+were\s+away\s+are\s+not\s+counted)\b",
+        re.I,
+    ),
+    re.compile(r"\bmissed\s+day\s+is\s+never\s+held\s+against\b", re.I),
+    re.compile(r"\bhonest\s+about\s+what\s+she\s+(?:is|can\s+and\s+cannot\s+do)\b", re.I),
+)
+
+
+def _docstring_nodes(tree: ast.AST) -> set[int]:
+    """Object ids of AST Constant nodes that serve as module/class/def docstrings."""
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if (node.body and isinstance(node.body[0], ast.Expr)
+                    and isinstance(node.body[0].value, ast.Constant)
+                    and isinstance(node.body[0].value.value, str)):
+                ids.add(id(node.body[0].value))
+    return ids
+
+
+def _runtime_strings(path: Path) -> list[tuple[int, str]]:
+    """Every non-docstring string literal in a Python file, as (lineno, text)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    docs = _docstring_nodes(tree)
+    out: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and id(node) not in docs):
+            out.append((node.lineno, node.value))
+    return out
+
+
+def test_blocks_library_and_soul_carry_no_paternalistic_hedging():
+    """Shipped block presets, overlays, and SOUL files must not re-introduce
+    the anti-attachment or 'as fiction' hedging removed in 254068b / 7c4d760."""
+    roots = (_REPO_ROOT / "yurios" / "blocks" / "library", _REPO_ROOT / "soul-src")
+    hits: list[str] = []
+    for root in roots:
+        for path in sorted(root.rglob("*")):
+            if path.suffix not in (".md", ".yaml") or not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            rel = path.relative_to(_REPO_ROOT)
+            for pattern in _HEDGING_PATTERNS:
+                if m := pattern.search(text):
+                    hits.append(f"{rel}: matched {m.group(0)!r}")
+    assert not hits, "unauthorized hedging in blocks/soul:\n" + "\n".join(hits)
+
+
+def test_mind_prompts_carry_no_paternalistic_hedging():
+    """Runtime string literals and prompt constants under yurios/mind/ must not
+    carry safety-hedging or anti-attachment limits (254068b)."""
+    mind_dir = _REPO_ROOT / "yurios" / "mind"
+    hits: list[str] = []
+    for path in sorted(mind_dir.rglob("*.py")):
+        rel = path.relative_to(_REPO_ROOT)
+        for lineno, value in _runtime_strings(path):
+            for pattern in _HEDGING_PATTERNS:
+                if m := pattern.search(value):
+                    hits.append(f"{rel}:{lineno}: matched {m.group(0)!r}")
+    assert not hits, "unauthorized hedging in yurios/mind/:\n" + "\n".join(hits)
 
 
 def test_scene_state_follows_the_sticky_commands():

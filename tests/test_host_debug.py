@@ -221,7 +221,7 @@ def test_legacy_goal_decisions_do_not_join_on_shared_titles_or_clipped_prefixes(
     for id_ in ("g-short", "g-long", "g-first", "g-second"):
         assert get(client, f"/goals/{id_}")["decisions"] == []
 
-ALL = ["/overview", "/activity", "/graph", "/ticks", "/signals", "/goals", "/self-edits",
+ALL = ["/overview", "/day", "/activity", "/graph", "/ticks", "/signals", "/goals", "/self-edits",
        "/calls", "/selfies", "/prompts", "/prompts/days", "/economics",
        "/utility", "/memory", "/memory/chunks", "/vault/commits"]
 

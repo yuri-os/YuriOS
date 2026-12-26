@@ -500,12 +500,16 @@ def goals(record) -> dict:
     return {"items": list(reversed(items)), "total": len(items)}
 
 
-def self_edits(record) -> dict:
-    vault = Path(record.paths.vault)
+def pending_edits(vault: Path) -> list:
     pending = read_json(vault / "state" / "pending_edits.json", []) or []
     if isinstance(pending, dict):
         pending = pending.get("edits", []) or list(pending.values())
-    return {"pending": pending,
+    return pending
+
+
+def self_edits(record) -> dict:
+    vault = Path(record.paths.vault)
+    return {"pending": pending_edits(vault),
             # her rulings are not a table anywhere: git is the record
             "history": vaultgit.log_records(vault, limit=25, path="soul")}
 

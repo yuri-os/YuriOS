@@ -1,0 +1,140 @@
+/* The overview (SPEC §24.5). Tokens and panels are mind.css's; this is only the
+ * page's own layout and its one chart.
+ *
+ * On colour: the ribbon's fills are the activity ladder's hues taken down a step,
+ * because they fill area here where the chips use them as ink. They were checked
+ * against --panel for separation under every common colour vision deficiency, and
+ * the key above the chart names each one with its hours. The rows under it are
+ * one measure each, so they share one hue. */
+.ov-top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 18px; }
+.ov-main { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 18px; align-items: start; }
+.ov-side { display: grid; gap: 18px; min-width: 0; }
+.ov-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+
+.ov-more { font-size: 12px; color: var(--soft); }
+.ov-more::after { content: " →"; }
+.ov-more:hover { color: var(--acid); }
+.ov-card p { margin: 0; }
+.ov-lead { font-size: 13.5px; line-height: 1.5; margin-bottom: 12px !important; }
+.ov-foot { margin-top: 12px !important; color: var(--soft); font-size: 11.5px; line-height: 1.5; }
+.ov-clear { color: var(--soft); font-size: 13px; line-height: 1.55; }
+.stage-body a:focus-visible, .ov-plot:focus-visible, .ov-range button:focus-visible { outline: 2px solid var(--acid); outline-offset: 2px; border-radius: 6px; }
+
+/* --- now */
+.ov-now { padding: 20px 22px; display: grid; gap: 14px; align-content: start; }
+.ov-state { display: flex; align-items: center; gap: 16px; }
+.ov-state strong { display: block; font-size: 34px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+.ov-state span { color: var(--soft); font-size: 13.5px; }
+.ov-lamp { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--state-color); box-shadow: 0 0 0 5px color-mix(in srgb, var(--state-color) 18%, transparent); }
+.ov-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; }
+.ov-beat { color: var(--soft); font-variant-numeric: tabular-nums; }
+.ov-last { display: block; padding: 11px 13px; border-radius: 9px; background: var(--panel-2); }
+.ov-last:hover { background: color-mix(in srgb, var(--panel-2) 85%, var(--ink)); }
+.ov-now p { margin: 3px 0 0; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ov-said-who { font-size: 11.5px; color: var(--soft); }
+.ov-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+
+/* --- needs a look */
+.ov-asks { display: grid; gap: 4px; margin: -6px -8px; }
+.ov-ask { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px; border-radius: 9px; }
+.ov-ask:hover { background: var(--panel-2); }
+.ov-ask-tag { font-size: 11px; font-weight: 600; color: var(--amber); }
+.ov-ask.ask .ov-ask-tag { color: var(--acid); }
+.ov-ask b { display: block; font-size: 13.5px; font-weight: 500; line-height: 1.4; }
+.ov-ask small { display: block; margin-top: 2px; color: var(--soft); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* --- today's limits */
+.ov-limits { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ov-limit { display: flex; flex-direction: column; }
+.ov-label { font-size: 12px; color: var(--soft); }
+.ov-value { margin: 4px 0 9px; font-size: 13px; color: var(--soft); }
+.ov-value b { font-size: 22px; font-weight: 600; letter-spacing: -.02em; color: var(--ink); }
+.ov-limit .meter { display: block; background: color-mix(in srgb, var(--acid) 14%, var(--panel)); }
+.ov-limit .meter.warn { background: color-mix(in srgb, var(--amber) 16%, var(--panel)); }
+.ov-limit .meter.bad { background: color-mix(in srgb, var(--red) 18%, var(--panel)); }
+.ov-limit .tile-sub { margin-top: 8px; line-height: 1.45; }
+.ov-controls { display: flex; gap: 6px; }
+
+/* --- the day */
+.ov-range { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--soft); }
+.ov-range .button { padding: 5px 12px; }
+.ov-key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 14px; font-size: 12px; color: var(--soft); }
+.ov-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ov-key i { width: 10px; height: 10px; border-radius: 3px; }
+.st-ENGAGED { background: #a3c22e; }
+.st-IDLE { background: #1f9e86; }
+.st-DORMANT { background: #4a5751; }
+.st-DREAM { background: #c47f2a; }
+.st-OFF { background: var(--void); box-shadow: inset 0 0 0 1px var(--rule); }
+
+.ov-plot { position: relative; display: grid; grid-template-columns: 108px minmax(0, 1fr) 52px; column-gap: 12px; row-gap: 7px; align-items: end; }
+.ov-lane-name { font-size: 12px; color: var(--soft); line-height: 1.2; }
+.ov-lane-total { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ov-ribbon { position: relative; height: 16px; border-radius: 4px; overflow: hidden; background: var(--panel-2); }
+.ov-ribbon i { position: absolute; inset-block: 0; }
+.ov-bars { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); align-items: end; height: 26px; border-bottom: 1px solid var(--rule); }
+.ov-bars i { justify-self: center; width: min(24px, calc(100% - 2px)); border-radius: 3px 3px 0 0; background: var(--acid-dark); }
+.ov-axis { position: relative; height: 16px; font-size: 11px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.ov-axis span { position: absolute; white-space: nowrap; }
+.ov-axis .end { transform: translateX(-60%); }
+.ov-hits { position: absolute; inset: 0 64px 0 120px; cursor: pointer; }
+.ov-cursor { position: absolute; inset-block: 0 20px; background: rgb(237 242 232 / .07); pointer-events: none; }
+.ov-tip { position: absolute; top: 22px; z-index: 5; display: grid; gap: 2px; min-width: 150px; margin-inline: 8px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 9px; background: var(--void); box-shadow: var(--shadow); font-size: 12px; pointer-events: none; white-space: nowrap; }
+.ov-tip[hidden], .ov-cursor[hidden] { display: none; }
+.ov-tip small { color: var(--soft); margin-bottom: 4px; }
+.ov-tip span { color: var(--soft); }
+.ov-tip strong { color: var(--ink); font-weight: 600; }
+.ov-scroll { overflow-x: auto; }
+
+/* --- what she did */
+.ov-acts { display: grid; margin: -8px; }
+.ov-act { display: grid; grid-template-columns: 88px 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 9px 8px; border-radius: 9px; }
+.ov-act + .ov-act { border-top: 1px solid var(--rule); border-radius: 0; }
+.ov-act:hover { background: var(--panel-2); }
+.ov-act time { font-size: 12px; color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov-act .chip { justify-self: start; letter-spacing: 0; text-transform: none; font: 11px var(--font-sans); }
+.ov-act b { font-size: 13px; font-weight: 500; line-height: 1.45; }
+.ov-act small { color: var(--soft); font-size: 12px; line-height: 1.45; }
+.ov-act b, .ov-act small { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ov-act.faded b { color: var(--soft); font-weight: 400; }
+.ov-times { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* --- weighing, goals, cost, nights and blocks */
+.ov-weigh, .ov-spend { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; margin-bottom: 11px; font-size: 12.5px; }
+.ov-weigh-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-card .num { font-variant-numeric: tabular-nums; }
+.ov-score { position: relative; grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--panel-2); }
+.ov-score i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--acid-dark); }
+.ov-score em { position: absolute; inset-block: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.ov-goals { display: grid; margin: -8px; }
+.ov-goal { padding: 9px 8px; }
+.ov-goal + .ov-goal { border-top: 1px solid var(--rule); }
+.ov-goal:hover { background: var(--panel-2); }
+.ov-goal b { font-size: 13px; font-weight: 500; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ov-goal small, .ov-spend small, .ov-line small { color: var(--soft); font-size: 12px; }
+.ov-goals .ov-foot { padding-inline: 8px; }
+.ov-spend .meter { grid-column: 1 / -1; }
+.ov-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; padding-block: 8px; font-size: 12px; color: var(--soft); }
+.ov-line + .ov-line { border-top: 1px solid var(--rule); }
+.ov-line b { font-size: 13px; font-weight: 500; color: var(--ink); }
+.ov-line .chip { letter-spacing: 0; text-transform: none; font: 11px var(--font-sans); }
+.ov-line small { grid-column: 1 / -1; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ov-line small:empty { display: none; }
+
+@media (max-width: 1180px) {
+  .ov-top, .ov-main { grid-template-columns: minmax(0, 1fr); }
+  .ov-limits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .ov-two, .ov-lines { grid-template-columns: minmax(0, 1fr); }
+  .ov-plot { grid-template-columns: 78px minmax(0, 1fr) 34px; column-gap: 8px; }
+  .ov-hits { inset: 0 42px 0 86px; }
+  .ov-axis span:nth-child(even) { display: none; }
+  .ov-act { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .ov-act time { order: 1; }
+  .ov-act .chip { order: 0; }
+  .ov-act .ov-times { order: 2; }
+  .ov-act-copy { order: 3; grid-column: 1 / -1; }
+}
+@media (max-width: 460px) { .ov-limits { grid-template-columns: minmax(0, 1fr); } }

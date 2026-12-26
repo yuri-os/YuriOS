@@ -548,6 +548,7 @@ Served at `/characters/{id}/mind` (`web/mind/`), over a read-only API on the **h
 | Route | |
 |---|---|
 | `GET …/debug/overview` | activity, budget, vault head, row counts, and a manifest of every log with a `rotated` flag |
+| `GET …/debug/day?hours=` | the overview's digest (SPEC §24.5) for the last `24` (default), `72` or `168` hours: her `state` and the `ribbon` of states (`OFF` where nothing was recorded), counts in `buckets` with their `totals`, `acts` with repeats folded, `weighing` (the latest tick's scores against her gate), open `goals`, `spend` by kind of call, today's `limits`, `blocks`, and `attention` (`ask` waits on you, `warn` went wrong) |
 | `GET …/debug/activity?page=` | the activity-state timeline — one row per real transition, with the reason that fired it |
 | `GET …/debug/graph?days=` | the joined graph behind Map, Timeline, Space, Stories, Goals and Ledger (SPEC §24.4): every record in the window (`days` 7 by default, `0` for everything retained), the links between them — each `explicit` or `inferred`, with its reason — and the stories built from them; reads the rolled `.1` logs too |
 | `GET …/debug/ticks?page=&state=&q=` | full tick records; `…/ticks/{tick_id}` joins the calls, prompts and signals it caused, and adds the graph's `event` and `why` for it |

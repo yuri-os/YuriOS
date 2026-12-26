@@ -17,8 +17,9 @@
  *    first page — a page you are reading must not jump under you.
  */
 import { element, errorMessage, showToast } from "../shared/dom.js";
-import { budgetApi, debugApi, dreamApi } from "./api.js";
+import { debugApi, dreamApi } from "./api.js";
 import { blocksIdle, renderBlocks } from "./blocks.js";
+import { overviewBeat, renderOverview } from "./overview.js";
 import { tickSections } from "./graph/inspector.js";
 import {
   GRAPH_SECTIONS, graphAttached, invalidateGraph, markStale, mountGraph, unmountGraph,
@@ -169,60 +170,6 @@ function ofCap(budget) {
   return `of ${number(budget.daily_tokens)} (${pct}%)`;
 }
 
-/** The overview's spend tile, with the one control that acts on it: zeroing
- *  today's ledger (§17.3). It needs the running governor, so with her stopped
- *  the button is there but off, and says why. */
-function spentTile(budget, running) {
-  const node = tile("Spent today", number(budget.spent_tokens ?? 0),
-    [ofCap(budget),
-     budget.local_tokens ? `${number(budget.local_tokens)} more on this machine, not counted` : null,
-     budget.date ? `on ${budget.date}` : null,
-     `${number(budget.calls ?? 0)} calls`].filter(Boolean).join(" · "));
-  if (budget.reset_at) {
-    node.append(element("div", { className: "tile-sub", text:
-      `reset at ${budget.reset_at.slice(11, 16)} from ${number(budget.reset_from)}` }));
-  }
-  const spentNow = Boolean(budget.spent) || (
-    budget.daily_tokens > 0 && (budget.spent_tokens ?? 0) >= budget.daily_tokens);
-  const recentHits = Number(budget.recent_hits ?? 0);
-  if (spentNow || recentHits >= 2) {
-    const why = spentNow
-      ? (recentHits >= 2
-          ? `Daily thinking cap reached (${recentHits} of the last 7 days) — her own thinking waits for midnight.`
-          : "Daily thinking cap reached — her own thinking waits for midnight.")
-      : `Daily thinking cap was hit on ${recentHits} of the last 7 days — consider raising MIND_DAILY_TOKENS.`;
-    node.append(element("div", { className: "tile-sub budget-warning", text: why }));
-    node.append(element("a", {
-      className: "button button-quiet tile-action", text: "Raise limit",
-      attrs: { href: "/settings/#mind", title: "Open Settings → Mind to increase MIND_DAILY_TOKENS" },
-    }));
-  }
-  const reset = element("button", {
-    className: "button button-quiet tile-action", text: "Reset",
-    attrs: { type: "button",
-             title: running
-               ? "Zero today's spend. She resumes goal work the next time she "
-                 + "drifts down to IDLE — a reset does not move her up the ladder."
-               : "She is not running; the ledger can only be reset through her governor.",
-             ...(running ? {} : { disabled: "disabled" }) },
-  });
-  reset.addEventListener("click", async () => {
-    const spent = number(budget.spent_tokens ?? 0);
-    if (!window.confirm(`Reset today's budget? ${spent} tokens spent goes back to 0.`)) return;
-    reset.disabled = true;
-    try {
-      await budgetApi.reset();
-      toast("budget reset for today", "ok");
-      render();
-    } catch (error) {
-      reset.disabled = false;
-      toast(errorMessage(error));
-    }
-  });
-  node.append(reset);
-  return node;
-}
-
 function verdictTone(verdict = "") {
   if (verdict === "ok") return "ok";
   if (verdict.startsWith("denied")) return "warn";
@@ -285,7 +232,7 @@ function meter(value, max, tone = "") {
 // Each returns a node (or a promise of one). `ctx` carries the parsed route.
 
 const SECTIONS = {
-  overview: { title: "Overview", note: "What is on disk for this character, read without starting her.", render: renderOverview },
+  overview: { title: "Overview", note: "What she is doing, what needs you, and how the day has gone. Everything here opens into the section behind it.", render: (ctx) => renderOverview(ctx, overviewKit) },
   ...Object.fromEntries(Object.entries(GRAPH_SECTIONS).map(([name, meta]) =>
     [name, { title: meta.title, note: meta.note, render: renderGraph, graph: true }])),
   ticks: { title: "Tick traces", note: "One record per tick: what she sensed, how she appraised it, what she chose, and what it did.", render: renderTicks },
@@ -306,46 +253,16 @@ const blockKit = {
   rerender: () => render({ inPlace: true }),
 };
 
-// --- overview
-
-async function renderOverview() {
-  const data = await debugApi.overview();
-  const out = [];
-
-  const activity = data.activity || {};
-  const budget = data.budget || {};
-  const used = data.live?.context?.used;
-  out.push(element("div", { className: "tiles" },
-    tile("State", activity.state || "—",
-      activity.cadence_s ? `every ${activity.cadence_s}s` : "never run"),
-    tile("Last heard from you", activity.last_user_msg ? relative(activity.last_user_msg) : "—"),
-    tile("Context now", used != null ? number(used) : "—",
-      data.live ? `of ${number(data.live.context.limit)} tokens` : "she is not running"),
-    spentTile(budget, Boolean(data.live)),
-    tile("Vault commits", number(data.vault?.commits ?? 0),
-      data.vault?.head ? data.vault.head.slice(0, 8) : "not a repo yet")));
-
-  const counts = data.counts || {};
-  const fileRow = (file) => element("tr", {},
-    element("td", {}, element("span", { className: "mono", text: file.path })),
-    element("td", { className: "num", text: number(counts[file.name] ?? 0) }),
-    element("td", { className: "num", text: bytes(file.bytes) }),
-    element("td", { text: file.mtime ? relative(file.mtime) : "—" }),
-    element("td", {}, file.rotated
-      ? chip("rolled over", "warn")
-      : element("span", { className: "muted", text: "—" })));
-  out.push(panel("Records on disk", element("div", { className: "panel-body" },
-    table(["Log", "Rows", "Size", "Last written", "Older records"],
-      (data.files || []).map(fileRow)))));
-
-  if ((data.files || []).some((f) => f.rotated)) {
-    out.push(element("div", { className: "notice", text:
-      "Some logs have rolled over. The paged sections (Ticks, Tools, Signals) read only "
-      + "the live file; Context and the joined views — Timeline, Stories, Ledger and the "
-      + "rest — read the rolled .1 generation too." }));
-  }
-  return element("div", { className: "stage-body" }, ...out);
-}
+/* The same arrangement for overview.js, plus the two things only it asks for. */
+const overviewKit = {
+  ...blockKit, table, number, bytes,
+  stateColor: (name) => STATE_COLOR[name] || "var(--dim)",
+  // a filter on the page you are on, so it redraws in place and keeps the scroll
+  setQuery: (params) => {
+    history.replaceState(null, "", `#/overview${queryTail(params)}`);
+    render({ inPlace: true });
+  },
+};
 
 // --- the joined views
 
@@ -1698,8 +1615,8 @@ async function render({ inPlace = false } = {}) {
 /** The header chip. Read from disk on load, then kept current by the bus. */
 async function syncHeader() {
   try {
-    const data = await debugApi.overview();
-    setState(data.activity?.state);
+    const data = await debugApi.activity();
+    setState(data.current?.state);
   } catch { /* the chip is decoration; the page below it reports its own errors */ }
 }
 
@@ -1707,6 +1624,20 @@ function setState(name) {
   if (!name) return;
   nodes.stateLabel.textContent = name;
   nodes.stateChip.style.setProperty("--state-color", STATE_COLOR[name] || "var(--dim)");
+}
+
+/** Redraw the overview once a burst has settled: one act lands as a tick, a
+ *  message and a journal line within the same second. It waits while you are
+ *  reading a column of the chart, and catches up when you leave it. */
+let overviewTimer = 0;
+function refreshOverview() {
+  clearTimeout(overviewTimer);
+  if (state.route?.section !== "overview") return;
+  overviewTimer = setTimeout(() => {
+    if (state.route?.section !== "overview") return;
+    if (nodes.body.querySelector(".ov-tip:not([hidden])")) refreshOverview();
+    else render({ inPlace: true });
+  }, 1500);
 }
 
 /* One subscription to the existing event bus (world/routes/events.py). No new
@@ -1735,15 +1666,17 @@ function subscribe() {
       const next = payload.state;
       const changed = next && next !== nodes.stateLabel.textContent;
       setState(next);
-      // Only when the ladder actually moved: `mind` fires every tick, and
-      // re-rendering the page two seconds apart forever is exactly the polling
-      // this is supposed to replace.
-      if (changed && state.route?.section === "overview") render();
+      // `mind` fires every tick. A quiet one moves the overview's countdown and
+      // asks the server nothing; re-reading her whole day every two seconds is
+      // exactly the polling this is supposed to replace.
+      if (payload.tick) overviewBeat();
+      if (changed || (payload.intention && payload.intention !== "REST")) refreshOverview();
       // A tick that chose something wrote records; a REST tick only adds to a
       // density bar. The joined views say "newer on disk" and wait for you.
       if (changed || (payload.intention && payload.intention !== "REST")) markStale();
     }
     if (payload?.type === "journal" || payload?.type === "message") markStale();
+    if (["message", "block", "goal_question"].includes(payload?.type)) refreshOverview();
     // A block moved, or a person changed one in another tab: redraw the
     // roster, unless you are in the middle of something on it.
     if (payload?.type === "block" && state.route?.section === "blocks" && blocksIdle()) render({ inPlace: true });

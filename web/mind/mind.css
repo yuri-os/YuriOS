@@ -203,7 +203,7 @@ details.fold[open] > summary::before { content: "▾ "; }
 @media (max-width: 720px) {
   .context-reply { scroll-margin-top: 112px; }
   .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; height: auto; padding-block: 10px; }
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .rail { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--rule); }
   .rail-item span { display: none; }
 }

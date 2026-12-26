@@ -4664,6 +4664,25 @@ The product half of autonomy: what converts an always-on process from creepy to 
   leading up to its filing (or its recorded writing call). Older attributions made from a unique
   full title or a unique successful parent step matching the filing or revision and message **MUST** be
   labelled inferred. Missing or ambiguous evidence **MUST NOT** produce an attributed writing call.
+- §24.5 **The overview.** The debug page opens on one page of what is happening, read off
+  `GET /api/characters/{id}/debug/day?hours=` (`world/debug_day.py`; `hours` is 24, 72 or 168, and
+  any other value is refused): the state she is in and why, the last line from each side, what waits
+  on you, today's allowances, the window in columns, what she did, what her latest tick weighed, her
+  open goals, where the tokens went and where each block has got to. Its counts and acts **MUST**
+  come from the joined graph (§24.4), so the overview and the Timeline it links to cannot disagree,
+  and all of it **MUST** answer with her stopped. What only a running mind knows (the next heartbeat,
+  the night's roster, the live context meter) is asked of the runtime and **MUST** be shown as
+  unknown, never as empty, when it does not answer.
+  A stretch longer than an hour, or than three of her slowest recorded heartbeats if that is longer,
+  with no record of any kind **MUST** be drawn as having no heartbeat and never as the state she was
+  last in: a killed process writes no transition. Each daily ledger (§17.3, §18.2, §26) is stamped
+  with the day it counts, so one stamped on another day **MUST** read as zero. Repeats of one act
+  fold into a single row carrying the count; upkeep ticks and ticks that yielded are counted, not
+  listed; a decision that could not be carried out is always listed. What waits on an answer from
+  you (a pending self-edit, a parked block stage, a goal's question) comes before what merely went
+  wrong or ran away in the window, five or more unprompted messages in a row with no answer among
+  them. A `REST` tick on the bus moves the countdown and **MUST NOT** re-read the day; anything else
+  redraws it once the burst has settled, in place.
 
 ## §25 — Config (the mind's knobs)
 

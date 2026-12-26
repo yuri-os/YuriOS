@@ -19,6 +19,9 @@ const get = (path, params, { signal } = {}) =>
 
 export const debugApi = Object.freeze({
   overview: (opts) => get("/overview", {}, opts),
+  // The overview page's digest (world/debug_day.py): 24, 72 or 168 hours of it.
+  day: (hours, opts) => get("/day", { hours }, opts),
+  activity: (opts) => get("/activity", { limit: 1 }, opts),
   // The joined graph behind the six workspace views (world/debug_graph.py).
   // `days` 0 is everything retained.
   graph: (days, opts) => get("/graph", { days }, opts),
@@ -83,6 +86,12 @@ export const dreamApi = Object.freeze({
          { method: "PUT", body: JSON.stringify({ text }), signal }),
   deleteJob: (name, { signal } = {}) =>
     mind(`/dream/jobs/${encodeURIComponent(name)}`, { method: "DELETE", signal }),
+});
+
+/* Her running mind, for the two things that are not on disk: when the next
+ * heartbeat is and what the night's roster owes. 503 when she is stopped. */
+export const mindApi = Object.freeze({
+  snapshot: ({ signal } = {}) => mind("", { signal }),
 });
 
 /* A third exception: zeroing today's ledger is a write to the running

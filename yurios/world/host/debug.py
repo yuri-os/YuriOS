@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -20,7 +21,7 @@ from fastapi import FastAPI, HTTPException
 from yurios.app import vaultgit
 from yurios.mind.journal import canonical_day, is_canonical_day, parse_day_entries
 
-from .. import debug, debug_graph
+from .. import debug, debug_day, debug_graph
 from ..debug_goals import goal_record
 from .hosting import (JOURNAL_PAGE_SIZE, CharacterHost, _log_sort_key, _tail_jsonl)
 
@@ -94,18 +95,36 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             debug.overview, record, host.runtime(character_id),
             daily_tokens=daily_cap(record))
 
+    @app.get("/api/characters/{character_id}/debug/day")
+    async def debug_day_route(character_id: str, hours: int = 24):
+        """The overview page's digest (SPEC §24.5): now, what waits on you, the
+        window's shape, and today's limits. Built from the joined graph, so it
+        costs what the graph does and goes to a worker thread with it."""
+        record = require(character_id)
+        if hours not in debug_day.RANGES:
+            raise HTTPException(400, f"hours is one of {', '.join(map(str, debug_day.RANGES))}")
+        return await asyncio.to_thread(
+            debug_day.day, record, hours=hours, now=time.time(),
+            running=host.runtime(character_id) is not None,
+            settings=graph_settings(record), caps=daily_caps(record))
+
     @app.get("/api/characters/{character_id}/debug/activity")
     async def debug_activity(character_id: str, page: int = 0, limit: int = 100):
         return debug.activity(require(character_id), page=page, limit=limit)
 
-    def daily_cap(record) -> int:
-        """The budget governor's cap (SPEC §17.3), from her effective config —
-        the ledger on disk records only what she spent against it."""
+    def daily_caps(record) -> dict[str, int]:
+        """What her day is allowed, from her effective config — the ledgers on
+        disk record only what she spent against it (SPEC §17.3, §18.2, §26)."""
         try:
             cfg = host.effective_config(record)
         except ValueError:
             cfg = host.base
-        return int(cfg.mind_daily_tokens)
+        return {"tokens": int(cfg.mind_daily_tokens),
+                "reach_outs": int(cfg.mind_max_interrupts_per_day),
+                "hands": int(cfg.mind_tool_calls_per_day)}
+
+    def daily_cap(record) -> int:
+        return daily_caps(record)["tokens"]
 
     def graph_settings(record) -> dict:
         """Her name, yours, and her gate-1 threshold — from her effective

@@ -34,7 +34,7 @@ a section are folded into it.
 | **§21** — DREAM consolidation | `yurios/mind/dream.py`<br>`yurios/mind/dreamjobs/research.py`<br>`yurios/mind/dreamjobs/builtins.py`<br>`yurios/mind/dreamjobs/context.py`<br>*+7 more* | `tests/test_dreamjobs.py`<br>`tests/test_mind_routes.py`<br>`tests/test_cli_dreams.py`<br>*+1 more* |
 | **§22** — Goals and intentions | `yurios/mind/goals.py`<br>`yurios/mind/handwork.py`<br>`yurios/mind/goalwork.py`<br>`scripts/live_check.py`<br>*+14 more* | `tests/test_mind_goals.py`<br>`tests/test_mind_hands.py`<br>`tests/test_mind_routes.py`<br>*+9 more* |
 | **§23** — The SOUL split and gated self-edits | `yurios/mind/workspace.py`<br>`scripts/live_check.py`<br>`web/js/files.js`<br>`web/tests/mind-stale-edit.test.js`<br>*+3 more* | `tests/test_selfedit.py`<br>`tests/test_mcp_contract.py`<br>`tests/test_mind_goals.py`<br>*+1 more* |
-| **§24** — The journal, the trace, and the inner-life surface | `web/mind/mind.js`<br>`yurios/mind/loop.py`<br>`yurios/world/routes/mind.py`<br>`yurios/mind/goals.py`<br>*+28 more* | `tests/test_host_debug.py`<br>`tests/test_mind_routes.py`<br>`tests/test_correlate.py`<br>*+4 more* |
+| **§24** — The journal, the trace, and the inner-life surface | `web/mind/mind.js`<br>`yurios/mind/loop.py`<br>`yurios/world/host/debug.py`<br>`yurios/world/routes/mind.py`<br>*+31 more* | `tests/test_host_debug.py`<br>`tests/test_mind_routes.py`<br>`tests/test_correlate.py`<br>*+5 more* |
 | **§25** — Config (the mind's knobs) | — | — |
 | **§26** — Omissions (normative) | `yurios/mind/hands.py`<br>`yurios/mind/loop.py`<br>`yurios/mind/handwork.py`<br>`yurios/world/config.py`<br>*+7 more* | `tests/test_mind_hands.py`<br>`tests/test_boot.py`<br>`tests/test_characters_registry.py`<br>*+2 more* |
 | **§27** — Tests (the hard gate) | `scripts/live_check.py`<br>`yurios/kernel/clock.py`<br>`yurios/world/host/hosting.py`<br>`yurios/world/tools/client.py`<br>*+4 more* | `tests/conftest.py`<br>`tests/test_doctor.py`<br>`tests/test_forge_diffusers.py`<br>*+3 more* |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+34 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+14 more* |
 
-*2137 citation sites over 205 sections.*
+*2142 citation sites over 206 sections.*

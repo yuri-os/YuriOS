@@ -34,17 +34,21 @@ REPO = Path(__file__).resolve().parent.parent
 
 @pytest.mark.parametrize("system, env, expected", [
     ("Linux", {}, "home/.local/share/YuriOS"),
-    ("Linux", {"XDG_DATA_HOME": "/xdg"}, "/xdg/YuriOS"),
     ("Linux", {"XDG_DATA_HOME": "relative/is/ignored"}, "home/.local/share/YuriOS"),
     ("Darwin", {}, "home/Library/Application Support/YuriOS"),
-    ("Windows", {"APPDATA": "/roaming"}, "/roaming/YuriOS"),
+    ("Windows", {"APPDATA": "relative"}, "home/AppData/Roaming/YuriOS"),
     ("Windows", {}, "home/AppData/Roaming/YuriOS"),
 ])
 def test_platform_data_dir(tmp_path, system, env, expected):
     home = tmp_path / "home"
     got = paths.platform_data_dir(system, env, home)
-    want = Path(expected) if expected.startswith("/") else tmp_path / expected
-    assert got == want
+    assert got == tmp_path / expected
+
+
+@pytest.mark.parametrize("system, key", [("Windows", "APPDATA"), ("Linux", "XDG_DATA_HOME")])
+def test_platform_accepts_absolute_data_home(tmp_path, system, key):
+    base = tmp_path / "유리의 집"
+    assert paths.platform_data_dir(system, {key: str(base)}) == base / "YuriOS"
 
 
 def test_install_root_order(tmp_path):
@@ -130,9 +134,50 @@ def test_first_run_prepares_her_data_folder_and_writes_nothing_into_the_program(
     assert stat.S_IMODE((root / ".env").stat().st_mode) == 0o600
     assert (root / "vault" / "soul" / "soul.yaml").is_file()
     assert (root / "vault" / ".git").is_dir()
+    for file in (root / "vault" / "soul").iterdir():
+        assert stat.S_IMODE(file.stat().st_mode) == 0o600, file
     for private in (root, root / "vault", root / "vault" / "soul"):
         assert stat.S_IMODE(private.stat().st_mode) == 0o700, private
     assert sorted(p.name for p in program.iterdir()) == [".env.example", "soul-src"]
+
+
+def test_moving_a_packaged_program_keeps_the_same_editable_house(tmp_path, monkeypatch):
+    program = tmp_path / "YuriOS 1"
+    program.mkdir()
+    shutil.copyfile(REPO / ".env.example", program / ".env.example")
+    shutil.copytree(REPO / "soul-src", program / "soul-src")
+    (program / "_build.json").write_text("{}")
+    template = program / "soul-src" / "USER.md"
+    template.chmod(0o444)
+    home = tmp_path / "유리의 집"
+    home.mkdir()
+    monkeypatch.delenv("YURIOS_ROOT")
+    for key in ("HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME"):
+        monkeypatch.setenv(key, str(home))
+    root = paths.platform_data_dir()
+    assert root.is_relative_to(home)
+    monkeypatch.setattr(paths, "PROGRAM_DIR", program)
+    monkeypatch.setattr(paths, "BUILD_FILE", program / "_build.json")
+    monkeypatch.chdir(tmp_path)
+    try:
+        assert paths.install_root() == root
+        firstrun.prepare(root)
+        env = (root / ".env").read_bytes()
+        profile = root / "vault" / "soul" / "USER.md"
+        profile.write_text("My nickname is 유리.", encoding="utf-8")
+        assert template.read_bytes() == (REPO / "soul-src" / "USER.md").read_bytes()
+        moved = program.rename(tmp_path / "YuriOS 2")
+        template = moved / "soul-src" / "USER.md"
+        monkeypatch.setattr(paths, "PROGRAM_DIR", moved)
+        monkeypatch.setattr(paths, "BUILD_FILE", moved / "_build.json")
+        monkeypatch.chdir(moved)
+        assert paths.packaged()
+        assert firstrun.prepare(paths.install_root()) == []
+        assert (root / ".env").read_bytes() == env
+        assert profile.read_text(encoding="utf-8") == "My nickname is 유리."
+        assert not (moved / ".env").exists()
+    finally:
+        template.chmod(0o644)
 
 
 def test_first_run_is_idempotent_and_keeps_what_is_there(tmp_path, monkeypatch):

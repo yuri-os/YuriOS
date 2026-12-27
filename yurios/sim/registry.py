@@ -164,6 +164,17 @@ PRESET_BY_ID: dict[str, WorldPreset] = {p.id: p for p in WORLD_PRESETS}
 HOME_PRESET = "skyreach"
 
 
+def _copy_template(source: Path, target: Path) -> None:
+    # copytree copies directory modes even with copy_function=copyfile.
+    # A read-only template would make even the first project.json save fail.
+    target.mkdir(exist_ok=True)
+    for child in source.iterdir():
+        if child.is_dir():
+            _copy_template(child, target / child.name)
+        else:
+            shutil.copyfile(child, target / child.name)
+
+
 def scaffold_world_project(
     project_dir: Path,
     *,
@@ -189,7 +200,7 @@ def scaffold_world_project(
         src = engine_dir / "templates" / preset.template_dir
         if not (src / "project.json").is_file():
             raise ValueError(f"template files missing for preset {preset_id}")
-        shutil.copytree(src, project_dir, dirs_exist_ok=True)
+        _copy_template(src, project_dir)
         proj_path = project_dir / "project.json"
         proj = json.loads(proj_path.read_text(encoding="utf-8"))
         proj["id"] = world_id
@@ -212,7 +223,7 @@ def scaffold_world_project(
         raise ValueError(f"scene file missing: {src_scene_file}")
     dst_scene_file = project_dir / scene_rel
     dst_scene_file.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src_scene_file, dst_scene_file)
+    shutil.copyfile(src_scene_file, dst_scene_file)
 
     scene_data = json.loads(src_scene_file.read_text(encoding="utf-8"))
     new_proj: dict[str, Any] = {

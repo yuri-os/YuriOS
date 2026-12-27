@@ -37,6 +37,7 @@ import {
 import { renderSkills } from "./skills.js";
 import { renderBlocks } from "./blocks.js";
 import { programSection } from "./program.js";
+import { dataFolderSection } from "./data-folder.js";
 import { supportSection } from "./support.js";
 import { api, el, icon } from "./ui.js";
 import { yuricoreSection } from "./yuricore.js";
@@ -248,6 +249,7 @@ function overviewPanel(form) {
       ])
       : el("p", { className: "placeholder", textContent: "Everything is at its default." })));
 
+  if (state.house.folders) panel.append(dataFolderSection(state.house.folders));
   panel.append(programSection());
   panel.append(supportSection());
 

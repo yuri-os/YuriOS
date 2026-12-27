@@ -1,31 +1,29 @@
-"""Portable vault seeding must survive Git's own config parser."""
-from pathlib import Path, PureWindowsPath
-import subprocess
-
+"""Portable Vaults need no writable Git configuration outside the installation."""
 from yurios.app import vaultgit
 
 
-def test_windows_config_path_uses_git_compatible_separators():
-    assert vaultgit._config_path(PureWindowsPath(r"C:\Users\a b\vault#1")) == (
-        '"C:/Users/a b/vault#1"')
-
-
-def test_git_parses_paths_and_repairs_an_old_shim(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config # home"))
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "owner # home"))
+def test_git_trusts_just_the_current_vault_without_writing_a_shim(tmp_path, monkeypatch):
+    state = tmp_path / "unwritable state"
+    state.write_text("this is not a directory")
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    global_config = tmp_path / "global config"
+    global_config.write_text("[user]\n\tname = owner\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(global_config))
     vault = tmp_path / "vault # one"
     vault.mkdir()
     vaultgit.ensure_repo(vault)
-    env = vaultgit._git_env(vault)
-    shim = Path(env["GIT_CONFIG_GLOBAL"])
-    shim.write_text('[include]\npath = C:\\Users\\broken\n', encoding="utf-8")
-    env = vaultgit._git_env(vault)
-    parsed = subprocess.run(
-        ["git", "config", "--file", str(shim), "--get", "safe.directory"],
-        capture_output=True, text=True, check=True, env=env)
-    assert parsed.stdout.strip() == vault.resolve().as_posix()
-    vaultgit.atomic_write(vault / "memory.md", "A durable shared event.\n")
-    assert vaultgit.commit(vault, "seed")
-    assert vaultgit.read_at(vault, "memory.md", rev="HEAD")["text"] == (
+
+    def verify(folder):
+        parsed = vaultgit._git(folder, "config", "--get", "safe.directory")
+        assert parsed.returncode == 0
+        assert parsed.stdout.strip() == folder.resolve().as_posix()
+        assert vaultgit._git(folder, "config", "--get", "core.hooksPath").stdout.strip() == "/dev/null"
+
+    verify(vault)
+    folder = vault.rename(tmp_path / "유리 # two")
+    verify(folder)
+    vaultgit.atomic_write(folder / "memory.md", "A durable shared event.\n")
+    assert vaultgit.commit(folder, "seed")
+    assert vaultgit.read_at(folder, "memory.md", rev="HEAD")["text"] == (
         "A durable shared event.\n")
+    assert global_config.read_text() == "[user]\n\tname = owner\n"

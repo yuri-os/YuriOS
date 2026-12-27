@@ -158,7 +158,9 @@ Every git command on a Vault **MUST** address the Vault's own repository and not
 The Vault's parent is a `GIT_CEILING_DIRECTORIES` boundary on every call, so a Vault whose
 `.git` is missing fails rather than being taken as part of a repository that encloses its
 folder. `git init` **MUST** be checked: a failed one raises before any `config`, `add` or
-`commit` runs.
+`commit` runs. Vault Git operations **MUST** scope any `safe.directory` allowance to the
+resolved Vault for the individual command. They **MUST NOT** create persistent Git config
+files outside the installation or require a writable home directory to store them.
 `soul/` is seeded once
 from `soul-src` and then lives in the Vault; `CONSTITUTION.md` is never edited by the
 reactive body (Part II gates who may edit it, §23).
@@ -6910,6 +6912,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   treated as read-only. Nothing at runtime **MAY** write under the program folder unless the
   program folder is also the installation. A shipped file **MUST** be found from the package's
   own location (`yurios.paths.PROGRAM_DIR`), never through the working directory.
+  When seeding a Vault or creating a World, copies of shipped files and directories **MUST**
+  take the installation's creation permissions so they stay editable even when the program
+  is read-only.
 - §45.2 **Which installation.** `yurios.paths.install_root()` decides it, in order:
   `YURIOS_ROOT` when set; for a packaged program, the platform's data folder
   (`$XDG_DATA_HOME/YuriOS`, else `~/.local/share/YuriOS` on Linux;
@@ -6922,6 +6927,14 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   function. The package's import-time privacy defaults (§11) read the installation's `.env`,
   never one in the working directory. A program is *packaged* exactly when `yurios/_build.json` exists. The
   packager writes it (`{version, commit, built, target}`) and a checkout **MUST NOT** contain one.
+  A relative `APPDATA` or `XDG_DATA_HOME` **MUST** be ignored. The Windows fallback is
+  `AppData/Roaming/YuriOS` under the user's home.
+  House settings → Overview **MUST** show the installation folder and the active `DATA_DIR`
+  to direct local users. `GET /api/house` returns these paths in `folders` only for direct
+  local requests (§11.1). `POST /api/house/open-data-folder` **MUST** require the same local
+  access even when remote host commands are enabled, accept only an empty JSON object and
+  no query parameters, and ask the desktop to open only this installation's folder off the
+  event loop. A remote or forwarded request **MUST NOT** trigger the desktop action.
 - §45.3 **First run.** A packaged program has no installer step. The first `yurios` command, or a
   server started directly, **MUST** prepare its installation before reading `.env`
   (`yurios.firstrun.prepare`):
@@ -6977,8 +6990,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   image, pinned by hash. The image's interpreter **MUST NOT** import the program from the
   working directory (`PYTHONSAFEPATH`, with `PYTHONNOUSERSITE`, inherited by every Python the
   house spawns — her tool server too, past the MCP SDK's sanitized environment). Weights the program downloads through
-  Hugging Face go under `<installation>/models/huggingface` unless `HF_HOME` is set
-  (`yurios.firstrun.environment`).
+  Hugging Face use `<installation>/models/huggingface` as the default `HF_HOME`
+  (`yurios.firstrun.environment`). Direct GGUF files use `GGUF_CACHE_DIR` (default
+  `./models`). When blank, the Hub chooses its cache. Space checks, progress and cached
+  resolution records **MUST** use the same cache as the download.
   - **Its GPU.** Built once for every machine, the image carries both llama.cpp builds: the CPU
     wheel, installed as usual, and the same version's Vulkan wheel — the one `install.sh` puts on
     an NVIDIA machine, checked against the hash `install.sh` carries (§2.4) — in a folder of its

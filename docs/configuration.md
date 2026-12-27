@@ -120,7 +120,7 @@ The mirror of her camera: whether **you** can show **her** something. See
 | `GGUF_FALLBACK` | `true` | use llama.cpp for an unavailable `lm_studio/…` route |
 | `GGUF_REPO` | *(empty)* | the Hugging Face repository for an id that cannot name one (an `lm_studio/…` fallback); a `gguf/owner/name` id always wins |
 | `GGUF_QUANT` | `Q4_K_M` | the quant a `gguf/` id without `:quant` fetches — the matching filename suffix |
-| `GGUF_CACHE_DIR` | `./models` | Hugging Face cache directory for direct GGUF files |
+| `GGUF_CACHE_DIR` | `./models` | Folder for direct GGUF files. Leave blank to use the Hugging Face Hub cache for downloads, free space checks and offline model records. |
 | `GGUF_CONTEXT_LENGTH` | `0` | inherit `CONTEXT_LENGTH`; llama.cpp otherwise uses 8192 |
 | `GGUF_N_GPU_LAYERS` | `auto` | sized when the model loads, from the file's header and the card's free memory, then proven by the preflight; `-1` all layers, `0` CPU only, or a number |
 | `GGUF_N_THREADS` | `0` | let llama.cpp choose automatically |

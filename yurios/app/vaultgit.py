@@ -10,7 +10,6 @@ gitignored and excluded.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -19,7 +18,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import Any, Callable
 
 _log = logging.getLogger(__name__)   # `log` is the diary reader below
@@ -254,44 +253,6 @@ class StateFile:
         _state_writer.flush(lambda p: p == self.path)
 
 
-def _config_path(path: PurePath) -> str:
-    """A quoted Git-config value, including Windows paths and comment markers."""
-    value = path.as_posix().replace("\\", "\\\\").replace('"', '\\"')
-    return '"' + value.replace("\n", "\\n").replace("\t", "\\t") + '"'
-
-
-def _git_env(vault: Path) -> dict | None:
-    """Git refuses to touch a repo owned by a different uid ("dubious
-    ownership") — routine on NTFS/exFAT mounts where every file reads as
-    root-owned. The Vault is a repo *we* create for the user, and it must stay
-    a folder they can copy anywhere (§4.2), so instead of asking them to edit
-    their global config per-path, shim a global config that (a) includes their
-    real one and (b) marks this Vault safe. The shim lives under the user's
-    XDG state dir — git also distrusts a config file that is itself
-    foreign-owned, so it cannot live inside the Vault on such a mount."""
-    if not (Path(vault) / ".git").is_dir():
-        return None
-    vault_abs = Path(vault).resolve()
-    state = Path(os.environ.get("XDG_STATE_HOME",
-                                Path.home() / ".local" / "state")) / "minimum-viable-waifu"
-    state.mkdir(parents=True, exist_ok=True)
-    tag = hashlib.md5(str(vault_abs).encode()).hexdigest()[:12]
-    shim = state / f"gitconfig-{tag}"
-    home = Path.home()
-    xdg = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-    content = (
-        "[include]\n"
-        f"\tpath = {_config_path(home / '.gitconfig')}\n"
-        f"\tpath = {_config_path(xdg / 'git' / 'config')}\n"
-        "[safe]\n"
-        f"\tdirectory = {_config_path(vault_abs)}\n")
-    # Repair shims written by older versions too: unescaped Windows backslashes
-    # made Git reject every subsequent Vault operation, including first seeding.
-    if not shim.exists() or shim.read_text(encoding="utf-8") != content:
-        atomic_write(shim, content)
-    return os.environ | {"GIT_CONFIG_GLOBAL": str(shim)}
-
-
 class VaultGitError(RuntimeError):
     """Git could not make or address the Vault's own repository."""
 
@@ -309,10 +270,14 @@ def _ceiling(vault: Path) -> str:
 
 
 def _git(vault: Path, *args: str) -> subprocess.CompletedProcess:
-    env = _git_env(vault) or dict(os.environ)
-    env["GIT_CEILING_DIRECTORIES"] = _ceiling(vault)
+    # A copied Vault can be on a volume that reports a different owner.
+    # Trust precisely this path for this command only. A persistent config
+    # file per Vault used to outlive even the seed's staging directory.
+    env = dict(os.environ, GIT_CEILING_DIRECTORIES=_ceiling(vault))
+    safe = Path(vault).resolve().as_posix()
     return subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", "-C", str(vault), *args],
+        ["git", "-c", "core.hooksPath=/dev/null", "-c", f"safe.directory={safe}",
+         "-C", str(vault), *args],
         capture_output=True, text=True, env=env)
 
 
@@ -330,26 +295,10 @@ BLOCKING = ("commit", "count_commits", "ensure_repo", "head", "head_at",
             "log", "log_records", "mv", "read_at", "show")
 
 
-def ensure_repo(vault: Path, *, temporary: bool = False) -> None:
-    """`git init` the Vault if it isn't one yet (seed step, §4.1).
-
-    `temporary=True` is for a scratch directory whose `.git` is about to be
-    moved elsewhere: it passes `safe.directory` inline instead of writing a
-    persistent gitconfig shim under XDG state for a directory that will not
-    exist a moment later."""
+def ensure_repo(vault: Path) -> None:
+    """`git init` the Vault if it isn't one yet (seed step, §4.1)."""
     vault = Path(vault)
     if (vault / ".git").exists():
-        return
-    env = dict(os.environ, GIT_CEILING_DIRECTORIES=_ceiling(vault))
-    if temporary:
-        safe = vault.resolve().as_posix()
-        init = subprocess.run(["git", "-C", str(vault), "init", "-q"],
-                              capture_output=True, text=True, env=env)
-        _check_init(vault, init)
-        for key, value in (("user.name", "yurios-vault"), ("user.email", "vault@localhost")):
-            subprocess.run(["git", "-c", f"safe.directory={safe}", "-C", str(vault),
-                            "config", key, value],
-                           capture_output=True, text=True, env=env)
         return
     _check_init(vault, _git(vault, "init", "-q"))
     # the Vault is the *user's* repo; give it an identity so commits work anywhere

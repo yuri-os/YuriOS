@@ -13,6 +13,13 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- **Open data folder** in House settings → Overview shows where YuriOS keeps your
+  settings and where it stores your characters. Only the computer running YuriOS can open it.
+- A read-only installation now creates editable character files and Worlds. Vault
+  history works without writing extra Git configuration files to your home folder.
+- With a blank `GGUF_CACHE_DIR`, model downloads measure space and track progress
+  in the Hugging Face cache you actually use.
+
 - The desktop window runs on PySide6 (LGPL-3.0) instead of PyQt6 (GPL-3.0), so
   the AppImage is no longer bound by the GPL; the extra is ~700 MB, not ~800,
   and a rerun of `./install.sh` removes the PyQt6 an older install left.

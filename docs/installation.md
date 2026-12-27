@@ -239,11 +239,20 @@ yurios pair --url http://localhost:8768  # sign in without a tray
 
 ## Where the program ends and her data begins
 
+On the computer running YuriOS, go to **House settings → Overview → Your data** and
+choose **Open data folder**. The file manager opens the installation folder. The panel
+also shows where the running house stores characters and conversations, which can be on
+another drive. If no window opens, copy the path into your file manager.
+
+Keep this folder private. Its settings can contain keys. To transfer one companion,
+use [Download backup](characters.md#snapshots-backups-and-restoring) on the switchboard.
+
 YuriOS keeps two folders apart: the **program** (the `yurios` package, the web build, the world
 engine, the shipped SOUL and cards) and the **installation**, which holds everything that is
 yours: `.env`, `data/` (every character's Vault, traces and photos), `.yurios/`, downloaded
-models, and the Live2D runtime a room fetches on first open. Upgrading or replacing the program
-never touches the installation, and backing her up means copying that folder alone.
+models, and the Live2D runtime a room fetches on first open. Replacing a packaged app keeps this
+folder. For a full backup, stop YuriOS and copy the installation folder along with any
+custom storage locations you set outside it.
 
 Which installation a `yurios` command addresses doesn't depend on the folder your terminal is in:
 

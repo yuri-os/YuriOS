@@ -669,6 +669,34 @@ def _fields(client) -> dict:
     return {f["key"]: f for page in pages for s in page["sections"] for f in s["fields"]}
 
 
+def test_open_data_folder_uses_only_this_installation(house_from, tmp_path, monkeypatch):
+    root = tmp_path / "유리의 집"
+    root.mkdir()
+    monkeypatch.setenv("YURIOS_ROOT", str(root))
+    calls = []
+    monkeypatch.setattr(house_routes.launcher, "open_url", lambda path: calls.append(path) or True)
+    here = house_from(HERE)
+    assert here.get("/api/house").json()["folders"] == {
+        "root": str(root.resolve()), "data": str(tmp_path)}
+    url = "/api/house/open-data-folder"
+    assert here.post(url).status_code == 415
+    assert here.post(url, json={"path": "/other"}).status_code == 400
+    assert here.post(url + "?path=/other", json={}).status_code == 400
+    assert here.post(url, json={}).status_code == 200
+    assert calls == [str(root.resolve())]
+    monkeypatch.setattr(house_routes.launcher, "open_url", lambda path: False)
+    assert here.post(url, json={}).status_code == 503
+
+
+def test_remote_and_forwarded_owners_cannot_open_desktop_folders(house_from, monkeypatch):
+    monkeypatch.setattr(house_routes.launcher, "open_url", lambda path: pytest.fail(path))
+    for peer, headers in [(PHONE, AUTH), (HERE, {**AUTH, "Forwarded": "for=192.0.2.4"})]:
+        client = house_from(peer, headers=headers, remote_host_commands=True)
+        assert client.get("/api/house").json()["folders"] is None
+        assert client.post("/api/house/open-data-folder", json={}).status_code == 403
+    assert house_from(HERE, headers={}).post("/api/house/open-data-folder", json={}).status_code == 401
+
+
 def test_a_host_command_setting_is_locked_on_another_device_and_says_so(house_from):
     """SPEC §11.3: seen before anything is typed, and again if it is sent anyway."""
     from yurios.envfile import HOST_COMMAND_KEYS

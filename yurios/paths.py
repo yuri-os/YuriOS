@@ -87,7 +87,10 @@ def platform_data_dir(system: str | None = None, env: Mapping[str, str] | None =
     home = home or Path.home()
     if system == "Windows":
         base = env.get("APPDATA")
-        return (Path(base) if base else home / "AppData" / "Roaming") / APP_NAME
+        # A relative value would change meaning after the launcher enters it.
+        if base and Path(base).is_absolute():
+            return Path(base) / APP_NAME
+        return home / "AppData" / "Roaming" / APP_NAME
     if system == "Darwin":
         return home / "Library" / "Application Support" / APP_NAME
     base = env.get("XDG_DATA_HOME")

@@ -1,7 +1,9 @@
 """The house itself, from House settings (SPEC §11.3).
 
-Four things the `.env` table cannot be, because they are not lines in it:
+Things the `.env` table cannot be, because they are not lines in it:
 
+- **Open data folder.** Only a direct local request may ask the desktop to
+  show the installation folder (SPEC §45.2). The caller never supplies a path.
 - **Restart.** Everything in `.env` is read at boot, so a save is a promise
   about the next start — and the page that made it used to send you to a
   terminal to keep it. `POST /api/house/restart` ends this server with
@@ -38,11 +40,11 @@ from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from yurios import daemon, envfile, support
+from yurios import daemon, envfile, launcher, support
 from yurios.characters import selfiebook
 from yurios.private_state import write_settings
-from yurios.security import (json_object, may_change_host_commands, owner_or_loopback,
-                             require_json, sent)
+from yurios.security import (is_direct_local, json_object, may_change_host_commands,
+                             owner_or_loopback, require_json, sent)
 
 from .hosting import CharacterHost
 
@@ -191,6 +193,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     # A new one every process: the page polls for a *different* answer to know
     # the restart it asked for actually happened, not just that the port is open.
     boot_id = uuid.uuid4().hex
+    root = daemon.install_root()
+    folders = {"root": str(root), "data": str(root / base.data_dir)}
 
     def supervised() -> bool:
         return os.environ.get(daemon.SUPERVISED_ENV) == "1"
@@ -201,12 +205,28 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         restartable = supervised() and bool(getattr(app.state, "restartable", False))
         return {
             "boot_id": boot_id,
+            "folders": folders if is_direct_local(request) else None,
             "restartable": restartable,
             "why_not": "" if restartable else (
                 "YuriOS is running in the foreground or in its desktop window — "
                 "stop it and start it again yourself (yurios restart, if it was "
                 "started with yurios start)"),
         }
+
+    def show_folder() -> bool:
+        return root.is_dir() and launcher.open_url(str(root))
+
+    @app.post("/api/house/open-data-folder")
+    async def open_data_folder(request: Request):
+        _require_local(request)
+        if not is_direct_local(request):
+            raise HTTPException(403, "Open this folder on the computer running YuriOS.")
+        require_json(request)
+        if await json_object(request) or request.query_params:
+            raise HTTPException(400, "This action takes no arguments.")
+        if not await asyncio.to_thread(show_folder):
+            raise HTTPException(503, "No file manager could open the folder. Use the path shown.")
+        return {"ok": True}
 
     @app.post("/api/house/restart")
     async def restart(request: Request):

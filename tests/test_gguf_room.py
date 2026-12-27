@@ -151,6 +151,25 @@ def test_a_download_the_disk_cant_hold_never_starts(tmp_path, monkeypatch):
     assert downloads == []
 
 
+def test_hub_default_uses_the_download_volume_for_progress_space_and_records(tmp_path, monkeypatch):
+    cfg = Config(_env_file=None, gguf_cache_dir="")
+    downloads = _hub(monkeypatch, size=6 * GB)
+    cache = tmp_path / "모델 저장소" / "hub"
+    monkeypatch.setitem(sys.modules, "huggingface_hub.constants",
+                        SimpleNamespace(HF_HUB_CACHE=str(cache)))
+    blobs = cache / "models--Yuri-OS--YuriCore-9B-GGUF" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "part.incomplete").write_bytes(b"partial")
+    checked = []
+    monkeypatch.setattr(gguf_room, "check_room",
+                        lambda base, size, name: checked.append((base, size)))
+    with pytest.raises(OSError, match="no bytes"):
+        gguf.resolve_model_file(MODEL, cfg)
+    assert checked == [(cache, 6 * GB - 7)]
+    assert downloads[0]["cache_dir"] is None
+    assert gguf._store_path_for(cfg, blobs / FILE) == cache / "yurios-gguf.json"
+
+
 def test_only_what_is_left_of_an_interrupted_download_must_fit(tmp_path, monkeypatch):
     cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
     downloads = _hub(monkeypatch, size=int(5.8 * GB))

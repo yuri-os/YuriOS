@@ -55,6 +55,33 @@ def test_new_world_id_disambiguates_collisions():
     assert new_world_id("New York", {"new-york", "new-york-v2"}) == "new-york-v3"
 
 
+@pytest.mark.parametrize("preset", ["cozy", "cottage"])
+def test_world_from_read_only_program_is_editable(tmp_path, preset):
+    engine = tmp_path / "Program Files" / "engine"
+    library = engine / "library"
+    source = engine / "templates" / "cozy" if preset == "cozy" else library
+    scenes = source / "scenes"
+    scenes.mkdir(parents=True)
+    scene = scenes / "home.json"
+    scene.write_text("{}")
+    (source / "project.json").write_text('{"scenes":{"cottage":"scenes/home.json"}}')
+    project = tmp_path / "유리" / "project"
+    scene.chmod(0o444)
+    scenes.chmod(0o555)
+    source.chmod(0o555)
+    try:
+        scaffold_world_project(project, world_id="home", name="Home", preset_id=preset,
+                               engine_dir=engine, library_dir=library)
+        (project / "scenes" / "home.json").write_text('{"changed":true}')
+        (project / "scenes" / "new.json").write_text("{}")
+        assert scene.read_text() == "{}"
+        assert not (scenes / "new.json").exists()
+    finally:
+        source.chmod(0o755)
+        scenes.chmod(0o755)
+        scene.chmod(0o644)
+
+
 def test_scaffold_world_project_is_lightweight_and_references_library(tmp_path):
     project_dir = tmp_path / "worlds" / "ny" / "project"
     scene = scaffold_world_project(

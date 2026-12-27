@@ -769,7 +769,13 @@ _STORE_NAME = "yurios-gguf.json"
 def _store_base(cfg) -> Path:
     if cfg.gguf_cache_dir:
         return Path(cfg.gguf_cache_dir).expanduser()
-    return Path.home() / ".cache" / "huggingface" / "hub"
+    # A blank setting delegates to the Hub. Its cache can be on a different
+    # volume (including a packaged install's HF_HOME). Measure that same one.
+    try:
+        from huggingface_hub.constants import HF_HUB_CACHE
+    except ImportError:  # offline, without the Hub installed
+        return Path.home() / ".cache" / "huggingface" / "hub"
+    return Path(HF_HUB_CACHE).expanduser()
 
 
 def _store_path_for(cfg, path: Path | None = None) -> Path | None:

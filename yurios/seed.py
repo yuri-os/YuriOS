@@ -151,15 +151,17 @@ def _lay_out(soul_src: Path, manifest_path: Path, vault: Path) -> None:
     # persona files + manifest → vault/soul/ (everything except runtime_only)
     soul_dir = vault / "soul"
     soul_dir.mkdir(parents=True, exist_ok=True)
+    # Copy only content. The program may be read-only, and its public
+    # permissions don't belong on the user's private, editable copies.
     for md in sorted(soul_src.glob("*.md")):
         if md.name in runtime_only or md.name == "README.md":
             continue
-        shutil.copy2(md, soul_dir / md.name)
-    shutil.copy2(manifest_path, soul_dir / "soul.yaml")
+        shutil.copyfile(md, soul_dir / md.name)
+    shutil.copyfile(manifest_path, soul_dir / "soul.yaml")
 
     # USER.md → the partner model (starts as the empty-relationship template)
     if "USER.md" in runtime_only:
-        shutil.copy2(soul_src / "USER.md", soul_dir / "USER.md")
+        shutil.copyfile(soul_src / "USER.md", soul_dir / "USER.md")
 
     # MEMORY.md → the memory tier (§5.1): it is runtime memory, not persona
     # prose, so it never lands under soul/

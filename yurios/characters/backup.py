@@ -678,7 +678,7 @@ def _init_restored_vault(vault: Path) -> None:
     """Create the repository before publishing the Vault, outside the uploaded tree."""
     with tempfile.TemporaryDirectory(dir=vault.parent.parent) as clean:
         repo = Path(clean)
-        vaultgit.ensure_repo(repo, temporary=True)
+        vaultgit.ensure_repo(repo)
         vault.mkdir(parents=True, exist_ok=True)
         (repo / ".git").replace(vault / ".git")
 

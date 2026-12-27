@@ -1887,16 +1887,22 @@ to every new subscriber before its first live event. Malformed JSON is logged an
 
   **Long chat drafts.** For user-turn selfies on SDXL in `auto` mode with compact wording,
   if the character's `look` exceeds 48 estimated tokens and the running chat model is
-  direct local GGUF, the camera **MUST** attempt one off-turn edit before any rating
+  direct local GGUF, the camera **MUST** attempt an off-turn edit before any rating
   inference or VRAM loan. It **MUST** respect the park gate. Only this local edit may
   use the original message alongside the draft. No history, tools, rating or persona.
   The request takes precedence over conflicting composition in the draft. Ask for the
-  subject and state of dress, requested pose, view and crop, with front view and full
-  body as defaults. Accept only a complete bounded answer (30 words and 48 estimated
-  tokens at most). On failure, timeout or unavailability **MUST** retain the original
-  draft. The edit **MUST NOT** change any other fields. Keep the initial call in the
-  audit and record the effective `look` in the template and the edit outcome in
-  `plan.compaction`. Owner, autonomous, minimal and prose shots **MUST NOT** be rewritten.
+  subject and state of dress, requested pose or setting, view and crop, with front
+  view and full body as defaults. All four **MUST** be printable strings. Only pose may be
+  empty. Accept a single JSON object, optionally in a Markdown code fence. The
+  targets are 30 words total and 48 estimated tokens after deduplicating tags.
+  For invalid or over-target output the camera **MUST** retry once with tighter
+  instructions under the same 45-second deadline. Use the first complete on-target
+  edit. Otherwise **MUST** keep the complete edit with the lowest estimated token
+  count that improves on the original, even if the retry fails. If none improves
+  on it, retain the original. **MUST NOT** truncate a field or change other inputs.
+  Keep the initial call in the audit and record the effective `look` in the
+  template and the edit outcome in `plan.compaction`. Owner, autonomous, minimal
+  and prose shots **MUST NOT** be rewritten.
 
   **How the camera words a picture** (`forge/prompts.py`): the general register is prefix,
   identity when present, scene and postfix, with base and applicable personal negatives.

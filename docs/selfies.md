@@ -248,16 +248,21 @@ to follow the broader setting. A format change applies on the next chat turn.
 
 For SDXL with a direct local GGUF chat model, **Compact phrases** gives a long chat
 draft a second pass. Above 48 estimated tokens the local model reads just your
-message and the draft. It extracts the subject, pose, view and crop, aiming for
-30 words or fewer. It defaults to a front view and full body, so specify a different
-angle or crop when you want one. This pass can add a few seconds before rendering.
+message and the draft. It takes the outfit from the draft unless you change it.
+Include any pose, setting or framing you want to keep in your message.
+The defaults are a front view and full body. If the answer is malformed or exceeds 30 words
+or 48 estimated tokens, she tries once more. Both attempts share 45 seconds.
+If neither meets the targets, she keeps the shortest complete edit that reduces
+the estimated token count, even if the second attempt fails.
 Your message stays local during the edit. The usual rating step sees the resulting
 scene. Your own Studio, CLI and API shots, autonomous shots and minimal mode skip the edit.
 
 Compare the original tool call with `template.look` in the image sidecar.
-`plan.compaction` says `local` for a successful edit, `unchanged` when skipped,
-or gives the reason the original survived (`invalid-answer`, `timeout`,
-`unavailable` or `model-error`). Select **Natural sentences** to keep the chat
+`plan.compaction` says `local` for first-pass success, `local-retry` for second-pass
+success and `local-over-target` for a shorter edit above the targets. Skipped edits
+say `unchanged`. If both edits fail to improve the draft, the last reason is
+`invalid-json`, `invalid-fields`, `not-shorter`, `timeout`, `unavailable` or
+`model-error`. Select **Natural sentences** to keep the chat
 model's initial description.
 
 You can set this format, positive quality, style prefix, postfix, base negative and person negative

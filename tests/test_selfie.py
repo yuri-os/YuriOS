@@ -1376,10 +1376,18 @@ LONG_DRAFT = ("An adult model wearing a red coat, arms folded in front. A close-
               "her face and shoulders from the side. " + "Rain glistens on the window. " * 10)
 SHORT_SHOT = {"subject": "red coat, gold buttons", "pose": "arms at sides",
               "view": "front view", "crop": "full body"}
+# Match the failed edit's field lengths without using private chat data.
+LONG_EDIT = {
+    "subject": ("red wool coat, gold buttons, high collar, long sleeves, black silk lining, "
+                "brown leather belt, deep pockets with brass trim and matching gloves"),
+    "pose": "standing upright, hands relaxed at sides and both feet flat on ground",
+    "view": "front view", "crop": "full body",
+}
 
 
+@pytest.mark.parametrize("retry", [False, True])
 async def test_long_chat_draft_is_compacted_before_custom_rating_and_render(
-        cfg, timers, controller, clock, forge, monkeypatch):
+        cfg, timers, controller, clock, forge, monkeypatch, retry):
     from yurios.forge.ratings import FILE
     from yurios.world.tools.fakes import FakeToolRunner
 
@@ -1401,8 +1409,12 @@ async def test_long_chat_draft_is_compacted_before_custom_rating_and_render(
 
     async def compact(messages):
         calls.append("compact")
-        assert json.loads(messages[-1]["content"]) == {"old_draft": LONG_DRAFT, "request": request}
+        assert [m["role"] for m in messages] == ["system", "user"]
+        payload = messages[-1]["content"]
+        assert payload.index(json.dumps(LONG_DRAFT)) < payload.index(json.dumps(request))
         assert "glare" not in str(messages) and "general" not in str(messages)
+        if retry and len(calls) == 1:
+            return json.dumps(LONG_EDIT)
         return json.dumps(SHORT_SHOT)
 
     async def rate(messages):
@@ -1418,30 +1430,91 @@ async def test_long_chat_draft_is_compacted_before_custom_rating_and_render(
                            runner=FakeToolRunner(), selfies=lab)
     await collect(brain._stream_with_tools([], [], goal_about=request, user_turn=True))
     await settle(lab)
-    assert calls == ["compact", "rate"]
+    assert calls == (["compact", "compact", "rate"] if retry else ["compact", "rate"])
     shot, = rendered
     assert ", ".join(SHORT_SHOT.values()) in shot.prompt and "Rain" not in shot.prompt
     assert shot.negative_prompt.startswith("glare")
     record = json.loads((cfg.selfie_dir / "generations.jsonl").read_text())
-    assert record["plan"]["compaction"] == "local"
+    assert record["plan"]["compaction"] == ("local-retry" if retry else "local")
     assert record["plan"]["rating"] == "portrait"
     assert record["template"]["look"] == ", ".join(SHORT_SHOT.values())
     assert "Private reminder" not in str(record) + str(chat.calls) + (cfg.tool_log_dir / "calls.jsonl").read_text()
     assert LONG_DRAFT in json.loads((cfg.tool_log_dir / "calls.jsonl").read_text())["args"]["look"]
 
 
+@pytest.mark.parametrize("second", [
+    "bad JSON", json.dumps({**LONG_EDIT, "subject": LONG_EDIT["subject"] + ", a scarf"}),
+    None, TimeoutError(), RuntimeError(),
+])
+async def test_retry_failure_never_discards_a_complete_shorter_edit(forge, clock, second):
+    from yurios.forge.planning import estimate_tokens
+
+    expected = ", ".join(LONG_EDIT.values())
+    assert (len(expected.split()), estimate_tokens(expected)) == (39, 49)
+    forge.set_backend("diffusers")
+    rec = Recorder()
+    calls = []
+
+    async def compact(messages):
+        calls.append(messages)
+        if len(calls) == 1:
+            return json.dumps(LONG_EDIT)
+        if isinstance(second, Exception):
+            raise second
+        return second
+
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, compact=compact)
+    fields = {"look": LONG_DRAFT, "rating_origin": "character", "rating": "general",
+              "avoid": "glare", "style": "ink"}
+    draft = await lab.rated_draft(fields, chat_request="show the coat")
+    assert len(calls) == 2 and calls[0] != calls[1]
+    assert calls[1][1]["content"].startswith(calls[0][1]["content"])
+    assert fields["look"] == LONG_DRAFT
+    assert draft.compaction == "local-over-target" and draft.visible == expected
+    shot = forge.preview(draft=draft)
+    assert expected in shot.prompt and "Rain" not in shot.prompt
+    assert shot.template["style"] == "ink" and shot.negative.startswith("glare")
+    assert shot.plan["rating"] == "general"
+
+
+@pytest.mark.parametrize("first", [
+    '{"subject": "truncated', json.dumps(LONG_EDIT),
+    json.dumps({**SHORT_SHOT, "subject": "word " * 25}),  # over 30 words alone
+    json.dumps({**SHORT_SHOT, "subject": "red-and-gold " * 9}),  # punctuation exceeds 48
+])
+async def test_second_compact_edit_recovers_and_deduplicates(forge, clock, first):
+    forge.set_backend("diffusers")
+    rec = Recorder()
+    retry = {**SHORT_SHOT, "subject": "red coat, gold buttons, red coat", "pose": ""}
+    answers = [first, "```json\n" + json.dumps(retry) + "\n```"]
+
+    async def compact(messages):
+        return answers.pop(0)
+
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, compact=compact)
+    draft = await lab.rated_draft({"look": LONG_DRAFT, "rating_origin": "character"},
+                                  chat_request="show the gold buttons")
+    assert not answers
+    assert draft.visible == "red coat, gold buttons, front view, full body"
+    assert draft.compaction == "local-retry"
+
+
 @pytest.mark.parametrize("output, reason", [
-    ("not json", "invalid-answer"), ('{"subject": "unrelated"}', "invalid-answer"),
-    (json.dumps({**SHORT_SHOT, "pose": None}), "invalid-answer"),
-    (json.dumps({**SHORT_SHOT, "crop": "extra " * 40}), "invalid-answer"),
-    (json.dumps({**SHORT_SHOT, "extra": "unwanted"}), "invalid-answer"),
+    ("not json", "invalid-json"), ('{"subject": "unrelated"}', "invalid-fields"),
+    (json.dumps({**SHORT_SHOT, "pose": None}), "invalid-fields"),
+    (json.dumps({**SHORT_SHOT, "crop": "extra " * 100}), "not-shorter"),
+    (json.dumps({**SHORT_SHOT, "extra": "unwanted"}), "invalid-fields"),
+    (json.dumps({**SHORT_SHOT, "view": " , "}), "invalid-fields"),
+    (json.dumps({**SHORT_SHOT, "subject": "red\ncoat"}), "invalid-fields"),
     (TimeoutError(), "timeout"), (RuntimeError(), "model-error"), (None, "unavailable"),
 ])
 async def test_bad_compact_edit_keeps_the_entire_draft(forge, clock, output, reason):
     forge.set_backend("diffusers")
     rec = Recorder()
+    calls = []
 
-    async def compact(_messages):
+    async def compact(messages):
+        calls.append(messages)
         if isinstance(output, Exception):
             raise output
         return output
@@ -1450,6 +1523,36 @@ async def test_bad_compact_edit_keeps_the_entire_draft(forge, clock, output, rea
     draft = await lab.rated_draft({"look": LONG_DRAFT, "rating_origin": "character"},
                                   chat_request="another selfie")
     assert draft.visible == LONG_DRAFT.strip() and draft.compaction == reason
+    assert len(calls) == (1 if output is None or isinstance(output, Exception) else 2)
+
+
+async def test_compaction_uses_one_deadline_and_keeps_the_best_complete_answer(forge, clock, monkeypatch):
+    forge.set_backend("diffusers")
+    rec = Recorder()
+    deadline = asyncio.timeout(None)
+    limits = []
+    attempts = []
+
+    def timeout(seconds):
+        limits.append(seconds)
+        return deadline
+
+    async def compact(messages):
+        attempts.append(messages)
+        if len(attempts) == 1:
+            return json.dumps(LONG_EDIT)
+        deadline.reschedule(asyncio.get_running_loop().time())
+        await asyncio.sleep(0)
+        pytest.fail("the second call must be cancelled")
+
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, compact=compact)
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "timeout", timeout)
+        draft = await lab.rated_draft({"look": LONG_DRAFT, "rating_origin": "character"},
+                                      chat_request="show the coat")
+    assert limits == [45] and deadline.expired()
+    assert draft.visible == ", ".join(LONG_EDIT.values())
+    assert draft.compaction == "local-over-target"
 
 
 async def test_only_long_compact_sdxl_user_turns_get_an_edit(forge, clock):

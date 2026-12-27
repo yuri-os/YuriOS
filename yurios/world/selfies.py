@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 from ..app.core.assemble import OWN_VOICE
-from ..forge.planning import LOOK_BUDGET, compact_look, compact_messages, estimate_tokens
+from ..forge.planning import LOOK_BUDGET, LOOK_WORDS, compact_look, compact_messages, estimate_tokens
 from ..kernel.clock import Clock
 from ..mind.util import jsonl_reverse
 from .gallery import LEDGER
@@ -623,27 +623,43 @@ class SelfieLab:
     async def _compact_chat(self, fields: dict, request: str) -> tuple[dict, str]:
         """Only edit long user-turn drafts on a local SDXL camera (SPEC §7.6)."""
         look = fields.get("look") or ""
+        best = look
+        best_size = estimate_tokens(look)
         if (not request or not self.compact or fields.get("mode", "auto") != "auto"
                 or fields.get("rating_origin") != "character"
-                or estimate_tokens(look) <= LOOK_BUDGET
+                or best_size <= LOOK_BUDGET
                 or self.forge.backend.name != "diffusers"):
             return fields, "unchanged"
+        reason = "unavailable"
         try:
             if await asyncio.to_thread(self.forge.look_format) != "compact":
                 return fields, "unchanged"
+            # One deadline for both calls, including the wait for the chat turn.
+            # Keep the best complete edit even if the second call never returns.
             async with asyncio.timeout(45):
-                answer = await self.compact(compact_messages(request, look))
-            if answer is None:
-                return fields, "unavailable"
-            edited = compact_look(answer)
-            if edited is None:
-                return fields, "invalid-answer"
-            return {**fields, "look": edited}, "local"
+                for retry in (False, True):
+                    answer = await self.compact(compact_messages(request, look, retry=retry))
+                    if answer is None:
+                        reason = "unavailable"
+                        break
+                    edited, reason = compact_look(answer)
+                    if not edited:
+                        continue
+                    size = estimate_tokens(edited)
+                    if size <= LOOK_BUDGET and len(edited.split()) <= LOOK_WORDS:
+                        return {**fields, "look": edited}, "local-retry" if retry else "local"
+                    if size >= best_size:
+                        reason = "not-shorter"
+                        continue
+                    best, best_size = edited, size
         except TimeoutError:
-            return fields, "timeout"
+            reason = "timeout"
         except Exception as exc:
-            log.warning("Keeping original selfie description (%s)", type(exc).__name__)
-            return fields, "model-error"
+            log.warning("Selfie description edit failed (%s)", type(exc).__name__)
+            reason = "model-error"
+        if best != look:
+            return {**fields, "look": best}, "local-over-target"
+        return fields, reason
 
     async def rated_draft(self, fields: dict, *, chat_request: str = "") -> Draft:
         """Freeze the actual scene and vocabulary before asking for its rating."""

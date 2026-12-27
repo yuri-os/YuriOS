@@ -27,6 +27,7 @@
  * save bar; her night jobs, scene library and skills have their own file editors.
  */
 import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
+import { waitForBoot } from "../shared/restart.js";
 import { renderMcp, renderOverlay } from "./addons.js";
 import { characterSettings, renderJobs, renderScenes } from "./character.js";
 import { renderCheckpoints } from "./checkpoints.js";
@@ -38,6 +39,7 @@ import { renderSkills } from "./skills.js";
 import { renderBlocks } from "./blocks.js";
 import { programSection } from "./program.js";
 import { dataFolderSection } from "./data-folder.js";
+import { backgroundSection } from "./background.js";
 import { supportSection } from "./support.js";
 import { api, el, icon } from "./ui.js";
 import { yuricoreSection } from "./yuricore.js";
@@ -206,6 +208,14 @@ function overviewPanel(form) {
         "Everything in .env is read when YuriOS starts."),
       restartControl()));
   }
+
+  panel.append(backgroundSection(state.house, dirtyCount, () => {
+    nodes.restarting.querySelector(".restarting-spin").hidden = true;
+    nodes.restarting.querySelector("strong").textContent = "Quit requested";
+    nodes.restarting.querySelector("p").textContent =
+      "You can close this tab. To come back, open YuriOS again on this computer.";
+    nodes.restarting.hidden = false;
+  }));
 
   if (state.data.overview.length) {
     panel.append(el("section", { className: "sec" },
@@ -587,32 +597,25 @@ async function discard() {
 
 // ------------------------------------------------------------------ restart
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 async function restart() {
-  const before = state.house.boot_id;
+  let before;
   try {
-    await api("/api/house/restart", { method: "POST" });
+    const result = await api("/api/house/restart", { method: "POST" });
+    before = result.boot_id || state.house.boot_id;
   } catch (error) {
     say(`Restart refused: ${error.message}`, "error");
     return;
   }
   nodes.restarting.hidden = false;
-  const started = Date.now();
-  // A new boot id, not just an open port: the old server answers for the
-  // moment it takes to stop, and reloading into it would show the old values.
-  while (Date.now() - started < 180_000) {
-    await pause(1000);
-    try {
-      const house = await api("/api/house");
-      if (house.boot_id && house.boot_id !== before) {
-        location.reload();
-        return;
-      }
-    } catch (_) { /* down, as asked — keep waiting */ }
-  }
-  nodes.restarting.querySelector("p").textContent = "YuriOS has not come back after three "
-    + "minutes. `yurios status` and `yurios log` say why.";
+  const actions = el("div");
+  nodes.restarting.querySelector(".restarting-card").append(actions);
+  await waitForBoot(before, {
+    say: (message, tone) => {
+      nodes.restarting.querySelector("p").textContent = message;
+      nodes.restarting.querySelector(".restarting-spin").hidden = tone === "warn";
+    },
+    actions, reload: () => location.reload(), buttonClass: "button button-quiet",
+  });
 }
 
 function armRestart() {

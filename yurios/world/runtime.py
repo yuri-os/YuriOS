@@ -312,6 +312,8 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
                         publish()
             elif fetch.state == gguf.FAILED:
                 rt.boot.done(key, state="failed", detail=fetch.line()[:160])
+            elif fetch.state == gguf.STARTING:
+                rt.boot.start(key, fetch.line())
             else:
                 rt.boot.progress(key, fetch.line())
 

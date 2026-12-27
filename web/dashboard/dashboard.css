@@ -554,7 +554,8 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .download-banner > b { color: var(--acid, #d7ff58); font-weight: 600; letter-spacing: .08em;
   text-transform: uppercase; font-size: 10px; }
 .download-row { display: flex; align-items: center; gap: 12px; }
-.download-row[data-state="failed"] { color: var(--amber, #f4bd62); }
+.download-row[data-state="failed"] { color: var(--amber, #f4bd62); flex-wrap: wrap; }
+.download-text { flex: 1 1 16rem; overflow-wrap: anywhere; }
 .download-bar { flex: 0 0 12em; height: 6px; accent-color: var(--acid, #d7ff58); }
 
 /* Switchboard "Worlds" section (SPEC §40.6) */

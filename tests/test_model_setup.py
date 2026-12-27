@@ -1,6 +1,8 @@
 """Fresh installs remain offline until the user chooses a chat model."""
 from __future__ import annotations
 
+import threading
+
 import httpx
 import pytest
 
@@ -1228,3 +1230,47 @@ def test_first_run_gguf_uses_shared_ensure_downloaded_with_progress(
     assert saved["ok"] and saved["state"] == "downloading"
     assert "50%" in saved["detail"]
     assert seen == {"model": "gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M", "warm": False}
+
+
+def test_first_run_follows_a_retry_without_resaving_the_connection(cfg, tmp_path, monkeypatch):
+    from yurios.app.providers import gguf
+    from yurios.world.routes import onboarding
+
+    model = "gguf/owner/Model-GGUF:Q4_K_M"
+    monkeypatch.setattr(gguf, "_fetches", {})
+    monkeypatch.setattr(gguf, "downloaded", lambda *a: False)
+    monkeypatch.setattr(onboarding, "gguf_connection_defaults", lambda: {})
+    monkeypatch.setattr(onboarding, "_card", lambda: None)
+    monkeypatch.setattr(onboarding, "validate_model", lambda *a: ModelCheck(True, "OK"))
+    attempts = []
+    finished = threading.Event()
+
+    def worker(fetch, model, cfg, warm):
+        attempts.append(model)
+        fetch.progress(500)
+        if len(attempts) == 1:
+            fetch.move(gguf.FAILED, error="Lost connection")
+        else:
+            fetch.move(gguf.READY)
+        finished.set()
+
+    monkeypatch.setattr(gguf, "_run_fetch", worker)
+    client, env = _first_run_client(cfg, tmp_path, monkeypatch)
+    with client:
+        assert client.post("/api/onboarding", json={"model": model}).json()["ok"]
+        assert finished.wait(5)
+        finished.clear()
+        saved = env.read_bytes()
+        failed = client.get("/api/onboarding").json()["download"]
+        assert failed["state"] == "failed" and failed["done_bytes"] == 500
+        assert failed["retryable"] and failed["retry_after"] > 0
+        banner = client.get("/api/models/gguf/downloads").json()["downloads"]
+        assert banner[0]["model"] == model and banner[0]["error"] == "Lost connection"
+        url = "/api/models/gguf/download"
+        assert client.post(url, json={"model": model}).json()["state"] == "failed"
+        gguf.fetches()[0].finished -= gguf._RETRY_SECONDS
+        assert client.post(url, json={"model": model}).status_code == 200
+        assert finished.wait(5)
+        assert client.get("/api/onboarding").json()["download"]["state"] == "ready"
+        assert client.get("/api/models/gguf/downloads").json()["downloads"] == []
+        assert env.read_bytes() == saved and attempts == [model, model]

@@ -78,14 +78,19 @@ def install_root() -> Path:
     return paths.install_root()
 
 
-def request_stop(root: Path | None = None) -> int:
+def request_stop(root: Path | None = None, *, require_lock: bool = False) -> int:
     """Stop this installation's house from inside it, the way `yurios stop`
     does: SIGTERM to whoever holds the runtime lock — the supervisor, which then
     stops the server and does not start it again; or, for a server run in the
     foreground, the server itself. Answers the pid signalled. (On Windows the
     same request travels as a named event, `proc.request_stop`.)"""
     root = install_root() if root is None else root
-    pid = running_pid(pid_path(root)) or os.getpid()
+    pid = running_pid(pid_path(root))
+    # The browser can only quit a supervised house. Killing its child
+    # instead of the supervisor would simply trigger a restart.
+    if require_lock and (pid is None or pid <= 1 or pid == os.getpid()):
+        raise ProcessLookupError("no supervisor holds the installation lock")
+    pid = pid or os.getpid()
     proc.request_stop(pid)
     return pid
 

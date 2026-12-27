@@ -1087,7 +1087,7 @@
   // supervisor would start it again, and which boot this is.
   async function houseState() {
     try {
-      const r = await fetch("/api/house");
+      const r = await fetch("/api/house", { cache: "no-store", signal: AbortSignal.timeout?.(5000) });
       return r.ok ? await r.json() : null;
     } catch (_) { return null; }
   }
@@ -1102,8 +1102,13 @@
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function restartHouse() {
-    const before = (await houseState())?.boot_id || "";
     restartButton.disabled = true;
+    const before = (await houseState())?.boot_id;
+    if (!before) {
+      note.textContent = "Couldn’t reach YuriOS. Check your connection and try again.";
+      restartButton.disabled = false;
+      return;
+    }
     try {
       const r = await fetch("/api/house/restart", { method: "POST" });
       if (!r.ok) {
@@ -1115,6 +1120,10 @@
       restartButton.disabled = false;
       return;
     }
+    await waitForHouse(before);
+  }
+
+  async function waitForHouse(before) {
     note.textContent = "restarting YuriOS — this page reloads when it is back…";
     // a new boot, not just an open port: the old server answers while it stops
     const started = Date.now();
@@ -1123,8 +1132,11 @@
       const house = await houseState();
       if (house?.boot_id && house.boot_id !== before) { location.reload(); return; }
     }
-    note.textContent = "YuriOS has not come back after three minutes — "
-      + "`yurios status` and `yurios log` say why";
+    note.textContent = "YuriOS is taking longer than expected. Keep waiting or open it again "
+      + "on the computer where it’s installed. ";
+    const wait = el("button", { type: "button", className: "settings-restart", textContent: "Keep waiting" });
+    wait.addEventListener("click", () => waitForHouse(before));
+    note.append(wait);
   }
   restartButton.addEventListener("click", restartHouse);
 

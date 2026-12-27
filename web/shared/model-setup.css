@@ -49,3 +49,6 @@
   .model-setup-card{ padding:20px; }
   .model-setup-row{ flex-direction:column; }
 }
+.model-setup-actions:empty { display:none; }
+.model-setup-card { min-width:0; box-sizing:border-box; }
+.model-setup-form, .model-setup-field, .model-setup-row { min-width:0; }

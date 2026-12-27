@@ -123,6 +123,7 @@ def test_a_file_that_will_not_load_is_not_loaded_again_every_minute(tmp_path, mo
         gguf.get_model(MODEL, cfg)
     assert gguf.ensure_downloaded(MODEL, cfg) is fetch
     assert loads == [MODEL] and hub.downloads == 1
+    assert not fetch.snapshot()["retryable"]
 
 
 def test_a_failed_fetch_says_why_and_is_tried_again_after_a_rest(tmp_path, monkeypatch):
@@ -232,3 +233,39 @@ def test_no_speed_or_wait_is_guessed_from_the_first_trickle(monkeypatch):
     clock[0] += 10
     fetch.progress(120_000_000)
     assert "MB/s" in fetch.line() and "min left" in fetch.line()
+
+
+def test_a_retry_from_the_switchboard_updates_boot_and_checks_the_model(tmp_path, monkeypatch):
+    from yurios.world import runtime
+    from yurios.world.config import Config as WorldConfig
+
+    monkeypatch.setattr(gguf, "downloaded", lambda *a: False)
+    loads = []
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    config = WorldConfig(_env_file=None, gguf_cache_dir=str(tmp_path), chat_model=MODEL)
+    rt = SimpleNamespace(cfg=config, boot=BootBoard())
+    again = threading.Event()
+    attempts = []
+
+    def transfer(model, cfg, *, on_download):
+        attempts.append(model)
+        if len(attempts) == 1:
+            raise OSError("Connection lost")
+        assert again.wait(5)
+        return tmp_path / FILE
+
+    monkeypatch.setattr(gguf, "resolve_model_file", transfer)
+    runtime.fetch_gguf(rt, chat=True, utility=False)
+    first = gguf.fetch_for(MODEL, config)
+    _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "failed")
+    snapshot = first.snapshot()
+    assert snapshot["retryable"] and 0 < snapshot["retry_after"] <= 60
+    assert gguf.ensure_downloaded(MODEL, config, warm=False) is first
+    first.finished -= gguf._RETRY_SECONDS
+    assert first.snapshot()["retry_after"] == 0
+    second = gguf.ensure_downloaded(MODEL, config, warm=False)
+    assert second is not first
+    assert rt.boot.snapshot()["services"][0]["state"] == "loading"
+    again.set()
+    _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "ready")
+    assert attempts == [MODEL, MODEL] and loads == [MODEL]

@@ -46,6 +46,7 @@ from yurios.private_state import write_settings
 from yurios.security import (is_direct_local, json_object, may_change_host_commands,
                              owner_or_loopback, require_json, sent)
 
+from . import storage
 from .hosting import CharacterHost
 
 log = logging.getLogger("world.host")
@@ -172,6 +173,15 @@ def _resolve(raw: str) -> Path:
     return path if path.is_absolute() else _env_path().parent / path
 
 
+def checkpoint_folder(base) -> Path:
+    """Storage and the Checkpoints page must measure the same saved location."""
+    raw = _configured("SELFIE_CHECKPOINT_DIR", getattr(base, "selfie_checkpoint_dir", ""))
+    if raw:
+        return _resolve(raw)
+    model = _configured("SELFIE_LOCAL_MODEL", getattr(base, "selfie_local_model", ""))
+    return _resolve(model).parent if model else _resolve("models/checkpoints")
+
+
 def _resolve_house_file(raw: str, *, key: str, suffixes: tuple[str, ...]) -> Path:
     try:
         return envfile.validate_house_file_path(
@@ -196,22 +206,40 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     root = daemon.install_root()
     folders = {"root": str(root), "data": str(root / base.data_dir)}
 
-    def supervised() -> bool:
-        return os.environ.get(daemon.SUPERVISED_ENV) == "1"
+    def restartable() -> bool:
+        return (os.environ.get(daemon.SUPERVISED_ENV) == "1"
+                and bool(getattr(app.state, "restartable", False)))
 
     @app.get("/api/house")
     async def house(request: Request):
         _require_local(request)
-        restartable = supervised() and bool(getattr(app.state, "restartable", False))
+        managed = restartable()
         return {
             "boot_id": boot_id,
             "folders": folders if is_direct_local(request) else None,
-            "restartable": restartable,
-            "why_not": "" if restartable else (
-                "YuriOS is running in the foreground or in its desktop window — "
-                "stop it and start it again yourself (yurios restart, if it was "
-                "started with yurios start)"),
+            "restartable": managed,
+            "why_not": "" if managed else (
+                "Close the YuriOS desktop window or press Ctrl+C in the terminal "
+                "where you started YuriOS. Open it again to apply your changes."),
         }
+
+    storage_lock = asyncio.Lock()
+
+    def measure() -> dict:
+        from yurios.app.providers import gguf
+
+        return storage.usage(root, root / base.data_dir, root / gguf.cache_directory(base),
+                             checkpoint_folder(base))
+
+    @app.get("/api/house/storage")
+    async def storage_usage(request: Request):
+        _require_local(request)
+        if not is_direct_local(request):
+            raise HTTPException(403, "Check storage on the computer running YuriOS.")
+        if storage_lock.locked():
+            raise HTTPException(409, "YuriOS is already checking storage. Try again shortly.")
+        async with storage_lock:
+            return JSONResponse(await asyncio.to_thread(measure), headers={"Cache-Control": "no-store"})
 
     def show_folder() -> bool:
         return root.is_dir() and launcher.open_url(str(root))
@@ -228,12 +256,34 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             raise HTTPException(503, "No file manager could open the folder. Use the path shown.")
         return {"ok": True}
 
+    def check_shutdown() -> None:
+        if not restartable():
+            raise HTTPException(409, "Close the YuriOS window or stop it in the terminal "
+                                     "where you started it.")
+        if getattr(app.state, "quit_requested", False) or getattr(app.state, "restart_requested", False):
+            raise HTTPException(409, "YuriOS is already stopping.")
+
+    @app.post("/api/house/quit")
+    async def quit_house(request: Request):
+        _require_local(request)
+        if not is_direct_local(request):
+            raise HTTPException(403, "Quit on the computer running YuriOS.")
+        require_json(request)
+        if await json_object(request) != {"boot_id": boot_id} or request.query_params:
+            raise HTTPException(409, "Refresh this page before quitting YuriOS.")
+        check_shutdown()
+        app.state.quit_requested = True
+        try:
+            await asyncio.to_thread(daemon.request_stop, root, require_lock=True)
+        except OSError as exc:
+            app.state.quit_requested = False
+            raise HTTPException(503, "Could not ask YuriOS to quit. Refresh and try again.") from exc
+        return {"stopping": True}
+
     @app.post("/api/house/restart")
     async def restart(request: Request):
         _require_local(request)
-        if not (supervised() and getattr(app.state, "restartable", False)):
-            raise HTTPException(409, "nothing would start YuriOS again: it is not "
-                                     "running under `yurios start`. Restart it yourself.")
+        check_shutdown()
         server = getattr(app.state, "server", None)
         if server is None:
             raise HTTPException(503, "no server to restart")

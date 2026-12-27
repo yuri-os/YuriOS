@@ -198,3 +198,93 @@ it('says so when there is no GPU to size YuriCore for', async () => {
   await mount({ ...SETUP, gpu: null });
   expect($('.model-setup-gpu').textContent).toMatch(/^No NVIDIA GPU found/);
 });
+
+const failed = {
+  state: 'failed', retryable: true, retry_after: 2, done_bytes: 88000000,
+  model: SETUP.recommendations[0].id, filename: 'YuriCore.gguf', error: 'Connection lost',
+};
+
+it('never restarts on immediate failure and retries only the download after the rest', async () => {
+  let download = failed;
+  let boot = 'a';
+  serve({
+    'POST /api/onboarding': failed,
+    'GET /api/onboarding': () => ({ ...SETUP, download }),
+    'POST /api/models/gguf/download': () => {
+      download = { state: 'ready', model: failed.model };
+      return download;
+    },
+    'GET /api/house': () => ({ restartable: true, boot_id: boot }),
+    'POST /api/house/restart': () => { boot = 'b'; return { restarting: true }; },
+  });
+  const { choose, reload } = await mount();
+  await choose({ model: failed.model });
+  expect(status()).toContain('88 MB');
+  const button = $('.model-setup-actions button');
+  expect(button.disabled).toBe(true);
+  expect(calls).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(button.disabled).toBe(false);
+  button.click();
+  button.click();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(calls.filter((c) => c.key.startsWith('POST'))).toEqual([
+    { key: 'POST /api/onboarding', body: { model: failed.model } },
+    { key: 'POST /api/models/gguf/download', body: { model: failed.model } },
+    { key: 'POST /api/house/restart', body: undefined },
+  ]);
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('recovers a failed transfer on reopen without silently retrying an older choice', async () => {
+  serve({ 'GET /api/onboarding': { ...SETUP, download: { ...failed, model: 'gguf/b/c' } } });
+  await mount({ ...SETUP, download: { ...failed, retry_after: 0 } });
+  expect(status()).toContain('stopped');
+  expect(calls).toHaveLength(0);
+  $('.model-setup-actions button').click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status()).toContain('model choice changed');
+  expect(calls.map((c) => c.key)).toEqual(['GET /api/onboarding']);
+});
+
+it('offers another model instead of retrying a file that failed to load', async () => {
+  serve({});
+  await mount({ ...SETUP, download: { ...failed, retryable: false } });
+  expect(status()).toContain('Choose another model');
+  expect($('.model-setup-actions button')).toBeNull();
+  expect($('.model-recommendation').disabled).toBe(false);
+});
+
+it('keeps waiting through a slow restart without restarting twice or accepting the old boot', async () => {
+  let boot = 'old';
+  serve({
+    'GET /api/house': () => ({ restartable: true, boot_id: boot }),
+    'POST /api/house/restart': { restarting: true, boot_id: 'old' },
+  });
+  const { reload } = await mount({ ...SETUP, download: { state: 'ready', model: 'gguf/a/b' } });
+  await vi.advanceTimersByTimeAsync(32000);
+  expect(status()).toContain('several minutes');
+  await vi.advanceTimersByTimeAsync(150000);
+  expect(reload).not.toHaveBeenCalled();
+  const more = $('.model-setup-actions button');
+  expect(more.textContent).toBe('Keep waiting');
+  more.click();
+  boot = 'new';
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(calls.filter((c) => c.key.startsWith('POST'))).toHaveLength(1);
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('checks a lost progress connection without resubmitting a model or restarting', async () => {
+  const download = { ...failed, state: 'downloading', detail: 'Loading…' };
+  serve({ 'GET /api/onboarding': () => { throw new TypeError('Failed to fetch'); } });
+  await mount({ ...SETUP, download });
+  await vi.advanceTimersByTimeAsync(1600);
+  const check = $('.model-setup-actions button');
+  expect(check.textContent).toBe('Check progress');
+  routes['GET /api/onboarding'] = { ...SETUP, download: { ...failed, error: '403 gated repo' } };
+  check.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status()).toContain('provider denied access');
+  expect(calls.map((c) => c.key)).toEqual(['GET /api/onboarding', 'GET /api/onboarding']);
+});

@@ -769,7 +769,12 @@ already in the hub's cache needs none, an interrupted one only its remainder) pl
 short of that fail at once naming the file, the bytes it needs and the bytes free, instead of
 filling the disk partway through. Under WSL that disk is also the Windows drive holding the
 distribution's virtual disk, since Linux reports only the virtual disk's ceiling; the smaller of
-the two answers. A failed download says why, rests 60 s, and the next caller starts it again. A file that downloaded and then failed to load **MUST
+the two answers. A failed download says why, rests 60 s, and the next caller starts it again.
+The switchboard and first-run panel **MUST** keep an interrupted download visible and offer
+**Retry download** after that rest. A fetch reports `retryable` and `retry_after` in seconds.
+Retrying uses the same cache and the existing download route, leaves the saved connection alone
+and carries forward any boot boards waiting for a load. Partial files belong to the Hub, which
+decides what it can reuse. A file that downloaded and then failed to load **MUST
 NOT** be retried until a restart or a different pick: the same file under the same llama.cpp fails
 the same way, and each try is minutes of sacrificial loads. Its failure **MUST** carry llama.cpp's
 own reason (not only the wrapper's "Failed to load model"), once rather than once per option tried,
@@ -2777,6 +2782,15 @@ what is saved but waiting for a restart.
   save waits for a restart **MUST** offer the same restart beside its save button, asking the
   house directly (not through her runtime's path), and when the house is not restartable say
   what to do instead; "restart to apply" with nothing to press leaves you stuck.
+  After three minutes the page **MUST** offer **Keep waiting**. It checks for the new boot
+  without issuing another restart.
+
+  House settings → Overview explains that closing the browser leaves YuriOS running.
+  A direct local owner of a supervised, restartable house can **Quit YuriOS** after a second
+  press and resolving unsaved settings. `POST /api/house/quit` accepts only the current
+  `{"boot_id": …}` with no query parameters. It **MUST** ask the holder of the installation
+  lock to stop (§10.6), refuse a missing lock, a remote or forwarded request or a stale page,
+  and exclude a competing quit or restart. A successful reply acknowledges the request only.
 - §11.3.2 **Her other people's hands.** `MCP_SERVERS` names a JSON file, and the **MCP servers**
   page edits that file: one card per server (command, one argument per line, `KEY=value`
   environment, rate, on/off, and whether its answers are labelled as outside text — `"trusted":
@@ -2802,7 +2816,9 @@ what is saved but waiting for a restart.
   written, and a blank key keeps the saved one. `POST /api/onboarding/models` lists what a typed
   address serves without writing. Once saved, the panel waits out a GGUF download and then takes
   the §11.3.1 restart itself, reloading on a new `boot_id`; a page reopened mid-way resumes that
-  wait. When the house is not restartable it **MUST** say what to do instead — "restart to
+  wait. A failure, including one returned by the initial save, **MUST NOT** trigger a restart.
+  A reopened page shows that failure and its recovery options. When the house is not
+  restartable it **MUST** say what to do instead — "restart to
   activate" with nothing to press is the step this replaces. The choice is not hot-applied:
   a model chosen from `NONE` also has a mind to start, and the boot is the one path that builds a
   configured character end to end.
@@ -6935,6 +6951,12 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   access even when remote host commands are enabled, accept only an empty JSON object and
   no query parameters, and ask the desktop to open only this installation's folder off the
   event loop. A remote or forwarded request **MUST NOT** trigger the desktop action.
+  **Check storage** (`GET /api/house/storage`) is also direct local only. It **MUST** measure
+  on demand off the event loop, returning only approximate file sizes and a partial-result flag.
+  Count model cache files and image checkpoints including partials, conversation logs, selfies
+  and uploads for current and archived characters, staged backups, character snapshots and
+  update snapshots. Skip links and count hard-linked files once. The check **MUST NOT** read
+  file contents, modify files or accept a path from the caller.
 - §45.3 **First run.** A packaged program has no installer step. The first `yurios` command, or a
   server started directly, **MUST** prepare its installation before reading `.env`
   (`yurios.firstrun.prepare`):
@@ -7040,7 +7062,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     name for the connection to resolve again. Starlette's `testclient` marker, loopback to
     `is_loopback` for an incoming peer, is a name like any other outbound. A launch
     that fails — by a refusal or an exception — also says why in a desktop notification, since a
-    double-click has no terminal. Any other arguments are a `yurios` command.
+    double-click has no terminal. The launcher's error message **SHOULD** name a next step.
+    A configuration validation error **MUST NOT** echo a rejected setting value in the
+    notification. Any other arguments are a `yurios` command.
   - **Desktop entries.** `yurios desktop on|off` writes or removes the applications-menu entry
     (`$XDG_DATA_HOME/applications/yurios.desktop` and its icon); `yurios autostart on|off`
     writes or removes the login entry (`$XDG_CONFIG_HOME/autostart/yurios.desktop`), which runs

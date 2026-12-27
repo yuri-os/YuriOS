@@ -14,13 +14,12 @@
  * script and /shared/model-setup.css) and nothing else.
  */
 import { detailMessage } from './http.js';
+import { failureMessage, retryButton, retryTransfer } from './download-recovery.js';
+import { waitForBoot } from './restart.js';
 
 const apiPath = (path) => window.YuriOSRuntime?.apiPath(path) || path;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** How long a restart may take to answer with a new boot before the panel
- *  stops waiting and points at the logs. */
-export const RESTART_WAIT_MS = 180_000;
 const POLL_MS = 1500;
 
 const PLACEHOLDERS = {
@@ -63,6 +62,7 @@ async function houseState() {
 export function mountModelSetup(setup, { root = document.body,
                                         reload = () => location.reload() } = {}) {
   const status = el('p', { className: 'model-setup-status', role: 'status' });
+  const actions = el('div', { className: 'model-setup-actions' });
   const say = (text, tone = '') => {
     status.textContent = text;
     status.dataset.tone = tone;
@@ -128,7 +128,7 @@ export function mountModelSetup(setup, { root = document.body,
       gpu,
       recommendations,
       el('p', { className: 'model-setup-or', textContent: 'or connect your own' }),
-      form, status));
+      form, status, actions));
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'model-setup-title');
 
@@ -136,6 +136,8 @@ export function mountModelSetup(setup, { root = document.body,
   const lists = () => 'prefix' in current();          // a server with a listing
 
   function showProvider() {
+    listing++;
+    actions.replaceChildren();
     const p = current();
     urlField.hidden = !('base_url' in p);
     keyField.hidden = !('key_saved' in p);
@@ -177,43 +179,90 @@ export function mountModelSetup(setup, { root = document.body,
   }
 
 
-  async function waitForDownload() {
-    for (;;) {
-      await pause(POLL_MS);
-      const now = await call(apiPath('/api/onboarding'));
-      const download = now.download || {};
-      if (download.state === 'ready') return;
-      if (download.state === 'failed') throw new Error(`Download failed: ${download.detail}`);
-      say(`${download.detail} This is a one-time download of several GB.`);
+  function busy(on) {
+    if (on) {
+      listing++;                                     // ignore older model list responses
+      actions.replaceChildren();
     }
+    for (const control of panel.querySelectorAll('button, input, select')) control.disabled = on;
   }
 
   async function startHer(chosen) {
     const house = await houseState();
     if (!house?.restartable) {
       say(`Saved ${chosen}. ${house?.why_not
-        || 'Restart YuriOS to start her on it.'}`, 'warn');
+        || 'Open YuriOS again on the computer where it’s installed.'}`, 'warn');
       return;
     }
-    say(`Starting her on ${chosen}…`);
-    await call('/api/house/restart', { method: 'POST' });
-    const started = Date.now();
-    // A new boot id, not just an open port: the old server answers for the
-    // moment it takes to stop, and reloading into it would show this panel again.
-    while (Date.now() - started < RESTART_WAIT_MS) {
-      await pause(POLL_MS);
-      const now = await houseState();
-      if (now?.boot_id && now.boot_id !== house.boot_id) {
-        reload();
-        return;
-      }
-    }
-    say('YuriOS has not come back after three minutes. `yurios status` and `yurios log` '
-      + 'say why.', 'error');
+    say(`Starting with ${chosen}…`);
+    const response = await call('/api/house/restart', { method: 'POST' });
+    await waitForBoot(response.boot_id || house.boot_id, {
+      say, actions, reload, buttonClass: 'model-setup-secondary',
+    });
   }
 
-  function busy(on) {
-    for (const control of panel.querySelectorAll('button, input, select')) control.disabled = on;
+  function stopped(download) {
+    busy(false);
+    say(failureMessage(download), 'error');
+    if (!download.retryable) return;
+    const retry = retryButton(download, async () => {
+      busy(true);
+      say('Checking the saved download…');
+      try {
+        const latest = await call(apiPath('/api/onboarding'));
+        if (latest.configured) { reload(); return; }
+        if (latest.download?.model !== download.model) {
+          throw new Error('The model choice changed. Refresh this page to see the latest setup.');
+        }
+        if (latest.download.state === 'failed') {
+          await retryTransfer(download.model, apiPath('/api/models/gguf/download'));
+        }
+        await follow(download.model);
+      } catch (error) {
+        stopped(download);
+        say(`Couldn’t check the download. ${error.message}`, 'error');
+      }
+    }, 'model-setup-secondary');
+    actions.replaceChildren(retry);
+  }
+
+  async function follow(chosen, initial) {
+    let download = initial;
+    for (;;) {
+      if (!download) {
+        let now;
+        try {
+          now = await call(apiPath('/api/onboarding'));
+        } catch {
+          say('Can’t reach YuriOS. The download may still be running. Open YuriOS again '
+            + 'if it closed, then check progress.', 'warn');
+          const check = el('button', { type: 'button', className: 'model-setup-secondary',
+            textContent: 'Check progress' });
+          check.onclick = async () => {
+            busy(true);
+            say('Checking progress…');
+            try { await follow(chosen); }
+            catch (error) { busy(false); say(error.message, 'error'); }
+          };
+          actions.replaceChildren(check);
+          return;
+        }
+        if (now.configured) { reload(); return; }
+        download = now.download || {};
+      }
+      if (download.model && download.model !== chosen) {
+        throw new Error('The model choice changed. Refresh this page to see the latest setup.');
+      }
+      if (download.state === 'failed') { stopped(download); return; }
+      if (download.state === 'ready') { await startHer(chosen); return; }
+      if (download.state !== 'downloading') {
+        throw new Error('Setup is no longer downloading. Refresh this page to check your model.');
+      }
+      say(`${download.detail} This is a one-time download. You can close this tab. `
+        + 'Keep YuriOS running and reopen it to finish setup.');
+      await pause(POLL_MS);
+      download = null;
+    }
   }
 
   async function choose(body) {
@@ -222,17 +271,11 @@ export function mountModelSetup(setup, { root = document.body,
       ? 'Saving…' : 'Checking the connection…');
     try {
       const saved = await call(apiPath('/api/onboarding'), { body });
-      if (saved.state === 'downloading') {
-        say(`${saved.detail} This is a one-time download of several GB.`);
-        await waitForDownload();
-      }
-      await startHer(saved.model);
+      await follow(saved.model, saved);
     } catch (error) {
       say(error.message || 'Could not save that model', 'error');
       busy(false);
-      return;
     }
-    // Saved but nothing to restart: the choice is made, so leave it shown.
   }
 
   select.addEventListener('change', showProvider);
@@ -245,7 +288,16 @@ export function mountModelSetup(setup, { root = document.body,
 
   root.append(panel);
   showProvider();
-  return { panel, choose, busy, say, waitForDownload, startHer };
+  // A reopened panel can find the transfer still running, ready or interrupted.
+  const download = setup.download || {};
+  if (['downloading', 'ready', 'failed'].includes(download.state)) {
+    busy(true);
+    follow(download.model, download).catch((error) => {
+      say(error.message, 'error');
+      busy(false);
+    });
+  }
+  return { panel, choose, busy, say, follow, startHer };
 }
 
 async function load() {
@@ -255,21 +307,7 @@ async function load() {
   } catch {
     return;    // not local, or not up yet — the boot poller already says so
   }
-  if (setup.configured) return;
-  const mounted = mountModelSetup(setup);
-  // Reopened mid-way: a download that is still running, or one that finished
-  // while nobody was watching, carries on to the restart it was heading for.
-  const download = setup.download || {};
-  if (download.state === 'downloading' || download.state === 'ready') {
-    mounted.busy(true);
-    try {
-      if (download.state === 'downloading') await mounted.waitForDownload();
-      await mounted.startHer(download.model);
-    } catch (error) {
-      mounted.say(error.message, 'error');
-      mounted.busy(false);
-    }
-  }
+  if (!setup.configured) mountModelSetup(setup);
 }
 
 if (!window.__YURIOS_MODEL_SETUP_TEST__) load();

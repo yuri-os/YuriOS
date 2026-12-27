@@ -56,9 +56,8 @@ from yurios.forge.downloads import Downloads, Origin, free_space, safe_name, sca
 from yurios.security import json_object, sent
 
 from .hosting import CharacterHost
-from .house import _configured, _env_path, _require_local, _resolve
+from .house import _configured, _env_path, _require_local, _resolve, checkpoint_folder
 
-DEFAULT_FOLDER = "models/checkpoints"
 CATALOG_FILE = cards.CATALOG_FILE
 #: Where checkpoints come from, in the order the page shows them.
 SOURCES: dict[str, Origin] = {o.key: o for o in (civitai.ORIGIN, huggingface.ORIGIN)}
@@ -96,11 +95,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         return _configured("SELFIE_LOCAL_MODEL", getattr(base, "selfie_local_model", ""))
 
     def folder() -> Path:
-        raw = _configured("SELFIE_CHECKPOINT_DIR", getattr(base, "selfie_checkpoint_dir", ""))
-        if raw:
-            return _resolve(raw)
-        model = current()
-        return _resolve(model).parent if model else _resolve(DEFAULT_FOLDER)
+        return checkpoint_folder(base)
 
     def catalog_view(catalog: dict | None) -> dict | None:
         if catalog is None:

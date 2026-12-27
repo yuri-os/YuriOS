@@ -9,6 +9,7 @@ without the owner token ever reaching the browser.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shlex
@@ -223,8 +224,9 @@ def test_a_launch_that_fails_says_so_on_the_desktop(packaged, tmp_path, monkeypa
     monkeypatch.setattr(launcher, "open_url", lambda url: pytest.fail("opened a dead house"))
 
     assert cli.command_open(Namespace()) == 1
-    assert told == [("YuriOS couldn't start",
-                     "YuriOS failed to start: she answered 503: no model.")]
+    assert told[0][0] == "YuriOS couldn't start"
+    assert "Check your model connection" in told[0][1]
+    assert "yurios.log" in told[0][1]
 
 
 def test_a_launch_that_raises_says_so_on_the_desktop_too(packaged, tmp_path, monkeypatch,
@@ -244,8 +246,21 @@ def test_a_launch_that_raises_says_so_on_the_desktop_too(packaged, tmp_path, mon
     assert len(told) == 1
     summary, body = told[0]
     assert summary == "YuriOS couldn't start"
-    assert body.startswith("ValueError: PORT: Input should be a valid integer — see ")
+    assert "Open it again" in body and "yurios.log" in body
     assert "more detail" not in body
+
+
+def test_launch_advice_names_a_bad_setting_without_showing_the_value(tmp_path):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError) as error:
+        cli.Config(_env_file=None, port="private-value")
+    advice = cli._launch_help(tmp_path, error.value)
+    assert "PORT" in advice and ".env" in advice
+    assert "private-value" not in advice
+    assert "secret" not in cli._launch_help(tmp_path, PermissionError("permission secret"))
+    assert "read and write" in cli._launch_help(tmp_path, PermissionError())
+    assert "Free some space" in cli._launch_help(tmp_path, OSError(errno.ENOSPC, "secret"))
 
 
 def test_a_desktop_entry_it_cannot_write_does_not_stop_her_opening(packaged, tmp_path,

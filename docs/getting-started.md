@@ -39,8 +39,12 @@ Leave room for the separate memory and voice downloads.
 YuriCore is designed for uncensored roleplay and can produce mature content.
 
 The page shows download progress. When YuriOS runs under its usual supervisor, the page
-restarts it and reconnects automatically. You can reopen the page during the download.
-If you started the server another way, follow the restart instructions on screen.
+restarts it and reconnects automatically. You can close the tab during the download.
+Leave YuriOS running and reopen the page to finish setup. If the download stops,
+check your connection and free space, then choose **Retry download** when the
+one-minute countdown ends. YuriOS reuses whatever the download service can recover.
+If loading the model takes several minutes, **Keep waiting** checks again without
+restarting a second time. For other ways of starting YuriOS, follow the instructions on screen.
 
 You can also use [another model or server](models.md). A hosted model can receive
 conversation history and charge for background work while you're away.
@@ -50,11 +54,15 @@ If you prefer the terminal, run `yurios configure` followed by `yurios restart`.
 
 Select a character on the **switchboard** to enter her World. Leaving the room returns
 you to the switchboard. Closing the browser leaves YuriOS running in the background.
-To stop it, choose **Stop YuriOS** from the tray icon on Windows or Linux. On a Mac
-or a computer without a tray, open a terminal and run `yurios stop`.
+To stop it for everyone, save your edits and choose **House settings → Overview →
+Quit YuriOS**, then confirm **Quit for everyone?** on the computer running YuriOS.
+Quitting interrupts active conversations and downloads. Your saved conversations
+will still be there when you reopen YuriOS. On Windows and Linux, the tray icon
+also offers **Stop YuriOS**.
 
 To find your files on the computer running YuriOS, choose **House settings → Overview →
-Your data → Open data folder**. The panel also shows the location of your characters.
+Your data → Open data folder**. Choose **Check storage** to see how much space your
+model files, conversations, pictures and backups use.
 For a portable copy, use [Download backup](characters.md#snapshots-backups-and-restoring).
 
 ![The character switchboard](img/switchboard.png)

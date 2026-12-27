@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import getpass
 import io
 import os
@@ -13,6 +14,7 @@ import time
 from pathlib import Path
 
 import httpx
+from pydantic import ValidationError
 
 from yurios import daemon
 from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
@@ -1375,6 +1377,25 @@ def _uninstall_windows(root: Path) -> int:
     return 0
 
 
+def _launch_help(root: Path, exc: Exception) -> str:
+    """A desktop notification can appear on a locked screen. Give a next
+    step without echoing a configuration value, URL or exception payload."""
+    if isinstance(exc, ValidationError):
+        first = exc.errors(include_input=False)[0]["loc"]
+        field = str(first[0]).lower() if first else ""
+        what = field.upper() if field in Config.model_fields else "a setting"
+        return (f"YuriOS couldn’t read {what}. Check the last change to your settings "
+                f"in {_env_path(root)}, then open YuriOS again.")
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return f"The drive containing {root} is full. Free some space and open YuriOS again."
+    if isinstance(exc, PermissionError) or (isinstance(exc, OSError) and exc.errno == errno.EROFS):
+        return f"Check that your account can read and write files in {root}, then open YuriOS again."
+    if isinstance(exc, NotThisMachine):
+        return f"The saved HOST address isn’t on this computer. Check HOST in {_env_path(root)}."
+    return (f"YuriOS ran into a problem during startup ({type(exc).__name__}). "
+            f"Open it again. If it still won’t start, check {daemon.log_path(root)}.")
+
+
 def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command its args
     """Start her if she isn't running, then open the house in the browser, signed in.
 
@@ -1386,9 +1407,7 @@ def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command it
     try:
         return _open(root)
     except Exception as exc:
-        launcher.notify("YuriOS couldn't start",
-                        f"{type(exc).__name__}: {exc}".splitlines()[0]
-                        + f" — see {daemon.log_path(root)}")
+        launcher.notify("YuriOS couldn't start", _launch_help(root, exc))
         raise
 
 
@@ -1412,9 +1431,25 @@ def _open(root: Path) -> int:
     with contextlib.redirect_stderr(_Tee(sys.stderr, failure)):
         code = command_start(argparse.Namespace(foreground=False))
     if code:
-        reason = failure.getvalue().strip().splitlines()
-        launcher.notify("YuriOS couldn't start", reason[0] if reason else
-                        f"See {daemon.log_path(root)}")
+        reason = failure.getvalue()
+        message = next((line for line in reason.splitlines() if line.startswith("YuriOS ")), "")
+        if "nothing written to the log" in message or "gave up after" in message:
+            message = ("YuriOS took too long to start. Close other apps to free up memory, "
+                       "then open YuriOS again.")
+        elif "she answered 503" in message and "no model" in message:
+            message = "No language model is ready. Check your model connection and open YuriOS again."
+        elif "she answered" in message:
+            message = "The server returned an error. Check your connection settings and try again."
+        elif "newer than this program" in reason:
+            message = ("This copy of YuriOS is too old to open your data. "
+                       "Open the newer version you used last.")
+        elif "starts in a row" in reason:
+            message = "YuriOS stopped after several failed starts. Check your most recent settings change."
+        elif "can't write its lock file" in message:
+            message = f"Check for free space and permission to write in {root}, then try again."
+        else:
+            message = "YuriOS didn’t finish starting. Open it again or check the startup log."
+        launcher.notify("YuriOS couldn't start", f"{message} Log file at {daemon.log_path(root)}")
         return code
     if command is not None:
         # After she is up, so a first launch that fails says one thing — why.
@@ -1677,9 +1712,8 @@ def command_start(args) -> int:
         from yurios.app.providers import gguf
 
         if gguf.preflight_pending(cfg.chat_model, cfg):
-            print("Note: her first reply after start runs a one-time llama.cpp "
-                  "preflight — the model loads in a sacrificial process, which can "
-                  "take minutes. It is recorded and never runs again.")
+            print("YuriOS will check that your model loads before the first reply. "
+                  "This can take a few minutes. You can follow progress on the switchboard.")
     if args.foreground:
         from yurios.world.__main__ import main
 
@@ -1979,13 +2013,15 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, SeedError) as exc:
             print(f"Cannot prepare YuriOS's data folder at {root}: {exc}", file=sys.stderr)
             if args.command == "open":
-                launcher.notify("YuriOS couldn't prepare its data folder", str(exc))
+                launcher.notify("YuriOS couldn't prepare its data folder", _launch_help(root, exc))
             return 1
         _finish_cut_off_update(root)
     try:
         os.chdir(root)
     except OSError as exc:
         print(f"Cannot enter the YuriOS installation at {root}: {exc}", file=sys.stderr)
+        if args.command == "open":
+            launcher.notify("YuriOS couldn't open its data folder", _launch_help(root, exc))
         return 1
     previous_mask = os.umask(0o077)
     try:

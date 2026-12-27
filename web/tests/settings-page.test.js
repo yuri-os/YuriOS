@@ -128,7 +128,9 @@ function markup() {
     <footer id="savebar" hidden><span id="save-note"></span>
       <button id="savebar-restart" hidden></button>
       <button id="discard"></button><button id="save"></button></footer>
-    <div id="restarting" hidden><p></p></div>`;
+    <div id="restarting" hidden role="status"><div class="restarting-card">
+      <span class="restarting-spin"></span><strong>Restarting YuriOS</strong><p></p>
+    </div></div>`;
   window.scrollTo = () => {};       // jsdom has no layout to scroll
 }
 
@@ -340,6 +342,21 @@ describe('the page', () => {
     restart.click();
     await vi.waitFor(() => expect(posted.map((p) => p.path)).toEqual(['/api/house/restart']));
     await vi.waitFor(() => expect(document.getElementById('restarting').hidden).toBe(false));
+    expect(document.querySelector('#restarting p').textContent).toContain('reload');
+  });
+
+  it('quits this boot only, then explains how to come back', async () => {
+    await open('', { house: { boot_id: 'current', restartable: true,
+      folders: { root: '/app', data: '/app/data' } } });
+    const quit = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Quit YuriOS');
+    quit.click();
+    expect(posted).toEqual([]);
+    quit.click();
+    await vi.waitFor(() => expect(document.getElementById('restarting').hidden).toBe(false));
+    expect(posted).toEqual([{ path: '/api/house/quit', method: 'POST', body: { boot_id: 'current' } }]);
+    expect(document.querySelector('#restarting strong').textContent).toBe('Quit requested');
+    expect(document.querySelector('#restarting p').textContent).toContain('open YuriOS again');
+    expect(document.querySelector('.restarting-spin').hidden).toBe(true);
   });
 
   it('cannot restart a server nobody supervises, and says how instead', async () => {

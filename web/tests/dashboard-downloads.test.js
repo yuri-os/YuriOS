@@ -32,3 +32,29 @@ it('shows each download with its progress, and nothing when there is none', asyn
   expect(quiet.hidden).toBe(true);
   expect(idle).toEqual([10000]);
 });
+
+it('keeps a failed download visible and offers retry only for an interrupted transfer', async () => {
+  const banner = document.createElement('div');
+  const failed = { state: 'failed', model: 'gguf/example/file', retryable: true, retry_after: 0 };
+  const requests = [];
+  startDownloadBanner(banner, {
+    fetchImpl: async (url, options) => {
+      if (options.method === 'POST') {
+        requests.push({ url, body: JSON.parse(options.body) });
+        return { ok: true, json: async () => ({ ...failed, state: 'downloading', detail: 'Resuming' }) };
+      }
+      return reply([failed, { ...failed, model: 'gguf/other/model', retryable: false, error: 'Load failed' }])();
+    },
+    schedule: () => {},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(banner.querySelector('progress')).toBeNull();
+  expect(banner.querySelectorAll('button')).toHaveLength(1);
+  expect(banner.textContent).toContain('couldn’t load');
+  const button = banner.querySelector('button');
+  button.click();
+  button.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(requests).toEqual([{ url: '/api/models/gguf/download', body: { model: failed.model } }]);
+  expect(banner.textContent).toContain('Resuming');
+});

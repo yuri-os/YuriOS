@@ -1154,3 +1154,102 @@ def test_update_routes_are_for_the_owner(board, monkeypatch):
     monkeypatch.setattr("yurios.world.host.updates.owner_or_loopback", lambda request: False)
     assert board.client.get("/api/house/update").status_code == 403
     assert board.client.post("/api/house/update/install").status_code == 403
+
+
+def test_local_storage_counts_selected_files_once_without_following_links(
+        house_from, tmp_path, monkeypatch):
+    root = tmp_path / "유리의 집"
+    root.mkdir()
+    cache = tmp_path / "Model cache"
+    shots = tmp_path / "Custom folder"
+    monkeypatch.setenv("YURIOS_ROOT", str(root))
+    house_from.env.write_text(f'SELFIE_CHECKPOINT_DIR="{shots}"\n', encoding="utf-8")
+    here = house_from(HERE, gguf_cache_dir=str(cache))
+
+    def put(path, size):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * size)
+        return path
+
+    blob = put(cache / "models--test--one/blobs/file", 140)
+    put(cache / "models--test--one/blobs/other.incomplete", 6)
+    put(cache / "unrelated/private.txt", 900)
+    put(shots / "a.safetensors.part", 4)
+    put(shots / "unrelated.txt", 800)
+    put(tmp_path / "characters/yuri/vault/state/conversation.jsonl", 11)
+    put(tmp_path / "archives/mia-20261228-094000/vault/state/conversation.jsonl", 12)
+    put(tmp_path / "characters/yuri/uploads/sent.png", 13)
+    put(tmp_path / "characters/yuri/selfies/nested/shot.jpg", 14)
+    put(tmp_path / "snapshots/yuri/b.zip", 9)
+    put(root / ".yurios/updates/snapshots/upgrade.tar", 31)
+    put(tmp_path / ".backups/export.zip", 3)
+    (cache / "copy.gguf").hardlink_to(blob)
+    (tmp_path / "characters/yuri/uploads/link").symlink_to(root, target_is_directory=True)
+    (tmp_path / "characters/yuri/selfies/link.jpg").symlink_to(blob)
+    response = here.get("/api/house/storage")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "bytes": {"models": 150, "conversations": 23, "media": 27, "backups": 43},
+        "partial": False}
+
+
+def test_storage_reports_inaccessible_folders_without_creating_missing_ones(
+        house_from, tmp_path, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    here = house_from(HERE)
+    original = Path.lstat
+
+    def denied(path):
+        if path == tmp_path / "snapshots":
+            raise PermissionError("private")
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", denied)
+    result = here.get("/api/house/storage").json()
+    assert result["partial"] and sum(result["bytes"].values()) == 0
+    assert not (tmp_path / "models").exists()
+
+
+def test_quit_checks_the_current_boot_and_asks_the_locked_supervisor_once(
+        house_from, tmp_path, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    monkeypatch.setenv(daemon.SUPERVISED_ENV, "1")
+    calls = []
+    monkeypatch.setattr(daemon, "request_stop", lambda root, **kw: calls.append((root, kw)))
+    here = house_from(HERE)
+    body = {"boot_id": here.get("/api/house").json()["boot_id"]}
+    url = "/api/house/quit"
+    assert here.post(url, json=body).status_code == 409
+    here.app.state.restartable = True
+    assert here.post(url).status_code == 415
+    assert here.post(url, json={"boot_id": "old"}).status_code == 409
+    assert here.post(url, json={**body, "pid": 2}).status_code == 409
+    assert not calls
+    assert here.post(url, json=body).json() == {"stopping": True}
+    assert here.post(url, json=body).status_code == 409
+    assert here.post("/api/house/restart").status_code == 409
+    assert calls == [(tmp_path.resolve(), {"require_lock": True})]
+
+
+def test_failed_quit_can_be_retried(house_from, monkeypatch):
+    monkeypatch.setenv(daemon.SUPERVISED_ENV, "1")
+    here = house_from(HERE)
+    here.app.state.restartable = True
+    body = {"boot_id": here.get("/api/house").json()["boot_id"]}
+
+    def unavailable(*args, **kwargs):
+        raise ProcessLookupError()
+
+    monkeypatch.setattr(daemon, "request_stop", unavailable)
+    assert here.post("/api/house/quit", json=body).status_code == 503
+    monkeypatch.setattr(daemon, "request_stop", lambda *a, **kw: 123)
+    assert here.post("/api/house/quit", json=body).status_code == 200
+
+
+def test_only_direct_local_owners_can_measure_or_quit(house_from, monkeypatch):
+    monkeypatch.setattr(daemon, "request_stop", lambda *a, **kw: pytest.fail("asked to quit"))
+    for peer, headers, code in [(PHONE, AUTH, 403), (HERE, {**AUTH, "Forwarded": "for=x"}, 403),
+                                (HERE, {}, 401)]:
+        client = house_from(peer, headers=headers, remote_host_commands=True)
+        assert client.get("/api/house/storage").status_code == code
+        assert client.post("/api/house/quit", json={}).status_code == code

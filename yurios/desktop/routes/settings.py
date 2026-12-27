@@ -447,11 +447,12 @@ async def yuricore_choose(request: Request):
 
 @router.get("/api/models/gguf/downloads")
 async def gguf_downloads(request: Request):
-    """Every GGUF fetch this process is running — the switchboard's banner."""
+    """In progress or interrupted, so a failed transfer doesn't just disappear."""
     _require_local(request)
     from yurios.app.providers import gguf
 
-    return {"downloads": [f.snapshot() for f in gguf.fetches() if f.active]}
+    return {"downloads": [s for f in gguf.fetches()
+                          if (s := f.snapshot())["state"] != gguf.READY]}
 
 
 def _rotated(request: Request, written: list[str], payload: dict, body: dict):

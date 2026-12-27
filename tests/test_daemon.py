@@ -490,3 +490,17 @@ def test_a_working_companion_on_fallbacks_is_still_ok(cfg):
                      research_status="fake")
 
     assert health["ok"] is True and health["degraded"] == []
+
+
+def test_browser_quit_never_signals_a_stale_pid_or_falls_back_to_self(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(daemon.proc, "request_stop", calls.append)
+    path = daemon.pid_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text("1234")
+    with pytest.raises(ProcessLookupError):
+        daemon.request_stop(tmp_path, require_lock=True)
+    assert not calls
+    monkeypatch.setattr(daemon, "running_pid", lambda _: 5678)
+    assert daemon.request_stop(tmp_path, require_lock=True) == 5678
+    assert calls == [5678]

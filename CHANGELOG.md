@@ -13,6 +13,13 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- **Check storage** in House settings → Overview estimates space used by models,
+  conversation logs, photos and local backups. **Quit YuriOS** in the same place
+  stops background work on this computer and disconnects other devices.
+- Setup and the switchboard now show interrupted model downloads. **Retry download**
+  reuses available cached files. **Keep waiting** gives a slow restart more time.
+- Startup messages point to the next step for invalid settings, a full disk or a
+  folder that YuriOS cannot write to.
 - **Open data folder** in House settings → Overview shows where YuriOS keeps your
   settings and where it stores your characters. Only the computer running YuriOS can open it.
 - A read-only installation now creates editable character files and Worlds. Vault

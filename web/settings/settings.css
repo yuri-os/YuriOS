@@ -370,6 +370,12 @@ table.grid-table tr:last-child td { border-bottom: 0; }
   .job-list { border-right: 0; max-height: 220px; }
 }
 
+@media (max-width: 410px) {
+  .topbar { gap: 8px; padding: 0 12px; }
+  .topbar .brand-copy small, .topbar .button svg { display: none; }
+  .topbar .button { padding: 7px 9px; }
+}
+
 /* --- Pictures → Checkpoints (SPEC §11.5) ------------------------------------------
  * A page under a page: indented in the rail, and a link card at the top of
  * Pictures. The list is a contact sheet — two previews over what this build
@@ -536,6 +542,9 @@ table.grid-table tr:last-child td { border-bottom: 0; }
  * with room under its last line, whichever line that is. */
 .sec-prose .sec-body { padding-bottom: 16px; }
 .sec-prose .row-actions { padding-bottom: 0; }
+.storage-sizes { display: grid; grid-template-columns: 1fr auto; margin: 12px 18px 0; max-width: 32rem; }
+.storage-sizes dt, .storage-sizes dd { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.storage-sizes dd { padding-left: 10px; text-align: right; font: 12px var(--font-mono); }
 .sec-prose .sec-text code { padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; font-size: 11.5px; color: var(--ink); }
 
 /* An update's release notes (program.js): the changelog section as written. */

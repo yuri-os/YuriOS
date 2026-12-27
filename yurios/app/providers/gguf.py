@@ -23,6 +23,7 @@ import contextvars
 import gc
 import json
 import logging
+import math
 import os
 import re
 import signal
@@ -766,7 +767,7 @@ def fallback_repo(model: str, cfg) -> str:
 _STORE_NAME = "yurios-gguf.json"
 
 
-def _store_base(cfg) -> Path:
+def cache_directory(cfg) -> Path:
     if cfg.gguf_cache_dir:
         return Path(cfg.gguf_cache_dir).expanduser()
     # A blank setting delegates to the Hub. Its cache can be on a different
@@ -780,7 +781,7 @@ def _store_base(cfg) -> Path:
 
 def _store_path_for(cfg, path: Path | None = None) -> Path | None:
     """The sidecar file, or None when `path` lives outside the cache dir."""
-    base = _store_base(cfg)
+    base = cache_directory(cfg)
     if path is not None:
         try:
             path.resolve().relative_to(base.resolve())
@@ -906,7 +907,7 @@ def _check_room(repo: str, filename: str, cfg) -> None:
         if isinstance(cached, str):
             return
     needed = _remote_size(repo, filename) - _partial_bytes(cfg, repo)
-    gguf_room.check_room(_store_base(cfg), needed, filename.rsplit("/", 1)[-1])
+    gguf_room.check_room(cache_directory(cfg), needed, filename.rsplit("/", 1)[-1])
 
 
 def _concrete_key(path: Path, options: _Options) -> tuple:
@@ -1284,6 +1285,9 @@ class Fetch:
         self._logged = -1.0
         self._lock = threading.Lock()
         self._listeners: list = []
+        # Only boot boards follow another attempt. A turn waiting on this
+        # particular fetch must still finish when this attempt fails.
+        self.boot_listeners: list = []
 
     # -- reading ------------------------------------------------------------
     @property
@@ -1318,9 +1322,13 @@ class Fetch:
 
     def snapshot(self) -> dict:
         with self._lock:
+            retryable = self.state == FAILED and self.retryable
+            after = (max(0, math.ceil(self.finished + _RETRY_SECONDS - time.monotonic()))
+                     if retryable and self.finished is not None else 0)
             return {"model": self.model, "repo": self.repo, "quant": self.quant,
                     "filename": self.filename, "state": self.state,
                     "done_bytes": self.done_bytes, "total_bytes": self.total_bytes,
+                    "retryable": retryable, "retry_after": after,
                     "rate": round(self.rate), "error": self.error,
                     "detail": self.line()}
 
@@ -1385,7 +1393,7 @@ _fetches_lock = threading.Lock()
 
 
 def _fetch_key(model: str, cfg) -> tuple:
-    return (_repo_for(model, cfg), _quant_for(model, cfg), str(_store_base(cfg)))
+    return (_repo_for(model, cfg), _quant_for(model, cfg), str(cache_directory(cfg)))
 
 
 def downloaded(model: str, cfg) -> bool:
@@ -1417,7 +1425,7 @@ def _partial_bytes(cfg, repo: str) -> int:
     """How much of the file has landed: the biggest `.incomplete` blob in the
     repo's hub-cache folder. Read off the disk, so it holds whatever transport
     the hub chose — plain HTTP, or xet's bursts of whole chunks."""
-    blobs = _store_base(cfg) / f"models--{repo.replace('/', '--')}" / "blobs"
+    blobs = cache_directory(cfg) / f"models--{repo.replace('/', '--')}" / "blobs"
     try:
         return max((p.stat().st_size for p in blobs.glob("*.incomplete")), default=0)
     except OSError:
@@ -1487,6 +1495,7 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> F
     if not model.startswith("gguf/"):
         return None
     key = _fetch_key(model, cfg)
+    following = []
     with _fetches_lock:
         fetch = _fetches.get(key)
         rested = (fetch is not None and fetch.state == FAILED and fetch.retryable
@@ -1494,10 +1503,20 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> F
                   and time.monotonic() - fetch.finished >= _RETRY_SECONDS)
         fresh = fetch is None or rested
         if fresh:
+            if fetch is not None:
+                following = fetch.boot_listeners.copy()
+                # A retry from the switchboard is still a boot download when
+                # a character is waiting for the file to load.
+                warm = warm or bool(following)
             if not warm and downloaded(model, cfg):
                 return None
             fetch = Fetch(model, key[0], key[1])
+            fetch.boot_listeners.extend(following)
             _fetches[key] = fetch
+        if warm and listener is not None:
+            fetch.boot_listeners.append(listener)
+    for board in following:
+        fetch.listen(board)
     if listener is not None:
         fetch.listen(listener)
     if fresh:

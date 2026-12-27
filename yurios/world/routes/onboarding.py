@@ -46,6 +46,19 @@ def _state(request: Request) -> dict:
     return state
 
 
+def _download(request: Request) -> dict:
+    """Read the current attempt, including a retry started on another page."""
+    state = dict(_state(request))
+    original = state.pop("fetch", None)
+    if original is None:
+        return state
+    fetch = gguf.fetch_for(state["model"], _config(request)) or original
+    snap = fetch.snapshot()
+    if snap["state"] not in (gguf.READY, gguf.FAILED):
+        snap["state"] = "downloading"
+    return snap
+
+
 def _house(request: Request):
     """The house config as `.env` holds it now, not as this process booted."""
     house = _config(request)
@@ -103,7 +116,6 @@ def _card():
 @router.get("/api/onboarding")
 async def onboarding(request: Request):
     _require_local(request)
-    state = _state(request)
     configured = request.app.state.rt.model_configured
     # YuriCore, sized to this machine's card — asked only while the panel is
     # going to be shown (every page asks this route as it loads), and off the
@@ -115,7 +127,7 @@ async def onboarding(request: Request):
         "gpu": gpu_summary(card) if card else None,
         "recommendations": yuricore_choices(card) if not configured else [],
         "providers": _providers(_house(request)),
-        "download": dict(state),
+        "download": _download(request),
     }
 
 
@@ -148,10 +160,19 @@ async def choose_model(request: Request):
     _require_local(request)
     require_json(request)
     payload = await json_object(request)
+    # Two tabs may submit while the connection check is still off-thread.
+    if getattr(request.app.state, "choosing_model", False) or _download(request)["state"] == "downloading":
+        raise HTTPException(409, "A model is already being set up. Check progress in a moment.")
+    request.app.state.choosing_model = True
+    try:
+        return await _choose(request, payload)
+    finally:
+        request.app.state.choosing_model = False
+
+
+async def _choose(request: Request, payload: dict):
     model, connection, cfg = _connect(request, payload)
     state = _state(request)
-    if state["state"] == "downloading":
-        raise HTTPException(409, f"still downloading {state['model']} — wait for it to finish")
     # A probe is an HTTP round trip with a timeout; off the loop, because every
     # character's room shares it.
     check = await asyncio.to_thread(validate_model, cfg, model)
@@ -169,24 +190,14 @@ async def choose_model(request: Request):
         save_model_choice(ENV_PATH, model, connection=connection)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    state.pop("fetch", None)
     if model == NONE:
         state.update(state="idle", detail="No language model selected", model=model)
     elif not model.startswith("gguf/"):
         state.update(state="ready", detail=check.detail, model=model)
     elif download_gguf is _DEFAULT_DOWNLOAD_GGUF:
-        state.update(state="downloading", detail=f"Downloading {model}…", model=model)
-
-        def on_fetch(fetch: gguf.Fetch) -> None:
-            if fetch.state == gguf.READY:
-                state.update(state="ready", detail=fetch.line(), model=model)
-            elif fetch.state == gguf.FAILED:
-                state.update(state="failed", detail=fetch.error or fetch.line(), model=model)
-            else:
-                state.update(state="downloading", detail=fetch.line(), model=model)
-
-        fetch = gguf.ensure_downloaded(model, cfg, listener=on_fetch, warm=False)
-        if fetch is None:
-            state.update(state="ready", detail=f"Ready: {model}", model=model)
+        fetch = gguf.ensure_downloaded(model, cfg, warm=False)
+        state.update(state="ready", detail=f"Ready: {model}", model=model, fetch=fetch)
     else:
         state.update(state="downloading", detail=f"Downloading {model}…", model=model)
 
@@ -199,5 +210,4 @@ async def choose_model(request: Request):
                 state.update(state="ready", detail=f"Ready: {path}")
 
         threading.Thread(target=download, name="yurios-model-download", daemon=True).start()
-    return {"ok": True, "model": model, "state": state["state"],
-            "detail": state["detail"], "restart_required": True}
+    return {"ok": True, **_download(request), "restart_required": True}

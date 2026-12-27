@@ -244,6 +244,13 @@ choose **Open data folder**. The file manager opens the installation folder. The
 also shows where the running house stores characters and conversations, which can be on
 another drive. If no window opens, copy the path into your file manager.
 
+**Check storage** measures selected files when you ask. It includes the active GGUF
+cache, image checkpoints, partial downloads, current and archived conversation logs,
+selfies, uploads, staged backups, character snapshots and update snapshots. Shared
+model files may also be used by other apps. Linked files, memory indexes, program
+files and backups saved elsewhere are outside this estimate. The check leaves files
+in place. Use **Check again** after a big download.
+
 Keep this folder private. Its settings can contain keys. To transfer one companion,
 use [Download backup](characters.md#snapshots-backups-and-restoring) on the switchboard.
 
@@ -377,8 +384,8 @@ or from Downloads, it says to move it to Applications first, and starts nothing.
 - **Uninstall:** `yurios uninstall` stops her and removes the login item and the `yurios`
   command. Then move YuriOS from Applications to the Bin. Her data folder stays until you
   delete it yourself.
-- **Not yet on the Mac:** the tray icon. Stop her with `yurios stop`, and open the help pages
-  at `/help/` in the house.
+- **Quit on Mac.** Choose **House settings → Overview → Quit YuriOS** and confirm,
+  or run `yurios stop`. macOS has no tray icon yet. Find help at `/help/`.
 - **Licenses:** `/help/licenses` lists every component the app carries, with its license, and
   the same list sits beside the download as `YuriOS-<version>-macos-arm64.licenses.md`.
 

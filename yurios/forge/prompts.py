@@ -38,6 +38,8 @@ log = logging.getLogger("forge.prompts")
 
 #: The fields a profile may set, in prompt order, with what the studio calls them.
 FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("look_format", "Chat description format",
+     "Guides how she describes a selfie. Compact uses short phrases, prose uses sentences."),
     ("quality_positive", "Positive quality prompt",
      "Stays on freestyle shots and with a requested style. Leave the rating to the character."),
     ("quality_preamble", "Style prefix",
@@ -101,6 +103,8 @@ def _cell(raw: Any, where: str, *, strict: bool) -> dict[str, str]:
             raise ValueError(f"{where}.{key} must be text")
         text = " ".join(value.split())        # one line, however it was folded
         if text:                               # empty is "inherit", never a value
+            if key == "look_format" and text not in ("compact", "prose"):
+                raise ValueError(f"{where}.look_format must be compact or prose")
             cell[key] = text
     return cell
 

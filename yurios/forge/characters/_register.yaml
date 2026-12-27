@@ -53,8 +53,10 @@ height: 1216
 # (forge/prompts.py). An entry here beats the fields above for that camera only;
 # the house's data/selfie-prompts.yaml and each character's own file can narrow
 # it further, down to one checkpoint. Keys are sniff.py's architecture names.
+look_format: prose
 architectures:
   sdxl:
+    look_format: compact
     quality_positive: "masterpiece, best quality, amazing quality"
     quality_preamble: "detailed illustration, soft shading"
     base_negative: "bad quality, worst quality, worst detail, sketch, censor"

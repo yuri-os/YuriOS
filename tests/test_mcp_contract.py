@@ -220,17 +220,22 @@ async def test_take_selfie_contract_and_freeform_passthrough():
         assert "window" in selfie.description and "happy" in selfie.description
         assert "cozy" in selfie.description and "dressy" in selfie.description
         assert "in your own words" in selfie.description
+        assert "positive terms" in selfie.description
+        assert "`style_request`" in selfie.description
+        assert "nude" not in selfie.description and "underwear" not in selfie.description
         # …and it leads with `look` — the field she describes a whole picture
         # in — because a menu of five slots is what made every selfie the same
         assert "`look`" in selfie.description
         assert set(selfie.inputSchema["properties"]) == {
-            "look", "scene", "mood", "wardrobe", "framing", "lighting", "avoid", "style", "mode", "rating",
+            "look", "scene", "mood", "wardrobe", "framing", "lighting", "avoid", "style", "style_request", "mode", "rating",
             "goal_id", "completes_goal"}
         assert "closes only after the render succeeds" in selfie.description
 
         r = await s.call_tool("take_selfie", {
             "look": "the promised frame", "goal_id": "g-promised",
-            "style": "ink", "mode": "minimal", "rating": "sensitive", "completes_goal": True})
+            "style": "ink", "style_request": "same style", "mode": "minimal",
+            "rating": "sensitive", "completes_goal": True})
+        assert "same style" not in result_text(r)
         data = json.loads(result_text(r))
         assert data["rating"] == "sensitive"
         assert data["mode"] == "minimal" and data["style"] == "ink"
@@ -795,7 +800,7 @@ def test_a_listing_fits_as_it_is_sent():
 UNSHOWN_TO_THE_MIND = {
     "web_search": {"k"},                          # the default count is the right one
     "take_selfie": {"scene", "mood", "wardrobe", "framing", "lighting", "avoid", "style", "mode",
-                    "goal_id", "completes_goal"},  # `look` carries all of it
+                    "style_request", "goal_id", "completes_goal"},  # `look` carries all of it
     "show_picture": {"avoid"},
     "set_timer": {"goal_id", "completes_goal"},
     "read_note": {"end_line"},                    # `next_start_line` pages without it

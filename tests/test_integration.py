@@ -288,3 +288,49 @@ async def test_a_picture_reaches_the_model_but_not_the_record(vault, cfg, clock)
     assert reply2
     second = chat.calls[1]
     assert all(isinstance(m["content"], str) for m in second)   # no photo re-sent
+
+
+async def test_selfie_history_tracks_the_effective_call_and_preserves_audit(vault, cfg, clock):
+    import asyncio
+
+    from yurios.world.selfies import SelfieLab, build_forge
+
+    cfg = cfg.model_copy(update={"vault_dir": vault, "embed_dim": 8,
+                                 "corpus_dir": vault.parent / "corpus",
+                                 "trace_dir": vault.parent / "traces"})
+    args = {"look": "blue scarf by a lake", "wardrobe": "cozy",
+            "style": "photorealistic", "style_request": "invented evidence",
+            "avoid": "boats", "rating": "general"}
+    chat = ScriptedChat([["One moment. [[take_sel", "fie " + json.dumps(args) + "]]"],
+                         ["On its way."], ["Thanks!"]])
+    guard = Guard(rates_per_min={"take_selfie": 2}, log_dir=cfg.tool_log_dir, clock=clock)
+    forge, _ = build_forge(cfg)
+
+    async def speak(_text):
+        return False
+
+    lab = SelfieLab(forge, clock=clock, post=lambda *a, **kw: {}, speak=speak)
+    brain = ToolBrain.build(cfg, guard=guard, timers=TimerBoard(clock), selfies=lab,
+                            controller=VrmController(), chat_model=chat,
+                            utility_model=FakeUtility(), embedder=FakeEmbedder())
+    # The MCP server has already dropped the ordinary preset beside a look.
+    contract = {**args, "wardrobe": None, "id": "shot", "status": "started"}
+    del contract["style_request"]
+    brain.set_tools(FakeToolRunner(results={"take_selfie": contract}), list(SPECS))
+    sid = brain.resolve_session(None)
+    for message in ("Send a selfie by the lake", "I like the scarf"):
+        reply = "".join([t async for t in brain.stream_reply(sid, message)])
+        await brain.persist(sid, message, reply)
+    await asyncio.gather(*lab._tasks)
+    assert "natural sentences" in chat.calls[0][0]["content"]
+    assert "photorealistic" in (cfg.corpus_dir / "turns.jsonl").read_text()
+    assert json.loads((cfg.tool_log_dir / "calls.jsonl").read_text())["args"] == args
+    history = next(m["content"] for m in chat.calls[2] if m["role"] == "assistant")
+    assert "One moment." in history and "On its way." in history and args["look"] in history
+    for discarded in ("photorealistic", "invented evidence", "cozy"):
+        assert discarded not in history and discarded not in chat.calls[1][-1]["content"]
+    record = json.loads((cfg.selfie_dir / "generations.jsonl").read_text())
+    assert record["template"] == {"look": args["look"], "avoid": "boats"}
+    assert {"style", "wardrobe"} <= record["plan"]["omitted"].keys()
+    assert "invented evidence" not in str(record)
+    assert args["style"] not in record["prompt"]

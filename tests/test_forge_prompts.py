@@ -436,3 +436,45 @@ def test_only_owner_can_disable_ratings(forge):
         shot = forge.preview(look="portrait", rating=key, rating_origin="dream")
         assert shot.plan["rating"] is None and shot.plan["rating_source"] == "unavailable"
     assert "plan" not in forge.picture("a lake", save=False).meta
+
+
+def test_chat_description_format_follows_the_active_camera_and_live_profile(forge):
+    forge.wording.register = REGISTER_PATH
+    forge.set_backend("diffusers", model_path="one.safetensors")
+    assert "short, concrete phrases" in forge.look_guide()
+    write(forge.wording.house, parse({"models": {"one.safetensors": {"look_format": "prose"}}}))
+    assert "natural sentences" in forge.look_guide()
+    forge.set_backend("diffusers", model_path="two.safetensors")
+    assert "short, concrete phrases" in forge.look_guide()
+    forge.set_backend("openrouter")
+    assert "natural sentences" in forge.look_guide()
+    with pytest.raises(ValueError, match="look_format"):
+        parse({"look_format": "arbitrary instructions"})
+
+
+def test_discarded_style_cannot_trigger_an_outfit_or_change_the_scene(forge):
+    from yurios.forge.planning import ChatSelfie
+
+    forge.wording.register = REGISTER_PATH
+    forge.set_backend("diffusers")
+    forge.book.wardrobe["everyday"] = "a sweater"
+    args = {"style": "photorealistic"}
+    chat = ChatSelfie(args, "selfie please")
+    effective = chat.reconcile(args)
+    dropped = chat.omitted
+    assert effective["style"] is None and args["style"] == "photorealistic"
+    empty = forge.preview(seed=43, omitted=dropped)
+    assert not empty.template and "sweater" not in empty.prompt
+    assert "style" in empty.plan["omitted"]
+    assert "sweater" in forge.preview(seed=43).prompt
+
+    # Hold camera, seed, identity, description, exclusions and rating constant.
+    fields = dict(look="blue scarf by a lake", avoid="boats", rating="explicit", seed=43)
+    original = forge.preview(**fields)
+    filtered = forge.preview(**fields, omitted=dropped)
+    owner = forge.preview(**fields, style=args["style"])
+    assert filtered.prompt == original.prompt
+    assert filtered.negative == original.negative == owner.negative
+    assert owner.prompt == original.prompt + ", photorealistic"
+    assert "explicit" in filtered.prompt and filtered.negative.startswith("boats")
+    assert "style" not in original.plan["omitted"]

@@ -40,6 +40,7 @@ from yurios.characters.setting import read_place
 from yurios.desktop.brain import BrainAdapter, spoken_params
 from yurios.desktop.config import Config
 from yurios.desktop.voice.emotion import EmotionParser
+from yurios.forge.planning import ChatSelfie
 from yurios.mind import questions
 from yurios.mind.hands import is_outside
 from yurios.mind.workspace import DESK_WRITE_TOOLS
@@ -506,11 +507,19 @@ class ToolBrain(BrainAdapter):
         prompt.add("## THE SITUATION RIGHT NOW\n\n" + situation, asm.CONTEXT)
         return soul, prompt
 
-    def _add_hands(self, prompt) -> None:
+    async def _add_hands(self, prompt) -> None:
         """The tools directive (§7.4), after her card: the same every turn, but
         a greeting has none, and shares everything above it (§2.1)."""
         directive = self.directive()
         if directive:
+            forge = getattr(self.selfies, "forge", None)
+            if forge is not None and "take_selfie" in self.hand_names:
+                # Wording can change while the cached MCP catalogue stays put.
+                try:
+                    guide = await asyncio.to_thread(forge.look_guide)
+                    directive += f"\n{guide}"
+                except Exception:
+                    log.warning("Camera guidance unavailable", exc_info=True)
             prompt.add(f"## TOOLS\n\n{directive}", asm.HANDS)
 
     # -- the ReplyBrain seam, re-streamed through the tool loop ----------------
@@ -555,7 +564,7 @@ class ToolBrain(BrainAdapter):
                 "This could answer several pending questions. Leave them open. "
                 "Point to the choice buttons instead of guessing.", asm.REPLY)
         if not choices and (not goal_status or goal_mutation):
-            self._add_hands(prompt)
+            await self._add_hands(prompt)
         # a picture you sent (§35) is marked, and your line admitted unless
         # this is a reply said again to it
         self._admit(
@@ -578,7 +587,8 @@ class ToolBrain(BrainAdapter):
                     pending_choice=bool(choices),
                     asks=asked.read(text) if not again and not choices
                     and (speaker or {}).get("is_user", True) else None,
-                    goal_about=text, prompt_id=self._pending[session_id].prompt_id,
+                    goal_about=text, user_turn=(speaker or {}).get("is_user", True),
+                    prompt_id=self._pending[session_id].prompt_id,
                     cache_points=prompt.cache_points):
                 yield token
         finally:
@@ -624,7 +634,7 @@ class ToolBrain(BrainAdapter):
         never persisted, and strictly tool-free by default."""
         _soul, prompt = await self._assemble(session_id, cue, window=[], lore=[])
         if allow_tools:
-            self._add_hands(prompt)
+            await self._add_hands(prompt)
         # Never persisted anywhere else, by design — which is exactly why the
         # prompt log has to see it, or half of what she says in a day is a line
         # in the journal with no reasoning behind it (SPEC §24.2). The caller's
@@ -683,7 +693,7 @@ class ToolBrain(BrainAdapter):
                                   said: list[str] | None = None,
                                   blocked_tools: set[str] | None = None,
                                   pending_choice: bool = False,
-                                  goal_about: str = "",
+                                  goal_about: str = "", user_turn: bool = False,
                                   asks: asked.Asked | None = None,
                                   cache_points: tuple[int, ...] = ()
                                   ) -> AsyncIterator[str]:
@@ -718,6 +728,7 @@ class ToolBrain(BrainAdapter):
             # what she says only — `raw` keeps the pass verbatim.
             head = PassHead(CURRENT.get())
             at_head = True
+            said_start = len(said)
             spoken_this_pass: list[str] = []
             # "Continue from where you left off" is an instruction the model takes
             # as "say it again, then continue": every live tool turn came out with
@@ -891,8 +902,15 @@ class ToolBrain(BrainAdapter):
                     outcomes.append({"tool": call.tool, "args": call.args,
                                      "verdict": verdict, "result": result})
             else:
+                shot = ChatSelfie(call.args, goal_about) if user_turn and call.tool == "take_selfie" else None
                 result = await self._execute(
-                    call, turn, outcomes=outcomes, goal_about=goal_about, prompt_id=prompt_id)
+                    call, turn, outcomes=outcomes, goal_about=goal_about, prompt_id=prompt_id,
+                    shot=shot)
+                if shot and shot.omitted:
+                    # Keep the original call in raw and the audit. The next turn
+                    # should only imitate fields that actually reached the lab.
+                    marker = f"[[take_selfie {json.dumps(shot.history_args(), ensure_ascii=False)}]]"
+                    said[said_start:] = [*spoken_this_pass, marker]
             # Wrap outside web/untrusted-tool content for the model continuation
             # without baking framing boilerplate into `conversation.jsonl` for
             # built-in web tools (`mend()` wraps those cleanly at read time).
@@ -945,7 +963,8 @@ class ToolBrain(BrainAdapter):
     async def _execute(self, call: ToolCall, turn: Turn | None = None, *,
                        prompt_id: str | None = None,
                        outcomes: list[dict] | None = None,
-                       goal_about: str = "") -> str:
+                       goal_about: str = "",
+                       shot: ChatSelfie | None = None) -> str:
         """Guard → MCP → audit → host-side realisation. Never raises: a denied or
         failed call becomes a short result string the model can speak to (§7.3)."""
         t0 = self.guard.clock.now()
@@ -991,6 +1010,15 @@ class ToolBrain(BrainAdapter):
                     outcomes.append({"tool": call.tool, "args": call.args,
                                      "verdict": "error", "result": result})
                 return result
+        if shot is not None:
+            try:
+                contract = json.loads(text)
+            except ValueError:
+                contract = None
+            if isinstance(contract, dict) and contract.get("status") == "started":
+                effective = shot.reconcile(contract)
+                if shot.omitted:
+                    text = json.dumps(effective, ensure_ascii=False)
         # Host realization needs the complete machine-readable contract. A
         # detailed selfie `look` can push that JSON beyond the model-facing
         # result cap; truncating first makes it invalid JSON and silently skips
@@ -1004,7 +1032,8 @@ class ToolBrain(BrainAdapter):
             outcomes.append({"tool": call.tool, "args": call.args,
                               "verdict": "ok", "result": text})
         ACTED.set(True)                    # a wordless reply is still a turn (usage.py)
-        self._realise(call, full_text)
+        self._realise(call, full_text,
+                      extra={"_omitted": shot.omitted} if shot and shot.omitted else None)
         if goal_created:
             # The write, event and audit above have no await between them: a
             # barge-in cannot leave a real goal with no audit line. The git

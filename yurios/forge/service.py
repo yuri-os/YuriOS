@@ -29,7 +29,7 @@ from .backends import ImageBackend, make_backend
 from .character import Character, REGISTER_PATH
 from .ratings import Vocabulary, for_camera
 from .prompts import FIELD_KEYS, Profile, PromptSources, camera_of, resolve
-from .planning import Draft, Shot, draft_selfie, plan_selfie
+from .planning import LOOK_GUIDES, Draft, Shot, draft_selfie, plan_selfie
 from .templates import SelfieBook
 from .types import EditRequest, GenRequest, ImageResult
 
@@ -89,6 +89,12 @@ class ImageForge:
             logging.getLogger(__name__).warning("Invalid appearance in %s, keeping startup identity", path)
             return self.character
 
+    def look_guide(self) -> str:
+        """Fixed chat instructions only. Profile text never enters the system prompt."""
+        resolved = self.wording.resolve(self.backend) if self.wording else {}
+        form = resolved.get("look_format", {}).get("value") or self.capabilities().prompt_format
+        return LOOK_GUIDES.get(form, LOOK_GUIDES["prose"])
+
     def dressed(self) -> Character:
         """Her character, worded for the camera holding the card right now —
         resolved per render, so a studio edit reaches the next shot."""
@@ -96,7 +102,7 @@ class ImageForge:
             return self.character
         resolved = self.wording.resolve(self.backend)
         return replace(self.snapshot(),
-                       **{key: entry["value"] for key, entry in resolved.items()})
+                       **{key: entry["value"] for key, entry in resolved.items() if key != "look_format"})
 
     # ---- live backend swap ----
 
@@ -177,7 +183,7 @@ class ImageForge:
             # character. Distinguish those defaults from a deliberate edit.
             shipped = PromptSources(register=REGISTER_PATH).layers()[0]
             overrides = {key: getattr(character, key) for key in FIELD_KEYS
-                         if getattr(character, key) != shipped[1].default.get(key, "")}
+                         if key != "look_format" and getattr(character, key) != shipped[1].default.get(key, "")}
             resolved = resolve([shipped, ("character", Profile(default=overrides))], *camera)
             for key, value in overrides.items():
                 if not value:
@@ -189,6 +195,7 @@ class ImageForge:
         self, *, look: str = "", scene: Optional[str] = None,
         framing: Optional[str] = None, lighting: Optional[str] = None,
         mood: Optional[str] = None, wardrobe: Optional[str] = None,
+        omitted: dict[str, str] | None = None,
         rating: str | None = None, rating_origin: str = "owner", draft: Draft | None = None,
         avoid: str = "", situation: str = "", style: str = "", mode: str = "auto",
         seed: Optional[int] = None, save: bool = True, **over: Any,
@@ -197,7 +204,7 @@ class ImageForge:
         shot = self._plan(character, look=look, scene=scene, framing=framing,
                           lighting=lighting, mood=mood, wardrobe=wardrobe,
                           avoid=avoid, situation=situation, seed=seed, style=style, mode=mode,
-                          rating=rating, rating_origin=rating_origin, draft=draft)
+                          rating=rating, rating_origin=rating_origin, draft=draft, omitted=omitted)
         label = "selfie-" + "-".join(shot.template.get(k, "") for k in ("scene", "wardrobe")).strip("-")
         return self._generate(character, shot.prompt, shot.negative, True, label,
                               seed, save, over, shot)

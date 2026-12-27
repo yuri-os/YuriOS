@@ -13,6 +13,16 @@ const layer = (name, profile, editable = false) => ({
 const value = (resolved, key) => resolved[key].value;
 
 describe('resolving her camera wording', () => {
+  it('inherits the camera description format when a model override is cleared', () => {
+    const target = modelTarget('one');
+    const shipped = layer('shipped', { architectures: { sdxl: { look_format: 'compact' } } });
+    const house = layer('house', withField(undefined, target, 'look_format', 'prose'));
+    const format = () => value(resolve([shipped, house], 'sdxl', 'one'), 'look_format');
+    expect(format()).toBe('prose');
+    house.profile = withField(house.profile, target, 'look_format', '');
+    expect(format()).toBe('compact');
+  });
+
   it('lets the narrowest cell win within a layer', () => {
     const house = layer('house', {
       default: { quality_preamble: 'EVERY' },

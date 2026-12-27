@@ -242,7 +242,13 @@ the end. Other cameras use prose. OpenRouter appends exclusions once as an Avoid
 An unfamiliar checkpoint in a supported family needs no separate profile. The camera cannot
 guarantee a particular model will follow every description.
 
-You can set positive quality, style prefix, postfix, base negative and person negative:
+**Chat description format** controls how she writes the shot. SDXL defaults to
+**Compact phrases** and other cameras to **Natural sentences**. Choose **Inherit**
+to follow the broader setting. The camera keeps the description she actually writes.
+A format change applies on the next chat turn and has no effect on a description
+you supply directly.
+
+You can set this format, positive quality, style prefix, postfix, base negative and person negative
 
 - for **every model**, for **one kind of model** (`sdxl`, `krea2`, `anima`, `openrouter`, `mock`),
   or for **one model** — a checkpoint's file name, or a hosted model id — so two checkpoints of the
@@ -395,8 +401,19 @@ in `rating_meaning`, the emitted tag in `rating`, the decision or failure reason
 `rating_source` and the list’s origin in `rating_profile`. The rating describes the
 planned scene. No classifier inspects the resulting image.
 
-`look` describes the whole picture. Lead with the detail you care most about, then framing
-and setting. Keep narration out of the shot and put exclusions in `avoid`.
+`look` describes what is visible. Lead with the detail you care most about, then
+framing and setting. Use positive descriptions and put exclusions in `avoid`.
+
+In chat, ask for a medium when you want one. For example, “same style as before”
+lets her use the earlier medium. She can copy a medium like “watercolor”
+directly into `style`. To translate a request or repeat a style, she quotes
+the current request in `style_request` in the original language. The host
+checks that the quote or, in its absence, the exact medium appears in this
+message. She interprets its meaning. If the check fails, the shot proceeds
+without the override.
+The original call stays in the tool audit. The conversation remembers the fields
+that went to the camera. Check `plan.omitted` in the sidecar for discarded styles
+and presets. A style you supply through Studio, the CLI or the API always applies.
 
 That makes `look` her freestyle mode: any place, pose, framing, mood or outfit, none of it limited
 to the lists below. When she writes one, **library keys she names beside it are ignored**. Chat

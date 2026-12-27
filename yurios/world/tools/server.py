@@ -485,22 +485,23 @@ def build_server(*, max_minutes: float | None = None,
         # description has to name *her* rows or she is offered scenes her
         # camera would never compose.
         book = SelfieBook.load(book_path(env.selfie_templates), overlays=overlays)
-        desc = ("Take a photo of yourself. Describe the whole shot in your own words "
-                "in `look`, leading with the most important visible detail. "
-                f"{RATING_GUIDE} Pass it in `rating`, separately from the description. "
+        desc = ("Take a selfie. Describe what is visible in your own words in `look`. "
+                "Use positive terms and put exclusions in `avoid`. "
+                f"{RATING_GUIDE} Pass it in `rating` separately. "
                 "Leave unused fields empty. With `look`, ordinary presets are ignored, "
-                "pinned keys and free text still apply. Use `style` for a requested medium "
-                "and `mode` minimal to omit house wording. Optional keys or phrases: "
+                "pinned keys and free text stay. Only set `style` for a requested medium. "
+                "Copy the medium directly. For a translation or repeat, quote the current "
+                "request in `style_request` (e.g. 'same style'). Use `mode` minimal to omit "
+                "house wording. Optional keys or phrases: "
                 f"`scene` ({', '.join(sorted(book.scenes))}); "
                 f"`framing` ({', '.join(sorted(book.framings))}); "
                 f"`lighting` ({', '.join(sorted(book.lighting))}); "
                 f"`mood` ({', '.join(sorted(book.moods))}); "
                 f"`wardrobe` ({', '.join(sorted(book.wardrobe))}). "
-                "`avoid` is anything you don't want in the shot. "
-                "One call is one photo. When this delivered photo satisfies an "
-                "entire open standing goal, pass its exact `goal_id` from WHAT "
-                "YOU'RE WORKING ON and set `completes_goal`=true; the goal closes "
-                "only after the render succeeds and lands."
+                "One call is one photo. If this photo "
+                "wholly satisfies an open standing goal, pass its exact `goal_id` "
+                "from WHAT YOU'RE WORKING ON with `completes_goal`=true (the goal "
+                "closes only after the render succeeds and lands)."
                 + (f" {book.tool_hint}" if book.tool_hint else ""))
 
         @mcp.tool(description=desc)
@@ -508,6 +509,7 @@ def build_server(*, max_minutes: float | None = None,
                         wardrobe: str = "", framing: str = "",
                         lighting: str = "", avoid: str = "", style: str = "",
                         rating: str = "", mode: Literal["auto", "minimal"] = "auto",
+                        style_request: str = "",
                         goal_id: str = "", completes_goal: bool = False) -> dict:
             # Everything passes through: `look` verbatim, named template keys
             # from the library, anything else as her own words

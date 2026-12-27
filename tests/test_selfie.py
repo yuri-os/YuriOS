@@ -663,6 +663,43 @@ async def test_the_tool_loop_starts_the_lab(cfg, guard, timers, controller, cloc
     assert contract["scene"] == "window" and contract["status"] == "started"
 
 
+@pytest.mark.parametrize("request_text, style, quote, expected", [
+    ("selfie please", "photorealistic", "", None),
+    ("send another", "Realistic", "realistic", None),
+    ("no photorealism, anime please", "photorealistic", "", None),
+    ("realistic lighting", "photorealistic, soft lighting", "", None),
+    ("a pink scarf", "ink", "", None),
+    ("a photo of you", "photorealistic", "", None),
+    ("a watercolor style selfie", "watercolor", "", "watercolor"),
+    ("a photorealistic selfie", "photorealistic", "", "photorealistic"),
+    ("a real photo of you", "Real   photo", "", "Real   photo"),
+    ("a candid photo", "candid photo", "Candid   photo", "candid photo"),
+    ("실사 스타일로 부탁해", "realistic", "실사 스타일", "realistic"),
+    ("draw yourself in ink wash", "ink wash", "ink wash", "ink wash"),
+    ("same style again", "ink wash", "same style", "ink wash"),
+    (None, "photorealistic", "", "photorealistic"),  # autonomous turn
+])
+async def test_style_evidence_is_checked_on_user_turns_only(
+        cfg, timers, controller, clock, request_text, style, quote, expected):
+    from yurios.world.tools.fakes import FakeToolRunner
+
+    class SpyLab:
+        def start(self, contract):
+            self.contract = contract
+
+    lab = SpyLab()
+    guard = Guard(rates_per_min={"take_selfie": 2}, log_dir=cfg.tool_log_dir, clock=clock)
+    args = {"look": "by the window", "style": style, "style_request": quote}
+    chat = ScriptedChat([["[[take_selfie " + json.dumps(args) + "]]"], ["done"]])
+    brain = make_toolbrain(cfg, guard, timers, controller, chat,
+                           runner=FakeToolRunner(), selfies=lab)
+    await collect(brain._stream_with_tools(
+        [], [], goal_about=request_text or "", user_turn=request_text is not None))
+    assert lab.contract["style"] == expected
+    assert lab.contract["look"] == args["look"]
+    assert "style_request" not in lab.contract
+
+
 async def test_a_photo_you_asked_for_is_not_marked_she_spoke_first(
         cfg, guard, timers, controller, clock, forge):
     """The whole point of the marking (§15.5): "she spoke first" means she

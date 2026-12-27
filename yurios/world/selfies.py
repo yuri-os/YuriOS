@@ -807,7 +807,7 @@ class SelfieLab:
             # keeps the tool contract free of host state.
             kw = {"look": look, "scene": scene, "mood": mood, "wardrobe": wardrobe,
                   "framing": framing, "lighting": lighting, "avoid": avoid,
-                  "rating": c.get("rating"),
+                  "rating": c.get("rating"), "omitted": c.get("_omitted"),
                   "rating_origin": ("owner" if c.get("_by") == "owner" else
                                     "dream" if c.get("_dream") else "character"),
                   "style": c.get("style") or "", "mode": c.get("mode") or "auto",

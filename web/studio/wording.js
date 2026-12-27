@@ -5,7 +5,7 @@
    win outright; within a layer the narrowest cell that sets a field wins; an
    empty field is never a value. tests/wording.test.js holds the two together. */
 
-export const FIELD_KEYS = ["quality_positive", "quality_preamble", "quality_postfix", "base_negative",
+export const FIELD_KEYS = ["look_format", "quality_positive", "quality_preamble", "quality_postfix", "base_negative",
                            "character_negative"];
 
 export const EVERY_MODEL = "default";

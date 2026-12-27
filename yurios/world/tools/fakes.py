@@ -84,6 +84,7 @@ SPECS = [
              {"properties": {"look": {"type": "string"},
                              "rating": {"type": "string"},
                              "style": {"type": "string"},
+                             "style_request": {"type": "string"},
                              "mode": {"type": "string", "enum": ["auto", "minimal"]},
                              "scene": {"type": "string"},
                              "mood": {"type": "string"},

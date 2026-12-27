@@ -456,8 +456,13 @@ function selfieWordingControl() {
     const note = element("span", { className: `wording-source${own ? " own" : ""}`,
       text: own ? "set here" : from[field.key].source
         ? `inherits · ${from[field.key].source}` : "nothing set" });
-    const box = element("textarea", { attrs: { rows: field.key.endsWith("negative") ? 3 : 2,
-      placeholder: from[field.key].value || "(empty)" } });
+    const box = field.key === "look_format"
+      ? element("select", {},
+          element("option", { attrs: { value: "" }, text: "Inherit · " + (from[field.key].value || "automatic") }),
+          element("option", { attrs: { value: "compact" }, text: "Compact phrases" }),
+          element("option", { attrs: { value: "prose" }, text: "Natural sentences" }))
+      : element("textarea", { attrs: { rows: field.key.endsWith("negative") ? 3 : 2,
+          placeholder: from[field.key].value || "(empty)" } });
     box.value = cell[field.key] || "";
     box.addEventListener("input", () => {
       const index = state.wording.layers.findIndex((l) => l.name === scope);

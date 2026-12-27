@@ -148,7 +148,11 @@ async def test_a_reply_waits_for_hands_that_are_starting(
 
 def test_the_note_names_the_hand_only_when_she_has_it():
     assert "once for each" in read(TWO).note({"set_timer"})
-    assert "Call take_selfie" in read("selfie please").note({"take_selfie"})
+    selfie_note = read("selfie please").note({"take_selfie"})
+    assert "Call take_selfie" in selfie_note
+    assert "Leave `style` empty" in selfie_note
+    assert "`avoid`" in selfie_note
+    assert "nude" not in selfie_note and "underwear" not in selfie_note
     assert read(TWO).note(()) == ""
     assert "still waking up" in read(TWO).note((), starting=True)
 

@@ -1462,7 +1462,7 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   | `set_timer` | `minutes` (0 < m ≤ `TIMER_MAX_MINUTES`), `label?` | `{id, label, seconds, due}` | host schedules the announcement (§7.5) |
   | `cancel_timer` | `timer?` (a running timer's id or label; empty when exactly one is running) | validation contract, then `{status:"cancelled", id, label}` after host realisation | host takes the countdown off the board and lets go of any goal mirroring it (§7.5) |
   | `create_goal` | `text`, `kind?` (`task` or `reach_out`) | validation contract, then `{status, id, text, kind, state}` after host realisation | host adds or deduplicates an authoritative standing goal (§7.5, §22.1) |
-  | `take_selfie` | `look?` (the whole picture in her own words), `scene?`, `framing?`, `lighting?`, `mood?`, `wardrobe?`, `avoid?` (template keys or free-form — carried verbatim, never refused; unnamed slots are left unnamed, never rolled) | `{id, look, scene, framing, lighting, mood, wardrobe, avoid, kind:"selfie", status:"started"}` | host renders off-turn, posts the photo (§7.6) |
+  | `take_selfie` | `look?` (the whole picture in her own words), `scene?`, `framing?`, `lighting?`, `mood?`, `wardrobe?`, `avoid?`, `style?`, `style_request?` (chat evidence), `mode?`, `rating?` (see §7.6) | `{id, look, scene, framing, lighting, mood, wardrobe, avoid, style, mode, rating, kind:"selfie", status:"started"}` | host renders off-turn, posts the photo (§7.6) |
   | `show_picture` | `subject` (required — the whole picture in her own words; no library, no slots), `avoid?` | `{id, subject, avoid, kind:"picture", status:"started"}` | host renders off-turn *without her likeness*, posts the picture (§7.6) |
   | `web_search` | `query`, `k?` (≤ `SEARCH_RESULTS`) | `{query, results:[{title, url, snippet}]}` | none (§7.7) |
   | `read_page` | `url` | `{url, title, gist, chars, text, status:"read"}` | host shelves the full text as knowledge (§7.7, §20) |
@@ -1768,6 +1768,19 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   models fill every slot they are offered and a preset composed after her words contradicts them.
   A slot she phrased herself **MUST** still pass through, and so **MUST** a `pinned` row, which is
   only ever a deliberate ask. The owner's own shots (below) keep whatever they name.
+
+  **Chat style requests.** On a user turn the character **MUST** leave `style` empty unless
+  asked for a medium. She **SHOULD** copy the medium directly. To translate a request
+  or carry forward a previous style, she **MUST** quote the current request in
+  `style_request`. The host **MUST** check the supplied quote against the original
+  user message, or the complete literal style at word boundaries when no quote was
+  supplied. Both checks ignore case and normalize whitespace. On a mismatch it
+  **MUST** omit the style. The character interprets the quote. The host **MUST NOT** infer a medium from language-specific keywords.
+  Autonomous and owner shots require no quote. Dropping a field **MUST NOT** make a
+  nonempty shot eligible for rotation. The continuation and subsequent conversation
+  window **MUST** use the effective fields of a successful chat shot. Keep the original
+  call in the audit and corpus. Record omitted field names and reasons in the shot plan,
+  without copying discarded text or the quote into image metadata.
   What she leaves unnamed **MAY** be filled from the live situation instead (the hour as light,
   the weather on the glass — `render_visual_situation`), and that filling **MUST NOT** argue with
   anything she did name: a picture she placed herself gets no context appended at all.
@@ -1865,6 +1878,12 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **MUST** use the same planner without loading weights or generating an image. Report
   estimated counts as estimates, record the plan in the sidecar, and leave picture-only
   requests free of likeness and personal exclusions.
+
+  **Chat description format.** The `look_format` setting **MUST** follow the same
+  per-model precedence as camera wording below. It selects fixed instructions for the
+  chat model, `compact` (short concrete phrases, SDXL default) or `prose` (natural sentences,
+  default elsewhere). The setting **MUST NOT** rewrite a supplied look or become part
+  of the image prompt. The studio **MUST** offer both and inheritance.
 
   **How the camera words a picture** (`forge/prompts.py`): the general register is prefix,
   identity when present, scene and postfix, with base and applicable personal negatives.

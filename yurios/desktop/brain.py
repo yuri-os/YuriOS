@@ -438,7 +438,7 @@ class BrainAdapter:
             prompt.add(block, asm.STANDING)
         return soul, prompt
 
-    def _add_hands(self, prompt) -> None:
+    async def _add_hands(self, prompt) -> None:
         """What a turn's prompt says about her hands. A desktop brain has none."""
 
     async def read_ahead(self, session_id: str, *, channel: str = "web",
@@ -454,7 +454,7 @@ class BrainAdapter:
                              spoken=channel == "voice"):
             _soul, prompt = await self._assemble(session_id, "", window=[], lore=[],
                                                  recall=False)
-            self._add_hands(prompt)
+            await self._add_hands(prompt)
             return await chat.read_ahead(prompt.messages, spare=spare,
                                          cache_points=prompt.cache_points,
                                          **spoken_params())

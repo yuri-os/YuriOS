@@ -1370,3 +1370,110 @@ async def test_mcp_rating_reaches_sdxl_request_sidecar_and_ledger(
         assert all(name in messages[0]["content"] for name in ("general", "sensitive", "nsfw", "explicit"))
     else:
         assert not calls
+
+
+LONG_DRAFT = ("An adult model wearing a red coat, arms folded in front. A close-up of "
+              "her face and shoulders from the side. " + "Rain glistens on the window. " * 10)
+SHORT_SHOT = {"subject": "red coat, gold buttons", "pose": "arms at sides",
+              "view": "front view", "crop": "full body"}
+
+
+async def test_long_chat_draft_is_compacted_before_custom_rating_and_render(
+        cfg, timers, controller, clock, forge, monkeypatch):
+    from yurios.forge.ratings import FILE
+    from yurios.world.tools.fakes import FakeToolRunner
+
+    request = "Show the gold buttons, front view with your arms down. Private reminder."
+    args = {"look": LONG_DRAFT, "avoid": "glare", "rating": "general"}
+    calls, rendered = [], []
+    placeholder = forge.backend
+    backend = forge.set_backend("diffusers", model_path="")
+    monkeypatch.setattr(backend, "health", lambda: True)
+
+    def capture(req):
+        rendered.append(req)
+        return placeholder.generate(req)
+
+    monkeypatch.setattr(backend, "generate", capture)
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.data_dir / FILE).write_text(json.dumps({
+        "default": [{"tag": "portrait", "meaning": "A posed portrait"}]}))
+
+    async def compact(messages):
+        calls.append("compact")
+        assert json.loads(messages[-1]["content"]) == {"old_draft": LONG_DRAFT, "request": request}
+        assert "glare" not in str(messages) and "general" not in str(messages)
+        return json.dumps(SHORT_SHOT)
+
+    async def rate(messages):
+        calls.append("rate")
+        assert json.loads(messages[-1]["content"]) == {"description": ", ".join(SHORT_SHOT.values())}
+        return "portrait"
+
+    rec = Recorder()
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, rate=rate, compact=compact)
+    chat = ScriptedChat([["[[take_selfie " + json.dumps(args) + "]]"], ["done"]])
+    guard = Guard(rates_per_min={"take_selfie": 2}, log_dir=cfg.tool_log_dir, clock=clock)
+    brain = make_toolbrain(cfg, guard, timers, controller, chat,
+                           runner=FakeToolRunner(), selfies=lab)
+    await collect(brain._stream_with_tools([], [], goal_about=request, user_turn=True))
+    await settle(lab)
+    assert calls == ["compact", "rate"]
+    shot, = rendered
+    assert ", ".join(SHORT_SHOT.values()) in shot.prompt and "Rain" not in shot.prompt
+    assert shot.negative_prompt.startswith("glare")
+    record = json.loads((cfg.selfie_dir / "generations.jsonl").read_text())
+    assert record["plan"]["compaction"] == "local"
+    assert record["plan"]["rating"] == "portrait"
+    assert record["template"]["look"] == ", ".join(SHORT_SHOT.values())
+    assert "Private reminder" not in str(record) + str(chat.calls) + (cfg.tool_log_dir / "calls.jsonl").read_text()
+    assert LONG_DRAFT in json.loads((cfg.tool_log_dir / "calls.jsonl").read_text())["args"]["look"]
+
+
+@pytest.mark.parametrize("output, reason", [
+    ("not json", "invalid-answer"), ('{"subject": "unrelated"}', "invalid-answer"),
+    (json.dumps({**SHORT_SHOT, "pose": None}), "invalid-answer"),
+    (json.dumps({**SHORT_SHOT, "crop": "extra " * 40}), "invalid-answer"),
+    (json.dumps({**SHORT_SHOT, "extra": "unwanted"}), "invalid-answer"),
+    (TimeoutError(), "timeout"), (RuntimeError(), "model-error"), (None, "unavailable"),
+])
+async def test_bad_compact_edit_keeps_the_entire_draft(forge, clock, output, reason):
+    forge.set_backend("diffusers")
+    rec = Recorder()
+
+    async def compact(_messages):
+        if isinstance(output, Exception):
+            raise output
+        return output
+
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, compact=compact)
+    draft = await lab.rated_draft({"look": LONG_DRAFT, "rating_origin": "character"},
+                                  chat_request="another selfie")
+    assert draft.visible == LONG_DRAFT.strip() and draft.compaction == reason
+
+
+async def test_only_long_compact_sdxl_user_turns_get_an_edit(forge, clock):
+    from yurios.forge.prompts import parse, write
+
+    rec = Recorder()
+    calls = []
+
+    async def compact(messages):
+        calls.append(messages)
+        return json.dumps({**SHORT_SHOT, "pose": ""})
+
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, compact=compact)
+    fields = dict(look=LONG_DRAFT, rating_origin="character")
+    assert (await lab.rated_draft(fields, chat_request="a portrait")).compaction == "unchanged"
+    forge.set_backend("diffusers")
+    for change in ({"look": "a short look"}, {"rating_origin": "owner"},
+                   {"rating_origin": "dream"}, {"mode": "minimal"}):
+        draft = await lab.rated_draft({**fields, **change}, chat_request="a portrait")
+        assert draft.compaction == "unchanged"
+    assert (await lab.rated_draft(fields)).compaction == "unchanged"
+    write(forge.wording.house, parse({"look_format": "prose"}))
+    assert (await lab.rated_draft(fields, chat_request="a portrait")).compaction == "unchanged"
+    assert not calls
+    write(forge.wording.house, parse({"look_format": "compact"}))
+    draft = await lab.rated_draft(fields, chat_request="a portrait")
+    assert draft.visible == "red coat, gold buttons, front view, full body"

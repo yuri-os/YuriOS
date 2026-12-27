@@ -1032,8 +1032,10 @@ class ToolBrain(BrainAdapter):
             outcomes.append({"tool": call.tool, "args": call.args,
                               "verdict": "ok", "result": text})
         ACTED.set(True)                    # a wordless reply is still a turn (usage.py)
-        self._realise(call, full_text,
-                      extra={"_omitted": shot.omitted} if shot and shot.omitted else None)
+        # Private to the local camera. Never put the user message into the
+        # tool result, the continuation, the audit or the image metadata.
+        self._realise(call, full_text, extra=(
+            {"_omitted": shot.omitted, "_chat_request": shot.user_text} if shot else None))
         if goal_created:
             # The write, event and audit above have no await between them: a
             # barge-in cannot leave a real goal with no audit line. The git

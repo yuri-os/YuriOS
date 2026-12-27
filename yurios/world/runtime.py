@@ -114,7 +114,7 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
     forge, status = build_forge(cfg)
     from .vram import LLMParker
 
-    async def rate(messages: list[dict]) -> str | None:
+    async def camera_call(messages: list[dict], *, local_only: bool = False) -> str | None:
         # Resolve the current chat model after boot and after any live rewiring.
         # Finish the originating turn first, then count this call before a
         # camera can park the model. No tools, transcript or persona are sent.
@@ -124,9 +124,18 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
         if not await rt.park_gate.wait():
             return None
         async with rt.park_gate.hold():
-            stream = rt.brain.state.chat.stream(
-                messages, temperature=0, max_tokens=128, thinking=False)
+            chat = rt.brain.state.chat
+            if local_only:
+                # Check the actual provider after waiting. Settings may have
+                # switched to a hosted model while the shot was queued.
+                from yurios.app.providers.gguf import GGUFChatModel
+                if not isinstance(chat, GGUFChatModel):
+                    return None
+            stream = chat.stream(messages, temperature=0, max_tokens=128, thinking=False)
             return "".join([token async for token in stream]).strip()
+
+    async def compact(messages: list[dict]) -> str | None:
+        return await camera_call(messages, local_only=True)
 
     def show(shot_id: str, event: dict | None) -> None:
         # Sticky while it runs, so a room opened halfway through says so too.
@@ -149,7 +158,7 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
                         resident_free_gib=forge.backend.RESIDENT_FREE_GIB,
                         gate=rt.park_gate),
                     quiet=rt.wait_turns_idle,
-                    situation=rt.visual_situation, rate=rate,
+                    situation=rt.visual_situation, rate=camera_call, compact=compact,
                     signal=rt.post_signal,
                     # a loan closes her model: what changed in her prompt
                     # since it was kept is read before she is asked

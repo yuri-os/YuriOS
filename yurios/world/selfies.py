@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 from ..app.core.assemble import OWN_VOICE
+from ..forge.planning import LOOK_BUDGET, compact_look, compact_messages, estimate_tokens
 from ..kernel.clock import Clock
 from ..mind.util import jsonl_reverse
 from .gallery import LEDGER
@@ -366,6 +367,7 @@ class SelfieLab:
                  quiet: Optional[Callable[[], Awaitable[None]]] = None,
                  situation: Optional[Callable[[], str]] = None,
                  rate: Callable[[list[dict]], Awaitable[str | None]] | None = None,
+                 compact: Callable[[list[dict]], Awaitable[str | None]] | None = None,
                  signal: Optional[Callable[..., object]] = None,
                  after: Optional[Callable[[], None]] = None,
                  show: Optional[Callable[[str, Optional[dict]], None]] = None,
@@ -378,6 +380,7 @@ class SelfieLab:
         self.parker = parker                   # LLMParker | None (world/vram.py)
         self.quiet = quiet                     # Runtime.wait_turns_idle | None
         self.rate = rate
+        self.compact = compact
         self.situation = situation             # () -> visual facts about now
         # SignalBus.post — the §16 return path for dispatched work. The hub's
         # `selfie_status` is for a page that is watching the render; this is for
@@ -617,9 +620,36 @@ class SelfieLab:
                           "without it")
             return ""
 
-    async def rated_draft(self, fields: dict) -> Draft:
-        """Freeze the actual scene and vocabulary before asking the model."""
+    async def _compact_chat(self, fields: dict, request: str) -> tuple[dict, str]:
+        """Only edit long user-turn drafts on a local SDXL camera (SPEC §7.6)."""
+        look = fields.get("look") or ""
+        if (not request or not self.compact or fields.get("mode", "auto") != "auto"
+                or fields.get("rating_origin") != "character"
+                or estimate_tokens(look) <= LOOK_BUDGET
+                or self.forge.backend.name != "diffusers"):
+            return fields, "unchanged"
+        try:
+            if await asyncio.to_thread(self.forge.look_format) != "compact":
+                return fields, "unchanged"
+            async with asyncio.timeout(45):
+                answer = await self.compact(compact_messages(request, look))
+            if answer is None:
+                return fields, "unavailable"
+            edited = compact_look(answer)
+            if edited is None:
+                return fields, "invalid-answer"
+            return {**fields, "look": edited}, "local"
+        except TimeoutError:
+            return fields, "timeout"
+        except Exception as exc:
+            log.warning("Keeping original selfie description (%s)", type(exc).__name__)
+            return fields, "model-error"
+
+    async def rated_draft(self, fields: dict, *, chat_request: str = "") -> Draft:
+        """Freeze the actual scene and vocabulary before asking for its rating."""
+        fields, status = await self._compact_chat(fields, chat_request)
         draft = await asyncio.to_thread(self.forge.draft, **fields)
+        draft = replace(draft, compaction=status)
         decision = draft.decision
         if self.rate is None or decision.selected or decision.source == "off":
             return draft
@@ -827,7 +857,7 @@ class SelfieLab:
             # on a FUSE drive a stat is not free.
             await asyncio.to_thread(self._ready)
             if kind != "picture" and self.rate is not None:
-                kw = {"draft": await self.rated_draft(kw)}
+                kw = {"draft": await self.rated_draft(kw, chat_request=c.pop("_chat_request", ""))}
             shot.typical = await asyncio.to_thread(self._typical)
             # Also off the loop: `applicable` may ask LM Studio what else it
             # has loaded (a neighbour's brain is in the way too — world/vram).

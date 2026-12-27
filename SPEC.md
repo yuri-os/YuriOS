@@ -1882,8 +1882,21 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   **Chat description format.** The `look_format` setting **MUST** follow the same
   per-model precedence as camera wording below. It selects fixed instructions for the
   chat model, `compact` (short concrete phrases, SDXL default) or `prose` (natural sentences,
-  default elsewhere). The setting **MUST NOT** rewrite a supplied look or become part
-  of the image prompt. The studio **MUST** offer both and inheritance.
+  default elsewhere). The studio **MUST** offer both and inheritance. The format
+  name **MUST NOT** become part of the image prompt.
+
+  **Long chat drafts.** For user-turn selfies on SDXL in `auto` mode with compact wording,
+  if the character's `look` exceeds 48 estimated tokens and the running chat model is
+  direct local GGUF, the camera **MUST** attempt one off-turn edit before any rating
+  inference or VRAM loan. It **MUST** respect the park gate. Only this local edit may
+  use the original message alongside the draft. No history, tools, rating or persona.
+  The request takes precedence over conflicting composition in the draft. Ask for the
+  subject and state of dress, requested pose, view and crop, with front view and full
+  body as defaults. Accept only a complete bounded answer (30 words and 48 estimated
+  tokens at most). On failure, timeout or unavailability **MUST** retain the original
+  draft. The edit **MUST NOT** change any other fields. Keep the initial call in the
+  audit and record the effective `look` in the template and the edit outcome in
+  `plan.compaction`. Owner, autonomous, minimal and prose shots **MUST NOT** be rewritten.
 
   **How the camera words a picture** (`forge/prompts.py`): the general register is prefix,
   identity when present, scene and postfix, with base and applicable personal negatives.

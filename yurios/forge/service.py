@@ -89,11 +89,13 @@ class ImageForge:
             logging.getLogger(__name__).warning("Invalid appearance in %s, keeping startup identity", path)
             return self.character
 
+    def look_format(self) -> str:
+        resolved = self.wording.resolve(self.backend) if self.wording else {}
+        return resolved.get("look_format", {}).get("value") or self.capabilities().prompt_format
+
     def look_guide(self) -> str:
         """Fixed chat instructions only. Profile text never enters the system prompt."""
-        resolved = self.wording.resolve(self.backend) if self.wording else {}
-        form = resolved.get("look_format", {}).get("value") or self.capabilities().prompt_format
-        return LOOK_GUIDES.get(form, LOOK_GUIDES["prose"])
+        return LOOK_GUIDES.get(self.look_format(), LOOK_GUIDES["prose"])
 
     def dressed(self) -> Character:
         """Her character, worded for the camera holding the card right now —

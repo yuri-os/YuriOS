@@ -39,7 +39,7 @@ log = logging.getLogger("forge.prompts")
 #: The fields a profile may set, in prompt order, with what the studio calls them.
 FIELDS: tuple[tuple[str, str, str], ...] = (
     ("look_format", "Chat description format",
-     "Guides how she describes a selfie. Compact uses short phrases, prose uses sentences."),
+     "Compact can shorten long SDXL chat drafts locally with GGUF. Prose keeps the original sentences."),
     ("quality_positive", "Positive quality prompt",
      "Stays on freestyle shots and with a requested style. Leave the rating to the character."),
     ("quality_preamble", "Style prefix",

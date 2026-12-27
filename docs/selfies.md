@@ -244,9 +244,21 @@ guarantee a particular model will follow every description.
 
 **Chat description format** controls how she writes the shot. SDXL defaults to
 **Compact phrases** and other cameras to **Natural sentences**. Choose **Inherit**
-to follow the broader setting. The camera keeps the description she actually writes.
-A format change applies on the next chat turn and has no effect on a description
-you supply directly.
+to follow the broader setting. A format change applies on the next chat turn.
+
+For SDXL with a direct local GGUF chat model, **Compact phrases** gives a long chat
+draft a second pass. Above 48 estimated tokens the local model reads just your
+message and the draft. It extracts the subject, pose, view and crop, aiming for
+30 words or fewer. It defaults to a front view and full body, so specify a different
+angle or crop when you want one. This pass can add a few seconds before rendering.
+Your message stays local during the edit. The usual rating step sees the resulting
+scene. Your own Studio, CLI and API shots, autonomous shots and minimal mode skip the edit.
+
+Compare the original tool call with `template.look` in the image sidecar.
+`plan.compaction` says `local` for a successful edit, `unchanged` when skipped,
+or gives the reason the original survived (`invalid-answer`, `timeout`,
+`unavailable` or `model-error`). Select **Natural sentences** to keep the chat
+model's initial description.
 
 You can set this format, positive quality, style prefix, postfix, base negative and person negative
 

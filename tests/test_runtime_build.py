@@ -363,3 +363,32 @@ async def test_no_extra_model_call_for_explicit_choice_or_picture(cfg, clock):
     lab.start({"kind": "picture", "id": "pic", "subject": "a lake", "_deliver": "vault"})
     await asyncio.gather(*lab._tasks)
     assert not calls
+
+
+async def test_compact_pass_checks_the_provider_after_waiting_for_the_turn(cfg, clock, monkeypatch):
+    import asyncio
+
+    from tests.conftest import ScriptedChat
+    from yurios.app.providers import gguf
+
+    class Local(ScriptedChat):
+        pass
+
+    monkeypatch.setattr(gguf, "GGUFChatModel", Local)
+    rt = _half_built(cfg, clock)
+    lab, _ = runtime.build_camera(rt)
+    idle = asyncio.Event()
+    rt.wait_no_turn = idle.wait
+    rt.autonomous = True
+    local, hosted = Local([["local"]]), ScriptedChat([["remote"]])
+    rt.brain = types.SimpleNamespace(state=types.SimpleNamespace(chat=local))
+    messages = [{"role": "user", "content": "private request"}]
+    task = asyncio.create_task(lab.compact(messages))
+    await asyncio.sleep(0)
+    assert not task.done() and not local.calls
+    rt.brain.state.chat = hosted
+    idle.set()
+    assert await task is None and not hosted.calls
+    rt.brain.state.chat = local
+    assert await lab.compact(messages) == "local"
+    assert local.params[0]["thinking"] is False

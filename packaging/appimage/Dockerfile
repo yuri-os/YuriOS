@@ -52,10 +52,10 @@ FROM ${BASE_IMAGE} AS appdir
 ARG TORCH_VERSION=2.15.0
 ARG TORCHAUDIO_VERSION=2.11.0
 ARG PYTHON_VERSION=3.12
-ARG COMMIT=unknown
-ARG BUILT=unknown
 ARG APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 ARG APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+# Output of the pinned tool's --appimage-offset. Update alongside its SHA-256.
+ARG APPIMAGETOOL_OFFSET=944632
 # The static type-2 runtime: needs no libfuse2 on the machine that runs her.
 ARG RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 ARG RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
@@ -72,7 +72,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     APPIMAGE_EXTRACT_AND_RUN=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git patchelf file desktop-file-utils \
+      ca-certificates curl git patchelf file desktop-file-utils squashfs-tools \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
 
@@ -192,6 +192,10 @@ PY
 
 COPY --from=frontend /usr/local/bin/node /AppDir/usr/bin/node
 
+# A new commit changes the program and its build record. Keep that metadata
+# out of the dependency layers so a change to the UI can reuse them.
+ARG COMMIT=unknown
+ARG BUILT=unknown
 # The program: the committed tree, then what the frontend stage built.
 COPY . /AppDir/opt/yurios
 COPY --from=frontend /src/engine /AppDir/opt/yurios/engine
@@ -306,6 +310,14 @@ RUN curl -fsSL "${APPIMAGETOOL_URL}" -o /usr/local/bin/appimagetool \
     && curl -fsSL "${RUNTIME_URL}" -o /tmp/runtime-x86_64 \
     && echo "${RUNTIME_SHA256}  /tmp/runtime-x86_64" | sha256sum -c - \
     && chmod 755 /usr/local/bin/appimagetool
+# Some QEMU registrations require zeroes where an AppImage writes its AI
+# marker. On a non-x86 builder, unpack the verified tool and run its ordinary
+# ELF binaries. Only /AppDir is shipped, with the same pinned x86-64 runtime.
+ARG BUILDARCH
+RUN if [ "$BUILDARCH" != amd64 ]; then \
+      unsquashfs -no-progress -offset "$APPIMAGETOOL_OFFSET" -d /tmp/pack /usr/local/bin/appimagetool \
+      && ln -sf /tmp/pack/AppRun /usr/local/bin/appimagetool; \
+    fi
 RUN version="$("$PY" -c "import json; print(json.load(open('/AppDir/opt/yurios/yurios/_build.json'))['version'])")" \
     && mkdir -p /out \
     && ARCH=x86_64 appimagetool --no-appstream --comp zstd --runtime-file /tmp/runtime-x86_64 \

@@ -341,7 +341,8 @@ packaging/appimage/build.sh             # → dist/YuriOS-<version>-x86_64.AppIm
 ```
 
 It builds the last commit, from committed files only. Your `.env`, `data/` and models never go
-into it.
+into it. The output targets x86-64 Linux. On Apple silicon or another ARM host, the Docker
+builder needs `linux/amd64` emulation. The build can take longer under emulation.
 
 ## The macOS app
 

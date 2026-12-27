@@ -38,6 +38,7 @@ built="$(git show -s --format=%cI HEAD)"
 mkdir -p "$OUT_DIR"
 
 git archive --format=tar HEAD | docker buildx build \
+    --platform linux/amd64 \
     --file packaging/appimage/Dockerfile \
     --build-arg "COMMIT=$commit" \
     --build-arg "BUILT=$built" \

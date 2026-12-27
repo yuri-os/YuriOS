@@ -6992,7 +6992,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   A program that is neither packaged nor a git checkout (an installed wheel) reports no commit.
   The installation's own git, if it has one, **MUST NOT** be reported as the program's.
 - §45.6 **The Linux AppImage.** `packaging/appimage/build.sh` builds it from `git archive HEAD`,
-  so only committed files can reach it; it writes the build file (§45.2) with that commit. The
+  so only committed files can reach it. It writes the build file (§45.2) with that commit.
+  The builder **MUST** target `linux/amd64` even when the build host uses another architecture.
+  An emulated build may unpack the verified packaging tool before running it. The
   image carries a relocatable CPython 3.12 with every dependency installed into it (CPU torch,
   the prebuilt CPU llama.cpp wheel, the `voice`, `llm` and `desktop` extras), the GPU llama.cpp
   beside it (below), the program with a

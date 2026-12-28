@@ -7386,8 +7386,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     the newest `minos` of any library inside, and git is built for that same version.
   - **Where it runs from.** `open` and `start` **MUST** refuse, saying why, to run from a
     read-only volume (the disk image) or from App Translocation's copy (an app opened where it
-    was downloaded). Either one vanishes, and her house would go with it. `open` **MUST**
-    refuse before it writes any entry, since an entry naming the image would start nothing.
+    was downloaded). Either one vanishes, and her house would go with it. Commands **MUST NOT**
+    point an entry at either copy, even when refreshing an existing entry.
+    Launch, restart and enabling start at login **MUST** refuse before preparing the data
+    folder or stopping a running house.
   - **Launching** is the AppImage's `yurios open` (§45.6), through the entry point
     (`launcher.launch_path`): the detached supervisor is started through it too. The app is
     `LSUIElement`, so it opens the house in the browser and takes no place in the Dock. A

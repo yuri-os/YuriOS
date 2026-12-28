@@ -363,8 +363,9 @@ needs a Mac with Apple silicon (M1 or later) and macOS 14 or newer. There is no 
 The first launch makes her data folder (`~/Library/Application Support/YuriOS`), starts her and
 opens the house in your browser, already signed in. Later launches open the house again,
 starting her first if she isn't running. The app has no Dock icon of its own: it opens the
-house and leaves. If she can't start, a dialog says why. Opened straight from the disk image,
-or from Downloads, it says to move it to Applications first, and starts nothing.
+house and leaves. If she can't start, a dialog says why. If you open YuriOS from the disk
+image or macOS runs it from a temporary read-only copy, it asks you to move it to Applications
+first. Your data folder, login item and terminal command stay as they were.
 
 - **Her model runs on the GPU.** Every Apple silicon Mac has Metal, and the app's llama.cpp is
   built with it, so YuriCore runs on the Mac's GPU with nothing to set up. On a 16 GB Mac

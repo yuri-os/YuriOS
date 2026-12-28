@@ -1472,14 +1472,6 @@ def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command it
 
 
 def _open(root: Path) -> int:
-    app = macsetup.app_bundle()
-    misplaced = macsetup.misplaced(app) if app is not None else ""
-    if misplaced:
-        # Before any entry is written: one naming the disk image would start
-        # nothing once it is ejected (SPEC §45.10).
-        print(misplaced, file=sys.stderr)
-        launcher.notify("YuriOS can't start from here", misplaced)
-        return 1
     try:
         launcher.integrate(root)
         command = launcher.integrate_command(root)
@@ -1723,12 +1715,6 @@ def _start_search_instance(root: Path) -> None:
 
 def command_start(args) -> int:
     root = _root()
-    app = macsetup.app_bundle()
-    misplaced = macsetup.misplaced(app) if app is not None else ""
-    if misplaced:
-        # Her house would go when the disk image is ejected (SPEC §45.10).
-        print(misplaced, file=sys.stderr)
-        return 1
     private_state.tighten(root)
     pid_path = _pid_path(root)
     running = _read_pid(pid_path)
@@ -1916,8 +1902,12 @@ def _is_staging_path(path: Path) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Check before even --version can point the installed command or login
+    # item at a volume that will disappear on eject (SPEC §45.10).
+    app = macsetup.app_bundle()
+    misplaced = macsetup.misplaced(app) if app is not None else ""
     launch = launcher.launch_path()
-    allow_refresh = (os.environ.get("YURIOS_NO_REFRESH") != "1"
+    allow_refresh = (not misplaced and os.environ.get("YURIOS_NO_REFRESH") != "1"
                      and launch is not None and not _is_staging_path(launch))
     if allow_refresh:
         # Every launch from an AppImage or the macOS app, whatever the command —
@@ -2037,6 +2027,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         args = parser.parse_args(["start"])
+    if misplaced and (args.command in ("open", "start", "restart", "daemon")
+                      or (args.command == "autostart" and args.action == "on")):
+        # Before preparing a house or stopping an existing one for a restart.
+        print(misplaced, file=sys.stderr)
+        if args.command == "open":
+            launcher.notify("YuriOS can't start from here", misplaced)
+        return 1
     # Knowing the installation isn't enough to be standing in it, and several
     # things still read the working directory: a bare `Config()` looks for `.env`
     # beside it, the relative settings it holds (`VAULT_DIR=./vault`,

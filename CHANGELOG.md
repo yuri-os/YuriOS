@@ -13,6 +13,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- Opening YuriOS from a Mac disk image now asks you to move it to Applications
+  before setting up your data. Existing login items and the terminal command
+  keep pointing to the installed app after you eject the image.
 - First-run setup keeps keyboard focus inside the model picker. It shows the
   download source, size and simpler names for the two YuriCore options.
   **Other models and services** opens the connection form. The switchboard

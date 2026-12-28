@@ -158,17 +158,50 @@ def test_the_command_hint_names_the_script_macos_puts_on_no_path(packaged_app, t
     assert str(macsetup.executable(packaged_app)) in script
 
 
-def test_open_from_the_disk_image_refuses_before_writing_anything(packaged_app, tmp_path,
-                                                                  monkeypatch, capsys):
+@pytest.mark.parametrize("argv", [["open"], ["start"], ["restart"], ["autostart", "on"],
+                                  ["daemon"], []])
+def test_disk_image_refuses_before_setup_or_changing_existing_entries(
+        packaged_app, tmp_path, monkeypatch, capsys, argv):
+    from yurios import firstrun
+
     said = []
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(macsetup, "misplaced", lambda app: "Drag YuriOS into Applications.")
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path / "house"))
+    monkeypatch.delenv("YURIOS_NO_REFRESH", raising=False)
+    monkeypatch.setattr(cli.paths, "packaged", lambda: True)
+    monkeypatch.setattr(firstrun, "prepare", lambda root: pytest.fail("prepared the house"))
     monkeypatch.setattr(launcher, "notify", lambda *a: said.append(a))
-    monkeypatch.setattr(launcher, "integrate",
-                        lambda *a, **k: pytest.fail("an entry was written"))
-    assert cli._open(tmp_path / "house") == 1
-    assert said == [("YuriOS can't start from here", "Drag YuriOS into Applications.")]
-    assert not (tmp_path / ".local" / "bin" / "yurios").exists()
+    macsetup.login_on(packaged_app, disabled=set())
+    command = launcher.install_command()
+    entries = {path: path.read_bytes() for path in (macsetup.agent_path(), command)}
+    mounted = make_app(tmp_path / "Volumes" / "YuriOS")
+    monkeypatch.setattr(macsetup, "app_bundle", lambda *a, **k: mounted)
+    monkeypatch.setattr(macsetup, "_read_only", lambda app: app == mounted)
+
+    assert cli.main(argv) == 1
+    reason = macsetup.misplaced(mounted)
+    assert reason in capsys.readouterr().err
+    assert said == ([("YuriOS can't start from here", reason)] if argv == ["open"] else [])
+    assert all(path.read_bytes() == original for path, original in entries.items())
+
+
+def test_version_refreshes_a_moved_app_but_never_a_disk_image(packaged_app, tmp_path,
+                                                             monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("YURIOS_NO_REFRESH", raising=False)
+    command = launcher.install_command()
+    original = command.read_bytes()
+    other = make_app(tmp_path / "Elsewhere")
+    monkeypatch.setattr(macsetup, "app_bundle", lambda *a, **k: other)
+    for read_only in (True, False):
+        monkeypatch.setattr(macsetup, "_read_only", lambda app: read_only)
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(["--version"])
+        assert exit_info.value.code == 0
+        if read_only:
+            assert command.read_bytes() == original
+        else:
+            assert str(macsetup.executable(other)) in command.read_text()
 
 
 def test_autostart_on_a_mac_is_the_launch_agent(packaged_app, tmp_path, monkeypatch, capsys):

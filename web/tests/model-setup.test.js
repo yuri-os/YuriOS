@@ -488,6 +488,53 @@ it('asks before discarding a refused download and binds confirmation to the same
   } finally { confirm.mockRestore(); }
 });
 
+it('shows another tab’s newer failure instead of sending what this page last knew', async () => {
+  const old = { ...failed, retryable: false, retry_after: 0, refused: true,
+    attempt_id: 'first', discard_id: 'copy', error: 'truncated' };
+  const latest = { ...old, attempt_id: 'second', discard_id: 'another-copy' };
+  serve({
+    'GET /api/onboarding': { ...SETUP, download: latest },
+    'POST /api/models/gguf/download': { ...latest, state: 'downloading' },
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    await mount({ ...SETUP, download: old });
+    $('.model-setup-actions button').click();
+    await vi.advanceTimersByTimeAsync(0);
+    // Looked, and changed nothing: that copy is not the one that was confirmed.
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/onboarding']);
+    $('.model-setup-actions button').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.find((c) => c.key.startsWith('POST')).body)
+      .toEqual({ model: failed.model, attempt_id: 'second', discard_id: 'another-copy' });
+  } finally { confirm.mockRestore(); }
+});
+
+it.each([
+  ['a discarded copy', { discarded: true, refused: false }, 'Download again', 'You discarded the copy'],
+  ['a copy in a folder YuriOS doesn’t manage', { discarded: false, refused: true },
+    'Check for a new copy', 'a folder YuriOS doesn’t manage'],
+])('offers another download of %s, without a warning about deleting', async (_, state, label, text) => {
+  const download = { ...failed, retryable: false, retry_after: 0, ask_again: true,
+    attempt_id: 'attempt', discard_id: '', error: 'truncated', ...state };
+  serve({
+    'GET /api/onboarding': { ...SETUP, download },
+    'POST /api/models/gguf/download': { ...download, state: 'downloading' },
+  });
+  const confirm = vi.spyOn(window, 'confirm');
+  try {
+    await mount({ ...SETUP, download });
+    expect($('.model-setup').textContent).toContain(text);
+    const button = $('.model-setup-actions button');
+    expect(button.textContent).toBe(label);
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.key.startsWith('POST'))).toEqual([{ key: 'POST /api/models/gguf/download',
+      body: { model: failed.model, attempt_id: 'attempt', again: true } }]);
+  } finally { confirm.mockRestore(); }
+});
+
 it('shows the shortfall and distinguishes unknown space from a cached file', async () => {
   const [small, large] = SETUP.recommendations.map(c => c.id);
   await mount({ ...SETUP, space: { free_bytes: 6e9, required_bytes: { [small]: 6343992864, [large]: 103e8 } } });

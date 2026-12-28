@@ -60,6 +60,14 @@ Everything since 0.2.0. It becomes the next release's notes.
   **Dismiss** clears the message. **Keep waiting** gives a slow restart more time.
 - A failed safety check explains why YuriOS stopped. You can confirm
   **Discard and download again** to have YuriOS check a fresh copy.
+- YuriOS remembers a model file that failed its safety check, so a restart or a
+  message no longer downloads another copy by itself. If you discard one that a
+  character still uses, **Download again** brings it back. For a file in your own
+  `GGUF_CACHE_DIR` folder, **Check for a new copy** looks for a corrected one.
+- Switching a character to a model that is still downloading shows its progress
+  and checks that it loads. Switching away from a failed model clears its warning.
+- The free space shown before a download counts what an interrupted one left
+  behind, which YuriOS removes first.
 - A download cut off by a crash no longer leaves gigabytes behind: the next
   download of that model removes them.
 - Startup messages point to the next step for invalid settings, a full disk, a

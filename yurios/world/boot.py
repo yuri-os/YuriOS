@@ -133,6 +133,15 @@ class BootBoard:
                 + (f" — {detail}" if detail else ""))
         (log.warning if state == FAILED else log.info)(line)
 
+    def release(self, key: str, detail: str) -> None:
+        """Nobody needs this step any more: `skipped`, even where it had failed.
+        A failure the character has moved away from is not hers to report. One
+        that finished well stays as it is."""
+        with self._lock:
+            if self._svc[key]["state"] in (READY, SKIPPED):
+                return
+        self.done(key, state=SKIPPED, detail=detail)
+
     def unresolved(self, keys) -> list[str]:
         """Which of `keys` are declared but still pending/loading — used to
         settle stages a failure skipped so the panel never hangs."""

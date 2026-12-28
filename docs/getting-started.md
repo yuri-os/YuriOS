@@ -65,7 +65,9 @@ the file from the beginning. You don't need to save the model again.
 If YuriOS says a file didn't pass its safety check, it hasn't opened that file.
 On this computer, **Discard and download again** asks for confirmation, then
 checks a fresh copy. If it fails again, choose another model. You can also
-review failed files under **House settings → Models → Downloaded models**.
+review failed files under **House settings → Models → Downloaded models**. If you
+discard one there that a character still uses, choose **Download again** when you
+want it back.
 If you have another compatible copy, **Use existing** checks it and clears
 the old download error without waiting for the countdown.
 If loading the model takes several minutes, **Keep waiting** checks again without

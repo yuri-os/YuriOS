@@ -408,6 +408,143 @@ def test_a_second_bad_download_is_rejected_again_under_the_real_hub_lock(
         assert client.get("/api/onboarding").json()["download"]["state"] == "idle"
 
 
+def refused_then_replaced(root, monkeypatch, layout="legacy"):
+    """A copy on disk that fails its check, and a hub that now has a good one."""
+    import huggingface_hub as hub
+
+    path, snap = cached(root, layout)
+    path.write_bytes(b"broken")
+    asked = []
+    monkeypatch.setattr(hub.HfApi, "list_repo_files",
+                        lambda *a, **kw: asked.append("list") or [snap.name])
+    monkeypatch.setattr(gguf, "_check_room", lambda *a: None)
+    monkeypatch.setattr(gguf, "_remote_size", lambda *a: 0)
+
+    def transfer(**kwargs):
+        asked.append("download")
+        new = snap.with_name("new-" + snap.name)
+        _write_gguf(new, tensors=[("weights", (512, 512), F32)])
+        return str(new)
+
+    monkeypatch.setattr(hub, "hf_hub_download", transfer)
+    return path, asked
+
+
+def test_a_refused_copy_stays_refused_after_a_restart_without_asking_the_hub(
+        separate, cfg, monkeypatch):
+    """The refusal took the file out of the index, so the next start went back to
+    the hub: a second whole download where the publisher had replaced the file,
+    and "Connection refused" for the reason where there was no network (SPEC §2.4)."""
+    root, _ = separate
+    path, asked = refused_then_replaced(root, monkeypatch)
+    for _ in range(3):                           # each start reads the record afresh
+        with pytest.raises(gguf.BadGGUF) as refusal:
+            gguf.resolve_model_file(MODEL, cfg)
+        assert refusal.value.discard_id
+    assert asked == [] and path.read_bytes() == b"broken"
+    # A newer YuriOS that accepts the same file uses it as it is.
+    _write_gguf(path, tensors=[("weights", (512, 512), F32)])
+    assert gguf.resolve_model_file(MODEL, cfg) == path
+    data = json.loads((root / "models/yurios-gguf.json").read_text())
+    assert asked == [] and data["resolved"] == {KEY: str(path)} and data["refused"] == {}
+
+
+def test_a_refused_copy_in_a_custom_folder_is_replaced_only_when_asked(
+        separate, cfg, tmp_path, monkeypatch):
+    """YuriOS may not delete from a folder it was pointed at, so there was no
+    button at all; a restart was the only way to a corrected file (SPEC §2.4)."""
+    from tests.test_gguf_fetch import _until
+
+    root, _ = separate
+    path, asked = refused_then_replaced(tmp_path / "shared", monkeypatch)
+    custom = cfg.model_copy(update={"gguf_cache_dir": str(tmp_path / "shared/models")})
+    with pytest.raises(gguf.BadGGUF):            # found out the last time it ran
+        gguf.resolve_model_file(MODEL, custom)
+    client, _ = _first_run_client(custom, root, monkeypatch)
+    url = "/api/models/gguf/download"
+    with client:
+        client.post(url, json={"model": MODEL}).raise_for_status()
+        _until(lambda: gguf.fetch_for(MODEL, custom).state == gguf.FAILED)
+        failed = client.get("/api/models/gguf/downloads").json()["downloads"][0]
+        assert failed["refused"] and failed["ask_again"] and not failed["discard_id"]
+        assert asked == []
+        # Neither a plain request, nor a stale page, nor a turn goes and gets it.
+        assert client.post(url, json={"model": MODEL}).json()["attempt_id"] == failed["attempt_id"]
+        body = {"model": MODEL, "attempt_id": failed["attempt_id"], "again": True}
+        assert client.post(url, json={**body, "attempt_id": "stale"}).status_code == 409
+        with pytest.raises(gguf.ModelNotReady, match="safety check"):
+            gguf.gate(MODEL, custom)
+        assert asked == []
+        client.post(url, json=body).raise_for_status()
+        _until(lambda: gguf.fetch_for(MODEL, custom).state == gguf.READY)
+        assert client.post(url, json=body).status_code == 409
+    assert "download" in asked and path.read_bytes() == b"broken"
+
+
+def test_discarding_a_selected_model_waits_for_a_click_to_download_it(
+        separate, cfg, monkeypatch):
+    """Discarding from Downloaded models left neither file nor failure, and the
+    next message fetched gigabytes inside the turn (SPEC §2.4)."""
+    from types import SimpleNamespace
+
+    from tests.test_gguf_fetch import _until
+    from yurios.world import runtime
+    from yurios.world.boot import BootBoard
+
+    root, _ = separate
+    path, asked = refused_then_replaced(root, monkeypatch)
+    live = cfg.model_copy(update={"chat_model": MODEL})
+    rt = SimpleNamespace(cfg=live, boot=BootBoard())
+    loads = []
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    client, _ = _first_run_client(cfg, root, monkeypatch)
+    line = lambda: rt.boot.snapshot()["services"][0]           # noqa: E731
+    with client:
+        runtime.fetch_gguf(rt, chat=True, utility=False)
+        _until(lambda: line()["state"] == "failed")
+        row, = library.inventory(root, cfg, [("Yuri", live)])["files"]
+        assert row["uses"] == ["Yuri · chat"] and not row["blocked"]
+        library.remove(root, cfg, row["id"], lambda: [("Yuri", live)])
+        assert not path.exists()
+
+        gone = gguf.fetch_for(MODEL, live)
+        assert gone.discarded and gone.ask_again and "discarded" in line()["detail"]
+        assert gguf.ensure_downloaded(MODEL, live) is gone      # a turn's way in
+        with pytest.raises(gguf.ModelNotReady, match="download it again"):
+            gguf.get_model(MODEL, live)
+        assert asked == [] and loads == []
+
+        body = {"model": MODEL, "attempt_id": gone.attempt_id, "again": True}
+        client.post("/api/models/gguf/download", json=body).raise_for_status()
+        _until(lambda: line()["state"] == "ready")
+    assert "download" in asked and loads == [MODEL]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_discarding_a_model_nobody_uses_leaves_nothing_behind(
+        separate, cfg, monkeypatch, broken):
+    """…and settings that can't be read count as somebody using it."""
+    root, _ = separate
+    refused_then_replaced(root, monkeypatch)
+    fetch = gguf.Fetch(MODEL, "test/demo", "Q4_K_M")
+    gguf._fetches[gguf._fetch_key(MODEL, cfg)] = fetch
+    with pytest.raises(gguf.BadGGUF) as refusal:
+        gguf.resolve_model_file(MODEL, cfg)
+    fetch.refused, fetch.retryable = True, False
+    fetch.discard_id = refusal.value.discard_id
+    fetch.move(gguf.FAILED, error="truncated")
+
+    def configurations():
+        if broken:
+            raise OSError("unreadable .env")
+        return [("Yuri", cfg)]
+
+    row, = library.inventory(root, cfg, [])["files"]
+    library.remove(root, cfg, row["id"], configurations)
+    left = gguf.fetch_for(MODEL, cfg)
+    assert left.discarded if broken else left is None
+
+
 def test_reselecting_the_same_file_cannot_bypass_a_failed_preflight(separate, cfg):
     root, _ = separate
     cached(root)

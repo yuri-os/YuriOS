@@ -46,6 +46,26 @@ it('shows each download with its progress, and nothing when there is none', asyn
   expect(idle).toEqual([10000]);
 });
 
+it('offers a discarded model again, and only by a click that names that attempt', async () => {
+  const banner = document.createElement('div');
+  const gone = { state: 'failed', model: 'gguf/example/file', retryable: false, retry_after: 0,
+    discarded: true, ask_again: true, discard_id: '', attempt_id: 'attempt' };
+  const requests = [];
+  startDownloadBanner(banner, {
+    fetchImpl: async (url, options) => {
+      if (options.method !== 'POST') return reply([gone])();
+      requests.push(JSON.parse(options.body));
+      return { ok: true, json: async () => ({ ...gone, state: 'downloading', detail: 'Starting' }) };
+    },
+    schedule: () => {},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(banner.textContent).toContain('You discarded the copy');
+  [...banner.querySelectorAll('button')].find((b) => b.textContent === 'Download again').click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(requests).toEqual([{ model: gone.model, attempt_id: 'attempt', again: true }]);
+});
+
 it('keeps a failed download visible and offers retry only for an interrupted transfer', async () => {
   const banner = document.createElement('div');
   const failed = { state: 'failed', model: 'gguf/example/file', retryable: true, retry_after: 0 };

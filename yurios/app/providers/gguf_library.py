@@ -205,22 +205,23 @@ def _compatible(item: Entry) -> bool:
 
 
 def yuricore_space(cfg) -> dict:
-    """Local estimate for both buttons, without resolving a repo or starting a transfer."""
+    """Local estimate for both buttons, without resolving a repo or starting a transfer.
+
+    What an interrupted download left behind counts as free: the next one removes
+    it before it needs the room. A refused copy is on disk and no use, so it
+    still needs a whole download."""
     cache = gguf.cache_directory(cfg)
     try:
         free, _ = gguf_room.free_space(cache)
+        free += gguf.abandoned_bytes(cfg, YURICORE_REPO)
     except (OSError, ValueError):
         free = None
-    try:
-        base = cache.resolve()
-        recorded = {e.model for e in _entries(base, _read(base)) if _compatible(e)}
-    except (OSError, ValueError, RuntimeError):
-        recorded = set()
+    recorded, refused = _on_disk(cache)
     needed = {}
     for q in YURICORE_QUANTS:
         model = yuricore_model(q.quant)
         cached = model in recorded
-        if not cached:
+        if not cached and model not in refused:
             # The Hub can already have the complete file without a YuriOS record.
             try:
                 from huggingface_hub import try_to_load_from_cache
@@ -233,12 +234,28 @@ def yuricore_space(cfg) -> dict:
     return {"free_bytes": free, "required_bytes": needed}
 
 
+def _on_disk(cache: Path) -> tuple[set[str], set[str]]:
+    """The models recorded as usable here, and the ones refused with no usable copy."""
+    try:
+        base = cache.resolve()
+        data = _read(base)
+        usable = {e.model for e in _entries(base, data) if _compatible(e)}
+        return usable, {e.model for e in _entries(base, data, refused=True)} - usable
+    except (OSError, ValueError, RuntimeError):
+        return set(), set()
+
+
 def check_yuricore_space(model: str, cfg) -> None:
-    """Refuse a known shortfall before changing settings. A later fetch checks again."""
+    """Refuse a known shortfall before changing settings. A later fetch checks again.
+
+    Choosing a refused copy again starts no transfer: it is refused again, with
+    the way to replace it, and that download measures the room it finds."""
     if model not in {yuricore_model(q.quant) for q in YURICORE_QUANTS}:
         return
     fetch = gguf.fetch_for(model, cfg)
     if fetch is not None and fetch.active:
+        return
+    if model in _on_disk(gguf.cache_directory(cfg))[1]:
         return
     space = yuricore_space(cfg)
     free = space["free_bytes"]
@@ -315,7 +332,8 @@ def reuse(root: Path, cfg, model: str, token: str) -> None:
         if cache == here:
             previous = gguf.fetch_for(model, cfg)
             if (previous and previous.state == gguf.FAILED
-                    and not previous.retryable and not previous.refused):
+                    and not previous.retryable
+                    and not (previous.refused or previous.discarded)):
                 raise Changed("This file failed to load. Restart YuriOS or choose another model.")
             gguf._check_download(item.path, here / gguf._STORE_NAME, item.key)
             _current(cache, token)
@@ -365,7 +383,8 @@ def _hub_lock(item: Entry, layout: Layout):
         yield
 
 
-def _uses(item: Entry, configurations) -> list[str]:
+def _selected(item: Entry, configurations) -> list[str]:
+    """Who names this model in their settings, whether or not it is loaded."""
     uses = []
     for name, cfg in configurations:
         for role, model in (("chat", cfg.chat_model), ("utility", cfg.utility_model)):
@@ -378,6 +397,11 @@ def _uses(item: Entry, configurations) -> list[str]:
                 continue
             if item.matches(repo, gguf._quant_for(model, cfg)):
                 uses.append(f"{name} · {role}")
+    return list(dict.fromkeys(uses))
+
+
+def _busy(item: Entry) -> list[str]:
+    uses = []
     if _active(item):
         uses.append("Download or model check in progress")
     # A parked model will need its file again. Never wait for a long preflight.
@@ -389,7 +413,7 @@ def _uses(item: Entry, configurations) -> list[str]:
                 uses.append("Loaded this session")
         finally:
             gguf._models_lock.release()
-    return list(dict.fromkeys(uses))
+    return uses
 
 
 def _blocked(item: Entry, owned: bool, data: dict, uses: list[str]) -> str:
@@ -414,10 +438,13 @@ def inventory(root: Path, cfg, configurations) -> dict:
     owned = _owned(root, cfg)
     files = []
     for item in _entries(cache, data) + _entries(cache, data, refused=True):
-        uses = _uses(item, [] if item.refused else configurations)
+        # Being chosen protects a usable file. A refused one is no use to whoever
+        # chose it, and discarding it is how they get a better copy.
+        selected, busy = _selected(item, configurations), _busy(item)
         files.append({"id": item.id, "model": item.model, "bytes": item.size,
-                      "uses": uses, "shared": item.shared, "refused": item.refused,
-                      "blocked": _blocked(item, owned, data, uses)})
+                      "uses": selected + busy, "shared": item.shared, "refused": item.refused,
+                      "blocked": _blocked(item, owned, data,
+                                          busy if item.refused else selected + busy)})
     return {"cache": str(cache), "files": files,
             "available": [o for o in offers(root, cfg) if not o["local"]]}
 
@@ -450,7 +477,13 @@ def remove(root: Path, cfg, token: str, configurations, *, retry: gguf.Fetch | N
         if (_current(cache, token, include_refused=True) != item or not _owned(root, cfg)
                 or _layout(item) != layout):
             raise Changed("The file changed. Refresh and try again.")
-        reason = _blocked(item, True, data, _uses(item, [] if item.refused else configurations()))
+        try:
+            selected = _selected(item, configurations())
+        except (OSError, ValueError, RuntimeError):
+            if not item.refused:
+                raise
+            selected = ["Unknown"]           # never a silent download, whoever it was for
+        reason = _blocked(item, True, data, _busy(item) + ([] if item.refused else selected))
         if reason:
             raise Changed(reason)
         # Remove only this exact choice. A future download needs a fresh
@@ -476,13 +509,22 @@ def remove(root: Path, cfg, token: str, configurations, *, retry: gguf.Fetch | N
                 records[item.key] = str(item.path)
                 _save(cache, data)
             raise
-    # A replacement inherits the live listeners. Plain removal retires
-    # the previous status only for this installation's cache.
+    # A replacement inherits the live listeners. Plain removal retires the
+    # previous status only for this installation's cache. If someone is still on
+    # the model, what takes its place says so and waits for a click (SPEC §2.4).
     if retry is None:
+        told = []
         with gguf._fetches_lock:
             for key, fetch in list(gguf._fetches.items()):
                 if (key[2] == str(gguf.cache_directory(cfg)) and not fetch.active
                         and item.matches(fetch.repo, fetch.quant)
                         and (not item.refused or fetch.refused)):
-                    del gguf._fetches[key]
+                    if item.refused and (selected or fetch.waiting()):
+                        gguf._fetches[key] = gguf.discarded(fetch)
+                        told.append(gguf._fetches[key])
+                    else:
+                        del gguf._fetches[key]
+        for fetch in told:
+            for board in fetch.waiting():
+                fetch.listen(board)
     return {"removed": item.model, "shared": item.shared or item.path.exists()}

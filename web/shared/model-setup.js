@@ -16,7 +16,7 @@
 import { beginWelcome } from './first-chat.js';
 import { interruptionNote, spaceNote } from './model-space.js';
 import { detailMessage } from './http.js';
-import { failureMessage, retryButton, retryTransfer, technicalDetails } from './download-recovery.js';
+import { canRetry, failureMessage, retryButton, retryTransfer, technicalDetails } from './download-recovery.js';
 import { waitForBoot } from './restart.js';
 
 const apiPath = (path) => window.YuriOSRuntime?.apiPath(path) || path;
@@ -296,7 +296,7 @@ export function mountModelSetup(setup, { root = document.body,
     actions.replaceChildren();
     const reason = download.error || download.detail;
     if (reason) actions.append(technicalDetails(reason));
-    if (!download.retryable && !download.discard_id) return;
+    if (!canRetry(download)) return;
     const retry = retryButton(download, async () => {
       busy(true);
       say('Checking the saved download…');
@@ -305,6 +305,14 @@ export function mountModelSetup(setup, { root = document.body,
         if (latest.configured || changedBoot(latest)) { reload(); return; }
         if (latest.download?.model !== download.model) {
           throw new Error('The model choice changed. Refresh this page to see the latest setup.');
+        }
+        if (latest.download.state === 'failed' && latest.download.attempt_id !== download.attempt_id) {
+          // Another tab already tried again and that failed too. Show that
+          // attempt: this button named a copy that is gone, so pressing it
+          // could only be refused, and discarding a different one unasked is
+          // not what was confirmed.
+          stopped(latest.download);
+          return;
         }
         if (latest.download.state === 'failed') {
           await retryTransfer(download, apiPath('/api/models/gguf/download'));

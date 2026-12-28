@@ -1363,6 +1363,22 @@ def test_library_protects_offline_characters_saved_choices_and_stale_pages(
     assert client.get(url).json()["files"] == []
 
 
+def test_downloaded_models_opens_without_an_env_file(house_from, tmp_path, monkeypatch):
+    """A source install can run on defaults and environment variables alone."""
+    from tests.test_gguf_library import MODEL, cached
+    from yurios.app.providers import gguf
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    monkeypatch.setattr(gguf, "_fetches", {})
+    path, _ = cached(tmp_path)
+    client = house_from(HERE)
+    house_from.env.unlink(missing_ok=True)
+    data = client.get("/api/house/models").json()
+    assert data["files"][0]["model"] == MODEL
+    body = {"boot_id": data["boot_id"], "id": data["files"][0]["id"]}
+    assert client.post("/api/house/models/remove", json=body).json()["removed"] == MODEL
+    assert not path.exists()
+
+
 def test_reuse_without_switching_model_and_custom_folder_is_read_only(
         house_from, tmp_path, monkeypatch):
     from tests.test_gguf_library import MODEL, cached

@@ -6,6 +6,7 @@ layout llama.cpp's writer produces, not a mock of it.
 """
 from __future__ import annotations
 
+import json
 import struct
 import sys
 from pathlib import Path
@@ -181,7 +182,7 @@ def test_the_route_refuses_a_poisoned_file_before_llama_cpp_sees_it(tmp_path):
         gguf._validate_gguf_file(_big(tmp_path / "bad.gguf", tail=b"\xcc" * 4096))
 
 
-def test_a_refused_download_is_not_recorded(tmp_path, monkeypatch):
+def test_a_refused_download_is_not_recorded_as_usable(tmp_path, monkeypatch):
     class HfApi:
         def list_repo_files(self, **kwargs):
             return ["model-Q4_K_M.gguf"]
@@ -197,4 +198,7 @@ def test_a_refused_download_is_not_recorded(tmp_path, monkeypatch):
 
     with pytest.raises(RuntimeError, match="refused: its tokenizer.chat_template contains a shell"):
         gguf.resolve_model_file("gguf/example/model", cfg)
-    assert not (tmp_path / gguf._STORE_NAME).exists()
+    # Remembered as refused, so no restart fetches another copy; never as usable.
+    record = json.loads((tmp_path / gguf._STORE_NAME).read_text())
+    assert record.get("resolved", {}) == {} and len(record["refused"]) == 1
+    assert not gguf.downloaded("gguf/example/model", cfg)

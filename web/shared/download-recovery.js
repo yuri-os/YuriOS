@@ -18,10 +18,17 @@ export function technicalDetails(reason) {
 
 export function failureMessage(snap) {
   const name = snap.filename || snap.model;
+  if (snap.discarded) {
+    return `You discarded the copy of ${name} that didn’t pass its safety check. `
+      + "Download it again or choose another model. YuriOS will check the new file before use.";
+  }
   if (snap.refused) {
     const next = snap.discard_id
       ? "You can discard this copy and download again. YuriOS will check the new file before use."
-      : "Choose another model.";
+      : snap.ask_again
+        ? "It’s in a folder YuriOS doesn’t manage, so it stays there. "
+          + "Check for a newer copy or choose another model."
+        : "Choose another model.";
     return `${name} didn’t pass its safety check, so YuriOS hasn’t opened it. `
       + next;
   }
@@ -44,11 +51,16 @@ export function failureMessage(snap) {
   return `The download of ${name} stopped${amount}. ${advice} Retrying starts it from the beginning.`;
 }
 
+/** Whether there is anything to press: some failures end only with another model. */
+export const canRetry = (snap) => Boolean(snap.retryable || snap.discard_id || snap.ask_again);
+
 export function retryButton(snap, retry, className) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
-  button.textContent = snap.discard_id ? "Discard and download again" : "Retry download";
+  button.textContent = snap.discard_id ? "Discard and download again"
+    : snap.discarded ? "Download again"
+      : snap.ask_again ? "Check for a new copy" : "Retry download";
   if (snap.retry_after > 0) {
     button.disabled = true;
     button.textContent = `Retry in ${snap.retry_after} s`;
@@ -85,8 +97,10 @@ async function post(path, body, send, fallback) {
   return data;
 }
 
-export const retryTransfer = ({ model, attempt_id, discard_id }, path = "/api/models/gguf/download", send = fetch) =>
-  post(path, discard_id ? { model, attempt_id, discard_id } : { model }, send, "Couldn’t retry the download.");
+export const retryTransfer = ({ model, attempt_id, discard_id, ask_again },
+                              path = "/api/models/gguf/download", send = fetch) =>
+  post(path, discard_id ? { model, attempt_id, discard_id }
+    : ask_again ? { model, attempt_id, again: true } : { model }, send, "Couldn’t retry the download.");
 
 /** Puts a failure away. The model stays as it was: this only clears the notice. */
 export const dismissTransfer = ({ model, attempt_id }, send = fetch) =>

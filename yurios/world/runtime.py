@@ -291,14 +291,30 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
     here, off-thread and shared by every character on the same file, and her
     line shows how far it is: downloading, then the one-time check that it
     loads, then ready. It is `blocking`: a room whose model is still on its way
-    has nobody in it to talk to, and the gate is where you would look."""
+    has nobody in it to talk to, and the gate is where you would look.
+
+    A live switch comes here too (SPEC §31.4): the lines of models she has left
+    are settled, one she keeps goes on as it was, and one she has moved onto is
+    fetched and load-checked in view like any other. Before that, a character
+    switched onto a download still under way read "ready" with nothing loaded,
+    and her next turn stopped for minutes without a word."""
     from yurios.app.providers import gguf
     cfg = rt.cfg
+    rt._gguf_ours = {"chat": chat, "utility": utility}      # a live switch asks again
     wanted = [m for m, ours in ((cfg.chat_model, chat), (cfg.utility_model, utility))
               if ours and (m or "").startswith("gguf/")]
-    rt._gguf_boot = []
-    for n, model in enumerate(dict.fromkeys(wanted)):
-        key = "models" if n == 0 else f"models-{n}"
+    # `models` is the chat model's line wherever she has one: the room reads it so.
+    by_key = dict(zip(("models", "models-1"), dict.fromkeys(wanted)))
+    lines: dict = {}
+    for key, line in getattr(rt, "_gguf_boot", {}).items():
+        if by_key.get(key) == line[0]:
+            lines[key] = line
+        else:
+            line[1].retire()
+    rt._gguf_boot = lines
+    for key, model in by_key.items():
+        if key in lines:
+            continue
         label = "mind · language model" if len(set(wanted)) == 1 else (
             "mind · chat model" if model == cfg.chat_model else "mind · utility model")
         rt.boot.declare(key, label)
@@ -325,11 +341,10 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
                          or (utility and rt.cfg.utility_model == model)))
 
         def skip(key=key) -> None:
-            if rt.boot.unresolved((key,)):
-                rt.boot.done(key, state="skipped", detail="no longer needed")
+            rt.boot.release(key, "no longer needed")
 
         listener = gguf.BootListener(heard, still_wanted, skip)
-        rt._gguf_boot.append(listener)
+        lines[key] = (model, listener)
         try:
             gguf.ensure_downloaded(model, cfg, listener=listener)
         except Exception as e:  # a model id that names no repository, say

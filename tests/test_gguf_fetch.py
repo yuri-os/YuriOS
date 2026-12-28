@@ -204,6 +204,80 @@ async def test_retune_releases_only_the_character_that_left_a_shared_download(cf
     assert loads == [MODEL]
 
 
+async def test_a_character_switched_onto_a_download_gets_its_load_check_in_view(
+        cfg, tmp_path, monkeypatch):
+    """Started from the picker, so nobody was waiting for it to load. Hers read
+    "ready" with nothing loaded, and her next turn stopped for minutes (§31.4)."""
+    from yurios.desktop.voice.backends.fakes import FakeBrain
+    from yurios.world import runtime
+    from yurios.world.main import Runtime
+
+    hub = Hub(tmp_path, monkeypatch)
+    loads = []
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    config = cfg.model_copy(update={"chat_model": "ollama/first", "utility_model": "ollama/first",
+                                    "gguf_cache_dir": str(tmp_path)})
+    rt = Runtime(config, brain=FakeBrain())
+    rt.boot = BootBoard()
+    runtime.fetch_gguf(rt, chat=True, utility=True)          # nothing of hers to fetch
+    assert rt.boot.snapshot()["services"] == []
+    fetch = gguf.ensure_downloaded(MODEL, config, warm=False)
+    try:
+        assert hub.half.wait(5)
+        await rt.retune({"chat_model": MODEL})
+        line, = rt.boot.snapshot()["services"]
+        assert line["key"] == "models" and line["state"] == "loading"
+        assert gguf.fetch_for(MODEL, config) is fetch and hub.downloads == 1
+    finally:
+        hub.go.set()
+    _until(lambda: rt.boot.snapshot()["done"])
+    assert rt.boot.snapshot()["services"][0]["state"] == "ready" and loads == [MODEL]
+
+
+async def test_moving_off_a_model_that_failed_clears_its_line(cfg, tmp_path, monkeypatch):
+    """The room kept saying "Check the chat model…" about a model she had left."""
+    from yurios.desktop.voice.backends.fakes import FakeBrain
+    from yurios.world import runtime
+    from yurios.world.main import Runtime
+
+    def refuse(model, cfg, **kw):
+        raise gguf.BadGGUF(tmp_path / FILE, "truncated")
+
+    monkeypatch.setattr(gguf, "resolve_model_file", refuse)
+    config = cfg.model_copy(update={"chat_model": MODEL, "utility_model": MODEL,
+                                    "gguf_cache_dir": str(tmp_path)})
+    rt = Runtime(config, brain=FakeBrain())
+    rt.boot = BootBoard()
+    states = lambda: {s["key"]: s["state"] for s in rt.boot.snapshot()["services"]}  # noqa: E731
+    runtime.fetch_gguf(rt, chat=True, utility=True)
+    _until(lambda: states() == {"models": "failed"})
+    # `models` is what the room reads as the chat model, so what the utility
+    # model still says moves to its own line.
+    await rt.retune({"chat_model": "gguf/some/other:Q4_K_M"})
+    _until(lambda: states() == {"models": "failed", "models-1": "failed"})
+    assert "some/other" in rt.boot.snapshot()["services"][0]["detail"]
+    await rt.retune({"chat_model": "ollama/second", "utility_model": "ollama/second"})
+    assert states() == {"models": "skipped", "models-1": "skipped"}
+
+
+def test_a_download_nobody_needed_is_loaded_when_someone_does(tmp_path, monkeypatch):
+    """A picker's download ends at the file. Whoever comes for it afterwards is
+    not told "ready" until it has loaded (SPEC §2.4)."""
+    loads = []
+    monkeypatch.setattr(gguf, "resolve_model_file", lambda *a, **kw: tmp_path / FILE)
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    picked = gguf.ensure_downloaded(MODEL, cfg, warm=False)
+    _until(lambda: picked.state == gguf.READY)
+    assert picked.cold and loads == []
+    seen = []
+    warm = gguf.ensure_downloaded(MODEL, cfg, listener=lambda f: seen.append((f.state, len(loads))))
+    _until(lambda: warm.state == gguf.READY)
+    assert warm is not picked and loads == [MODEL]
+    assert (gguf.READY, 0) not in seen and seen[-1] == (gguf.READY, 1)
+    assert gguf.ensure_downloaded(MODEL, cfg) is warm           # once is enough
+
+
 @pytest.mark.parametrize("failure", [False, True])
 def test_an_obsolete_fetch_settles_even_when_the_next_update_is_the_last(tmp_path, monkeypatch, failure):
     from yurios.world import runtime

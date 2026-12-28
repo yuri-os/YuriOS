@@ -38,7 +38,7 @@ import uuid
 import weakref
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import AsyncIterator, Callable
+from typing import AsyncIterator, Callable, Iterator
 
 from yurios import paths
 from yurios.app import vaultgit
@@ -822,6 +822,28 @@ def _read_store(store: Path | None) -> dict:
     return {}
 
 
+def _recorded(store: Path | None, group: str, key: str) -> Path | None:
+    """The file on disk that a past run recorded for this choice, if it is still there."""
+    records = _read_store(store).get(group, {})
+    raw = records.get(key) if isinstance(records, dict) else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_file() else None
+
+
+def _record(store: Path | None, key: str, path: Path) -> None:
+    """This file passed its check: later loads open it directly."""
+    if store is None:
+        return
+    with vaultgit.file_lock(store):
+        data = _read_store(store)
+        data.setdefault("resolved", {})[key] = str(path)
+        if data.get("refused", {}).get(key) == str(path):
+            del data["refused"][key]
+        _write_store(store, data)
+
+
 def _write_store(store: Path, data: dict) -> None:
     try:
         # A crash here must leave earlier, fully downloaded models usable offline.
@@ -875,17 +897,19 @@ def selection_id(key: str, path: Path, info: os.stat_result, *, refused: bool) -
 
 
 def _check_download(path: Path, store: Path | None, key: str) -> None:
-    """Keep refused weights out of the usable index. A separate record lets
-    the local owner identify the bad copy even after a restart. It never
-    grants permission to delete it (the library checks ownership again)."""
+    """Keep refused weights out of the usable index. A separate record keeps
+    the refusal across a restart, wherever the cache is, so nothing goes looking
+    for another copy until someone asks for one. It never grants permission to
+    delete the file: only a copy in this installation's own cache gets a
+    `discard_id`, and the library checks ownership again."""
     try:
         _validate_gguf_file(path)
     except BadGGUF as exc:
         try:
             cache = paths.install_root().resolve() / "models"
-            if (store is not None and not _linked(store.parent) and not _linked(store)
-                    and store.parent.resolve() == cache
-                    and path.is_relative_to(cache) and not _linked(path)):
+            if store is not None and not _linked(store):
+                ours = (not _linked(store.parent) and store.parent.resolve() == cache
+                        and path.is_relative_to(cache) and not _linked(path))
                 with vaultgit.file_lock(store):
                     data = _read_store(store)
                     if not all(isinstance(data.get(k, {}), dict) for k in ("resolved", "refused")):
@@ -895,35 +919,44 @@ def _check_download(path: Path, store: Path | None, key: str) -> None:
                         del resolved[key]
                     data.setdefault("refused", {})[key] = str(path)
                     vaultgit.atomic_write(store, json.dumps(data, indent=1) + "\n")
-                    exc.discard_id = selection_id(key, path, path.lstat(), refused=True)
+                    if ours:
+                        exc.discard_id = selection_id(key, path, path.lstat(), refused=True)
         except (OSError, ValueError, RuntimeError, TypeError):
             log.warning("Could not record the refused GGUF", exc_info=True)
         raise
 
 
-def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
+def resolve_model_file(model: str, cfg, *, on_download=None, again: bool = False) -> Path:
     """The configured repo's matching quant — resolved once, then offline.
 
     The first resolution asks Hugging Face which file matches GGUF_QUANT and
     downloads it; the answer is recorded in the cache sidecar, and every later
     load — restart included — opens the recorded file directly, no network.
+
+    A refused file stays the answer too, and is refused again from the disk: the
+    publisher may have replaced it since, but that is a whole new download, and
+    only `again` (someone asked for it) goes to look. One that passes now, under
+    a newer YuriOS's check, is hers without fetching anything.
     """
     repo, quant = _repo_for(model, cfg), _quant_for(model, cfg)
     store = _store_path_for(cfg)
     record_key = f"{repo} :: {quant}"
-    recorded = _read_store(store).get("resolved", {}).get(record_key)
-    if recorded:
-        cached = Path(recorded)
-        if cached.is_file():
-            try:
-                _check_download(cached, store, record_key)
-                return cached.resolve()
-            except BadGGUF:
-                # A second network lookup can mask the refusal as an outage.
-                raise
-            except RuntimeError as e:
-                log.warning("recorded GGUF %s failed validation (%s) — resolving "
-                            "again from Hugging Face", cached.name, e)
+    for group in () if again else ("resolved", "refused"):
+        cached = _recorded(store, group, record_key)
+        if cached is None:
+            continue
+        try:
+            _check_download(cached, store, record_key)
+        except BadGGUF:
+            # A second network lookup can mask the refusal as an outage.
+            raise
+        except RuntimeError as e:
+            log.warning("recorded GGUF %s failed validation (%s) — resolving "
+                        "again from Hugging Face", cached.name, e)
+            continue
+        if group == "refused":
+            _record(store, record_key, cached)
+        return cached.resolve()
     try:
         from huggingface_hub import HfApi, hf_hub_download
     except ImportError as e:
@@ -945,13 +978,7 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
                            **({"tqdm_class": bar} if bar is not None else {}))
     path = Path(path).resolve()
     _check_download(path, store, record_key)
-    if store is not None:
-        with vaultgit.file_lock(store):
-            data = _read_store(store)
-            data.setdefault("resolved", {})[record_key] = str(path)
-            if data.get("refused", {}).get(record_key) == str(path):
-                del data["refused"][record_key]
-            _write_store(store, data)
+    _record(store, record_key, path)
     return path
 
 
@@ -1331,12 +1358,27 @@ class BootListener:
     notify: Callable[[Fetch], None]
     wanted: Callable[[], bool]
     skip: Callable[[], None] | None = None
+    # Its character moved to another model, and the board's line may be someone
+    # else's by now. Moving back gets a listener of its own.
+    retired: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, compare=False)
+
+    def live(self) -> bool:
+        return not self.retired and self.wanted()
+
+    def retire(self) -> None:
+        """Settle this line and hear nothing more, whatever the fetch does next."""
+        with self._lock:
+            if self.skip is not None and not self.retired:
+                self.skip()
+            self.retired = True
 
     def __call__(self, fetch: Fetch | None = None) -> None:
         # A live retune can arrive on the event loop while the download
         # thread is updating this same line. Serialize only this listener.
         with self._lock:
+            if self.retired:
+                return
             if not self.wanted():
                 if self.skip is not None:
                     self.skip()
@@ -1366,6 +1408,10 @@ class Fetch:
         self.retryable = True                # False once it failed loading, not fetching
         self.refused = False                 # the file arrived and was not fit to open
         self.discard_id = ""
+        self.discarded = False               # …and the owner has deleted that copy
+        self.again = False                   # someone asked for a fresh look at the hub
+        self.load = False                    # somebody live needs it loaded, not just here
+        self.cold = False                    # it finished without that load
         self.dismissed = False               # its failure was read and put away
         self.attempt_id = uuid.uuid4().hex   # a stale banner cannot dismiss a later failure
         self._logged = -1.0
@@ -1376,12 +1422,18 @@ class Fetch:
         self.boot_listeners: list[BootListener] = []
 
     def waiting(self) -> list[BootListener]:
-        return [board for board in self.boot_listeners if board.wanted()]
+        return [board for board in self.boot_listeners if board.live()]
 
     # -- reading ------------------------------------------------------------
     @property
     def active(self) -> bool:
         return self.state in (STARTING, DOWNLOADING, CHECKING)
+
+    @property
+    def ask_again(self) -> bool:
+        """A failure only a person's click may answer with another download: the
+        copy was refused where it is not ours to delete, or was deleted already."""
+        return self.state == FAILED and (self.discarded or (self.refused and not self.discard_id))
 
     def line(self) -> str:
         """What a person is shown: which file, how far, how long."""
@@ -1407,6 +1459,8 @@ class Fetch:
         if self.state == READY:
             where = placement(self.model)
             return f"{name} ready · {where.detail}" if where is not None else f"{name} ready"
+        if self.discarded:
+            return f"{name} was discarded. Download it again, or choose another model."
         return f"{name} failed: {self.error}"
 
     def snapshot(self) -> dict:
@@ -1419,7 +1473,8 @@ class Fetch:
                     "done_bytes": self.done_bytes, "total_bytes": self.total_bytes,
                     "retryable": retryable, "retry_after": after,
                     "refused": self.refused, "dismissed": self.dismissed,
-                    "discard_id": self.discard_id,
+                    "discard_id": self.discard_id, "discarded": self.discarded,
+                    "ask_again": self.ask_again,
                     "attempt_id": self.attempt_id,
                     "rate": round(self.rate), "error": self.error,
                     "detail": self.line()}
@@ -1547,8 +1602,8 @@ def _partials(cfg, repo: str) -> dict[Path, int]:
 _PARTIAL_NAME = re.compile(r"(?P<etag>[0-9a-f]+)\.[0-9a-f]{8}\.incomplete")
 
 
-def _sweep_partials(cfg, repo: str) -> None:
-    """Remove what a killed download of this repo left behind.
+def _abandoned(cfg, repo: str) -> Iterator[tuple[Path, int]]:
+    """What a killed download of this repo left behind, each with its lock held.
 
     The hub writes each attempt to a name of its own and deletes it when the
     attempt fails, so only a process that died mid-transfer leaves one: gigabytes
@@ -1560,7 +1615,7 @@ def _sweep_partials(cfg, repo: str) -> None:
         from huggingface_hub.utils import WeakFileLock
     except ImportError:
         return
-    for path in _partials(cfg, repo):
+    for path, size in _partials(cfg, repo).items():
         named = _PARTIAL_NAME.fullmatch(path.name)
         if named is None:
             continue
@@ -1573,11 +1628,25 @@ def _sweep_partials(cfg, repo: str) -> None:
             with WeakFileLock(lock, timeout=0.1):
                 if any(_linked(p) for p in (path.parent.parent, path.parent, path)):
                     continue
-                path.unlink(missing_ok=True)
+                yield path, size
         except (Timeout, OSError) as e:
+            log.debug("left the partial download %s in place: %s", path.name, e)
+
+
+def _sweep_partials(cfg, repo: str) -> None:
+    """Remove them, before a new attempt needs the room."""
+    for path, _ in _abandoned(cfg, repo):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as e:
             log.debug("left the partial download %s in place: %s", path.name, e)
         else:
             log.info("removed an abandoned partial download: %s", path.name)
+
+
+def abandoned_bytes(cfg, repo: str) -> int:
+    """The room the next download of this repo frees before it starts."""
+    return sum(size for _, size in _abandoned(cfg, repo))
 
 
 def _progress_bar(fetch: Fetch) -> type:
@@ -1633,15 +1702,21 @@ def _remote_size(repo: str, filename: str) -> int:
 
 
 def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
-                      recovered: Fetch | None = None) -> Fetch | None:
+                      recovered: Fetch | None = None, again: bool = False) -> Fetch | None:
     """Start fetching this model in the background unless it is under way.
 
     Returns the fetch to watch, or None when the file is already on disk and
     `warm` is off. With `warm`, a finished download is also loaded once —
     the one-time preflight — so "ready" means she can answer, not merely that
-    a file exists. Any number of characters sharing one file share one fetch.
+    a file exists. Any number of characters sharing one file share one fetch,
+    and one that finished with nobody waiting is taken up again here to load it.
     A confirmed discard or verified replacement may supersede the exact
     failed attempt in `recovered` without waiting for a normal retry.
+
+    `warm` off is a person's click, on a picker or a download control. It
+    brings back a model whose refused copy they discarded, which a turn, a tick
+    or a live switch never does. `again` is their click on a copy that was
+    refused and is not ours to delete: ask the hub whether there is a new one.
     """
     if not model.startswith("gguf/"):
         return None
@@ -1653,7 +1728,11 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
                   and fetch.finished is not None
                   and time.monotonic() - fetch.finished >= _RETRY_SECONDS)
         replaced = recovered is not None and recovered is fetch and fetch.state == FAILED
-        fresh = fetch is None or rested or replaced
+        replaced = replaced or (fetch is not None and fetch.discarded and not warm)
+        # Read under this lock, where `_run_fetch` settles it: a listener that
+        # arrives as a download ends is never told "ready" for an unloaded file.
+        cold = warm and fetch is not None and fetch.cold
+        fresh = fetch is None or rested or replaced or cold
         if fresh:
             if fetch is not None:
                 following = fetch.waiting()
@@ -1663,8 +1742,11 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
             if not warm and not replaced and downloaded(model, cfg):
                 return None
             fetch = Fetch(model, key[0], key[1])
+            fetch.again = again
             fetch.boot_listeners.extend(following)
             _fetches[key] = fetch
+        assert fetch is not None                 # `fresh` made one where there was none
+        fetch.load = fetch.load or warm
         if warm and listener is not None:
             fetch.boot_listeners.append(listener if isinstance(listener, BootListener)
                                         else BootListener(listener, lambda: True))
@@ -1673,7 +1755,7 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
     if listener is not None:
         fetch.listen(listener)
     if fresh:
-        threading.Thread(target=_run_fetch, args=(fetch, model, cfg, warm), daemon=True,
+        threading.Thread(target=_run_fetch, args=(fetch, model, cfg), daemon=True,
                          name=f"gguf-fetch-{key[0]}").start()
     return fetch
 
@@ -1688,13 +1770,27 @@ def reused(model: str, cfg) -> None:
             return
         if not fetch.waiting():
             ready = Fetch(model, key[0], key[1])
+            ready.cold = True
             ready.move(READY)
             _fetches[key] = ready
             return
     ensure_downloaded(model, cfg, warm=False, recovered=fetch)
 
 
-def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
+def discarded(fetch: Fetch) -> Fetch:
+    """What stands in for a refused fetch once its copy is deleted, while a
+    character or the saved settings still name the model. Without it the next
+    message found no fetch and no file, and downloaded gigabytes inside the turn.
+    Called with `_fetches_lock` held; tell its boards after releasing that."""
+    gone = Fetch(fetch.model, fetch.repo, fetch.quant)
+    gone.filename, gone.discarded, gone.retryable = fetch.filename, True, False
+    gone.state, gone.finished = FAILED, time.monotonic()
+    gone.error = "its refused copy was discarded"
+    gone.boot_listeners.extend(fetch.waiting())
+    return gone
+
+
+def _run_fetch(fetch: Fetch, model: str, cfg) -> None:
     stop = threading.Event()
     others: set[Path] = set()                # partials that are not this attempt's
 
@@ -1714,13 +1810,18 @@ def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
         return _progress_bar(fetch)
 
     try:
-        resolve_model_file(model, cfg, on_download=on_download)
+        resolve_model_file(model, cfg, on_download=on_download,
+                           **({"again": True} if fetch.again else {}))
         stop.set()
         # the name stays the hub's: the resolved path is a content-addressed
         # blob (`bbd8f4db…`), which is what the boot line said on 1 Dec
         if fetch.total_bytes:
             fetch.progress(fetch.total_bytes)
-        if warm and (not fetch.boot_listeners or fetch.waiting()):
+        # Whoever needs it now decides, not whoever started it: a character that
+        # switched onto this file midway still gets the check (§31.4).
+        with _fetches_lock:
+            fetch.cold = not (fetch.load and (not fetch.boot_listeners or fetch.waiting()))
+        if not fetch.cold:
             fetch.first_load = preflight_pending(model, cfg)
             fetch.move(CHECKING)
             fetch.retryable = False          # from here a failure is the file's, not the wire's
@@ -1743,6 +1844,12 @@ def gate(model: str, cfg) -> None:
         return
     if fetch.active:
         raise ModelNotReady(f"her model isn't ready yet — {fetch.line()}")
+    if fetch.discarded:
+        raise ModelNotReady("her model isn't here: its copy didn't pass the safety check and was "
+                            "discarded — download it again from the switchboard, or choose another")
+    if fetch.refused:
+        raise ModelNotReady(f"her model didn't pass its safety check ({fetch.error}) — replace it "
+                            f"from the switchboard, or choose another")
     if fetch.state == FAILED and not fetch.retryable:
         raise ModelNotReady(f"her model failed to load ({fetch.error}) — not retried "
                             f"until a restart or another model is picked")

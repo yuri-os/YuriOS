@@ -267,6 +267,48 @@ def test_yuricore_preview_counts_whole_file_on_model_drive(tmp_path, monkeypatch
     assert not downloads
 
 
+def test_the_space_estimate_counts_what_the_next_download_clears(tmp_path, monkeypatch):
+    """An interrupted 5.8 GB download made the retry look too big for the drive,
+    when starting it would have removed the leftover first (SPEC §2.4)."""
+    from huggingface_hub.utils import WeakFileLock
+
+    from yurios.app.providers import gguf_library
+    from yurios.models import YURICORE_REPO
+
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (GB, "drive"))
+    _hub(monkeypatch, size=0)
+    folder = "models--" + YURICORE_REPO.replace("/", "--")
+    blobs, locks = tmp_path / folder / "blobs", tmp_path / ".locks" / folder
+    blobs.mkdir(parents=True)
+    locks.mkdir(parents=True)
+    dead, live = blobs / "aaaa.0123abcd.incomplete", blobs / "bbbb.89abcdef.incomplete"
+    dead.write_bytes(bytes(300_000))
+    live.write_bytes(bytes(500_000))
+    with WeakFileLock(locks / "bbbb.lock"):                 # somebody is still writing it
+        measured = gguf._partials(cfg, YURICORE_REPO)[dead]
+        assert gguf_library.yuricore_space(cfg)["free_bytes"] == GB + measured
+    assert measured >= 300_000 and dead.exists() and live.exists()
+
+
+def test_a_refused_copy_needs_a_whole_download_but_choosing_it_starts_none(tmp_path, monkeypatch):
+    import json
+
+    from yurios.app.providers import gguf_library
+    from yurios.models import YURICORE_QUANTS
+
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (1, "drive"))
+    path = tmp_path / FILE
+    path.write_bytes(b"broken")
+    _hub(monkeypatch, size=0, cached=str(path))
+    repo, quant = MODEL.removeprefix("gguf/").split(":")
+    (tmp_path / gguf._STORE_NAME).write_text(json.dumps({"refused": {f"{repo} :: {quant}": str(path)}}))
+    estimate = gguf_library.yuricore_space(cfg)
+    assert estimate["required_bytes"][MODEL] == YURICORE_QUANTS[1].size + gguf_room.HEADROOM
+    gguf_library.check_yuricore_space(MODEL, cfg)           # it is refused again, not fetched
+
+
 def test_space_preview_unknown_and_cached(tmp_path, monkeypatch):
     from dataclasses import replace
 

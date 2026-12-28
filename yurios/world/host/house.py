@@ -255,8 +255,14 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     def configurations() -> list:
         # Protect both sides of a pending restart and the overrides of offline
         # characters. A live room may still be using its previous choice.
-        with _env_path().open(encoding="utf-8") as stream:
-            saved = dotenv_values(stream=stream)
+        # No file is no saved choice, as at boot: a source install can run on
+        # defaults and environment variables alone. One that can't be read is an
+        # error, since it could name a model this page would offer to remove.
+        try:
+            with _env_path().open(encoding="utf-8") as stream:
+                saved = dotenv_values(stream=stream)
+        except FileNotFoundError:
+            saved = {}
         changes: dict[str, object] = {k.lower(): v for k, v in saved.items() if v is not None and k in
                                       ("CHAT_MODEL", "UTILITY_MODEL", "GGUF_REPO", "GGUF_QUANT")}
         if "GGUF_FALLBACK" in saved:

@@ -776,13 +776,18 @@ Retrying uses the same cache and the existing download route, leaves the saved c
 and carries forward boot boards still waiting for a load. A retry from a download control
 **MUST NOT** load a model just because a stopped or retuned character once needed it.
 Check for a live consumer again before preflight. When a live model change (§31.4)
-leaves neither chat nor utility using a pending download, that character's boot
-board **MUST** mark the step skipped immediately, even if the transfer has stalled.
-Later progress or failure **MUST NOT** reopen the obsolete step. Other characters
-still using the same file continue to follow it. A retry starts the file from its first
+leaves neither chat nor utility using a download, that character's boot
+board **MUST** mark the step skipped immediately, even if the transfer has stalled or
+had already failed. Later progress or failure **MUST NOT** reopen the obsolete step. Other
+characters still using the same file continue to follow it. A model she moves onto **MUST**
+get a boot line, a fetch and the preflight like one chosen before the start, joining a
+download already under way. A fetch that ended without the preflight, because nobody live
+needed the model then, **MUST NOT** answer ready to a later caller that does: it is taken up
+again and loaded first. A retry starts the file from its first
 byte: the Hub writes each attempt to a partial of its own and deletes it when the attempt fails.
 So the page **MUST NOT** say that saved data will be reused, and neither the space check nor the
-progress line may count a partial from an earlier attempt. A process killed mid-transfer leaves
+progress line may count a partial from an earlier attempt. The estimate shown before a
+choice **MUST** count the abandoned partials below as free, since the download clears them. A process killed mid-transfer leaves
 its partial behind. The next download of that repository **MUST** attempt to remove abandoned
 Hub blobs with a recognizable per-attempt name. It **MUST NOT** follow links inside the cache
 to do so, remove unrecognized files or remove a partial whose Hub lock is held. The cache can
@@ -792,10 +797,19 @@ Setup and the switchboard **MUST** explain a failed transfer,
 suggest a next step and keep the original reason available as expandable plain text.
 A file refused by the check below (`refused`) **MUST** be reported as a file that
 didn't pass its check and wasn't opened, with the reason. A normal retry **MUST NOT** reopen
-that copy. For a refused download in the managed cache, setup and the switchboard **MUST**
+that copy. The refusal **MUST** be recorded in the cache's own record, in a custom cache too,
+and outlive a restart: while that file is there the choice is refused from the disk, without
+asking the Hub, so neither a start, a turn nor a tick downloads another copy unasked. If the
+same file passes a later version's check, it is used as it is. For a refused download in the managed cache, setup and the switchboard **MUST**
 offer a separate confirmed discard and fresh download. This requires a direct local request,
 the current failed attempt and the exact file selection (§45.2). Check the replacement
-before registering or loading it, even if it fails again. The switchboard **MUST** let a failure
+before registering or loading it, even if it fails again. A refused copy in any other cache is
+not YuriOS's to delete: the same places **MUST** offer to check the Hub for a new copy instead,
+in a request naming the current failed attempt (`again`). Discarding a refused copy without
+replacing it (§45.2) **MUST** leave a failed attempt marked `discarded` while any saved
+settings or live character still name the model, or when the settings can't be read. A turn or
+a tick then fails saying so, and only a person's download or model choice fetches it again. After a
+restart a selected model that isn't on disk is downloaded in view, like any other. The switchboard **MUST** let a failure
 be dismissed (`POST /api/models/gguf/download/dismiss`), since her model may have changed since;
 dismissing clears the notice and changes nothing else. The banner **MUST** send the fetch's
 `attempt_id` when dismissing. A stale ID cannot dismiss a newer failure. A missed poll or
@@ -7078,7 +7092,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   Preserve other snapshots, other installations' files and user data.
   A refused GGUF in the managed cache **MUST** be listed separately from usable
   weights and excluded from reuse. The local owner may discard the refused copy
-  even if its model name is configured. The server **MUST** verify that the file
+  even if its model name is configured, and the list says who uses it (§2.4 has what
+  they see afterwards). The server **MUST** verify that the file
   still fails its check and recheck its identity, cache ownership, locks and
   resident uses before removal. An old refusal cannot authorize deleting a good file.
 

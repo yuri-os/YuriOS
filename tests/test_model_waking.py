@@ -159,7 +159,7 @@ async def test_a_rested_download_is_tried_again_and_waited_on(cfg, tmp_path, mon
     """A broken download is started again by the next caller after its rest.
     A turn that is that caller waits on the retry; it is not the one told
     "not yet" by the gate that started it."""
-    monkeypatch.setattr(gguf, "_run_fetch", lambda fetch, model, cfg, warm: None)
+    monkeypatch.setattr(gguf, "_run_fetch", lambda fetch, model, cfg: None)
     rt = room(cfg, tmp_path)
     broke = loading(rt, gguf.FAILED)
     broke.error = "no network"

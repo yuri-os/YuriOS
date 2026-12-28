@@ -12,7 +12,7 @@
  * while something downloads; every ten seconds otherwise, because a download
  * can begin while the page is open (a GGUF saved in House settings). */
 
-import { dismissTransfer, failureMessage, retryButton, retryTransfer, technicalDetails } from "../shared/download-recovery.js";
+import { canRetry, dismissTransfer, failureMessage, retryButton, retryTransfer, technicalDetails } from "../shared/download-recovery.js";
 
 const FAST_MS = 1000;
 const IDLE_MS = 10000;
@@ -28,7 +28,7 @@ export function downloadRow(snap, doc = document, send = fetch) {
   if (snap.state === "failed") {
     text.textContent = failureMessage(snap);
     row.append(text);
-    if (snap.retryable || snap.discard_id) {
+    if (canRetry(snap)) {
       const retry = retryButton(snap, async () => {
         try {
           const next = await retryTransfer(snap, undefined, send);

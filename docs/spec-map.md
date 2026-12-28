@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+92 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_situation.py`<br>*+49 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+93 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_situation.py`<br>*+50 more* |
 | **§3** — The body: the VRM stage | `web/js/stage/EmoteController.js`<br>`web/js/stage/Blink.js`<br>`web/live2d/avatar.js`<br>`web/js/stage/GazeController.js`<br>*+5 more* | `tests/test_palette_map.py` |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/kernel/hub.py`<br>`yurios/world/routes/events.py`<br>*+3 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`web/js/main.js`<br>`web/js/viseme.js`<br>*+2 more* | — |
@@ -41,7 +41,7 @@ a section are folded into it.
 | **§28** — Extends to | `web/dashboard/dashboard.js`<br>`yurios/world/host/hosting.py`<br>`web/dashboard/model.js`<br>`web/studio/growth.js`<br>*+10 more* | `tests/test_card_roundtrip.py`<br>`tests/test_characters_exporter.py`<br>`tests/test_host.py` |
 | **§29** — The host and the character registry | `yurios/characters/backup.py`<br>`yurios/world/host/switchboard.py`<br>`yurios/world/host/app.py`<br>`web/dashboard/model.js`<br>*+12 more* | `tests/test_character_backup.py`<br>`tests/test_host.py`<br>`tests/test_voice_handshake.py` |
 | **§30** — Character cards: import, review, edit, export | `web/dashboard/dashboard.js`<br>`yurios/world/host/studio.py`<br>`scripts/bench_cards.py`<br>`web/dashboard/api.js`<br>*+7 more* | `tests/test_studio_routes.py`<br>`tests/test_host.py`<br>`tests/test_shipped_cards.py` |
-| **§31** — Connections and per-character bindings | `yurios/world/host/hosting.py`<br>`yurios/world/main.py`<br>`yurios/world/host/switchboard.py`<br>`web/dashboard/dashboard.js`<br>*+18 more* | `tests/test_host.py`<br>`tests/conftest.py`<br>`tests/test_character_overrides.py`<br>*+6 more* |
+| **§31** — Connections and per-character bindings | `yurios/world/host/hosting.py`<br>`yurios/world/main.py`<br>`yurios/world/host/switchboard.py`<br>`yurios/world/runtime.py`<br>*+18 more* | `tests/test_host.py`<br>`tests/conftest.py`<br>`tests/test_character_overrides.py`<br>*+6 more* |
 | **§32** — The switchboard | `yurios/world/host/hosting.py`<br>`yurios/world/host/pages.py`<br>`web/dashboard/dashboard.js`<br>`web/dashboard/model.js`<br>*+3 more* | `tests/test_host.py`<br>`tests/test_raw_assets.py` |
 | **§33** — The 0.1 → 0.2 migration | `yurios/migrate.py` | — |
 | **§34** — Her desk and her skills | `yurios/mind/workspace.py`<br>`yurios/world/tools/server.py`<br>`yurios/desktop/brain.py`<br>`web/js/mind.js`<br>*+7 more* | `tests/test_mcp_contract.py`<br>`tests/test_workspace.py`<br>`tests/test_handed.py`<br>*+1 more* |
@@ -57,4 +57,4 @@ a section are folded into it.
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+40 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+15 more* |
 
-*2158 citation sites over 207 sections.*
+*2166 citation sites over 207 sections.*

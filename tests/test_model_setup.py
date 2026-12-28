@@ -1252,7 +1252,7 @@ def test_first_run_follows_a_retry_without_resaving_the_connection(cfg, tmp_path
     attempts = []
     finished = threading.Event()
 
-    def worker(fetch, model, cfg, warm):
+    def worker(fetch, model, cfg):
         attempts.append(model)
         fetch.progress(500)
         if len(attempts) == 1:

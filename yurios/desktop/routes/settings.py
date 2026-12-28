@@ -372,7 +372,11 @@ async def gguf_download_status(request: Request, model: str = ""):
 
 @router.post("/api/models/gguf/download")
 async def gguf_download_start(request: Request):
-    """Start downloading a GGUF now (`{"model": "gguf/owner/name[:quant]"}`)."""
+    """Start downloading a GGUF now (`{"model": "gguf/owner/name[:quant]"}`).
+
+    A refused copy is replaced only on a request that names the failed attempt:
+    with its `discard_id`, which deletes that copy first, or with `again` where
+    the copy isn't YuriOS's to delete (SPEC §2.4)."""
     _require_local(request)
     from yurios.app.providers import gguf
 
@@ -405,6 +409,14 @@ async def gguf_download_start(request: Request):
         if replacement is None:
             raise HTTPException(409, "The download changed. Refresh the page.")
         return replacement.snapshot()
+    if body.get("again") is True:
+        failed = gguf.fetch_for(model, cfg)
+        if (failed is None or not failed.ask_again or failed.model != model
+                or body.get("attempt_id") != failed.attempt_id):
+            raise HTTPException(409, "The download changed. Check the latest message.")
+        asked = gguf.ensure_downloaded(model, cfg, warm=False, recovered=failed, again=True)
+        assert asked is not None                      # it replaces a failed attempt
+        return asked.snapshot()
     try:
         fetch = gguf.ensure_downloaded(model, cfg, warm=False)
     except ValueError as exc:

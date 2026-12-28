@@ -16,7 +16,7 @@ const Q8 = 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0';
 const choice = (id, over = {}) => ({
   id, quant: id.split(':')[1], label: `YuriCore 9B · ${id.split(':')[1]}`,
   size: '5.8 GB', needs: '6.9 GiB of GPU memory at 32k context', note: 'n',
-  hardware: 'fits wholly on your RTX 4060 (8 GB)', recommended: false, downloaded: false, ...over,
+  hardware: 'Fits in the memory of your RTX 4060 (8 GB) graphics card.', recommended: false, downloaded: false, ...over,
 });
 
 // ---- the decisions -------------------------------------------------------------

@@ -1198,3 +1198,27 @@ async def test_a_person_takes_the_model_back_from_a_read_ahead(monkeypatch):
         go_on.set()
         assert await asyncio.to_thread(loaded.lock.acquire, True, 5)
         loaded.lock.release()
+
+
+def test_a_recorded_bad_file_still_reports_the_refusal_offline(tmp_path, monkeypatch):
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    model = "gguf/example/model:Q4_K_M"
+    path = tmp_path / "model.gguf"
+    path.write_bytes(b"broken")
+    gguf._write_store(gguf._store_path_for(cfg), {"resolved": {"example/model :: Q4_K_M": str(path)}})
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
+    with pytest.raises(gguf.BadGGUF, match="not a GGUF"):
+        gguf.resolve_model_file(model, cfg)
+
+
+def test_interrupted_cache_update_preserves_prior_record(tmp_path, monkeypatch):
+    store = tmp_path / "yurios-gguf.json"
+    previous = {"resolved": {"first": "ready"}}
+    gguf._write_store(store, previous)
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(gguf.os, "replace", fail)
+    gguf._write_store(store, {"resolved": {"second": "ready"}})
+    assert gguf._read_store(store) == previous

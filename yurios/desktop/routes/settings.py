@@ -452,7 +452,30 @@ async def gguf_downloads(request: Request):
     from yurios.app.providers import gguf
 
     return {"downloads": [s for f in gguf.fetches()
-                          if (s := f.snapshot())["state"] != gguf.READY]}
+                          if (s := f.snapshot())["state"] != gguf.READY
+                          and not s.get("dismissed")]}
+
+
+@router.post("/api/models/gguf/download/dismiss")
+async def gguf_download_dismiss(request: Request):
+    """Take a failure off the banner (`{"model": "gguf/owner/name[:quant]"}`).
+
+    The attempt itself stays on record: a file that would not load is still not
+    tried again, and a retry is a new attempt with a line of its own."""
+    _require_local(request)
+    from yurios.app.providers import gguf
+    from yurios.security import require_json
+
+    require_json(request)
+    body = await json_object(request)
+    model = str(body.get("model") or "")
+    fetch = gguf.fetch_for(model, _config(request)) if model.startswith("gguf/") else None
+    if fetch is None or fetch.state != gguf.FAILED:
+        raise HTTPException(404, "no failed download of that model")
+    if body.get("attempt_id", fetch.attempt_id) != fetch.attempt_id:
+        raise HTTPException(409, "The download changed. Check the latest message.")
+    fetch.dismissed = True
+    return {"ok": True}
 
 
 def _rotated(request: Request, written: list[str], payload: dict, body: dict):

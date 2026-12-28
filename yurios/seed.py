@@ -39,6 +39,10 @@ class SeedError(RuntimeError):
     """The SOUL folder can't seed a Vault."""
 
 
+class NoGit(SeedError):
+    """Git would not start her history. The SOUL and the folder are fine."""
+
+
 class AlreadySeeded(SeedError):
     """The Vault holds a mind already; seeding again would reset the relationship."""
 
@@ -124,7 +128,7 @@ def seed(soul_src: Path, vault: Path) -> None:
         try:
             vaultgit.ensure_repo(staging)
         except vaultgit.VaultGitError as exc:
-            raise SeedError(f"{exc} (is git installed?)") from exc
+            raise NoGit(f"{exc} (is git installed?)") from exc
         # The marker stays until the rename, so a kill during the git steps is
         # still swept, but it is never part of her history.
         exclude = staging / ".git" / "info" / "exclude"
@@ -133,7 +137,7 @@ def seed(soul_src: Path, vault: Path) -> None:
             handle.write(f"\n/{STAGING_MARKER}\n")
         vaultgit.commit(staging, "seed: soul + empty memory (a relationship at zero)")
         if vaultgit.head(staging) is None:
-            raise SeedError("git could not record the seed commit (is git installed?)")
+            raise NoGit("git could not record the seed commit (is git installed?)")
         (staging / STAGING_MARKER).unlink()
         if vault.is_dir():
             vault.rmdir()                    # empty, as checked above; fails if it no longer is

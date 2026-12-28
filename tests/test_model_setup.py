@@ -1268,9 +1268,48 @@ def test_first_run_follows_a_retry_without_resaving_the_connection(cfg, tmp_path
         assert banner[0]["model"] == model and banner[0]["error"] == "Lost connection"
         url = "/api/models/gguf/download"
         assert client.post(url, json={"model": model}).json()["state"] == "failed"
+        # Dismissing clears the banner and nothing else: the attempt stands.
+        assert client.post(f"{url}/dismiss", json={"model": "gguf/not/failed"}).status_code == 404
+        stale = client.post(f"{url}/dismiss", json={"model": model, "attempt_id": "previous"})
+        assert stale.status_code == 409
+        assert client.get("/api/models/gguf/downloads").json()["downloads"]
+        notice = {"model": model, "attempt_id": failed["attempt_id"]}
+        assert client.post(f"{url}/dismiss", json=notice).json() == {"ok": True}
+        assert client.get("/api/models/gguf/downloads").json()["downloads"] == []
+        assert client.get("/api/onboarding").json()["download"]["state"] == "failed"
         gguf.fetches()[0].finished -= gguf._RETRY_SECONDS
         assert client.post(url, json={"model": model}).status_code == 200
         assert finished.wait(5)
         assert client.get("/api/onboarding").json()["download"]["state"] == "ready"
         assert client.get("/api/models/gguf/downloads").json()["downloads"] == []
         assert env.read_bytes() == saved and attempts == [model, model]
+
+
+def test_first_run_stale_page_cannot_change_the_new_boot(cfg, tmp_path, monkeypatch):
+    client, env = _first_run_client(cfg, tmp_path, monkeypatch)
+    client.app.state.house_boot_id = "current"
+    before = env.read_bytes()
+    with client:
+        assert client.get("/api/onboarding").json()["boot_id"] == "current"
+        refused = client.post("/api/onboarding", json={"model": "NONE"},
+                              headers={"X-YuriOS-Boot-ID": "old"})
+        assert refused.status_code == 412
+        assert env.read_bytes() == before
+
+
+def test_another_room_follows_the_same_setup_instead_of_overwriting_it(cfg, tmp_path, monkeypatch):
+    from yurios.app.providers import gguf
+
+    model = yuricore_choices(None)[0]["id"]
+    fetch = gguf.Fetch(model, "Yuri-OS/YuriCore-9B-GGUF", "Q4_K_M")
+    monkeypatch.setattr(gguf, "ensure_downloaded", lambda *a, **kw: fetch)
+    first, env = _first_run_client(cfg, tmp_path, monkeypatch)
+    second, _ = _first_run_client(cfg, tmp_path, monkeypatch)
+    first.app.state.model_setup = second.app.state.model_setup = {}
+    with first, second:
+        assert first.post("/api/onboarding", json={"model": model}).status_code == 200
+        saved = env.read_bytes()
+        download = second.get("/api/onboarding").json()["download"]
+        assert download["state"] == "downloading" and download["model"] == model
+        assert second.post("/api/onboarding", json={"model": "NONE"}).status_code == 409
+        assert env.read_bytes() == saved

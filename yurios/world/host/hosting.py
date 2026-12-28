@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -610,6 +611,10 @@ class CharacterBusy(RuntimeError):
 class CharacterHost:
     def __init__(self, base: Config, registry: CharacterRegistry, *, embedder=None):
         self.base = base
+        # Every room edits the same .env. Two tabs on different characters
+        # must follow one choice and restart only the boot that saved it.
+        self.boot_id = uuid.uuid4().hex
+        self.model_setup: dict = {}
         #: The embedding model every character on this node indexes her memory
         #: with, or None to let each build her own. The same seam `create_app`
         #: has had all along (SPEC §27) — the host is simply the one caller that
@@ -810,6 +815,8 @@ class CharacterHost:
                 # The settings route edits the house .env, not this character's
                 # registry-derived effective paths and backend overrides.
                 app.state.house_config = self.base
+                app.state.house_boot_id = self.boot_id
+                app.state.model_setup = self.model_setup
                 app.state.owner_boundary = self.owner_boundary
                 app.state.owner_configured_host = self.base.host
                 # Her room's model picker browses a provider through her

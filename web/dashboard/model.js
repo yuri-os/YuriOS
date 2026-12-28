@@ -14,7 +14,7 @@ function boolean(value) {
 }
 
 /* Pronouns and placeholders that collide with `You` meaning her in a system
- * prompt. The switchboard asks for a real name when USER_NAME is one of these. */
+ * prompt. The switchboard offers a nickname when USER_NAME is one of these. */
 export const GENERIC_USER_NAMES = Object.freeze(["", "you", "u", "yourself", "the user"]);
 
 export function needsUserName(value) {
@@ -34,8 +34,8 @@ export function normalizeUserName(value) {
  * could not — never assumed. */
 export function userNameSaved(name, response) {
   return response?.restart_required
-    ? { status: `Saved as ${name}. Restart YuriOS for her to use it.`,
-        toast: `USER_NAME set to ${name}. Restart to apply.` }
+    ? { status: `Saved as ${name}. Restart YuriOS for your companions to use it.`,
+        toast: `Name saved. Restart to apply.` }
     : { status: `Saved — they'll call you ${name} from their next line.`,
         toast: `They'll call you ${name} now.` };
 }

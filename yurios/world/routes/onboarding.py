@@ -41,14 +41,14 @@ CHOICES = ("gguf", "lmstudio", "ollama", "openrouter", "openai_compatible", "cus
 def _state(request: Request) -> dict:
     state = getattr(request.app.state, "model_setup", None)
     if state is None:
-        state = {"state": "idle", "detail": "", "model": ""}
+        state = {}
         request.app.state.model_setup = state
     return state
 
 
 def _download(request: Request) -> dict:
     """Read the current attempt, including a retry started on another page."""
-    state = dict(_state(request))
+    state = dict(_state(request).get("download", {"state": "idle", "detail": "", "model": ""}))
     original = state.pop("fetch", None)
     if original is None:
         return state
@@ -123,6 +123,7 @@ async def onboarding(request: Request):
     card = await asyncio.to_thread(_card) if not configured else None
     return {
         "configured": configured,
+        "boot_id": getattr(request.app.state, "house_boot_id", None),
         "model": request.app.state.rt.cfg.chat_model,
         "gpu": gpu_summary(card) if card else None,
         "recommendations": yuricore_choices(card) if not configured else [],
@@ -158,21 +159,24 @@ async def choose_model(request: Request):
     from yurios.security import require_json
 
     _require_local(request)
+    expected = request.headers.get("X-YuriOS-Boot-ID")
+    if expected is not None and expected != getattr(request.app.state, "house_boot_id", None):
+        raise HTTPException(412, "YuriOS has already restarted. Refresh this page.")
     require_json(request)
     payload = await json_object(request)
     # Two tabs may submit while the connection check is still off-thread.
-    if getattr(request.app.state, "choosing_model", False) or _download(request)["state"] == "downloading":
+    setup = _state(request)
+    if setup.get("choosing") or _download(request)["state"] == "downloading":
         raise HTTPException(409, "A model is already being set up. Check progress in a moment.")
-    request.app.state.choosing_model = True
+    setup["choosing"] = True
     try:
         return await _choose(request, payload)
     finally:
-        request.app.state.choosing_model = False
+        setup["choosing"] = False
 
 
 async def _choose(request: Request, payload: dict):
     model, connection, cfg = _connect(request, payload)
-    state = _state(request)
     # A probe is an HTTP round trip with a timeout; off the loop, because every
     # character's room shares it.
     check = await asyncio.to_thread(validate_model, cfg, model)
@@ -190,7 +194,8 @@ async def _choose(request: Request, payload: dict):
         save_model_choice(ENV_PATH, model, connection=connection)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    state.pop("fetch", None)
+    state: dict = {}
+    _state(request)["download"] = state
     if model == NONE:
         state.update(state="idle", detail="No language model selected", model=model)
     elif not model.startswith("gguf/"):

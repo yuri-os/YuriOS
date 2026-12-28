@@ -1392,8 +1392,68 @@ def _launch_help(root: Path, exc: Exception) -> str:
         return f"Check that your account can read and write files in {root}, then open YuriOS again."
     if isinstance(exc, NotThisMachine):
         return f"The saved HOST address isn’t on this computer. Check HOST in {_env_path(root)}."
+    from yurios import seed
+
+    # A missing executable never returns a git error code. subprocess raises
+    # before ensure_repo has a chance to report a failed initialization.
+    if isinstance(exc, seed.NoGit) or (
+            isinstance(exc, FileNotFoundError) and exc.filename in ("git", "git.exe")):
+        if paths.packaged():                 # it carries its own (SPEC §45.9)
+            return ("YuriOS couldn’t run the copy of git it comes with. Download YuriOS again, "
+                    "then open the new copy.")
+        return "YuriOS keeps her history with git. Install git, then open YuriOS again."
+    if isinstance(exc, seed.AlreadySeeded):
+        return (f"Her folder in {root} has files in it but no character. Finish restoring it, "
+                "or move it aside to start fresh, then open YuriOS again.")
+    if isinstance(exc, seed.SeedError):
+        return ("YuriOS couldn’t find the files a new character starts from. "
+                "Download YuriOS again, then open the new copy.")
     return (f"YuriOS ran into a problem during startup ({type(exc).__name__}). "
-            f"Open it again. If it still won’t start, check {daemon.log_path(root)}.")
+            f"Open it again. {_where_to_look(root)}")
+
+
+def _where_to_look(root: Path) -> str:
+    """Where the whole error is. The log begins with the supervisor, so a launch
+    that failed before it has none, and only a terminal shows what happened."""
+    log = daemon.log_path(root)
+    if log.is_file():
+        return f"The log is at {log}."
+    return f"For the full error, run `{launcher.cli_name()} start` in a terminal."
+
+
+#: What uvicorn logs when another program holds her port, on each platform.
+_PORT_TAKEN = ("address already in use", "only one usage of each socket address")
+
+
+def _refused_start(root: Path, reason: str) -> str:
+    """The next step after `command_start` printed `reason` and gave up."""
+    message = next((line for line in reason.splitlines() if line.startswith("YuriOS ")), "")
+    port_taken = ("Another program is using YuriOS’s network port. Close that program, or change "
+                  f"PORT in {_env_path(root)}, then open YuriOS again.")
+    if "nothing written to the log" in message or "gave up after" in message:
+        return ("YuriOS took too long to start. Close other apps to free up memory, "
+                "then open YuriOS again.")
+    if "she answered 503: no active character" in message:
+        return "YuriOS started, but none of your characters are running."
+    if "owner authentication required" in message:
+        return ("YuriOS is already running with a different owner token. Run "
+                f"`{launcher.cli_name()} stop` in a terminal, then open YuriOS again.")
+    if "she answered" in message:
+        # Her own health check is a 200 or the 503 above. Anything else on her
+        # port is a server that isn't her.
+        return port_taken
+    if "newer than this program" in reason:
+        return ("This copy of YuriOS is too old to open your data. "
+                "Open the newer version you used last.")
+    if "starts in a row" in reason:
+        tail = str((daemon.last_exit(root) or {}).get("log_tail") or "").lower()
+        if any(words in tail for words in _PORT_TAKEN):
+            return port_taken
+        return ("YuriOS stopped after several failed starts. If you just changed a setting, "
+                "change it back and try again.")
+    if "can't write its lock file" in message:
+        return f"Check for free space and permission to write in {root}, then try again."
+    return "YuriOS didn’t finish starting. Open it again."
 
 
 def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command its args
@@ -1431,25 +1491,8 @@ def _open(root: Path) -> int:
     with contextlib.redirect_stderr(_Tee(sys.stderr, failure)):
         code = command_start(argparse.Namespace(foreground=False))
     if code:
-        reason = failure.getvalue()
-        message = next((line for line in reason.splitlines() if line.startswith("YuriOS ")), "")
-        if "nothing written to the log" in message or "gave up after" in message:
-            message = ("YuriOS took too long to start. Close other apps to free up memory, "
-                       "then open YuriOS again.")
-        elif "she answered 503" in message and "no model" in message:
-            message = "No language model is ready. Check your model connection and open YuriOS again."
-        elif "she answered" in message:
-            message = "The server returned an error. Check your connection settings and try again."
-        elif "newer than this program" in reason:
-            message = ("This copy of YuriOS is too old to open your data. "
-                       "Open the newer version you used last.")
-        elif "starts in a row" in reason:
-            message = "YuriOS stopped after several failed starts. Check your most recent settings change."
-        elif "can't write its lock file" in message:
-            message = f"Check for free space and permission to write in {root}, then try again."
-        else:
-            message = "YuriOS didn’t finish starting. Open it again or check the startup log."
-        launcher.notify("YuriOS couldn't start", f"{message} Log file at {daemon.log_path(root)}")
+        launcher.notify("YuriOS couldn't start",
+                        f"{_refused_start(root, failure.getvalue())} {_where_to_look(root)}")
         return code
     if command is not None:
         # After she is up, so a first launch that fails says one thing — why.

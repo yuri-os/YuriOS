@@ -2475,6 +2475,11 @@ function wireEvents() {
   });
   $("#archive-form").addEventListener("submit", submitArchive);
   $("#user-name-form").addEventListener("submit", submitUserName);
+  $("#user-name-skip").addEventListener("click", () => {
+    try { sessionStorage.setItem("yurios.skipNickname", "1"); } catch { /* storage is optional */ }
+    $("#user-name-ask").hidden = true;
+    $("#character-grid").focus();
+  });
   wireDropZone($("#drop-zone"), $("#png-file"), $("#file-name"));
   document.addEventListener("keydown", (event) => {
     if (event.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
@@ -2489,6 +2494,7 @@ async function loadUserNameAsk() {
   const form = $("#user-name-form");
   const status = $("#user-name-status");
   if (!panel) return;
+  try { if (sessionStorage.getItem("yurios.skipNickname")) return; } catch { /* private browsing */ }
   try {
     const body = await request("/api/settings");
     const field = (body.groups || []).flatMap((group) => group.fields || [])
@@ -2513,10 +2519,13 @@ async function submitUserName(event) {
   const name = normalizeUserName(input.value);
   status.hidden = false;
   if (!name) {
-    status.textContent = "A real name, not “you”.";
+    status.textContent = "Try a name or nickname like Alex, or choose Skip for now.";
+    input.focus();
     return;
   }
   const button = event.target.querySelector("[type=submit]");
+  const skip = $("#user-name-skip");
+  skip.disabled = true;
   setBusy(button, true, "Saving...");
   try {
     const saved = await request("/api/settings", {
@@ -2526,10 +2535,12 @@ async function submitUserName(event) {
     form.hidden = true;
     const said = userNameSaved(name, saved);
     status.textContent = said.status;
+    status.focus();
     toast(said.toast);
   } catch (error) {
     status.textContent = errorMessage(error);
   } finally {
+    skip.disabled = false;
     setBusy(button, false, "Saving...");
   }
 }

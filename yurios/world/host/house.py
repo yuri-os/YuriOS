@@ -32,7 +32,6 @@ import json
 import logging
 import os
 import re
-import uuid
 import zipfile
 from pathlib import Path
 
@@ -202,7 +201,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     base = host.base
     # A new one every process: the page polls for a *different* answer to know
     # the restart it asked for actually happened, not just that the port is open.
-    boot_id = uuid.uuid4().hex
+    boot_id = host.boot_id
     root = daemon.install_root()
     folders = {"root": str(root), "data": str(root / base.data_dir)}
 
@@ -228,8 +227,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     def measure() -> dict:
         from yurios.app.providers import gguf
 
-        return storage.usage(root, root / base.data_dir, root / gguf.cache_directory(base),
-                             checkpoint_folder(base))
+        caches = [root / gguf.cache_directory(base)]
+        # Her voice and memory models. A packaged install keeps them here too
+        # (`firstrun.environment`). Elsewhere it is every program's shared cache.
+        hub = gguf.hub_cache()
+        if hub.is_relative_to(root):
+            caches.append(hub)
+        return storage.usage(root, root / base.data_dir, caches, checkpoint_folder(base))
 
     @app.get("/api/house/storage")
     async def storage_usage(request: Request):
@@ -283,6 +287,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     @app.post("/api/house/restart")
     async def restart(request: Request):
         _require_local(request)
+        if request.headers.get("X-YuriOS-Boot-ID", boot_id) != boot_id:
+            raise HTTPException(412, "YuriOS has already restarted. Refresh this page.")
+        if (getattr(app.state, "restart_requested", False)
+                and not getattr(app.state, "quit_requested", False)):
+            # Two tabs following one download both ask. It is the same restart,
+            # and the second tab waits for the new boot like the first.
+            return {"restarting": True, "boot_id": boot_id}
         check_shutdown()
         server = getattr(app.state, "server", None)
         if server is None:

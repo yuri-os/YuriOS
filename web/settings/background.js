@@ -25,7 +25,8 @@ export function backgroundSection(house, dirtyCount, onQuit, request = api) {
     el("p", { className: "sec-text" }, "Closing this tab keeps YuriOS running. ",
       !local ? "To quit, use the computer running YuriOS."
         : house.restartable ? "Quitting stops all companions, conversations in progress and downloads "
-          + "on this computer. Other devices will disconnect. Saved conversations stay here."
+          + "on this computer. An unfinished chat model download will start over. "
+          + "Other devices will disconnect. Saved conversations stay here."
           : house.why_not),
     local && house.restartable ? el("div", { className: "row-actions" }, quit) : null,
     note.node,

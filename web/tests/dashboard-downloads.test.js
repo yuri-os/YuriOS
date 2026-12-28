@@ -49,12 +49,65 @@ it('keeps a failed download visible and offers retry only for an interrupted tra
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(banner.querySelector('progress')).toBeNull();
-  expect(banner.querySelectorAll('button')).toHaveLength(1);
+  const retries = [...banner.querySelectorAll('button')].filter((b) => b.textContent === 'Retry download');
+  expect(retries).toHaveLength(1);
   expect(banner.textContent).toContain('couldn’t load');
-  const button = banner.querySelector('button');
+  const [button] = retries;
   button.click();
   button.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(requests).toEqual([{ url: '/api/models/gguf/download', body: { model: failed.model } }]);
   expect(banner.textContent).toContain('Resuming');
+});
+
+it('dismisses a failure, and shows what the server said when it refuses', async () => {
+  const banner = document.createElement('div');
+  const failed = { state: 'failed', model: 'gguf/a/b', retryable: true, retry_after: 0, error: 'Lost' };
+  const requests = [];
+  let answer = { ok: false, json: async () => ({ detail: 'That model id is not valid.' }) };
+  startDownloadBanner(banner, {
+    fetchImpl: async (url, options) => {
+      if (options.method !== 'POST') return reply([failed])();
+      requests.push([url, JSON.parse(options.body)]);
+      return answer;
+    },
+    schedule: () => {},
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const [retry, dismiss] = banner.querySelectorAll('button');
+  retry.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(banner.textContent).toContain('That model id is not valid.');
+  answer = { ok: true, json: async () => ({ ok: true }) };
+  dismiss.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(requests[1]).toEqual(['/api/models/gguf/download/dismiss', { model: 'gguf/a/b' }]);
+  expect(banner.hidden).toBe(true);
+});
+
+it('keeps retry focused during a second transfer and a missed poll, until the attempt changes', async () => {
+  const banner = document.createElement('div');
+  document.body.append(banner);
+  const failed = { state: 'failed', model: 'gguf/a/b', retryable: true, attempt_id: 'one',
+    error: 'Connection lost', retry_after: 0 };
+  const running = { state: 'downloading', model: 'gguf/c/d', attempt_id: 'two', detail: 'Loading' };
+  const queue = [];
+  const polls = [reply([failed, running]), reply([failed, { ...running, detail: 'Halfway' }]),
+    async () => { throw new Error('offline'); }, reply([{ ...failed, attempt_id: 'new', retry_after: 10 }])];
+  try {
+    startDownloadBanner(banner, { fetchImpl: () => polls.shift()(), schedule: tick => queue.push(tick) });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const button = banner.querySelector('button');
+    button.focus();
+    await queue.shift()();
+    expect(banner.textContent).toContain('Halfway');
+    expect(document.activeElement).toBe(button);
+    await queue.shift()();
+    expect(document.activeElement).toBe(button);
+    await queue.shift()();
+    expect(button.isConnected).toBe(false);
+    expect(banner.querySelector('button').disabled).toBe(true);
+  } finally {
+    banner.remove();
+  }
 });

@@ -288,12 +288,12 @@ def test_a_pinned_number_is_never_second_guessed(tmp_path, monkeypatch):
 # ---- which YuriCore ------------------------------------------------------------
 
 @pytest.mark.parametrize("card, first, why", [
-    (GPU("RTX 5070 Ti", 16303 * MIB, 0), "Q8_0", "fits wholly on your RTX 5070 Ti (16 GB)"),
-    (GPU("RTX 3060", 12288 * MIB, 0), "Q8_0", "fits wholly on your RTX 3060 (12 GB)"),
-    (GPU("RTX 4060", 8188 * MIB, 0), "Q4_K_M", "fits wholly on your RTX 4060 (8 GB)"),
+    (GPU("RTX 5070 Ti", 16303 * MIB, 0), "Q8_0", "Fits in the memory of your RTX 5070 Ti (16 GB)"),
+    (GPU("RTX 3060", 12288 * MIB, 0), "Q8_0", "Fits in the memory of your RTX 3060 (12 GB)"),
+    (GPU("RTX 4060", 8188 * MIB, 0), "Q4_K_M", "Fits in the memory of your RTX 4060 (8 GB)"),
     (GPU("GTX 1650", 4096 * MIB, 0), "Q4_K_M",
-     "the closest fit for your GTX 1650 (4 GB) — as many layers as fit on the GPU"),
-    (None, "Q4_K_M", "no NVIDIA GPU found"),
+     "Best fit for your GTX 1650 (4 GB). Your processor will help"),
+    (None, "Q4_K_M", "No NVIDIA graphics card detected"),
 ])
 def test_the_recommended_quant_is_the_one_the_card_holds(card, first, why):
     choices = models.yuricore_choices(card, apple=False)
@@ -322,7 +322,7 @@ def test_a_choice_says_what_it_downloads_and_needs():
 def test_the_installer_names_both_quants_recommended_first():
     text = models.describe_yuricore(GPU("RTX 4060", 8188 * MIB, 0))
     lines = [line for line in text.splitlines() if "YuriCore 9B ·" in line]
-    assert "Q4_K_M" in lines[0] and "recommended — fits wholly on your RTX 4060" in lines[0]
+    assert "Q4_K_M" in lines[0] and "recommended — Fits in the memory of your RTX 4060" in lines[0]
     assert "Q8_0" in lines[1] and "recommended" not in lines[1]
     assert "huggingface.co/Yuri-OS/YuriCore-9B" in text
 
@@ -344,7 +344,7 @@ def test_with_an_amd_gpu_the_installer_recommends_lm_studio_and_says_what_each_q
     lines = [line for line in text.splitlines() if "YuriCore 9B ·" in line]
     assert "Q8_0" in lines[0] and "needs 10.1 GiB of GPU memory" in lines[0]
     assert "Q4_K_M" in lines[1]
-    assert "no NVIDIA GPU found" not in text
+    assert "No NVIDIA graphics card detected" not in text
 
 
 def _drm(tmp_path, *vendors: str):

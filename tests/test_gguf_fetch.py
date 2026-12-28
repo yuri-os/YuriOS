@@ -235,6 +235,42 @@ def test_no_speed_or_wait_is_guessed_from_the_first_trickle(monkeypatch):
     assert "MB/s" in fetch.line() and "min left" in fetch.line()
 
 
+def test_a_refused_file_says_why_and_is_not_offered_again(tmp_path, monkeypatch):
+    """The file is in the cache by then, so a retry would find it and refuse it
+    again. Shown as a stopped download it read as a broken connection."""
+    hub = Hub(tmp_path, monkeypatch)
+    hub.go.set()
+
+    def refuse(path):
+        raise gguf.BadGGUF(path, "its chat template contains a shell command")
+
+    monkeypatch.setattr(gguf, "_validate_gguf_file", refuse)
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    fetch = gguf.ensure_downloaded(MODEL, cfg, warm=False)
+    _until(lambda: fetch.state == gguf.FAILED)
+    snap = fetch.snapshot()
+    assert snap["refused"] and not snap["retryable"] and snap["retry_after"] == 0
+    assert snap["error"] == "its chat template contains a shell command"   # no cache path
+    fetch.finished -= 10 * gguf._RETRY_SECONDS
+    assert gguf.ensure_downloaded(MODEL, cfg) is fetch and hub.downloads == 1
+
+
+def test_progress_ignores_a_partial_another_attempt_left(tmp_path, monkeypatch):
+    """Progress never goes back, so an old partial's size stuck: 21 of 24 MB
+    shown with nothing written."""
+    blobs = tmp_path / "models--Yuri-OS--YuriCore-9B-GGUF" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "old.incomplete").write_bytes(b"\0" * (SIZE - 1))
+    hub = Hub(tmp_path, monkeypatch)
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: None)
+    fetch = gguf.ensure_downloaded(MODEL, Config(_env_file=None, gguf_cache_dir=str(tmp_path)))
+    assert hub.half.wait(5)
+    _until(lambda: fetch.done_bytes)
+    assert fetch.done_bytes == SIZE // 2
+    hub.go.set()
+    _until(lambda: fetch.state == gguf.READY)
+
+
 def test_a_retry_from_the_switchboard_updates_boot_and_checks_the_model(tmp_path, monkeypatch):
     from yurios.world import runtime
     from yurios.world.config import Config as WorldConfig
@@ -269,3 +305,107 @@ def test_a_retry_from_the_switchboard_updates_boot_and_checks_the_model(tmp_path
     again.set()
     _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "ready")
     assert attempts == [MODEL, MODEL] and loads == [MODEL]
+
+
+def _controlled_hub(monkeypatch, transfer):
+    """Keep the installed Hub's real locks, temporary file and cache layout.
+    Only the network side of the transfer is simulated."""
+    from huggingface_hub import HfApi, file_download
+
+    monkeypatch.setattr(HfApi, "list_repo_files", lambda *a, **kw: [FILE])
+    monkeypatch.setattr(HfApi, "get_paths_info", lambda *a, **kw: [SimpleNamespace(size=SIZE)])
+    monkeypatch.setattr(file_download, "_get_metadata_or_catch_error", lambda **kw: (
+        "https://example.invalid/model", "a" * 64, "b" * 40, SIZE, None, None))
+    monkeypatch.setattr(file_download, "http_get", transfer)
+
+
+def _interrupt_setup():
+    """Run in a disposable process. Exit inside the transfer to skip cleanup."""
+    import os
+    from pathlib import Path
+
+    from fastapi import FastAPI
+    from starlette.testclient import TestClient
+
+    from yurios.security import install_owner_security
+    from yurios.world.routes import onboarding
+    from yurios.world.config import Config as WorldConfig
+
+    def interrupt(url, output, **kw):
+        output.write(b"x" * (SIZE // 2))
+        output.flush()
+        os._exit(57)
+
+    with pytest.MonkeyPatch.context() as patch:
+        _controlled_hub(patch, interrupt)
+        cfg = WorldConfig(_env_file=Path(".env"))
+        app = FastAPI()
+        install_owner_security(app, cfg)
+        app.state.rt = SimpleNamespace(cfg=cfg, model_configured=False)
+        app.include_router(onboarding.router)
+        with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1234)) as client:
+            response = client.post("/api/onboarding", json={"model": MODEL})
+            assert response.status_code == 200, response.text
+            _until(lambda: gguf.fetches()[0].state == gguf.FAILED)
+            raise AssertionError(gguf.fetches()[0].line())
+
+
+def test_killed_first_run_reopens_offline_then_retries_once_from_the_saved_choice(
+        tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import subprocess
+
+    from yurios.world import runtime
+    from yurios.world.config import Config as WorldConfig
+
+    root = tmp_path / "유리 home"
+    root.mkdir()
+    env = root / ".env"
+    env.write_text("CHAT_MODEL=NONE\nUTILITY_MODEL=NONE\nGGUF_CACHE_DIR=./models\n"
+                   "OPENROUTER_API_KEY=scratch-only\n")
+    chat = root / "conversation.jsonl"
+    chat.write_text("previous conversation\n")
+    child_env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
+    child_env.update(HOME=str(root), USERPROFILE=str(root), YURIOS_ROOT=str(root),
+                     HF_HUB_OFFLINE="1", PYTHONPATH=str(Path(__file__).resolve().parents[1]))
+    child = subprocess.run([sys.executable, "-c",
+                            "from tests.test_gguf_fetch import _interrupt_setup; _interrupt_setup()"],
+                           cwd=root, env=child_env, timeout=40, capture_output=True, text=True)
+    assert child.returncode == 57, child.stderr
+    partial, = (root / "models").rglob("*.incomplete")
+    assert partial.stat().st_size == SIZE // 2
+    saved = env.read_bytes()
+    assert b"OPENROUTER_API_KEY=scratch-only" in saved
+
+    # A fresh process, with only the installation files in common.
+    monkeypatch.chdir(root)
+    config = WorldConfig(_env_file=env)
+    assert config.chat_model == config.utility_model == MODEL
+    loads, attempts = [], []
+
+    def transfer(url, output, **kw):
+        attempts.append(output.tell())
+        if len(attempts) == 1:
+            raise OSError("offline")
+        output.write(b"GGUF" + b"\0" * (SIZE - 4))
+
+    _controlled_hub(monkeypatch, transfer)
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    monkeypatch.setattr(gguf, "_validate_gguf_file", lambda path: None)
+    rt = SimpleNamespace(cfg=config, boot=BootBoard())
+    runtime.fetch_gguf(rt, chat=True, utility=True)
+    _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "failed")
+    first = gguf.fetch_for(MODEL, config)
+    assert first.error == "offline" and first.snapshot()["retryable"]
+    assert not partial.exists() and not loads
+    first.finished -= gguf._RETRY_SECONDS
+    again = gguf.ensure_downloaded(MODEL, config, warm=False)
+    _until(lambda: again.state == gguf.READY)
+    _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "ready")
+    assert loads == [MODEL]
+    assert gguf.downloaded(MODEL, config)
+    assert gguf.resolve_model_file(MODEL, config).stat().st_size == SIZE
+    assert attempts == [0, 0]
+    assert not list((root / "models").rglob("*.incomplete"))
+    assert env.read_bytes() == saved and chat.read_text() == "previous conversation\n"

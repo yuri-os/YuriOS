@@ -21,6 +21,30 @@ const apiPath = (path) => window.YuriOSRuntime?.apiPath(path) || path;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const POLL_MS = 1500;
+/** Polls that may fail in a row before the panel says so: one dropped request
+ *  in a download that takes an hour is not a server that has gone. It keeps
+ *  asking after that, since a restart ends with the server answering again. */
+const POLL_MISSES = 4;
+
+// The browser makes the rest of the document inert. Also keep Tab inside the
+// dialog at its edges and keep page shortcuts (including search) out of setup.
+function openSetup(panel, title, status) {
+  panel.addEventListener('cancel', event => event.preventDefault());
+  panel.addEventListener('keydown', event => {
+    event.stopPropagation();
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+    const controls = [...panel.querySelectorAll('button, input, select')]
+      .filter(node => !node.disabled && !node.closest('[hidden]'));
+    const first = controls[0], last = controls.at(-1);
+    const at = document.activeElement;
+    if (!first || !controls.includes(at) || at === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      ((event.shiftKey ? last : first) || status).focus();
+    }
+  });
+  panel.showModal();
+  title.focus();
+}
 
 const PLACEHOLDERS = {
   gguf: 'Hugging Face repo, e.g. Yuri-OS/YuriCore-9B-GGUF:Q4_K_M',
@@ -41,7 +65,7 @@ async function call(path, options = {}) {
   const init = { cache: 'no-store', ...options };
   if (init.body !== undefined) {
     init.method ||= 'POST';
-    init.headers = { 'Content-Type': 'application/json' };
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' };
     init.body = JSON.stringify(init.body);
   }
   const response = await fetch(path, init);
@@ -53,19 +77,20 @@ async function call(path, options = {}) {
   return body;
 }
 
-/** The house's restart state, asked of the house itself rather than through a
- *  character's path; null when this server has no house (a bare runtime). */
-async function houseState() {
-  try { return await call('/api/house'); } catch { return null; }
-}
-
 export function mountModelSetup(setup, { root = document.body,
                                         reload = () => location.reload() } = {}) {
-  const status = el('p', { className: 'model-setup-status', role: 'status' });
+  const status = el('p', { className: 'model-setup-status', role: 'status', tabIndex: -1 });
   const actions = el('div', { className: 'model-setup-actions' });
   const say = (text, tone = '') => {
-    status.textContent = text;
+    if (status.textContent !== text) status.textContent = text;
     status.dataset.tone = tone;
+  };
+  // What a server lists has a line of its own, so looking around never writes
+  // over what happened to the model already chosen.
+  const listStatus = el('p', { className: 'model-setup-status', role: 'status' });
+  const sayList = (text, tone = '') => {
+    listStatus.textContent = text;
+    listStatus.dataset.tone = tone;
   };
 
   const providers = setup.providers || [];
@@ -92,52 +117,61 @@ export function mountModelSetup(setup, { root = document.body,
     el('span', { className: 'model-setup-row' }, model, listButton));
 
   const form = el('form', { className: 'model-setup-form' },
-    field('Connect through', select), urlField, keyField, modelField, datalist, submit);
+    field('Connect through', select), urlField, keyField, modelField, datalist, listStatus, submit);
+  const other = el('button', { type: 'button', className: 'model-setup-other',
+    textContent: 'Other models and services' });
+  const alternatives = el('div', { id: 'model-setup-options', hidden: !!setup.recommendations?.length },
+    el('p', { className: 'model-setup-copy', textContent:
+      'You can use your own model or connect to a service. Online services may receive your messages and charge for use.' }),
+    form);
+  other.hidden = !alternatives.hidden;
+  other.setAttribute('aria-controls', alternatives.id);
+  other.setAttribute('aria-expanded', 'false');
+  other.onclick = () => {
+    alternatives.hidden = !alternatives.hidden;
+    other.setAttribute('aria-expanded', String(!alternatives.hidden));
+  };
 
   // YuriCore, the model made for YuriOS: both quants, the one this machine's
   // card should run first and marked (the server sizes it: models.yuricore_choices)
   const recommendations = el('div', { className: 'model-recommendations' },
     ...(setup.recommendations || []).map((item) => {
+      const name = { Q4_K_M: 'YuriCore Standard', Q8_0: 'YuriCore Higher Precision' }[item.quant];
       const button = el('button', { type: 'button',
         className: `model-recommendation${item.recommended ? ' is-recommended' : ''}` },
-        el('b', { textContent: item.label },
+        el('b', { textContent: name || item.label },
           item.recommended ? el('span', { className: 'model-recommendation-badge',
             textContent: 'Recommended' }) : ''),
+        el('span', { textContent: `Download ${item.size}` }),
         el('small', { textContent: item.hardware }),
-        el('small', { textContent: `${item.size} download, once · ${item.note}` }));
+        el('small', { textContent: name ? item.label : item.note || '' }));
       button.addEventListener('click', () => choose({ model: item.id }));
       return button;
     }));
-  const gpu = setup.recommendations?.length
-    ? el('p', { className: 'model-setup-gpu', textContent: setup.gpu
-      ? `This machine: ${setup.gpu.name}, ${setup.gpu.total_gb} GB of GPU memory.`
-      : 'No NVIDIA GPU found — YuriCore runs on the CPU (or Apple silicon).' })
-    : '';
-
   const mark = el('span', { className: 'brand-mark' });
   mark.setAttribute('aria-hidden', 'true');
-  const panel = el('div', { className: 'model-setup', role: 'dialog' },
+  const title = el('h1', { id: 'model-setup-title', tabIndex: -1, textContent: 'Choose a model for chat' });
+  const panel = el('dialog', { className: 'model-setup' },
     el('div', { className: 'model-setup-card' },
       mark,
-      el('p', { className: 'model-setup-eyebrow', textContent: 'First run' }),
-      el('h1', { id: 'model-setup-title', textContent: 'Choose her language model' }),
-      el('p', { className: 'model-setup-copy', textContent:
-        'YuriOS isn’t connected to a language model yet. The easiest start is YuriCore, '
-        + 'the model made for YuriOS: one click downloads it and she starts on it — '
-        + 'nothing to run in a terminal.' }),
-      gpu,
-      recommendations,
-      el('p', { className: 'model-setup-or', textContent: 'or connect your own' }),
-      form, status, actions));
+      el('p', { className: 'model-setup-eyebrow', textContent: 'Set up YuriOS' }),
+      title,
+      setup.recommendations?.length ? el('p', { className: 'model-setup-copy', textContent:
+        'YuriCore runs on your computer. Choose a version to download from Hugging Face. '
+        + 'You won’t need an account. Standard uses less memory. Higher Precision uses more to keep finer details.' }) : '',
+      recommendations, other, alternatives, status, actions));
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'model-setup-title');
 
   const current = () => providers.find((p) => p.id === select.value) || {};
   const lists = () => 'prefix' in current();          // a server with a listing
 
+  /** A stopped download keeps its message and its button while other models
+   *  are looked at. Choosing one is what replaces it (`busy`). */
+  let downloadStopped = false;
+
   function showProvider() {
     listing++;
-    actions.replaceChildren();
     const p = current();
     urlField.hidden = !('base_url' in p);
     keyField.hidden = !('key_saved' in p);
@@ -148,7 +182,8 @@ export function mountModelSetup(setup, { root = document.body,
       : (p.id === 'openrouter' ? 'required' : 'only if the server asks for one');
     model.placeholder = PLACEHOLDERS[p.id] || '';
     datalist.replaceChildren();
-    say('');
+    sayList('');
+    if (!downloadStopped) say('');
     if (lists()) listModels();
   }
 
@@ -160,7 +195,7 @@ export function mountModelSetup(setup, { root = document.body,
   let listing = 0;
   async function listModels() {
     const asked = ++listing;
-    say(`Asking ${current().label}…`);
+    sayList(`Asking ${current().label}…`);
     let result;
     try {
       result = await call(apiPath('/api/onboarding/models'), { body: connection() });
@@ -172,37 +207,59 @@ export function mountModelSetup(setup, { root = document.body,
     const names = [...loaded, ...(result.models || []).filter((m) => !loaded.includes(m))];
     datalist.replaceChildren(...names.map((name) => el('option', { value: name,
       label: loaded.includes(name) ? 'loaded now' : '' })));
-    if (result.error) { say(result.error, 'error'); return; }
+    if (result.error) { sayList(result.error, 'error'); return; }
     if (!model.value && loaded.length) model.value = loaded[0];
-    say(`${current().label} answered — ${names.length} model${names.length === 1 ? '' : 's'} `
+    sayList(`${current().label} answered — ${names.length} model${names.length === 1 ? '' : 's'} `
       + 'to choose from.');
   }
 
-
   function busy(on) {
     if (on) {
+      status.focus();
       listing++;                                     // ignore older model list responses
+      sayList('');
       actions.replaceChildren();
+      downloadStopped = false;
     }
     for (const control of panel.querySelectorAll('button, input, select')) control.disabled = on;
   }
 
+  function changedBoot(now) {
+    return setup.boot_id && now.boot_id && now.boot_id !== setup.boot_id;
+  }
+
   async function startHer(chosen) {
-    const house = await houseState();
+    const waiting = { say, actions, reload, buttonClass: 'model-setup-secondary', status };
+    // Asked of the house itself rather than through a character's path. A bare
+    // runtime has no house and answers 404. No answer at all means the restart
+    // has begun: another tab followed the same download and asked first.
+    let house = null;
+    try {
+      house = await call('/api/house', { signal: AbortSignal.timeout?.(5000) });
+    } catch (error) {
+      if (!error.status) { await waitForBoot(undefined, waiting); return; }
+      if (error.status !== 404) throw error;
+    }
+    if (house && changedBoot(house)) { reload(); return; }
     if (!house?.restartable) {
       say(`Saved ${chosen}. ${house?.why_not
         || 'Open YuriOS again on the computer where it’s installed.'}`, 'warn');
       return;
     }
     say(`Starting with ${chosen}…`);
-    const response = await call('/api/house/restart', { method: 'POST' });
-    await waitForBoot(response.boot_id || house.boot_id, {
-      say, actions, reload, buttonClass: 'model-setup-secondary',
-    });
+    try {
+      await call('/api/house/restart', { method: 'POST',
+        headers: { 'X-YuriOS-Boot-ID': house.boot_id } });
+    } catch (error) {
+      if (error.status === 412) { reload(); return; }
+      if (error.status) throw error;                 // refused; no answer is as above
+    }
+    await waitForBoot(house.boot_id, waiting);
   }
 
   function stopped(download) {
     busy(false);
+    downloadStopped = true;
     say(failureMessage(download), 'error');
     if (!download.retryable) return;
     const retry = retryButton(download, async () => {
@@ -210,7 +267,7 @@ export function mountModelSetup(setup, { root = document.body,
       say('Checking the saved download…');
       try {
         const latest = await call(apiPath('/api/onboarding'));
-        if (latest.configured) { reload(); return; }
+        if (latest.configured || changedBoot(latest)) { reload(); return; }
         if (latest.download?.model !== download.model) {
           throw new Error('The model choice changed. Refresh this page to see the latest setup.');
         }
@@ -224,30 +281,30 @@ export function mountModelSetup(setup, { root = document.body,
       }
     }, 'model-setup-secondary');
     actions.replaceChildren(retry);
+    if (!retry.disabled) retry.focus();
   }
 
   async function follow(chosen, initial) {
     let download = initial;
+    let missed = 0;
     for (;;) {
       if (!download) {
         let now;
         try {
-          now = await call(apiPath('/api/onboarding'));
-        } catch {
-          say('Can’t reach YuriOS. The download may still be running. Open YuriOS again '
-            + 'if it closed, then check progress.', 'warn');
-          const check = el('button', { type: 'button', className: 'model-setup-secondary',
-            textContent: 'Check progress' });
-          check.onclick = async () => {
-            busy(true);
-            say('Checking progress…');
-            try { await follow(chosen); }
-            catch (error) { busy(false); say(error.message, 'error'); }
-          };
-          actions.replaceChildren(check);
-          return;
+          now = await call(apiPath('/api/onboarding'), { signal: AbortSignal.timeout?.(10000) });
+          missed = 0;
+        } catch (error) {
+          if ([401, 403].includes(error.status)) {
+            throw new Error('Open YuriOS again on this computer to sign in and check the download.');
+          }
+          if (++missed === POLL_MISSES) {
+            say('Can’t reach YuriOS. The download may still be running. Open YuriOS again '
+              + 'if it closed. This page keeps checking.', 'warn');
+          }
+          await pause(POLL_MS);
+          continue;
         }
-        if (now.configured) { reload(); return; }
+        if (now.configured || changedBoot(now)) { reload(); return; }
         download = now.download || {};
       }
       if (download.model && download.model !== chosen) {
@@ -258,8 +315,8 @@ export function mountModelSetup(setup, { root = document.body,
       if (download.state !== 'downloading') {
         throw new Error('Setup is no longer downloading. Refresh this page to check your model.');
       }
-      say(`${download.detail} This is a one-time download. You can close this tab. `
-        + 'Keep YuriOS running and reopen it to finish setup.');
+      say(`${download.detail} You can close this tab. Keep YuriOS running and reopen the page to finish setup. `
+        + 'If you quit YuriOS now, the download will start over when you open it again.');
       await pause(POLL_MS);
       download = null;
     }
@@ -270,9 +327,11 @@ export function mountModelSetup(setup, { root = document.body,
     say(body.model?.startsWith('gguf/') || body.provider === 'gguf'
       ? 'Saving…' : 'Checking the connection…');
     try {
-      const saved = await call(apiPath('/api/onboarding'), { body });
+      const headers = setup.boot_id ? { 'X-YuriOS-Boot-ID': setup.boot_id } : {};
+      const saved = await call(apiPath('/api/onboarding'), { body, headers });
       await follow(saved.model, saved);
     } catch (error) {
+      if (error.status === 412) { reload(); return; }
       say(error.message || 'Could not save that model', 'error');
       busy(false);
     }
@@ -288,6 +347,7 @@ export function mountModelSetup(setup, { root = document.body,
 
   root.append(panel);
   showProvider();
+  openSetup(panel, title, status);
   // A reopened panel can find the transfer still running, ready or interrupted.
   const download = setup.download || {};
   if (['downloading', 'ready', 'failed'].includes(download.state)) {

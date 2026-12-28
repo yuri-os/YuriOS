@@ -237,3 +237,19 @@ async def test_a_failed_tool_server_still_settles_the_wait(cfg, seeded_vault):
     await asyncio.wait_for(rt.tools_settled.wait(), timeout=5)
     assert rt.tools_status.startswith("failed")
     await rt.stop_async()
+
+
+def test_a_retried_service_is_timed_from_the_retry():
+    """A five-second failure used to be reported as how long the retry took."""
+    now = [0.0]
+    b = BootBoard(clock=lambda: now[0])
+    b.declare("models", "mind · language model")
+    b.start("models")
+    now[0] = 5.0
+    b.done("models", state="failed")
+    now[0] = 100.0
+    b.start("models")
+    assert b.snapshot()["services"][0]["seconds"] != 5.0
+    now[0] = 1000.0
+    b.done("models")
+    assert b.snapshot()["services"][0]["seconds"] == 900.0

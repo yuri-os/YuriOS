@@ -130,6 +130,27 @@ def test_a_supervised_server_ends_itself_to_be_started_again(board, monkeypatch)
     assert server.should_exit is True
 
 
+def test_a_second_tab_asking_for_the_same_restart_is_told_it_is_under_way(board, monkeypatch):
+    """Two setup tabs follow one download and both ask when it lands. The second
+    used to get a 409 and stay on the form while the house restarted under it."""
+    monkeypatch.setenv(daemon.SUPERVISED_ENV, "1")
+    monkeypatch.setattr(house_routes, "RESTART_DELAY_S", 60.0)
+    stops = []
+    monkeypatch.setattr(daemon, "request_stop", lambda *a, **kw: stops.append(a))
+    board.app.state.restartable = True
+    board.app.state.server = SimpleNamespace(should_exit=False)
+    boot = board.client.get("/api/house").json()["boot_id"]
+    stale = board.client.post("/api/house/restart", headers={"X-YuriOS-Boot-ID": "previous"})
+    assert stale.status_code == 412 and not board.app.state.server.should_exit
+    assert not getattr(board.app.state, "restart_requested", False)
+    first, second = (board.client.post("/api/house/restart") for _ in range(2))
+    assert first.status_code == second.status_code == 200
+    assert second.json() == {"restarting": True, "boot_id": boot}
+    # a quit still waits its turn
+    assert board.client.post("/api/house/quit", json={"boot_id": boot}).status_code == 409
+    assert not stops
+
+
 # --- support bundle (SPEC §36.7) ------------------------------------------------------
 
 def test_the_board_writes_a_support_bundle_and_hands_it_back(board, monkeypatch):
@@ -881,7 +902,7 @@ def test_the_yuricore_card_offers_the_quant_this_gpu_holds(board, monkeypatch):
     assert offer["gpu"] == {"name": "RTX 4060", "total_gb": 8.0}
     assert [(c["quant"], c["recommended"], c["downloaded"]) for c in offer["choices"]] == [
         ("Q4_K_M", True, False), ("Q8_0", False, True)]
-    assert offer["choices"][0]["hardware"] == "fits wholly on your RTX 4060 (8 GB)"
+    assert offer["choices"][0]["hardware"] == "Fits in the memory of your RTX 4060 (8 GB) graphics card."
     assert offer["chat_model"] == "old"            # what the .env holds, not the boot
     assert all(c["download"] is None for c in offer["choices"])
 
@@ -1208,6 +1229,32 @@ def test_storage_reports_inaccessible_folders_without_creating_missing_ones(
     result = here.get("/api/house/storage").json()
     assert result["partial"] and sum(result["bytes"].values()) == 0
     assert not (tmp_path / "models").exists()
+
+
+def test_storage_follows_the_folders_themselves_and_finds_the_voice_models(
+        house_from, tmp_path, monkeypatch):
+    """A models or data folder moved to another drive behind a link read as zero,
+    and a packaged install's voice and memory models weren't looked at."""
+    from yurios.world.host import storage
+
+    root, drive = tmp_path / "house", tmp_path / "drive"
+    hub = root / "models/huggingface/hub"
+    for path, size in ((drive / "gguf/models--a--b/blobs/file", 50),
+                       (hub / "models--BAAI--bge/blobs/file", 7),
+                       (drive / "characters/yuri/selfies/a.png", 5)):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"x" * size)
+    (root / "gguf").symlink_to(drive / "gguf", target_is_directory=True)
+    (root / "data").symlink_to(drive, target_is_directory=True)
+    monkeypatch.setenv("YURIOS_ROOT", str(root))
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(hub))
+    assert storage.usage(root, root / "data", [root / "gguf", hub], root / "shots") == {
+        "bytes": {"models": 57, "conversations": 0, "media": 5, "backups": 0}, "partial": False}
+    here = house_from(HERE, gguf_cache_dir="gguf")
+    assert here.get("/api/house/storage").json()["bytes"]["models"] == 57
+    # outside the installation it is every program's cache, so not hers to count
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(drive / "gguf"))
+    assert here.get("/api/house/storage").json()["bytes"]["models"] == 50
 
 
 def test_quit_checks_the_current_boot_and_asks_the_locked_supervisor_once(

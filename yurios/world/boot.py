@@ -97,7 +97,7 @@ class BootBoard:
             s["state"] = LOADING
             if detail:
                 s["detail"] = detail
-            s["_start"] = self._clock()
+            s["_start"], s["seconds"] = self._clock(), None   # a retry is timed afresh
             label, detail = s["label"], s["detail"]
         # outside the lock: logging can block on a slow handler, and the voice
         # thread is waiting on this same one

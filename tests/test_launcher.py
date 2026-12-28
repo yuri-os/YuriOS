@@ -214,7 +214,7 @@ def test_a_launch_that_fails_says_so_on_the_desktop(packaged, tmp_path, monkeypa
     import sys
 
     def fail(args):
-        print("YuriOS failed to start: she answered 503: no model.", file=sys.stderr)
+        print("YuriOS failed to start: she answered 503: no active character.", file=sys.stderr)
         return 1
 
     told = []
@@ -225,8 +225,9 @@ def test_a_launch_that_fails_says_so_on_the_desktop(packaged, tmp_path, monkeypa
 
     assert cli.command_open(Namespace()) == 1
     assert told[0][0] == "YuriOS couldn't start"
-    assert "Check your model connection" in told[0][1]
-    assert "yurios.log" in told[0][1]
+    assert "none of your characters are running" in told[0][1]
+    assert "log" not in told[0][1].lower()
+    assert "yurios start` in a terminal" in told[0][1]        # nothing has written a log yet
 
 
 def test_a_launch_that_raises_says_so_on_the_desktop_too(packaged, tmp_path, monkeypatch,
@@ -246,7 +247,7 @@ def test_a_launch_that_raises_says_so_on_the_desktop_too(packaged, tmp_path, mon
     assert len(told) == 1
     summary, body = told[0]
     assert summary == "YuriOS couldn't start"
-    assert "Open it again" in body and "yurios.log" in body
+    assert "Open it again" in body and "yurios start` in a terminal" in body
     assert "more detail" not in body
 
 
@@ -1104,3 +1105,38 @@ def test_without_the_portrait_the_app_icon_is_the_tray_mark(tmp_path, monkeypatc
         assert png.mode == "RGBA"
         assert png.getpixel((128, 128))[3] == 255          # the ◇'s heart is opaque
         assert png.getpixel((2, 2))[3] == 0                 # the corner is not
+
+
+def test_launch_advice_fits_what_went_wrong(tmp_path, monkeypatch):
+    """The port's own error is only in the log the last exit kept, and it used to
+    come out as advice about a recent settings change."""
+    from yurios import daemon
+
+    log = daemon.log_path(tmp_path)
+    log.parent.mkdir(parents=True)
+    log.write_text("x")
+    looped = "YuriOS failed to start: daemon exited with status 1.\n6 starts in a row died"
+    for tail, expected in (("[Errno 98] ...: address already in use", "PORT"),
+                           ("[winerror 10048] Only one usage of each socket address", "PORT"),
+                           ("ImportError: no module", "failed starts")):
+        daemon.exit_path(tmp_path).write_text(json.dumps({"log_tail": tail}))
+        assert expected in cli._refused_start(tmp_path, looped)
+    for reason, expected in (("she answered 404: Not Found", "Another program"),
+                             ("she answered 401: owner authentication required", "owner token"),
+                             ("she answered 503: no active character", "characters")):
+        assert expected in cli._refused_start(tmp_path, f"YuriOS failed to start: {reason}.")
+    assert str(log) in cli._where_to_look(tmp_path)
+
+
+def test_launch_advice_for_a_first_run_that_could_not_make_her(tmp_path, monkeypatch):
+    from yurios import seed
+
+    monkeypatch.setattr(paths, "packaged", lambda: False)
+    assert "Install git" in cli._launch_help(tmp_path, seed.NoGit("git init failed"))
+    monkeypatch.setattr(paths, "packaged", lambda: True)
+    assert "Download YuriOS again" in cli._launch_help(tmp_path, seed.NoGit("git init failed"))
+    missing = FileNotFoundError(2, "No such file or directory", "git")
+    assert "copy of git" in cli._launch_help(tmp_path, missing)
+    assert "git" not in cli._launch_help(tmp_path, FileNotFoundError(2, "Missing", "model"))
+    assert "Download YuriOS again" in cli._launch_help(tmp_path, seed.SeedError("no soul.yaml"))
+    assert "Finish restoring it" in cli._launch_help(tmp_path, seed.AlreadySeeded("holds files"))

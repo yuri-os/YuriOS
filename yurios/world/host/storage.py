@@ -6,20 +6,24 @@ checkout, a whole home directory, or the contents of a conversation.
 """
 from __future__ import annotations
 
+import os
 import stat
+from collections.abc import Iterable
 from pathlib import Path
 
 
-def usage(root: Path, data: Path, cache: Path, checkpoints: Path) -> dict:
+def usage(root: Path, data: Path, caches: Iterable[Path], checkpoints: Path) -> dict:
     sizes = dict(models=0, conversations=0, media=0, backups=0)
     seen: set[tuple[int, int]] = set()
     partial = False
 
     def count(category: str, folder: Path, pattern: str) -> None:
         """Match relative components one at a time, checking for links *before*
-        descending. A final ** means all files in this dedicated subtree."""
+        descending. A final ** means all files in this dedicated subtree. The
+        folder itself is where the person put it, so a link to another drive
+        there is followed. Links found inside it are not."""
         nonlocal partial
-        pending = [(folder, pattern)]
+        pending = [(Path(os.path.realpath(folder)), pattern)]
         while pending:
             path, remaining = pending.pop()
             try:
@@ -55,9 +59,10 @@ def usage(root: Path, data: Path, cache: Path, checkpoints: Path) -> dict:
     count("backups", root, ".yurios/updates/snapshots/**")
     # Hub snapshots normally link to blobs. On systems without link support
     # the snapshot can hold the file itself. Both layouts include partials.
-    count("models", cache, "models--*/blobs/**")
-    count("models", cache, "models--*/snapshots/**")
-    count("models", cache, "*.gguf")
+    for cache in caches:
+        count("models", cache, "models--*/blobs/**")
+        count("models", cache, "models--*/snapshots/**")
+        count("models", cache, "*.gguf")
     for suffix in (".safetensors", ".safetensors.part"):
         count("models", checkpoints, f"*{suffix}")
     return {"bytes": sizes, "partial": partial}

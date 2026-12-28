@@ -159,26 +159,52 @@ def test_hub_default_uses_the_download_volume_for_progress_space_and_records(tmp
                         SimpleNamespace(HF_HUB_CACHE=str(cache)))
     blobs = cache / "models--Yuri-OS--YuriCore-9B-GGUF" / "blobs"
     blobs.mkdir(parents=True)
-    (blobs / "part.incomplete").write_bytes(b"partial")
+    (blobs / "etag.0123abcd.incomplete").write_bytes(b"partial")
     checked = []
     monkeypatch.setattr(gguf_room, "check_room",
                         lambda base, size, name: checked.append((base, size)))
     with pytest.raises(OSError, match="no bytes"):
         gguf.resolve_model_file(MODEL, cfg)
-    assert checked == [(cache, 6 * GB - 7)]
+    assert checked == [(cache, 6 * GB)]
     assert downloads[0]["cache_dir"] is None
     assert gguf._store_path_for(cfg, blobs / FILE) == cache / "yurios-gguf.json"
 
 
-def test_only_what_is_left_of_an_interrupted_download_must_fit(tmp_path, monkeypatch):
+def test_an_interrupted_download_needs_room_for_the_whole_file_again(tmp_path, monkeypatch):
+    """The hub starts each attempt at the first byte, under a name of its own.
+    Counting an old partial as progress let a download begin that couldn't fit."""
     cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
     downloads = _hub(monkeypatch, size=int(5.8 * GB))
-    monkeypatch.setattr(gguf, "_partial_bytes", lambda cfg, repo: int(4 * GB))
+    monkeypatch.setattr(gguf, "_partials", lambda cfg, repo: {tmp_path / "x": int(4 * GB)})
     monkeypatch.setattr(gguf_room, "free_space", lambda d: (int(3 * GB), "Windows drive C:"))
 
-    with pytest.raises(OSError, match="no bytes"):        # past the check, into the hub
+    with pytest.raises(RuntimeError, match="not enough disk space"):
         gguf.resolve_model_file(MODEL, cfg)
-    assert len(downloads) == 1
+    assert downloads == []
+
+
+def test_a_killed_downloads_leftovers_go_and_one_being_written_stays(tmp_path, monkeypatch):
+    """Only a process that died mid-transfer leaves a partial: gigabytes no later
+    attempt can use. The cache can be shared, so a partial whose lock is held
+    belongs to a download still running, perhaps another program's."""
+    from huggingface_hub.utils import WeakFileLock
+
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    folder = "models--Yuri-OS--YuriCore-9B-GGUF"
+    blobs, locks = tmp_path / folder / "blobs", tmp_path / ".locks" / folder
+    blobs.mkdir(parents=True)
+    locks.mkdir(parents=True)
+    dead, live = blobs / "aaaa.0123abcd.incomplete", blobs / "bbbb.89abcdef.incomplete"
+    whole, unknown = blobs / "aaaa", blobs / "resumable.incomplete"
+    other = tmp_path / "models--someone--else" / "blobs" / "cccc.0123abcd.incomplete"
+    other.parent.mkdir(parents=True)
+    for path in (dead, live, whole, unknown, other):
+        path.write_bytes(b"partial")
+
+    with WeakFileLock(locks / "bbbb.lock"):
+        gguf._sweep_partials(cfg, "Yuri-OS/YuriCore-9B-GGUF")
+    assert not dead.exists()
+    assert all(path.exists() for path in (live, whole, unknown, other))
 
 
 def test_a_file_the_hub_already_has_needs_no_room(tmp_path, monkeypatch):
@@ -196,3 +222,28 @@ def test_free_space_is_measured_for_real_off_wsl(tmp_path, monkeypatch):
     free, where = gguf_room.free_space(tmp_path)
     assert abs(free - shutil.disk_usage(tmp_path).free) < 100 * 1000 * 1000
     assert str(tmp_path) in where
+
+
+def test_cleanup_never_follows_a_link_in_the_cache(tmp_path):
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    repo = "Yuri-OS/YuriCore-9B-GGUF"
+    folder = tmp_path / "models--Yuri-OS--YuriCore-9B-GGUF"
+    folder.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    partial = outside / "aaaa.0123abcd.incomplete"
+    partial.write_bytes(b"unrelated")
+    try:
+        (folder / "blobs").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("cannot create symlinks")
+    gguf._sweep_partials(cfg, repo)
+    assert partial.read_bytes() == b"unrelated"
+    assert not gguf._partials(cfg, repo)
+    (folder / "blobs").unlink()
+    (folder / "blobs").mkdir()
+    (folder / "blobs" / partial.name).symlink_to(partial)
+    (folder / "blobs" / "notes.0123abcd.incomplete").touch()
+    gguf._sweep_partials(cfg, repo)
+    assert (folder / "blobs" / partial.name).is_symlink()
+    assert (folder / "blobs" / "notes.0123abcd.incomplete").exists()

@@ -95,19 +95,19 @@ def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict
     def why(quant: str) -> str:
         if not card and apple:
             # Metal, on memory the GPU shares with the whole Mac (SPEC §45.10).
-            return ("runs on your Mac's GPU, and leaves its shared memory room for the rest"
+            return ("Uses your Mac's GPU and leaves more memory for other apps."
                     if quant == "Q4_K_M" else
-                    "runs on your Mac's GPU too, but takes much more of its shared memory")
+                    "Uses more of the memory shared by your Mac's GPU and other apps.")
         if not card:
-            return ("no NVIDIA GPU found — the smaller file is the faster one on the CPU "
-                    "or Apple silicon" if quant == "Q4_K_M" else
-                    "no NVIDIA GPU found — it runs, more slowly than Q4_K_M")
+            return ("No NVIDIA graphics card detected. This smaller model is faster on the processor."
+                    if quant == "Q4_K_M" else
+                    "No NVIDIA graphics card detected. Replies may be slow on the processor.")
         if need[quant] <= room:
-            return f"fits wholly on your {where}"
+            return f"Fits in the memory of your {where} graphics card."
         if quant == pick:
-            return (f"the closest fit for your {where} — as many layers as fit on the GPU, "
-                    "the rest on the CPU")
-        return f"too big for your {where} to hold wholly — part of it would run on the CPU"
+            return (f"Best fit for your {where}. Your processor will help the graphics card, "
+                    "so replies may take longer.")
+        return f"Too large for your {where} alone. Using the processor as well may slow replies."
 
     choices = [{
         "id": yuricore_model(q.quant),

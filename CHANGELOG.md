@@ -13,13 +13,26 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- First-run setup keeps keyboard focus inside the model picker. It shows the
+  download source, size and simpler names for the two YuriCore options.
+  **Other models and services** opens the connection form. The switchboard
+  accepts a nickname and offers **Skip for now**.
+- Setup tabs share one download. A tab left open across a restart can no longer
+  restart a new session or overwrite its model choice. After an interrupted
+  first run, reopen YuriOS to download the saved choice again.
 - **Check storage** in House settings → Overview estimates space used by models,
   conversation logs, photos and local backups. **Quit YuriOS** in the same place
   stops background work on this computer and disconnects other devices.
-- Setup and the switchboard now show interrupted model downloads. **Retry download**
-  reuses available cached files. **Keep waiting** gives a slow restart more time.
-- Startup messages point to the next step for invalid settings, a full disk or a
-  folder that YuriOS cannot write to.
+- Setup and the switchboard now show interrupted model downloads and why they
+  stopped. **Retry download** starts the file again from the beginning, and
+  **Dismiss** clears the message. **Keep waiting** gives a slow restart more time.
+- A model file that doesn't pass its safety check now says so, with the reason,
+  instead of looking like a connection problem.
+- A download cut off by a crash no longer leaves gigabytes behind: the next
+  download of that model removes them.
+- Startup messages point to the next step for invalid settings, a full disk, a
+  folder that YuriOS cannot write to, a network port another program is using, or
+  missing git.
 - **Open data folder** in House settings → Overview shows where YuriOS keeps your
   settings and where it stores your characters. Only the computer running YuriOS can open it.
 - A read-only installation now creates editable character files and Worlds. Vault

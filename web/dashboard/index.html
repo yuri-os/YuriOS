@@ -140,22 +140,22 @@
 
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
       <section id="user-name-ask" class="name-ask" hidden>
-        <p class="eyebrow">Who they talk to</p>
-        <h2>What should they call you?</h2>
-        <p>Without a name, every prompt uses <code>you</code> for both her and you —
-          she reads <code>you is here right now</code> as if she walked in. This is the
-          house <code>USER_NAME</code>, and it applies at once — no restart.</p>
+        <p class="eyebrow">Optional</p>
+        <h2>What should your companions call you?</h2>
+        <p id="user-name-help">A nickname is fine. All your companions here will use it.
+          You can change it later in House settings.</p>
         <form id="user-name-form">
-          <label class="sr-only" for="user-name-input">Your name</label>
+          <label class="sr-only" for="user-name-input">Your name or nickname</label>
           <input id="user-name-input" type="text" maxlength="40" required
-                 placeholder="Alex" autocomplete="nickname" spellcheck="false">
+                 aria-describedby="user-name-help" placeholder="Alex" autocomplete="nickname" spellcheck="false">
           <button class="button button-primary" type="submit">Save name</button>
+          <button id="user-name-skip" class="button button-quiet" type="button">Skip for now</button>
         </form>
-        <p id="user-name-status" class="form-note" hidden></p>
+        <p id="user-name-status" class="form-note" role="status" tabindex="-1" hidden></p>
       </section>
       <div id="tag-bar" class="tag-bar" role="region" aria-label="Filter by block or tag" hidden></div>
       <datalist id="board-tag-suggestions"></datalist>
-      <div id="character-grid" class="character-grid" aria-live="polite" aria-busy="true"></div>
+      <div id="character-grid" class="character-grid" tabindex="-1" aria-live="polite" aria-busy="true"></div>
 
       <!-- SPEC §44: every character's own thinking waits in one queue on this node -->
       <section id="background-work" class="background-work" aria-labelledby="background-title" hidden>

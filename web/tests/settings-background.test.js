@@ -11,6 +11,7 @@ it("explains background work and requires two presses with no pending edits", as
   const panel = backgroundSection(local, () => changes, quit, request);
   const button = panel.querySelector("button");
   expect(panel.textContent).toContain("Closing this tab");
+  expect(panel.textContent).toContain("unfinished chat model download will start over");
   button.click();
   button.click();
   expect(request).not.toHaveBeenCalled();

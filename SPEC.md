@@ -764,8 +764,8 @@ the moment the line reads ready. Waiting is the honest answer only while the fet
 that failed is not waited on, and the turn fails with its reason. On 14 Dec 2026 a restart's
 first-time check of a new quant took ten minutes, and every line sent in them came back
 `turn failed: her model isn't ready yet` to a room that had nothing wrong with it. Before any byte is fetched, the
-download **MUST** check that the disk it lands on has room for what is left of the file (a file
-already in the hub's cache needs none, an interrupted one only its remainder) plus a margin, and
+download **MUST** check that the disk it lands on has room for the whole file (one already in the
+hub's cache needs none) plus a margin, and
 short of that fail at once naming the file, the bytes it needs and the bytes free, instead of
 filling the disk partway through. Under WSL that disk is also the Windows drive holding the
 distribution's virtual disk, since Linux reports only the virtual disk's ceiling; the smaller of
@@ -773,8 +773,24 @@ the two answers. A failed download says why, rests 60 s, and the next caller sta
 The switchboard and first-run panel **MUST** keep an interrupted download visible and offer
 **Retry download** after that rest. A fetch reports `retryable` and `retry_after` in seconds.
 Retrying uses the same cache and the existing download route, leaves the saved connection alone
-and carries forward any boot boards waiting for a load. Partial files belong to the Hub, which
-decides what it can reuse. A file that downloaded and then failed to load **MUST
+and carries forward any boot boards waiting for a load. A retry starts the file from its first
+byte: the Hub writes each attempt to a partial of its own and deletes it when the attempt fails.
+So the page **MUST NOT** say that saved data will be reused, and neither the space check nor the
+progress line may count a partial from an earlier attempt. A process killed mid-transfer leaves
+its partial behind. The next download of that repository **MUST** attempt to remove abandoned
+Hub blobs with a recognizable per-attempt name. It **MUST NOT** follow links inside the cache
+to do so, remove unrecognized files or remove a partial whose Hub lock is held. The cache can
+be shared. Updating the local record of completed downloads and preflights **MUST** replace it
+atomically, preserving other entries updated by this process.
+The message for a failed transfer **MUST** carry the reason when it isn't one the page
+recognises. A file refused by the check below (`refused`) **MUST** be reported as a file that
+didn't pass its check and wasn't opened, with the reason, and **MUST NOT** be offered as a
+retry, because the cached file would only be refused again. The switchboard **MUST** let a failure
+be dismissed (`POST /api/models/gguf/download/dismiss`), since her model may have changed since;
+dismissing clears the notice and changes nothing else. The banner **MUST** send the fetch's
+`attempt_id` when dismissing. A stale ID cannot dismiss a newer failure. A missed poll or
+another file's progress **MUST NOT** remove a failed attempt's controls or their keyboard focus.
+A file that downloaded and then failed to load **MUST
 NOT** be retried until a restart or a different pick: the same file under the same llama.cpp fails
 the same way, and each try is minutes of sacrificial loads. Its failure **MUST** carry llama.cpp's
 own reason (not only the wrapper's "Failed to load model"), once rather than once per option tried,
@@ -2615,9 +2631,11 @@ A knob in `.env` is the **host default**: every character inherits it unless her
 overrides that field (§31.2). The knobs a character may override are hers alone; the rest —
 the port, the room, the reflex windows, what leaves the machine — are the house's.
 `USER_NAME` is the house name for the human in every prompt (`{{user}}`, the
-situation block). Its default is `you` for card macros; that pronoun **MUST NOT**
-stay the running value. The switchboard **MUST** ask for a real name when the
-configured value is `you` or empty, because stuffing it into a system prompt
+situation block). Its default is `you` for card macros. When the value is empty
+or a placeholder such as `you`, the switchboard **MUST** offer an optional nickname
+and explain that all companions share it. **Skip for now** dismisses the question
+for this tab when session storage is available, without saving a name or blocking chat.
+The form **MUST NOT** accept `you` as a name, because stuffing it into a system prompt
 where `You` already means her produced `you is here right now` and `Never write
 you's words`. A save writes `.env` and, unlike the rest of the house file,
 **MUST** take effect without a restart: a first run that asks your name and then
@@ -2791,6 +2809,10 @@ what is saved but waiting for a restart.
   `{"boot_id": …}` with no query parameters. It **MUST** ask the holder of the installation
   lock to stop (§10.6), refuse a missing lock, a remote or forwarded request or a stale page,
   and exclude a competing quit or restart. A successful reply acknowledges the request only.
+  A second `POST /api/house/restart` while one is under way **MUST** get the first one's answer,
+  the same `boot_id`: two setup tabs that followed one download both ask, and both wait for the
+  new boot. A quit under way refuses it. When `X-YuriOS-Boot-ID` is supplied, a mismatch
+  **MUST** return 412 without scheduling another restart.
 - §11.3.2 **Her other people's hands.** `MCP_SERVERS` names a JSON file, and the **MCP servers**
   page edits that file: one card per server (command, one argument per line, `KEY=value`
   environment, rate, on/off, and whether its answers are labelled as outside text — `"trusted":
@@ -2817,11 +2839,27 @@ what is saved but waiting for a restart.
   address serves without writing. Once saved, the panel waits out a GGUF download and then takes
   the §11.3.1 restart itself, reloading on a new `boot_id`; a page reopened mid-way resumes that
   wait. A failure, including one returned by the initial save, **MUST NOT** trigger a restart.
-  A reopened page shows that failure and its recovery options. When the house is not
+  A reopened page shows that failure and its recovery options, and they stay while another
+  provider is looked at. The panel **MUST** outlast a dropped poll: when the house stops
+  answering it says so and keeps asking, since a restart another tab began ends with the house
+  answering again. All rooms on one host **MUST** share one pending choice and transfer.
+  Hosted setup returns the house's `boot_id`. The panel sends it as `X-YuriOS-Boot-ID` on
+  the choice and restart. An outdated choice **MUST** return 412 before changing settings.
+  If another tab finished the restart first, reload the current boot without restarting it again.
+  If the process exits during the transfer, the next boot uses the saved choice and the
+  normal shared fetch (§2.4). It **MUST NOT** resubmit credentials or require another
+  restart to load a successful retry. An incomplete transfer starts again from the beginning.
+  When the house is not
   restartable it **MUST** say what to do instead — "restart to
   activate" with nothing to press is the step this replaces. The choice is not hot-applied:
   a model chosen from `NONE` also has a mind to start, and the boot is the one path that builds a
   configured character end to end.
+
+  On the switchboard, in the room and in the text client, setup **MUST** open as a modal
+  dialog with focus inside. Tab and Shift+Tab cycle through its available controls. Page
+  shortcuts **MUST NOT** run behind it. When no controls are available, focus stays on
+  progress. Show the download source and size, give both choices plain names with their
+  technical labels available, and keep other providers accessible in one action.
 
   **YuriCore is the first offer.** YuriCore-9B (`Yuri-OS/YuriCore-9B-GGUF`), fine-tuned on
   YuriOS's own prompts and loops, **MUST** be the recommended choice on the first-run panel, first
@@ -6955,7 +6993,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   on demand off the event loop, returning only approximate file sizes and a partial-result flag.
   Count model cache files and image checkpoints including partials, conversation logs, selfies
   and uploads for current and archived characters, staged backups, character snapshots and
-  update snapshots. Skip links and count hard-linked files once. The check **MUST NOT** read
+  update snapshots. The voice and memory models are counted when their cache is inside the
+  installation, as a packaged one keeps it. A folder these start from may itself be a link to
+  another drive and is followed; links inside it are skipped, and hard-linked files counted
+  once. The check **MUST NOT** read
   file contents, modify files or accept a path from the caller.
 - §45.3 **First run.** A packaged program has no installer step. The first `yurios` command, or a
   server started directly, **MUST** prepare its installation before reading `.env`
@@ -7064,7 +7105,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     name for the connection to resolve again. Starlette's `testclient` marker, loopback to
     `is_loopback` for an incoming peer, is a name like any other outbound. A launch
     that fails — by a refusal or an exception — also says why in a desktop notification, since a
-    double-click has no terminal. The launcher's error message **SHOULD** name a next step.
+    double-click has no terminal. The launcher's error message **SHOULD** name a next step
+    that fits the failure, and **MUST** name the log only when there is one: a launch that
+    failed before the supervisor started has none.
     A configuration validation error **MUST NOT** echo a rejected setting value in the
     notification. Any other arguments are a `yurios` command.
   - **Desktop entries.** `yurios desktop on|off` writes or removes the applications-menu entry

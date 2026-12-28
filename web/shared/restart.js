@@ -2,9 +2,10 @@
  * longer repeats only the read. Sending another restart would lose progress. */
 export const RESTART_WAIT_MS = 180_000;
 
-export async function waitForBoot(before, { say, actions, reload, buttonClass }) {
+export async function waitForBoot(before, { say, actions, reload, buttonClass, status }) {
   actions.replaceChildren();
   say("YuriOS is restarting. This page will reload when it’s ready.");
+  status?.focus();
   const started = Date.now();
   let slow = false;
   while (Date.now() - started < RESTART_WAIT_MS) {
@@ -28,6 +29,7 @@ export async function waitForBoot(before, { say, actions, reload, buttonClass })
   more.type = "button";
   more.className = buttonClass;
   more.textContent = "Keep waiting";
-  more.onclick = () => waitForBoot(before, { say, actions, reload, buttonClass });
+  more.onclick = () => waitForBoot(before, { say, actions, reload, buttonClass, status });
   actions.append(more);
+  if (status) more.focus();
 }

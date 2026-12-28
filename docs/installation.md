@@ -245,9 +245,11 @@ also shows where the running house stores characters and conversations, which ca
 another drive. If no window opens, copy the path into your file manager.
 
 **Check storage** measures selected files when you ask. It includes the active GGUF
-cache, image checkpoints, partial downloads, current and archived conversation logs,
+cache, voice and memory models kept in the installation folder, image checkpoints,
+partial downloads, current and archived conversation logs,
 selfies, uploads, staged backups, character snapshots and update snapshots. Shared
-model files may also be used by other apps. Linked files, memory indexes, program
+model files may also be used by other apps. If you moved a whole folder to another drive
+and left a link in its place, it is included. Other linked files, memory indexes, program
 files and backups saved elsewhere are outside this estimate. The check leaves files
 in place. Use **Check again** after a big download.
 

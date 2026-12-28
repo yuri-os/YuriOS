@@ -33,24 +33,36 @@ For WSL, run it inside Ubuntu. Keep the link, token and QR code private.
 ## 2. Give her a brain
 
 A new installation waits for you to choose a language model. For local chat, choose
-the **Recommended** YuriCore-9B option on the first page. You won't need an account
-or an API key. The smaller model is about 5.8 GB and the larger one about 9.8 GB.
+the **Recommended** YuriCore option on the first page. Choosing a version starts
+the download from Hugging Face. You won't need an account or an API key.
+**YuriCore Standard** (5.8 GB) uses less memory. **YuriCore Higher Precision**
+(9.8 GB) uses more memory to retain finer detail.
 Leave room for the separate memory and voice downloads.
 YuriCore is designed for uncensored roleplay and can produce mature content.
 
 The page shows download progress. When YuriOS runs under its usual supervisor, the page
 restarts it and reconnects automatically. You can close the tab during the download.
-Leave YuriOS running and reopen the page to finish setup. If the download stops,
-check your connection and free space, then choose **Retry download** when the
-one-minute countdown ends. YuriOS reuses whatever the download service can recover.
+Leave YuriOS running and reopen the page to finish setup.
+
+If YuriOS closes during the download, open it again. It remembers your choice
+and starts the unfinished file from the beginning. Check the switchboard for
+progress. If the transfer fails, check your connection and free space, then
+choose **Retry download** after the one-minute countdown. A retry also starts
+the file from the beginning. You don't need to save the model again.
+If YuriOS says a file didn't pass its safety check, it hasn't opened that file. Choose
+another model.
 If loading the model takes several minutes, **Keep waiting** checks again without
 restarting a second time. For other ways of starting YuriOS, follow the instructions on screen.
 
-You can also use [another model or server](models.md). A hosted model can receive
+Choose **Other models and services** to use [another model or server](models.md). A hosted model can receive
 conversation history and charge for background work while you're away.
 If you prefer the terminal, run `yurios configure` followed by `yurios restart`.
 
 ## 3. Run her
+
+The switchboard can ask what your companions should call you. A nickname is fine.
+All companions on this installation share it. Choose **Skip for now** to leave
+it blank for this tab. You can set or change your name later in House settings.
 
 Select a character on the **switchboard** to enter her World. Leaving the room returns
 you to the switchboard. Closing the browser leaves YuriOS running in the background.

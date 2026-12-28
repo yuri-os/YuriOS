@@ -4,14 +4,15 @@
  * download, and the switchboard is the page a restart lands on. It used to
  * show every character idle while nothing they said could be answered. This
  * strip names the file, how far it is, and how long is left, for as long as a
- * download runs — then goes.
+ * download runs — then goes. One that failed stays until it is retried or
+ * dismissed: her model may have been changed since, and nothing else clears it.
  *
  * It polls GET /api/models/gguf/downloads, the trade /api/boot already makes:
  * the switchboard has no event stream of its own to hear it on. Once a second
  * while something downloads; every ten seconds otherwise, because a download
  * can begin while the page is open (a GGUF saved in House settings). */
 
-import { failureMessage, retryButton, retryTransfer } from "../shared/download-recovery.js";
+import { dismissTransfer, failureMessage, retryButton, retryTransfer } from "../shared/download-recovery.js";
 
 const FAST_MS = 1000;
 const IDLE_MS = 10000;
@@ -21,6 +22,7 @@ export function downloadRow(snap, doc = document, send = fetch) {
   const row = doc.createElement("div");
   row.className = "download-row";
   row.dataset.state = snap.state;
+  row.dataset.attempt = snap.attempt_id || snap.model;
   const text = doc.createElement("span");
   text.className = "download-text";
   if (snap.state === "failed") {
@@ -31,12 +33,30 @@ export function downloadRow(snap, doc = document, send = fetch) {
         try {
           const next = await retryTransfer(snap.model, undefined, send);
           row.replaceWith(downloadRow(next, doc, send));
-        } catch {
-          text.textContent = "Couldn’t reach YuriOS. Check your connection and try again.";
+        } catch (error) {
+          text.textContent = error.message;
         }
       }, "button button-quiet");
       row.append(retry);
     }
+    const dismiss = doc.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "button button-quiet";
+    dismiss.textContent = "Dismiss";
+    dismiss.setAttribute("aria-label", `Dismiss the message about ${snap.filename || snap.model}`);
+    dismiss.onclick = async () => {
+      dismiss.disabled = true;
+      try {
+        await dismissTransfer(snap, send);
+        const banner = row.parentElement;
+        row.remove();
+        if (banner && !banner.querySelector(".download-row")) banner.hidden = true;
+      } catch (error) {
+        text.textContent = error.message;
+        dismiss.disabled = false;
+      }
+    };
+    row.append(dismiss);
     return row;
   }
   const bar = doc.createElement("progress");
@@ -51,25 +71,36 @@ export function downloadRow(snap, doc = document, send = fetch) {
 
 export function startDownloadBanner(banner, { fetchImpl = fetch, schedule = setTimeout } = {}) {
   const tick = async () => {
-    let active = [];
+    let active;
     try {
       const r = await fetchImpl("/api/models/gguf/downloads", { cache: "no-store" });
       if (r.ok) active = (await r.json()).downloads || [];
     } catch { /* restarting: the next look will say */ }
-    // Keep a focused retry button (and its countdown) in place between polls.
-    const failed = active.length && active.every((s) => s.state === "failed");
-    const key = failed ? JSON.stringify(active.map((s) => [s.model, s.error, s.retryable])) : "";
-    if (key && key === previous && !banner.querySelector("progress")) {
-      schedule(tick, IDLE_MS);
+    if (!active) {
+      // A missed poll says nothing about the outcome of a transfer.
+      schedule(tick, FAST_MS);
       return;
     }
-    previous = key;
     banner.hidden = active.length === 0;
-    const label = document.createElement("b");
+    const label = banner.querySelector("b") || document.createElement("b");
+    if (!label.parentElement) banner.append(label);
     label.textContent = active.length === 1 ? "Her model" : "Her models";
-    banner.replaceChildren(...(active.length ? [label, ...active.map((s) => downloadRow(s, document, fetchImpl))] : []));
-    schedule(tick, active.length && !failed ? FAST_MS : IDLE_MS);
+    // Keep each failed attempt's focused controls and countdown in place
+    // even while a different model is downloading. Removing and re-appending
+    // a button would drop its keyboard focus.
+    const old = new Map([...banner.querySelectorAll(".download-row")].map(row => [row.dataset.attempt, row]));
+    for (const snap of active) {
+      const id = snap.attempt_id || snap.model;
+      const row = old.get(id);
+      old.delete(id);
+      if (row && row.dataset.state === "failed" && snap.state === "failed") continue;
+      const next = downloadRow(snap, document, fetchImpl);
+      if (row) row.replaceWith(next);
+      else banner.append(next);
+    }
+    for (const row of old.values()) row.remove();
+    if (!active.length) label.remove();
+    schedule(tick, active.some(s => s.state !== "failed") ? FAST_MS : IDLE_MS);
   };
-  let previous = "";
   tick();
 }

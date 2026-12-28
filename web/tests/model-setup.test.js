@@ -14,12 +14,12 @@ const SETUP = {
   gpu: { name: 'RTX 4060', total_gb: 8.0 },
   recommendations: [
     { id: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M', label: 'YuriCore 9B · Q4_K_M', quant: 'Q4_K_M',
-      size: '5.8 GB', recommended: true, hardware: 'fits wholly on your RTX 4060 (8 GB)',
+      size: '5.8 GB', recommended: true, hardware: 'Fits in the memory of your RTX 4060 (8 GB) graphics card.',
       needs: '6.9 GiB of GPU memory at 32k context',
       note: '4-bit — under two thirds the memory, a little less precise' },
     { id: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0', label: 'YuriCore 9B · Q8_0', quant: 'Q8_0',
       size: '9.8 GB', recommended: false,
-      hardware: 'too big for your RTX 4060 (8 GB) to hold wholly — part of it would run on the CPU',
+      hardware: 'Too large for your RTX 4060 (8 GB) alone. Using the processor as well may slow replies.',
       needs: '10.1 GiB of GPU memory at 32k context',
       note: 'near-lossless — her best tool use and honesty' },
   ],
@@ -60,13 +60,16 @@ async function mount(setup = SETUP) {
 }
 
 const $ = (selector) => document.querySelector(selector);
-const status = () => $('.model-setup-status').textContent;
+const status = () => $('.model-setup-card > .model-setup-status').textContent;
 
 beforeEach(() => {
   document.body.innerHTML = '';
+  // jsdom has no top layer. Real-browser checks also cover background inertness.
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   vi.useFakeTimers();
 });
 afterEach(() => {
+  delete HTMLDialogElement.prototype.showModal;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete window.__YURIOS_MODEL_SETUP_TEST__;
@@ -111,7 +114,8 @@ it('waits for a GGUF download before it restarts anything', async () => {
 
   await vi.advanceTimersByTimeAsync(1600);
   expect(calls.map((c) => c.key)).not.toContain('POST /api/house/restart');
-  expect(status()).toMatch(/one-time download/);
+  expect(status()).toContain('the download will start over');
+  expect(document.activeElement).toBe($('.model-setup-card > .model-setup-status'));
 
   polls = 5;                                   // the download has finished
   await vi.advanceTimersByTimeAsync(5000);
@@ -178,15 +182,17 @@ it('offers both YuriCore quants, the one this card holds first and marked', asyn
   const tiles = [...document.querySelectorAll('.model-recommendation')];
 
   expect(tiles.map((t) => t.querySelector('b').firstChild.textContent))
-    .toEqual(['YuriCore 9B · Q4_K_M', 'YuriCore 9B · Q8_0']);
+    .toEqual(['YuriCore Standard', 'YuriCore Higher Precision']);
   expect(tiles.map((t) => t.classList.contains('is-recommended'))).toEqual([true, false]);
   expect(tiles.map((t) => Boolean(t.querySelector('.model-recommendation-badge'))))
     .toEqual([true, false]);
-  expect(tiles[0].textContent).toContain('fits wholly on your RTX 4060 (8 GB)');
-  expect(tiles[0].textContent).toContain('5.8 GB download, once · 4-bit');
-  expect(tiles[1].textContent).toContain('part of it would run on the CPU');
+  expect(tiles[0].textContent).toContain('Fits in the memory of your RTX 4060 (8 GB) graphics card.');
+  expect(tiles[0].textContent).toContain('Download 5.8 GB');
+  expect(tiles[0].textContent).toContain('Q4_K_M');
+  expect(tiles[1].textContent).toContain('Q8_0');
+  expect(document.body.textContent).toContain('Hugging Face');
+  expect(tiles[1].textContent).toContain('Using the processor as well may slow replies.');
   expect(document.body.textContent).not.toContain('undefined');
-  expect($('.model-setup-gpu').textContent).toBe('This machine: RTX 4060, 8 GB of GPU memory.');
 
   tiles[1].click();                            // the other quant is one click too
   await vi.advanceTimersByTimeAsync(0);
@@ -194,9 +200,12 @@ it('offers both YuriCore quants, the one this card holds first and marked', asyn
     .toEqual({ model: 'gguf/Yuri-OS/YuriCore-9B-GGUF:Q8_0' });
 });
 
-it('says so when there is no GPU to size YuriCore for', async () => {
-  await mount({ ...SETUP, gpu: null });
-  expect($('.model-setup-gpu').textContent).toMatch(/^No NVIDIA GPU found/);
+it('uses the recommendation reason from the server without guessing about the GPU', async () => {
+  await mount({ ...SETUP, gpu: null, recommendations: [
+    { ...SETUP.recommendations[0], hardware: 'Runs on your Mac’s GPU' },
+  ] });
+  expect($('.model-recommendation').textContent).toContain('Runs on your Mac’s GPU');
+  expect(document.body.textContent).not.toContain('No NVIDIA');
 });
 
 const failed = {
@@ -220,6 +229,8 @@ it('never restarts on immediate failure and retries only the download after the 
   const { choose, reload } = await mount();
   await choose({ model: failed.model });
   expect(status()).toContain('88 MB');
+  expect(status()).toContain('Connection lost');         // the real reason, not only a guess
+  expect(status()).toContain('from the beginning');
   const button = $('.model-setup-actions button');
   expect(button.disabled).toBe(true);
   expect(calls).toHaveLength(1);
@@ -268,23 +279,146 @@ it('keeps waiting through a slow restart without restarting twice or accepting t
   expect(reload).not.toHaveBeenCalled();
   const more = $('.model-setup-actions button');
   expect(more.textContent).toBe('Keep waiting');
+  expect(document.activeElement).toBe(more);
   more.click();
+  expect(document.activeElement).toBe($('.model-setup-card > .model-setup-status'));
   boot = 'new';
   await vi.advanceTimersByTimeAsync(2000);
   expect(calls.filter((c) => c.key.startsWith('POST'))).toHaveLength(1);
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it('checks a lost progress connection without resubmitting a model or restarting', async () => {
+const lost = () => { throw new TypeError('Failed to fetch'); };
+
+it('rides out a dropped poll, then says so and keeps checking on its own', async () => {
   const download = { ...failed, state: 'downloading', detail: 'Loading…' };
-  serve({ 'GET /api/onboarding': () => { throw new TypeError('Failed to fetch'); } });
+  serve({ 'GET /api/onboarding': lost });
   await mount({ ...SETUP, download });
   await vi.advanceTimersByTimeAsync(1600);
-  const check = $('.model-setup-actions button');
-  expect(check.textContent).toBe('Check progress');
+  expect(status()).toContain('Keep YuriOS running');       // one miss is not a lost server
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(status()).toContain('Can’t reach YuriOS');
   routes['GET /api/onboarding'] = { ...SETUP, download: { ...failed, error: '403 gated repo' } };
-  check.click();
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(1600);
   expect(status()).toContain('provider denied access');
-  expect(calls.map((c) => c.key)).toEqual(['GET /api/onboarding', 'GET /api/onboarding']);
+  expect(new Set(calls.map((c) => c.key))).toEqual(new Set(['GET /api/onboarding']));
+});
+
+it('follows a restart another tab began, however far along it finds it', async () => {
+  for (const [house, restart] of [
+    [{ restartable: true, boot_id: 'old' }, { restarting: true, boot_id: 'old' }],
+    [{ restartable: true, boot_id: 'old' }, lost],       // went down between the two requests
+    [lost, lost],                                        // already down
+  ]) {
+    document.body.innerHTML = '';
+    serve({ 'GET /api/house': house, 'POST /api/house/restart': restart });
+    const { reload } = await mount({ ...SETUP, download: { state: 'ready', model: 'gguf/a/b' } });
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(status()).toContain('restarting');
+    expect(reload).not.toHaveBeenCalled();
+    routes['GET /api/house'] = { restartable: true, boot_id: 'new' };
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(reload).toHaveBeenCalledOnce();
+  }
+});
+
+it('shows why a file was refused and never offers the same file again', async () => {
+  serve({});
+  await mount({ ...SETUP, download: { ...failed, retryable: false, refused: true,
+    error: 'its chat template contains a shell command' } });
+  expect(status()).toBe('YuriCore.gguf didn’t pass its safety check, so YuriOS hasn’t opened it. '
+    + 'Choose another model. Reason: its chat template contains a shell command.');
+  expect($('.model-setup-actions button')).toBeNull();
+});
+
+it('keeps a stopped download and its retry while another server is looked at', async () => {
+  serve({ 'POST /api/onboarding/models': { models: ['a'], loaded: [] },
+          'POST /api/onboarding': [400, { detail: 'model a is absent' }] });
+  const { choose } = await mount({ ...SETUP, download: { ...failed, retry_after: 0 } });
+  $('#model-setup-provider').value = 'lmstudio';
+  $('#model-setup-provider').dispatchEvent(new Event('change'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(document.body.textContent).toContain('LM Studio answered');
+  expect(document.body.textContent).toContain('Connection lost');
+  expect($('.model-setup-actions button').textContent).toBe('Retry download');
+  await choose({ provider: 'lmstudio', model: 'a' });    // choosing another replaces it
+  expect($('.model-setup-actions button')).toBeNull();
+  expect(document.body.textContent).not.toContain('Connection lost');
+});
+
+function press(key, shiftKey = false) {
+  const event = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true });
+  document.activeElement.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+it('keeps keys in the picker across collapsed, expanded and busy states', async () => {
+  const { panel, busy } = await mount();
+  expect(panel.open).toBe(true);
+  expect(document.activeElement).toBe($('#model-setup-title'));
+  const shortcut = vi.fn();
+  document.addEventListener('keydown', shortcut);
+  try {
+    const first = $('.model-recommendation');
+    const other = $('.model-setup-other');
+    const submit = $('.model-setup-primary');
+    expect(press('Tab')).toBe(true);
+    expect(document.activeElement).toBe(first);
+    press('/');
+    expect(shortcut).not.toHaveBeenCalled();
+    press('Tab', true);
+    expect(document.activeElement).toBe(other);
+    expect($('#model-setup-options').hidden).toBe(true);
+    press('Tab');
+    expect(document.activeElement).toBe(first);
+    other.click();
+    expect(other.getAttribute('aria-expanded')).toBe('true');
+    expect($('#model-setup-options').hidden).toBe(false);
+    press('Tab', true);
+    expect(document.activeElement).toBe(submit);
+    press('Tab');
+    expect(document.activeElement).toBe(first);
+    busy(true);
+    for (const shift of [true, false]) {
+      expect(press('Tab', shift)).toBe(true);
+      expect(document.activeElement).toBe($('.model-setup-card > .model-setup-status'));
+    }
+  } finally {
+    document.removeEventListener('keydown', shortcut);
+  }
+});
+
+it('keeps a recovering tab from restarting an already restarted house', async () => {
+  for (const boot of ['old', 'new']) {
+    document.body.innerHTML = '';
+    serve({
+      'GET /api/house': { restartable: true, boot_id: boot },
+      'POST /api/house/restart': [412, { detail: 'Already restarted' }],
+    });
+    const { reload } = await mount({ ...SETUP, boot_id: 'old',
+      download: { state: 'ready', model: failed.model } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reload).toHaveBeenCalledOnce();
+    if (boot === 'new') expect(calls).toHaveLength(1);
+    else expect(fetch.mock.calls.at(-1)[1].headers['X-YuriOS-Boot-ID']).toBe('old');
+  }
+});
+
+it('sends the initial boot with the choice and reloads if it has already changed', async () => {
+  serve({ 'POST /api/onboarding': [412, { detail: 'Already restarted' }] });
+  const { choose, reload } = await mount({ ...SETUP, boot_id: 'old' });
+  await choose({ model: failed.model });
+  expect(fetch.mock.calls[0][1].headers).toMatchObject({
+    'X-YuriOS-Boot-ID': 'old', 'Content-Type': 'application/json',
+  });
+  expect(reload).toHaveBeenCalledOnce();
+  expect(calls).toHaveLength(1);
+});
+
+it('ends the polling loop with sign-in instructions when the session expires', async () => {
+  serve({ 'GET /api/onboarding': [401, { detail: 'owner authentication required' }] });
+  await mount({ ...SETUP, download: { model: failed.model, state: 'downloading', detail: 'Downloading' } });
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(calls).toHaveLength(1);
+  expect(status()).toContain('sign in');
 });

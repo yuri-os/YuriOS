@@ -27,16 +27,19 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import threading
 import time
 import traceback
+import uuid
 import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import AsyncIterator
 
+from yurios.app import vaultgit
 from yurios.app.providers import (gguf_audit, gguf_fit, gguf_room, gguf_snapshots,
                                   gguf_stream, llama_build)
 from yurios.app.providers.admission import (
@@ -235,6 +238,15 @@ def _record_placement(model: str, key: tuple, options: _Options) -> None:
     (log.warning if found.warn else log.info)("GGUF %s runs on: %s", model, found.detail)
 
 
+class BadGGUF(RuntimeError):
+    """The file itself is the problem, so fetching or opening it again ends the
+    same way. `reason` leaves out the cache path, for the line a person reads."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"GGUF {path} refused: {reason}")
+        self.reason = reason
+
+
 def _validate_gguf_file(path: Path) -> None:
     """Reject a bad cache entry before llama.cpp gets a chance to abort on it —
     or to render a poisoned chat template into her prompt (SPEC §2.4)."""
@@ -245,15 +257,15 @@ def _validate_gguf_file(path: Path) -> None:
     except OSError as exc:
         raise RuntimeError(f"GGUF is not readable: {path}: {exc}") from exc
     if len(header) < 24 or not header.startswith(b"GGUF"):
-        raise RuntimeError(f"GGUF cache entry is not a GGUF file: {path}")
+        raise BadGGUF(path, "this is not a GGUF file")
     if size < 1024 * 1024:
-        raise RuntimeError(f"GGUF cache entry is truncated: {path} ({size} bytes)")
+        raise BadGGUF(path, f"the file is truncated ({size} bytes)")
     try:
         findings = gguf_audit.audit(path)
     except OSError as exc:
         raise RuntimeError(f"GGUF is not readable: {path}: {exc}") from exc
     if findings:
-        raise RuntimeError(f"GGUF {path} refused: " + "; ".join(findings))
+        raise BadGGUF(path, "; ".join(findings))
 
 
 def _load_llama(path: Path, options: _Options):
@@ -772,6 +784,11 @@ def cache_directory(cfg) -> Path:
         return Path(cfg.gguf_cache_dir).expanduser()
     # A blank setting delegates to the Hub. Its cache can be on a different
     # volume (including a packaged install's HF_HOME). Measure that same one.
+    return hub_cache()
+
+
+def hub_cache() -> Path:
+    """Where the Hub keeps what is not given a folder: her voice and memory models."""
     try:
         from huggingface_hub.constants import HF_HUB_CACHE
     except ImportError:  # offline, without the Hub installed
@@ -804,8 +821,8 @@ def _read_store(store: Path | None) -> dict:
 
 def _write_store(store: Path, data: dict) -> None:
     try:
-        store.parent.mkdir(parents=True, exist_ok=True)
-        store.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        # A crash here must leave earlier, fully downloaded models usable offline.
+        vaultgit.atomic_write(store, json.dumps(data, indent=1) + "\n")
     except OSError as e:
         log.warning("could not record GGUF state at %s (%s)", store, e)
 
@@ -829,11 +846,12 @@ def _preflight_lookup(store: Path | None, key: tuple) -> "_Options | None":
 def _preflight_mark(store: Path | None, key: tuple, options: _Options) -> None:
     if store is None:
         return
-    data = _read_store(store)
-    data.setdefault("probed", {})[_probed_key(key)] = [
-        options.context_length, options.gpu_layers, options.threads,
-        options.flash_attn]
-    _write_store(store, data)
+    with vaultgit.file_lock(store):
+        data = _read_store(store)
+        data.setdefault("probed", {})[_probed_key(key)] = [
+            options.context_length, options.gpu_layers, options.threads,
+            options.flash_attn]
+        _write_store(store, data)
 
 
 def _preflight_forget(store: Path | None, key: tuple) -> None:
@@ -841,9 +859,10 @@ def _preflight_forget(store: Path | None, key: tuple) -> None:
     next load re-probes and can fall back to gentler options again."""
     if store is None:
         return
-    data = _read_store(store)
-    if data.get("probed", {}).pop(_probed_key(key), None) is not None:
-        _write_store(store, data)
+    with vaultgit.file_lock(store):
+        data = _read_store(store)
+        if data.get("probed", {}).pop(_probed_key(key), None) is not None:
+            _write_store(store, data)
 
 
 def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
@@ -863,6 +882,9 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
             try:
                 _validate_gguf_file(cached)
                 return cached.resolve()
+            except BadGGUF:
+                # A second network lookup can mask the refusal as an outage.
+                raise
             except RuntimeError as e:
                 log.warning("recorded GGUF %s failed validation (%s) — resolving "
                             "again from Hugging Face", cached.name, e)
@@ -871,6 +893,7 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
     except ImportError as e:
         raise RuntimeError("GGUF fallback needs `pip install -e '.[llm]'`") from e
 
+    _sweep_partials(cfg, repo)
     files = _weights(HfApi().list_repo_files(repo_id=repo, repo_type="model"))
     matches = _matching(files, quant)
     if len(matches) != 1:
@@ -887,17 +910,18 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
     path = Path(path).resolve()
     _validate_gguf_file(path)        # a refused download is never recorded as hers
     if store is not None:
-        data = _read_store(store)
-        data.setdefault("resolved", {})[record_key] = str(path)
-        _write_store(store, data)
+        with vaultgit.file_lock(store):
+            data = _read_store(store)
+            data.setdefault("resolved", {})[record_key] = str(path)
+            _write_store(store, data)
     return path
 
 
 def _check_room(repo: str, filename: str, cfg) -> None:
     """Refuse a download the disk can't hold, before any of it is fetched.
 
-    What is already there doesn't count against it: a file the hub has cached
-    whole needs nothing, and an interrupted one only what is left."""
+    A file the hub has cached whole needs nothing. An interrupted one needs all
+    of its room again: the hub starts every attempt at the first byte."""
     try:
         from huggingface_hub import try_to_load_from_cache
     except ImportError:          # a hub without it: count the whole file
@@ -906,8 +930,8 @@ def _check_room(repo: str, filename: str, cfg) -> None:
         cached = try_to_load_from_cache(repo, filename, cache_dir=cfg.gguf_cache_dir or None)
         if isinstance(cached, str):
             return
-    needed = _remote_size(repo, filename) - _partial_bytes(cfg, repo)
-    gguf_room.check_room(cache_directory(cfg), needed, filename.rsplit("/", 1)[-1])
+    gguf_room.check_room(cache_directory(cfg), _remote_size(repo, filename),
+                         filename.rsplit("/", 1)[-1])
 
 
 def _concrete_key(path: Path, options: _Options) -> tuple:
@@ -1282,6 +1306,9 @@ class Fetch:
         self.since = 0.0                     # when the bytes began to move
         self.first_load = False              # the one-time preflight runs on this load
         self.retryable = True                # False once it failed loading, not fetching
+        self.refused = False                 # the file arrived and was not fit to open
+        self.dismissed = False               # its failure was read and put away
+        self.attempt_id = uuid.uuid4().hex   # a stale banner cannot dismiss a later failure
         self._logged = -1.0
         self._lock = threading.Lock()
         self._listeners: list = []
@@ -1329,6 +1356,8 @@ class Fetch:
                     "filename": self.filename, "state": self.state,
                     "done_bytes": self.done_bytes, "total_bytes": self.total_bytes,
                     "retryable": retryable, "retry_after": after,
+                    "refused": self.refused, "dismissed": self.dismissed,
+                    "attempt_id": self.attempt_id,
                     "rate": round(self.rate), "error": self.error,
                     "detail": self.line()}
 
@@ -1421,15 +1450,71 @@ def fetches() -> list[Fetch]:
         return list(_fetches.values())
 
 
-def _partial_bytes(cfg, repo: str) -> int:
-    """How much of the file has landed: the biggest `.incomplete` blob in the
-    repo's hub-cache folder. Read off the disk, so it holds whatever transport
-    the hub chose — plain HTTP, or xet's bursts of whole chunks."""
-    blobs = cache_directory(cfg) / f"models--{repo.replace('/', '--')}" / "blobs"
+def _linked(path: Path) -> bool:
+    """Links and Windows junctions inside a shared cache are not ours to clean."""
     try:
-        return max((p.stat().st_size for p in blobs.glob("*.incomplete")), default=0)
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
     except OSError:
-        return 0
+        return True
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _partials(cfg, repo: str) -> dict[Path, int]:
+    """The `.incomplete` blobs in the repo's hub-cache folder, and their sizes."""
+    if not _REPO_ID.fullmatch(repo):
+        return {}
+    blobs = cache_directory(cfg) / f"models--{repo.replace('/', '--')}" / "blobs"
+    if _linked(blobs.parent) or _linked(blobs):
+        return {}
+    found = {}
+    for path in blobs.glob("*.incomplete"):
+        try:
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and not _linked(path):
+                found[path] = info.st_size
+        except OSError:                      # moved into place as we looked
+            continue
+    return found
+
+
+#: A partial as the hub names it: the blob's etag, then a tag unique to the attempt.
+_PARTIAL_NAME = re.compile(r"(?P<etag>[0-9a-f]+)\.[0-9a-f]{8}\.incomplete")
+
+
+def _sweep_partials(cfg, repo: str) -> None:
+    """Remove what a killed download of this repo left behind.
+
+    The hub writes each attempt to a name of its own and deletes it when the
+    attempt fails, so only a process that died mid-transfer leaves one: gigabytes
+    that no later attempt can use. The hub holds the blob's lock while it writes,
+    so a partial whose lock is free has no writer. One still being written, by us
+    or by another program sharing the cache, is left alone."""
+    try:
+        from filelock import Timeout
+        from huggingface_hub.utils import WeakFileLock
+    except ImportError:
+        return
+    for path in _partials(cfg, repo):
+        named = _PARTIAL_NAME.fullmatch(path.name)
+        if named is None:
+            continue
+        locks = cache_directory(cfg) / ".locks" / path.parent.parent.name
+        lock = locks / f"{named['etag']}.lock"
+        if any(_linked(p) for p in (locks.parent, locks, lock)):
+            continue
+        try:
+            locks.mkdir(parents=True, exist_ok=True)
+            with WeakFileLock(lock, timeout=0.1):
+                if any(_linked(p) for p in (path.parent.parent, path.parent, path)):
+                    continue
+                path.unlink(missing_ok=True)
+        except (Timeout, OSError) as e:
+            log.debug("left the partial download %s in place: %s", path.name, e)
+        else:
+            log.info("removed an abandoned partial download: %s", path.name)
 
 
 def _progress_bar(fetch: Fetch) -> type:
@@ -1527,12 +1612,17 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> F
 
 def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
     stop = threading.Event()
+    others: set[Path] = set()                # partials that are not this attempt's
 
     def watch() -> None:
+        # Read off the disk, so it holds whatever transport the hub chose:
+        # plain HTTP, or xet's bursts of whole chunks.
         while not stop.wait(_WATCH_SECONDS):
-            fetch.progress(_partial_bytes(cfg, fetch.repo))
+            fetch.progress(max((size for path, size in _partials(cfg, fetch.repo).items()
+                                if path not in others), default=0))
 
     def on_download(repo: str, filename: str):
+        others.update(_partials(cfg, repo))
         fetch.filename = filename.rsplit("/", 1)[-1]
         fetch.total_bytes = _remote_size(repo, filename)
         fetch.move(DOWNLOADING)
@@ -1555,7 +1645,9 @@ def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
     except Exception as e:  # noqa: BLE001 — told to every watcher, never raised
         stop.set()
         log.exception("GGUF fetch of %s failed", model)
-        fetch.move(FAILED, error=str(e)[:300])
+        if isinstance(e, BadGGUF):           # the cached file would only be refused again
+            fetch.retryable, fetch.refused = False, True
+        fetch.move(FAILED, error=(e.reason if isinstance(e, BadGGUF) else str(e))[:300])
 
 
 def gate(model: str, cfg) -> None:

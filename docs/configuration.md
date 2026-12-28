@@ -173,7 +173,7 @@ Ollama settings.
 | `TOOL_LOG_DIR` | `./tool-logs` | the tool audit |
 | `SELFIE_DIR` | `./selfies` | her photos + the provenance ledger |
 | `UPLOAD_DIR` | `./uploads` | pictures you sent her — a separate shelf, not her gallery |
-| `USER_NAME` | `you` | your name in her prompts. The switchboard asks for this when it is still `you`, and a save applies at once — no restart. A real name (`Alex`) is what the situation block and `{{user}}` call the human; the default collides with `You` meaning her |
+| `USER_NAME` | `you` | Optional name or nickname shared by all companions. When the value is still `you`, the switchboard offers to set it. **Skip for now** leaves the setting unchanged. Saving a name applies it immediately to new prompts and `{{user}}`. |
 | `COMPANION_NAME` | `yuri` | the fallback name for a bare single-companion install (the chat header, the `hello` event); every registered character uses her own |
 | `UTILITY_ENABLED` | `true` | the off-hot-path model work |
 | `DREAM_ENABLED` | `true` | nightly consolidation |

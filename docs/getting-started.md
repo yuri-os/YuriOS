@@ -33,8 +33,10 @@ For WSL, run it inside Ubuntu. Keep the link, token and QR code private.
 ## 2. Give her a brain
 
 A new installation waits for you to choose a language model. For local chat, choose
-the **Recommended** YuriCore option on the first page. Choosing a version starts
-the download from Hugging Face. You won't need an account or an API key.
+the **Recommended** YuriCore option on the first page. If YuriOS finds a compatible
+file on this computer, choose **Use existing** to share disk space. Your conversations
+and settings stay separate. You can also download a separate copy from Hugging Face.
+You won't need an account or an API key.
 **YuriCore Standard** (5.8 GB) uses less memory. **YuriCore Higher Precision**
 (9.8 GB) uses more memory to retain finer detail.
 Leave room for the separate memory and voice downloads.
@@ -75,6 +77,12 @@ also offers **Stop YuriOS**.
 To find your files on the computer running YuriOS, choose **House settings → Overview →
 Your data → Open data folder**. Choose **Check storage** to see how much space your
 model files, conversations, pictures and backups use.
+You can see which copy is running and where it lives here, too.
+To review the language models you downloaded, choose **House settings → Models →
+Downloaded models → Show downloads**. Each entry shows its size and who uses it.
+Before removing a model, switch any companions that use it to another model and
+restart YuriOS. Removing a shared file here leaves the other copy working.
+See [storage and removal](installation.md#where-the-program-ends-and-her-data-begins).
 For a portable copy, use [Download backup](characters.md#snapshots-backups-and-restoring).
 
 ![The character switchboard](img/switchboard.png)

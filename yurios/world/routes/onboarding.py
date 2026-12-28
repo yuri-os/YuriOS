@@ -17,10 +17,10 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from yurios.app.providers.catalog import PROVIDERS, provider_models
-from yurios.app.providers import gguf, gguf_fit
+from yurios.app.providers import gguf, gguf_fit, gguf_library
 from yurios.desktop.routes.settings import (ENV_PATH, _as_saved, _config,
-                                            _require_local)
-from yurios.security import json_object
+                                            _require_local, reuse_choice)
+from yurios.security import is_direct_local, json_object
 from yurios.models import (NONE, PROVIDER_PREFIXES, PROVIDER_SETTINGS,
                            download_gguf, gpu_summary, yuricore_choices,
                            gguf_connection_defaults, huggingface_gguf_model,
@@ -121,12 +121,16 @@ async def onboarding(request: Request):
     # going to be shown (every page asks this route as it loads), and off the
     # loop: nvidia-smi is a subprocess.
     card = await asyncio.to_thread(_card) if not configured else None
+    local = []
+    if not configured and is_direct_local(request) and _download(request)["state"] == "idle":
+        local = await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, _config(request))
     return {
         "configured": configured,
         "boot_id": getattr(request.app.state, "house_boot_id", None),
         "model": request.app.state.rt.cfg.chat_model,
         "gpu": gpu_summary(card) if card else None,
         "recommendations": yuricore_choices(card) if not configured else [],
+        "local_models": local,
         "providers": _providers(_house(request)),
         "download": _download(request),
     }
@@ -177,6 +181,8 @@ async def choose_model(request: Request):
 
 async def _choose(request: Request, payload: dict):
     model, connection, cfg = _connect(request, payload)
+    if "reuse_id" in payload:
+        await reuse_choice(request, cfg, model, payload["reuse_id"])
     # A probe is an HTTP round trip with a timeout; off the loop, because every
     # character's room shares it.
     check = await asyncio.to_thread(validate_model, cfg, model)
@@ -198,6 +204,8 @@ async def _choose(request: Request, payload: dict):
     _state(request)["download"] = state
     if model == NONE:
         state.update(state="idle", detail="No language model selected", model=model)
+    elif "reuse_id" in payload:
+        state.update(state="ready", detail="Local model checked", model=model)
     elif not model.startswith("gguf/"):
         state.update(state="ready", detail=check.detail, model=model)
     elif download_gguf is _DEFAULT_DOWNLOAD_GGUF:

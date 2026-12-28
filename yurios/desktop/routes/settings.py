@@ -387,22 +387,49 @@ async def gguf_download_start(request: Request):
         "model": model, "state": "downloaded", "detail": "downloaded"}
 
 
+async def reuse_choice(request: Request, cfg, model: str, token: str) -> None:
+    from yurios.app.providers import gguf, gguf_library
+    from yurios.security import require_json
+
+    if not is_direct_local(request):
+        raise HTTPException(403, "Reuse models on the computer running YuriOS.")
+    require_json(request)
+    if not isinstance(token, str) or not token or not model.startswith("gguf/"):
+        raise HTTPException(400, "Choose an available local model.")
+    saved = _stored_values().get("GGUF_CACHE_DIR", cfg.gguf_cache_dir)
+    if Path(saved) != Path(cfg.gguf_cache_dir):
+        raise HTTPException(409, "The model folder has changed. Restart YuriOS before reusing a file.")
+    try:
+        await asyncio.to_thread(gguf_library.reuse, ENV_PATH.parent, cfg, model, token)
+    except gguf_library.Changed as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except gguf.BadGGUF as exc:
+        raise HTTPException(422, f"This file failed its safety check. {exc.reason}") from exc
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        raise HTTPException(409, "Could not share this file. Check folder permissions and disk "
+                                 "support for hard links, or choose a download.") from exc
+
+
 @router.get("/api/models/yuricore")
 async def yuricore_offer(request: Request):
     """YuriCore's two quants for this machine (SPEC §11.3.4): which one its card
     should run, whether each is on disk yet, and which one she is on now —
     the Models page's one-click card."""
     _require_local(request)
-    from yurios.app.providers import gguf, gguf_fit
+    from yurios.app.providers import gguf, gguf_fit, gguf_library
     from yurios.models import gpu_summary, on_apple_silicon, yuricore_choices
 
     cfg = _config(request)
     card = await asyncio.to_thread(gguf_fit.gpu)
     choices = yuricore_choices(card)
+    local = (await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, cfg)
+             if is_direct_local(request) else [])
     fetching = {f.model: f.snapshot() for f in gguf.fetches() if f.active}
     for choice in choices:
         choice["downloaded"] = await asyncio.to_thread(gguf.downloaded, choice["id"], cfg)
         choice["download"] = fetching.get(choice["id"])
+        if not choice["downloaded"] and not choice["download"]:
+            choice["reuse"] = next((o for o in local if o["model"] == choice["id"]), None)
     saved = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
     chat = saved.get("CHAT_MODEL") or cfg.chat_model
     utility = saved.get("UTILITY_MODEL") or cfg.utility_model
@@ -421,12 +448,15 @@ async def yuricore_choose(request: Request):
     _require_local(request)
     from yurios.models import YURICORE_QUANTS, gguf_connection_defaults, yuricore_model
 
-    quant = str((await json_object(request)).get("quant") or "")
+    body = await json_object(request)
+    quant = str(body.get("quant") or "")
     if quant not in {q.quant for q in YURICORE_QUANTS}:
         raise HTTPException(400, f"YuriCore comes as {', '.join(q.quant for q in YURICORE_QUANTS)}")
     model = yuricore_model(quant)
     payload = {"CHAT_MODEL": model, "UTILITY_MODEL": model, **gguf_connection_defaults()}
     cfg = _config(request)
+    if "reuse_id" in body:
+        await reuse_choice(request, cfg, model, body["reuse_id"])
     # Only what differs from the saved file is written: `apply` reports every
     # key it is handed, and a second click must not ask for a restart.
     saved = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
@@ -440,7 +470,8 @@ async def yuricore_choose(request: Request):
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     # The download is wanted whether or not the .env changed: a click on the
     # quant already chosen is how a failed or interrupted download starts again.
-    downloads = _start_gguf_downloads(cfg, payload, ["CHAT_MODEL", "UTILITY_MODEL"])
+    downloads = ([] if "reuse_id" in body else
+                 _start_gguf_downloads(cfg, payload, ["CHAT_MODEL", "UTILITY_MODEL"]))
     return {"ok": True, "model": model, "written": written,
             "restart_required": bool(written), "downloads": downloads}
 

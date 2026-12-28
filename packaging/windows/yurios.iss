@@ -190,6 +190,32 @@ begin
   PointCurrentAt(ExpandConstant('{app}\app-{#Version}'));
 end;
 
+var
+  KeptSizes: String;
+
+{ Ask before the bundled interpreter goes away. A damaged installation
+  must still be removable, and the silent path never asks about data. }
+function DataEstimate(): String;
+var
+  Python, Script: String;
+  Output: TExecOutput;
+  Code: Integer;
+begin
+  Result := 'Storage estimate unavailable.';
+  Python := InstalledPython();
+  if Python = '' then exit;
+  Script := 'from yurios import paths, firstrun; root = paths.platform_data_dir(); ' +
+            'firstrun.environment(root); from yurios.world.host.storage import retained; print(retained(root))';
+  try
+    if ExecAndCaptureOutput(Python, '-X utf8 -c "' + Script + '"', '', SW_HIDE,
+                            ewWaitUntilTerminated, Code, Output) then
+      if (Code = 0) and (not Output.Error) and (GetArrayLength(Output.StdOut) = 1) then
+        Result := Output.StdOut[0];
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Data: string;
@@ -201,6 +227,7 @@ begin
       running program's files can't be). }
     RunYuriOS('stop');
     RunYuriOS('autostart off');
+    if not UninstallSilent then KeptSizes := DataEstimate();
     { The link goes next, so nothing deletes through it. }
     RemoveDir(ExpandConstant('{app}\current'));
   end;
@@ -212,7 +239,8 @@ begin
       if MsgBox('YuriOS is removed.' + #13#10#13#10 +
                 'Her data is still in ' + Data + ': her memories, your conversations, ' +
                 'characters, settings and downloaded models. Installing YuriOS again ' +
-                'picks up where she left off.' + #13#10#13#10 +
+                'picks up where she left off.' + #13#10#13#10 + KeptSizes + #13#10#13#10 +
+                'Choose No to keep your data. Other folders stay on this computer.' + #13#10 +
                 'Delete her data too? This cannot be undone.',
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         DelTree(Data, True, True, True);

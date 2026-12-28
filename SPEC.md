@@ -2865,7 +2865,11 @@ what is saved but waiting for a restart.
   YuriOS's own prompts and loops, **MUST** be the recommended choice on the first-run panel, first
   in `yurios configure`'s menu (and its default), and a one-click card at the top of House settings
   → Models (`GET`/`POST /api/models/yuricore`) that sets both `CHAT_MODEL` and `UTILITY_MODEL`
-  and starts the download at once (§2.4); `install.sh` **SHOULD** name it, sized to the machine.
+  and starts any required download at once (§2.4). On a direct local connection the
+  first-run panel and Models page **MUST** offer compatible local files (§45.2) with
+  their source and size. Reuse is an explicit choice. A failed reuse **MUST NOT**
+  start a download or change the selected model. `install.sh` **SHOULD** name YuriCore,
+  sized to the machine.
   Both published quants (`Q8_0`, `Q4_K_M`) **MUST** be offered, the recommended one first and
   marked, with the reason in words. All of these take the one answer `models.yuricore_choices`
   gives: `Q8_0` when its whole-GPU need at a 32k context — the file less its host-resident
@@ -6989,15 +6993,39 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   access even when remote host commands are enabled, accept only an empty JSON object and
   no query parameters, and ask the desktop to open only this installation's folder off the
   event loop. A remote or forwarded request **MUST NOT** trigger the desktop action.
+  The same direct local view **MUST** identify the running build, whether it is a
+  checkout or packaged, and the program location (`installation` on `GET /api/house`).
+  Explain what uninstall keeps and the Windows deletion choice. The uninstaller
+  **SHOULD** report the model and other measured sizes separately. These are estimates
+  across configured locations. Shared files need not free space when one copy goes away.
   **Check storage** (`GET /api/house/storage`) is also direct local only. It **MUST** measure
   on demand off the event loop, returning only approximate file sizes and a partial-result flag.
-  Count model cache files and image checkpoints including partials, conversation logs, selfies
+  Count model cache files (including the Hub's cache-wide `blobs/xx/<hash>` payloads)
+  and image checkpoints including partials, conversation logs, selfies
   and uploads for current and archived characters, staged backups, character snapshots and
   update snapshots. The voice and memory models are counted when their cache is inside the
   installation, as a packaged one keeps it. A folder these start from may itself be a link to
   another drive and is followed; links inside it are skipped, and hard-linked files counted
   once. The check **MUST NOT** read
   file contents, modify files or accept a path from the caller.
+
+  **Downloaded models.** Only direct local users may list recorded GGUF files
+  (`GET /api/house/models`), reuse one (`POST /api/house/models/reuse`) or remove
+  one (`POST /api/house/models/remove`). Report file sizes, sharing and current uses.
+  Mutations **MUST** require JSON, the current boot and a fresh selection ID, never
+  a caller-supplied path. Recheck files on a worker. Limit changes to this installation's
+  default unlinked model folder. After explicit confirmation, remove only the matching
+  download and its cache records. Protect current and saved house choices, character
+  overrides including offline characters, downloads and models loaded this session.
+  Unknown layouts, ambiguous references and custom caches **MUST** stay read-only.
+  Preserve other snapshots, other installations' files and user data.
+
+  Local setup **MAY** look for recorded downloads at the platform data location and
+  known YuriOS checkout locations without searching the home directory or reading
+  another installation's settings. Reuse **MUST** match the repository and quant,
+  check known YuriCore sizes and pass the normal file audit (§2.4) before registration.
+  Share bytes through an independent hard link on the same filesystem. Removing either
+  name **MUST NOT** break the other. Reuse alone changes no provider or character settings.
 - §45.3 **First run.** A packaged program has no installer step. The first `yurios` command, or a
   server started directly, **MUST** prepare its installation before reading `.env`
   (`yurios.firstrun.prepare`):

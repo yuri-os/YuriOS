@@ -1242,6 +1242,23 @@ def _extra_launchers(expected: Path) -> list[Path]:
     return found
 
 
+def _kept_data(root: Path) -> None:
+    from yurios.app.providers import gguf
+    from yurios.world.host.storage import retained
+
+    print(f"Settings and local data kept at {root}.")
+    try:
+        cfg = _configured_cfg(root)
+    except (OSError, ValueError):
+        print("Check your saved folder settings for characters and downloaded models.")
+    else:
+        print(f"Characters, memories and conversations: {root / cfg.data_dir}")
+        print(f"Language model downloads: {root / gguf.cache_directory(cfg)}")
+    print(retained(root))
+    print("Reinstall with this data folder to restore your setup. Back it up before removing "
+          "anything. A model shared with another installation still takes up space there.")
+
+
 def command_uninstall(args) -> int:
     """Remove the launcher and venv created by install.sh, but not project data."""
     root = _root().resolve()
@@ -1284,6 +1301,7 @@ def command_uninstall(args) -> int:
         extra.unlink(missing_ok=True)
     print("Removed the YuriOS launcher. Removing the virtual environment.")
     print("Project files, .env, .yurios, and downloaded models were preserved.")
+    _kept_data(root)
     sys.stdout.flush()
     # Replacing this process avoids deleting files while this interpreter can still write them.
     try:
@@ -1327,8 +1345,7 @@ def _uninstall_packaged(args, root: Path) -> int:
           + (f" and the `yurios` command ({launcher.command_path()})." if command else "."))
     if image is not None:
         print(f"Delete {image} to remove the program.")
-    print(f"Her data is still in {root}: delete that folder too only if you want "
-          "every character, memory and setting gone.")
+    _kept_data(root)
     return 0
 
 
@@ -1354,8 +1371,7 @@ def _uninstall_mac(args, root: Path, app: Path) -> int:
     print("Removed YuriOS's login item"
           + (f" and the `yurios` command ({launcher.command_path()})." if command else "."))
     print(f"Move {app} to the Bin to remove the program.")
-    print(f"Her data is still in {root}: delete that folder too only if you want "
-          "every character, memory and setting gone.")
+    _kept_data(root)
     return 0
 
 

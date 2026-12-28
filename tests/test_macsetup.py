@@ -237,6 +237,8 @@ def test_uninstall_on_a_mac_keeps_her_data_and_says_where_the_app_is(
     assert not (tmp_path / ".local" / "bin" / "yurios").exists()
     assert (root / "data").is_dir()
     assert f"Move {packaged_app} to the Bin" in out
+    assert f"Language model downloads: {root / 'models'}" in out
+    assert "Estimated model files: 0 B" in out
 
 
 # ---- the build -----------------------------------------------------------------

@@ -12,7 +12,7 @@
  * nothing more: only the quant both her models are on is drawn as chosen, and
  * the line above the tiles names what each of them is on now.
  */
-import { api, el, section, status } from "./ui.js";
+import { api, button, el, section, status } from "./ui.js";
 
 /** The two rows a pick writes over, saved or not. */
 const PICKED = ["CHAT_MODEL", "UTILITY_MODEL"];
@@ -25,6 +25,8 @@ const POLL_MS = 2000;
 export function tileAction(choice, current) {
   const chat = current.chat === choice.id;
   const utility = current.utility === choice.id;
+  if (choice.reuse) return { label: `Reuse from ${choice.reuse.source} for chat and utility`,
+    selected: chat && utility, enabled: true };
   if (chat && utility) {
     const on = "Selected for chat and utility";
     if (choice.download) return { label: `${on} — ${choice.download.detail}`, selected: true, enabled: false };
@@ -48,7 +50,8 @@ export function choiceTile(choice, { current, onPick }) {
       textContent: "Recommended for this machine" }) : null),
   el("span", { className: "yuricore-why", textContent: choice.hardware }),
   el("span", { className: "yuricore-facts",
-    textContent: `${choice.size} download${choice.downloaded ? " · already downloaded" : ""}`
+    textContent: (choice.reuse ? `${choice.size} · shared on this computer`
+      : `${choice.size} download${choice.downloaded ? " · already downloaded" : ""}`)
       + ` · ${choice.needs} · ${choice.note}` }),
   el("span", { className: "yuricore-action", textContent: action.label }));
   tile.dataset.quant = choice.quant;
@@ -93,12 +96,14 @@ export function yuricoreSection(ctx) {
   const line = el("p", { className: "yuricore-gpu", textContent: "Looking at this machine's GPU…" });
   const now = el("p", { className: "yuricore-now" });
   const tiles = el("div", { className: "yuricore-choices" });
+  const separate = el("div", { className: "model-actions", hidden: true });
   const note = status();
   const body = el("div", { className: "yuricore" },
     el("p", { className: "yuricore-intro", textContent: "The model made for YuriOS: "
       + "fine-tuned on her own prompts, tools and background loops. Click one to make it "
-      + "both her chat model and her utility model. It is saved at once and starts downloading." }),
-    line, now, tiles, note.node);
+      + "both her chat model and her utility model. The choice saves immediately. "
+      + "Reusing a file shares disk space and keeps conversations separate." }),
+    line, now, tiles, separate, note.node);
   const card = section("YuriCore — one-click setup", body);
   card.classList.add("sec-yuricore");
   let busy = false;
@@ -120,7 +125,8 @@ export function yuricoreSection(ctx) {
     action.textContent = "Saving…";
     note.say("");
     try {
-      const res = await api("/api/models/yuricore", { method: "POST", body: { quant: choice.quant } });
+      const res = await api("/api/models/yuricore", { method: "POST",
+        body: { quant: choice.quant, reuse_id: choice.reuse?.id } });
       await ctx.saved(pickedLine(choice, res), { restart: Boolean(res.restart_required) });
     } catch (error) {
       note.say(`Could not save ${choice.label}: ${error.message}`, "error");
@@ -139,14 +145,20 @@ export function yuricoreSection(ctx) {
     const current = { chat: offer.chat_model, utility: offer.utility_model };
     const held = tiles.contains(document.activeElement) && document.activeElement.dataset.quant;
     tiles.replaceChildren(...offer.choices.map((c) => choiceTile(c, { current, onPick: pick })));
+    const found = offer.choices.filter(c => c.reuse);
+    separate.hidden = !found.length;
+    separate.replaceChildren(...found.map(c => button(`Download a separate copy of ${c.label} (${c.size})`,
+      () => pick({ ...c, reuse: null }, tiles.querySelector(`[data-quant="${c.quant}"]`)))));
     if (held) tiles.querySelector(`[data-quant="${held}"]`)?.focus();
     if (offer.choices.some((c) => c.download))
       setTimeout(() => { if (card.isConnected) show().catch(() => {}); }, POLL_MS);
   }
 
-  show().catch((error) => {
+  const refresh = () => show().catch((error) => {
     line.textContent = "";
     note.say(`YuriCore's choices are unavailable: ${error.message}`, "error");
   });
+  card.addEventListener("refresh", refresh);
+  refresh();
   return card;
 }

@@ -13,6 +13,12 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- House settings identifies the running program and data folders. Storage estimates
+  include shared Hugging Face model weights, and uninstall explains what stays.
+- **Models → Downloaded models** shows local language model sizes and who uses them.
+  You can remove unused downloads or reuse a compatible file from another YuriOS
+  installation on the same drive. First-run setup also offers reuse.
+
 - Opening YuriOS from a Mac disk image now asks you to move it to Applications
   before setting up your data. Existing login items and the terminal command
   keep pointing to the installed app after you eject the image.

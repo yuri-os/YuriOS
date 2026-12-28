@@ -134,20 +134,34 @@ export function mountModelSetup(setup, { root = document.body,
 
   // YuriCore, the model made for YuriOS: both quants, the one this machine's
   // card should run first and marked (the server sizes it: models.yuricore_choices)
+  const local = setup.local_models || [];
   const recommendations = el('div', { className: 'model-recommendations' },
-    ...(setup.recommendations || []).map((item) => {
+    ...(setup.recommendations || []).flatMap((item) => {
+      const found = local.find(file => file.model === item.id);
       const name = { Q4_K_M: 'YuriCore Standard', Q8_0: 'YuriCore Higher Precision' }[item.quant];
       const button = el('button', { type: 'button',
         className: `model-recommendation${item.recommended ? ' is-recommended' : ''}` },
         el('b', { textContent: name || item.label },
           item.recommended ? el('span', { className: 'model-recommendation-badge',
             textContent: 'Recommended' }) : ''),
-        el('span', { textContent: `Download ${item.size}` }),
+        el('span', { textContent: found
+          ? `Use existing ${item.size} file from ${found.source}` : `Download ${item.size}` }),
         el('small', { textContent: item.hardware }),
         el('small', { textContent: name ? item.label : item.note || '' }));
-      button.addEventListener('click', () => choose({ model: item.id }));
-      return button;
+      button.addEventListener('click', () => choose(found
+        ? { model: item.id, reuse_id: found.id } : { model: item.id }));
+      if (!found || found.local) return [button];
+      return [button, el('button', { type: 'button', className: 'model-setup-download',
+        textContent: `Download a separate copy of ${name || item.label} (${item.size})`,
+        onclick: () => choose({ model: item.id }) })];
     }));
+  for (const file of local) {
+    if (setup.recommendations?.some(item => item.id === file.model)) continue;
+    recommendations.append(el('button', { type: 'button', className: 'model-recommendation',
+      onclick: () => choose({ model: file.model, reuse_id: file.id }) },
+    el('b', { textContent: file.model.slice(5) }),
+    el('span', { textContent: `Use existing file from ${file.source} · ${(file.bytes / 1e9).toFixed(2)} GB` })));
+  }
   const mark = el('span', { className: 'brand-mark' });
   mark.setAttribute('aria-hidden', 'true');
   const title = el('h1', { id: 'model-setup-title', tabIndex: -1, textContent: 'Choose a model for chat' });
@@ -157,8 +171,11 @@ export function mountModelSetup(setup, { root = document.body,
       el('p', { className: 'model-setup-eyebrow', textContent: 'Set up YuriOS' }),
       title,
       setup.recommendations?.length ? el('p', { className: 'model-setup-copy', textContent:
-        'YuriCore runs on your computer. Choose a version to download from Hugging Face. '
+        'YuriCore runs on your computer. New downloads come from Hugging Face. '
         + 'You won’t need an account. Standard uses less memory. Higher Precision uses more to keep finer details.' }) : '',
+      local.some(file => !file.local) ? el('p', { className: 'model-setup-copy',
+        textContent: 'We found models on this computer. Reuse shares the model file to save space. '
+          + 'Your settings and conversations stay separate.' }) : '',
       recommendations, other, alternatives, status, actions));
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'model-setup-title');
@@ -324,7 +341,7 @@ export function mountModelSetup(setup, { root = document.body,
 
   async function choose(body) {
     busy(true);
-    say(body.model?.startsWith('gguf/') || body.provider === 'gguf'
+    say(body.reuse_id ? 'Checking the local model…' : body.model?.startsWith('gguf/') || body.provider === 'gguf'
       ? 'Saving…' : 'Checking the connection…');
     try {
       const headers = setup.boot_id ? { 'X-YuriOS-Boot-ID': setup.boot_id } : {};

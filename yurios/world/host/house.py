@@ -39,14 +39,14 @@ from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from yurios import daemon, envfile, launcher, support
+from yurios import daemon, envfile, launcher, macsetup, paths, support, winsetup
 from yurios.characters import selfiebook
 from yurios.private_state import write_settings
 from yurios.security import (is_direct_local, json_object, may_change_host_commands,
                              owner_or_loopback, require_json, sent)
 
 from . import storage
-from .hosting import CharacterHost
+from .hosting import CharacterHost, config_for_character
 
 log = logging.getLogger("world.host")
 
@@ -204,6 +204,18 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     boot_id = host.boot_id
     root = daemon.install_root()
     folders = {"root": str(root), "data": str(root / base.data_dir)}
+    windows = winsetup.install_dir()
+    program = macsetup.app_bundle() or launcher.appimage() or windows or paths.PROGRAM_DIR
+    installation = {
+        "kind": ("Installed app" if paths.packaged() else
+                 "Git checkout" if (paths.PROGRAM_DIR / ".git").exists() else "Source installation"),
+        "version": launcher.version_text(),
+        "program": str(program),
+        "uninstall": ("Choose No when the Windows uninstaller asks to delete your data. "
+                      "This keeps your settings, conversations and downloads." if windows else
+                      "Uninstalling keeps your settings, conversations and downloads. "
+                      "Remove unwanted models here first to save space."),
+    }
 
     def restartable() -> bool:
         return (os.environ.get(daemon.SUPERVISED_ENV) == "1"
@@ -216,6 +228,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         return {
             "boot_id": boot_id,
             "folders": folders if is_direct_local(request) else None,
+            "installation": installation if is_direct_local(request) else None,
             "restartable": managed,
             "why_not": "" if managed else (
                 "Close the YuriOS desktop window or press Ctrl+C in the terminal "
@@ -225,15 +238,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     storage_lock = asyncio.Lock()
 
     def measure() -> dict:
-        from yurios.app.providers import gguf
-
-        caches = [root / gguf.cache_directory(base)]
-        # Her voice and memory models. A packaged install keeps them here too
-        # (`firstrun.environment`). Elsewhere it is every program's shared cache.
-        hub = gguf.hub_cache()
-        if hub.is_relative_to(root):
-            caches.append(hub)
-        return storage.usage(root, root / base.data_dir, caches, checkpoint_folder(base))
+        return storage.measure(root, base, checkpoint_folder(base))
 
     @app.get("/api/house/storage")
     async def storage_usage(request: Request):
@@ -244,6 +249,77 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
             raise HTTPException(409, "YuriOS is already checking storage. Try again shortly.")
         async with storage_lock:
             return JSONResponse(await asyncio.to_thread(measure), headers={"Cache-Control": "no-store"})
+
+    def configurations() -> list:
+        # Protect both sides of a pending restart and the overrides of offline
+        # characters. A live room may still be using its previous choice.
+        with _env_path().open(encoding="utf-8") as stream:
+            saved = dotenv_values(stream=stream)
+        changes: dict[str, object] = {k.lower(): v for k, v in saved.items() if v is not None and k in
+                                      ("CHAT_MODEL", "UTILITY_MODEL", "GGUF_REPO", "GGUF_QUANT")}
+        if "GGUF_FALLBACK" in saved:
+            changes["gguf_fallback"] = str(saved["GGUF_FALLBACK"]).lower() in ("1", "true", "yes", "on")
+        future = base.model_copy(update=changes)
+        configs = [("House", base)]
+        if any(getattr(base, k) != v for k, v in changes.items()):
+            configs.append(("After restart", future))
+        for record in host.registry:
+            name = record.display.name or record.id
+            configs.append((name, config_for_character(base, record, environ={})))
+            configs.append((name, config_for_character(future, record, environ={})))
+            runtime = host.runtime(record.id)
+            if runtime and getattr(runtime, "cfg", None):
+                configs.append((name, runtime.cfg))
+        return configs
+
+    def require_library(request: Request) -> None:
+        _require_local(request)
+        if not is_direct_local(request):
+            raise HTTPException(403, "Manage downloads on the computer running YuriOS.")
+        if request.query_params:
+            raise HTTPException(400, "This action takes no query parameters.")
+
+    @app.get("/api/house/models")
+    async def model_files(request: Request):
+        from yurios.app.providers import gguf_library
+
+        require_library(request)
+        try:
+            report = await asyncio.to_thread(
+                lambda: gguf_library.inventory(root, base, configurations()))
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(409, "Could not check the model folder or saved settings.") from exc
+        return JSONResponse({**report, "boot_id": boot_id}, headers={"Cache-Control": "no-store"})
+
+    async def selection(request: Request, *keys: str) -> dict:
+        require_library(request)
+        require_json(request)
+        body = await json_object(request)
+        if (set(body) != {"boot_id", "id", *keys} or body["boot_id"] != boot_id
+                or not all(isinstance(v, str) and v for v in body.values())):
+            raise HTTPException(409, "Refresh the list and choose a model again.")
+        return body
+
+    @app.post("/api/house/models/reuse")
+    async def reuse_model(request: Request):
+        from yurios.desktop.routes.settings import reuse_choice
+
+        choice = await selection(request, "model")
+        await reuse_choice(request, base, choice["model"], choice["id"])
+        return {"ok": True}
+
+    @app.post("/api/house/models/remove")
+    async def remove_model(request: Request):
+        from yurios.app.providers import gguf_library
+
+        choice = await selection(request)
+        try:
+            return await asyncio.to_thread(gguf_library.remove, root, base, choice["id"], configurations)
+        except gguf_library.Changed as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(409, "Could not finish removal. Check folder permissions, "
+                                     "wait for downloads to finish and refresh the list.") from exc
 
     def show_folder() -> bool:
         return root.is_dir() and launcher.open_url(str(root))

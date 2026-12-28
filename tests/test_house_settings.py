@@ -1300,3 +1300,90 @@ def test_only_direct_local_owners_can_measure_or_quit(house_from, monkeypatch):
         client = house_from(peer, headers=headers, remote_host_commands=True)
         assert client.get("/api/house/storage").status_code == code
         assert client.post("/api/house/quit", json={}).status_code == code
+
+
+def test_library_is_direct_only_and_names_the_running_program(house_from, tmp_path, monkeypatch):
+    from yurios import paths
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    app = tmp_path / "Applications/YuriOS.app"
+    monkeypatch.setattr(paths, "packaged", lambda: True)
+    monkeypatch.setattr(house_routes.macsetup, "app_bundle", lambda: app)
+    here = house_from(HERE)
+    info = here.get("/api/house").json()["installation"]
+    assert info["kind"] == "Installed app" and info["program"] == str(app) and info["version"]
+    for peer, headers in [(PHONE, AUTH), (HERE, {**AUTH, "Forwarded": "for=192.0.2.4"})]:
+        client = house_from(peer, headers=headers, remote_host_commands=True)
+        assert client.get("/api/house").json()["installation"] is None
+        assert client.get("/api/house/models").status_code == 403
+        for action in ("reuse", "remove"):
+            assert client.post(f"/api/house/models/{action}", json={}).status_code == 403
+        assert client.post("/api/models/yuricore", json={
+            "quant": "Q4_K_M", "reuse_id": "private"}).status_code == 403
+    assert house_from(HERE, headers={}).get("/api/house/models").status_code == 401
+
+
+def test_library_protects_offline_characters_saved_choices_and_stale_pages(
+        house_from, tmp_path, monkeypatch):
+    from tests.test_gguf_library import MODEL, cached
+    from yurios.app.providers import gguf
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    monkeypatch.setattr(gguf, "_fetches", {})
+    path, snap = cached(tmp_path)
+    client = house_from(HERE)
+    url = "/api/house/models"
+    response = client.get(url)
+    assert response.headers["cache-control"] == "no-store"
+    data = response.json()
+    file, = data["files"]
+    assert file["model"] == MODEL and file["bytes"] == path.stat().st_size
+    assert not file["blocked"]
+    body = {"boot_id": data["boot_id"], "id": file["id"]}
+    remove = url + "/remove"
+    assert client.post(remove, json={**body, "boot_id": "stale"}).status_code == 409
+    assert client.post(remove, json={**body, "path": str(path)}).status_code == 409
+    assert client.post(remove, json={**body, "id": str(path)}).status_code == 409
+    assert client.post(remove + "?force=1", json=body).status_code == 400
+    assert client.post(remove).status_code == 415
+
+    current = client.app.state.host.registry.require("yuri")
+    current.models.utility = "gguf/test/demo"
+    assert "Yuri · utility" in client.get(url).json()["files"][0]["uses"]
+    assert client.post(remove, json=body).status_code == 409
+    current.models.utility = ""
+    house_from.env.write_text(f"CHAT_MODEL={MODEL}\n")
+    assert "After restart · chat" in client.get(url).json()["files"][0]["uses"]
+    assert client.post(remove, json=body).status_code == 409
+    assert path.is_file() and snap.is_file()
+    house_from.env.write_text("CHAT_MODEL=NONE\n")
+    path.touch()
+    assert client.post(remove, json=body).status_code == 409
+    body["id"] = client.get(url).json()["files"][0]["id"]
+    assert client.post(remove, json=body).json()["removed"] == MODEL
+    assert not path.exists() and not snap.exists()
+    assert client.get(url).json()["files"] == []
+
+
+def test_reuse_without_switching_model_and_custom_folder_is_read_only(
+        house_from, tmp_path, monkeypatch):
+    from tests.test_gguf_library import MODEL, cached
+    from yurios.app.providers import gguf, gguf_library
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    original, _ = cached(tmp_path / "other")
+    monkeypatch.setattr(gguf_library, "_sources", lambda root: {original.parents[2]: "Git checkout"})
+    url = "/api/house/models"
+    client = house_from(HERE)
+    before = house_from.env.read_bytes()
+    info = client.get(url).json()
+    found, = info["available"]
+    body = {"id": found["id"], "boot_id": info["boot_id"], "model": MODEL}
+    assert client.post(url + "/reuse", json=body).status_code == 200
+    assert client.get(url).json()["files"][0]["shared"]
+    assert gguf.resolve_model_file(MODEL, client.app.state.host.base).samefile(original)
+    assert house_from.env.read_bytes() == before
+    custom = house_from(HERE, gguf_cache_dir=str(tmp_path / "other/models"))
+    info = custom.get(url).json()
+    assert info["files"][0]["blocked"]
+    assert custom.post(url + "/remove", json={
+        "id": info["files"][0]["id"], "boot_id": info["boot_id"]}).status_code == 409
+    assert original.is_file()

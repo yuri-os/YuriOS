@@ -39,6 +39,7 @@ import { renderSkills } from "./skills.js";
 import { renderBlocks } from "./blocks.js";
 import { programSection } from "./program.js";
 import { dataFolderSection } from "./data-folder.js";
+import { modelLibrarySection } from "./model-library.js";
 import { backgroundSection } from "./background.js";
 import { supportSection } from "./support.js";
 import { api, el, icon } from "./ui.js";
@@ -157,7 +158,11 @@ function pagePanel(page, form) {
         el("small", { textContent: sub.note })), icon("next")));
   }
   // YuriCore first on the Models page: the one-click way to the model made for her
-  if (page.id === "models") panel.append(yuricoreSection(ctx));
+  if (page.id === "models") {
+    const card = yuricoreSection(ctx);
+    panel.append(card);
+    if (state.house.folders) panel.append(modelLibrarySection(() => card.dispatchEvent(new Event("refresh"))));
+  }
   for (const section of page.sections) panel.append(sectionPanel(section, form));
   return panel;
 }
@@ -259,7 +264,9 @@ function overviewPanel(form) {
       ])
       : el("p", { className: "placeholder", textContent: "Everything is at its default." })));
 
-  if (state.house.folders) panel.append(dataFolderSection(state.house.folders));
+  if (state.house.folders) panel.append(dataFolderSection({
+    ...state.house.folders, installation: state.house.installation,
+  }));
   panel.append(programSection());
   panel.append(supportSection());
 

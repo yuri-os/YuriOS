@@ -514,7 +514,7 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .yuricore-gpu { font: 11px/1.5 var(--font-mono); }
 .yuricore-now { color: var(--ink); overflow-wrap: anywhere; }
 .yuricore-now:empty { display: none; }
-.yuricore-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.yuricore-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
 .yuricore-choices[aria-busy] { opacity: .6; pointer-events: none; }
 /* the whole tile is the button; only the quant in use is drawn as chosen */
 .yuricore-choice {
@@ -608,3 +608,14 @@ table.grid-table tr:last-child td { border-bottom: 0; }
 .block-choice strong::first-letter { text-transform: uppercase; }
 .block-choice span span { display: block; }
 @media (max-width: 560px) { .block-facts { grid-template-columns: minmax(0, 1fr); gap: 3px; } .block-facts dd { margin-bottom: 10px; } }
+
+.model-entry, .model-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.5;
+}
+.model-entry { margin: 12px 18px 0; padding-top: 12px; border-top: 1px solid var(--rule); }
+.model-entry > div:first-child { flex: 1 1 240px; min-width: 0; }
+.model-entry p { color: var(--soft); margin: 4px 0 0; }
+.model-actions span { flex: 1 1 210px; }
+.model-actions[hidden] { display: none; }
+.model-actions .is-armed { color: var(--red); }

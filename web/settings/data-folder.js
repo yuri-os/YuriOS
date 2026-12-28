@@ -10,7 +10,7 @@ const categories = [
   ["backups", "Backups and snapshots"],
 ];
 
-export function dataFolderSection({ root, data }, request = api) {
+export function dataFolderSection({ root, data, installation }, request = api) {
   const note = status();
   note.node.setAttribute("role", "status");
   const result = el("div");
@@ -25,9 +25,9 @@ export function dataFolderSection({ root, data }, request = api) {
         ...categories.flatMap(([key, label]) => [
           el("dt", { textContent: label }), el("dd", { textContent: bytes(report.bytes[key]) }),
         ])),
-      el("p", { className: "sec-text", textContent: "These estimates include archived companions, "
-        + "partial downloads and model files shared with other apps. They exclude linked files, "
-        + "other app data and backups you saved elsewhere." }));
+      el("p", { className: "sec-text" }, "These estimates include archived companions, partial downloads "
+        + "and shared files. Shared files count once here and may still take up space after removal. "
+        + "Other app data and backups saved elsewhere are excluded."));
       storage.say(report.partial ? "Some files were unreadable. These sizes are incomplete."
         : "Storage checked.", report.partial ? "warn" : "ok");
       measure.textContent = "Check again";
@@ -51,11 +51,18 @@ export function dataFolderSection({ root, data }, request = api) {
     }
   });
   const panel = section("Your data", [
+    installation && el("p", { className: "sec-text" },
+      el("strong", { textContent: `${installation.version} · ${installation.kind}` }),
+      el("br"), "Running from ", el("code", { textContent: installation.program })),
     el("p", { className: "sec-text" }, "YuriOS keeps your settings in ",
       el("code", { textContent: root }), ". This folder can contain private keys. Keep it private."),
     el("p", { className: "sec-text" }, "Your characters and conversations are in ",
       el("code", { textContent: data }), ". To save a copy of a companion, choose Backups on the switchboard."),
-    el("div", { className: "row-actions" }, open, measure), note.node, storage.node, result,
+    el("p", { className: "sec-text", textContent: installation?.uninstall
+      || "Uninstalling normally keeps your settings, conversations and downloads." }),
+    el("div", { className: "row-actions" }, open, measure,
+      el("a", { href: "#/models", className: "button button-quiet", textContent: "Manage downloaded models" })),
+    note.node, storage.node, result,
   ]);
   panel.classList.add("sec-prose");
   return panel;

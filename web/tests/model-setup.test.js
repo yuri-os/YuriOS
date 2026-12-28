@@ -422,3 +422,20 @@ it('ends the polling loop with sign-in instructions when the session expires', a
   expect(calls).toHaveLength(1);
   expect(status()).toContain('sign in');
 });
+
+it('offers reuse separately and never starts a download after a refused local file', async () => {
+  const model = SETUP.recommendations[0].id;
+  serve({ 'POST /api/onboarding': [409, { detail: 'Model changed' }] });
+  await mount({ ...SETUP, local_models: [
+    { id: 'selection', model, bytes: 5831992864, local: false, source: 'Git checkout' },
+  ] });
+  const first = $('.model-recommendation');
+  expect(first.textContent).toContain('Use existing 5.8 GB file from Git checkout');
+  first.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(calls).toEqual([{ key: 'POST /api/onboarding', body: { model, reuse_id: 'selection' } }]);
+  expect(status()).toContain('Model changed');
+  $('.model-setup-download').click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(calls[1].body).toEqual({ model });
+});

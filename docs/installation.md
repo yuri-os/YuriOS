@@ -240,7 +240,8 @@ yurios pair --url http://localhost:8768  # sign in without a tray
 ## Where the program ends and her data begins
 
 On the computer running YuriOS, go to **House settings → Overview → Your data** and
-choose **Open data folder**. The file manager opens the installation folder. The panel
+check the version, program location and whether this is a Git checkout or installed app.
+Choose **Open data folder**. The file manager opens the installation folder. The panel
 also shows where the running house stores characters and conversations, which can be on
 another drive. If no window opens, copy the path into your file manager.
 
@@ -252,6 +253,33 @@ model files may also be used by other apps. If you moved a whole folder to anoth
 and left a link in its place, it is included. Other linked files, memory indexes, program
 files and backups saved elsewhere are outside this estimate. The check leaves files
 in place. Use **Check again** after a big download.
+
+**House settings → Models → Downloaded models → Show downloads** lists completed
+GGUF downloads recorded by YuriOS. Check the folder, file sizes and who uses each
+model. The broader storage estimate includes weights for other features as well.
+Choose **Remove** and **Confirm removal** to remove an unused file here. You may
+need to download it again. A selected model, an active transfer or a model loaded
+this session stays protected. Check character overrides, switch models and restart
+before trying again. Shared Hub entries with multiple references, unfamiliar cache
+layouts and custom model folders stay read-only.
+
+**Reuse file** lets two installations on the same drive share the model's disk space.
+YuriOS checks the file and creates a hard link. Each installation keeps its own name
+for the file. Space is freed only after the last link goes away. Leave the model
+contents unchanged. Your conversations, settings and other downloads stay separate.
+Reuse in the download list leaves the selected model alone. The first-run picker and
+the YuriCore card also let you reuse a file and select it in one step.
+
+Discovery looks for the default `models` folder in the platform data folder,
+the checkout linked by `~/.local/bin/yurios` and checkouts in `~/YuriOS`,
+`~/git/YuriOS` and `~/source/repos/YuriOS`. A separate `YURIOS_ROOT` stays isolated.
+If the file is unavailable, on another drive or can't be linked, choose a normal
+download. YuriOS won't automatically download a replacement after a failed reuse.
+
+**Before uninstalling**, back up your data and remove any unused downloads you
+don't want to keep. The uninstall estimate covers the same categories as **Check
+storage**, including custom locations. Your data normally stays on disk. On
+Windows choose **No** when asked to delete it. Other folders remain in place.
 
 Keep this folder private. Its settings can contain keys. To transfer one companion,
 use [Download backup](characters.md#snapshots-backups-and-restoring) on the switchboard.
@@ -385,9 +413,10 @@ first. Your data folder, login item and terminal command stay as they were.
 - **Updates:** as on [Linux](#the-linux-appimage): House settings → Overview → Program, or
   `yurios update`. The new app takes the old one's place in Applications in one step, and the
   old one is kept for `yurios update rollback`.
-- **Uninstall:** `yurios uninstall` stops her and removes the login item and the `yurios`
-  command. Then move YuriOS from Applications to the Bin. Her data folder stays until you
-  delete it yourself.
+- **Uninstall the Mac app.** Run `/Applications/YuriOS.app/Contents/MacOS/YuriOS uninstall`
+  if the app is in Applications. Then move the app to the Bin. The data folder stays.
+  If you also have a Git checkout, the bare `yurios` command can belong to that checkout.
+  The app leaves a checkout's launcher in place.
 - **Quit on Mac.** Choose **House settings → Overview → Quit YuriOS** and confirm,
   or run `yurios stop`. macOS has no tray icon yet. Find help at `/help/`.
 - **Licenses:** `/help/licenses` lists every component the app carries, with its license, and

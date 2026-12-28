@@ -19,6 +19,8 @@
 .model-setup-copy{ margin:0; color:var(--soft,#a5afa6); line-height:1.55; }
 .model-recommendations{ display:grid; gap:10px; min-width:0; }
 .model-recommendations:empty{ display:none; }
+.model-setup-download{ background:transparent; border:0; cursor:pointer; text-align:left;
+  color:var(--acid,#d7ff58); font:inherit; font-size:14px; padding:6px; overflow-wrap:anywhere; }
 .model-recommendation{ display:grid; gap:5px; text-align:left; padding:13px; cursor:pointer;
   font:inherit; min-width:0; overflow-wrap:anywhere;
   border:1px solid var(--rule,#27312c); background:var(--ground,#0c1110); color:var(--ink,#edf2e8); }

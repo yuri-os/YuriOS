@@ -501,7 +501,10 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   .topbar { height: 64px; padding: 0 16px; }
   .brand-copy small { display: none; }
   .topbar > .button, .topbar-actions .button { width: 40px; padding: 0; justify-content: center; }
-  .topbar > .button span, .topbar-actions .button span { display: none; }
+  /* Icon-only actions still need their accessible names. */
+  .topbar > .button span, .topbar-actions .button span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
   .board { padding: 39px 16px 60px; }
   .board-head { margin-bottom: 29px; }
   /* the sign sizes itself off its own clamp — no override needed here */
@@ -540,6 +543,12 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   .modal-actions .button { flex: 1; padding-inline: 9px; }
   .toast-region { left: 12px; right: 12px; bottom: 12px; }
   .toast { max-width: none; }
+}
+
+@media (max-width: 400px) {
+  .topbar { gap: 12px; }
+  .brand-copy { display: none; }
+  .topbar-actions { gap: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

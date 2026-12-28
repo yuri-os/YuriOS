@@ -178,3 +178,18 @@ it('a refused save says why and leaves the tiles as they were', async () => {
   expect([...node.querySelectorAll('.yuricore-action')].map((a) => a.textContent))
     .toEqual(['Click to use for chat and utility', 'Selected for chat and utility']);
 });
+
+it('offers the local file and a separate download as distinct actions', async () => {
+  const reuse = { id: 'found', source: 'Git checkout' };
+  serve({
+    'GET /api/models/yuricore': [200, { ...OFFER, choices: [choice(Q4, { reuse }), choice(Q8)] }],
+    'POST /api/models/yuricore': [409, { detail: 'File changed' }],
+  });
+  const node = await card({ unsaved: () => 0, saved: vi.fn() });
+  expect(tile(node, 'Q4_K_M').textContent).toContain('Reuse from Git checkout');
+  tile(node, 'Q4_K_M').click();
+  await vi.waitFor(() => expect(node.textContent).toContain('File changed'));
+  expect(calls.at(-1).body).toEqual({quant: 'Q4_K_M', reuse_id: 'found'});
+  node.querySelector('.model-actions button').click();
+  expect(calls.at(-1).body).toEqual({quant: 'Q4_K_M'});
+});

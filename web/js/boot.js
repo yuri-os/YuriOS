@@ -55,9 +55,20 @@
     head.className = 'bt-head';
     const list = document.createElement('div');
     list.className = 'bt-list';
-    panel.append(head, list);
+    let summary;
+    if (mount.id === 'boot-list') {
+      head.setAttribute('role', 'status');
+      head.textContent = 'Checking startup…';
+      const details = document.createElement('details');
+      summary = document.createElement('summary');
+      summary.textContent = 'Startup details';
+      details.append(summary, list);
+      panel.append(head, details);
+    } else {
+      panel.append(head, list);
+    }
     mount.appendChild(panel);
-    return { panel, head, list };
+    return { panel, head, list, summary };
   }
 
   // The gate paints before any bus is open (the stream connects on the enter
@@ -76,15 +87,31 @@
     name(snap.character);
     ui.list.replaceChildren(...snap.services.map(row));
     const secs = `${snap.elapsed.toFixed(1)}s`;
-    if (snap.done) {
-      const failed = snap.services.some((s) => s.state === 'failed');
-      ui.head.textContent = failed
+    const failed = snap.services.filter(s => s.state === 'failed');
+    if (snap.done) ui.panel.classList.add(failed.length ? 'bt-degraded' : 'bt-ready');
+    if (ui.summary) {
+      const status = roomStatus(snap, failed);
+      if (ui.head.textContent !== status) ui.head.textContent = status;
+      ui.summary.textContent = `Startup details · ${secs}`;
+    } else if (snap.done) {
+      ui.head.textContent = failed.length
         ? `awake — some services degraded · ${secs}`
         : `she's awake · ${secs}`;
-      ui.panel.classList.add(failed ? 'bt-degraded' : 'bt-ready');
     } else {
       ui.head.textContent = `waking her up… · ${secs}`;
     }
+  }
+
+  function roomStatus(snap, failed) {
+    if (failed.some(s => s.key === 'models' || s.key === 'server'))
+      return 'Check the chat model and its connection in House settings.';
+    if (!snap.done) return 'Starting services…';
+    if (failed.length === 1 && failed[0].key === 'embed')
+      return 'Memory search is unavailable. You can still chat.';
+    if (failed.length) return 'Some features are unavailable. Check startup details.';
+    if (snap.services.some(s => s.key === 'embed' && ['loading', 'pending'].includes(s.state)))
+      return 'Memory search is still loading. You can start chatting.';
+    return 'Startup complete.';
   }
 
   function start() {

@@ -21,6 +21,7 @@ import atexit
 import contextlib
 import contextvars
 import gc
+import hashlib
 import json
 import logging
 import math
@@ -35,10 +36,11 @@ import time
 import traceback
 import uuid
 import weakref
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import AsyncIterator
+from typing import AsyncIterator, Callable
 
+from yurios import paths
 from yurios.app import vaultgit
 from yurios.app.providers import (gguf_audit, gguf_fit, gguf_room, gguf_snapshots,
                                   gguf_stream, llama_build)
@@ -245,6 +247,7 @@ class BadGGUF(RuntimeError):
     def __init__(self, path: Path, reason: str) -> None:
         super().__init__(f"GGUF {path} refused: {reason}")
         self.reason = reason
+        self.discard_id = ""
 
 
 def _validate_gguf_file(path: Path) -> None:
@@ -865,6 +868,39 @@ def _preflight_forget(store: Path | None, key: tuple) -> None:
             _write_store(store, data)
 
 
+def selection_id(key: str, path: Path, info: os.stat_result, *, refused: bool) -> str:
+    signature = (key, str(path), refused, info.st_dev, info.st_ino, info.st_mtime_ns,
+                 info.st_ctime_ns, info.st_size, info.st_nlink)
+    return hashlib.sha256(repr(signature).encode()).hexdigest()
+
+
+def _check_download(path: Path, store: Path | None, key: str) -> None:
+    """Keep refused weights out of the usable index. A separate record lets
+    the local owner identify the bad copy even after a restart. It never
+    grants permission to delete it (the library checks ownership again)."""
+    try:
+        _validate_gguf_file(path)
+    except BadGGUF as exc:
+        try:
+            cache = paths.install_root().resolve() / "models"
+            if (store is not None and not _linked(store.parent) and not _linked(store)
+                    and store.parent.resolve() == cache
+                    and path.is_relative_to(cache) and not _linked(path)):
+                with vaultgit.file_lock(store):
+                    data = _read_store(store)
+                    if not all(isinstance(data.get(k, {}), dict) for k in ("resolved", "refused")):
+                        raise ValueError("Malformed model record")
+                    resolved = data.get("resolved", {})
+                    if resolved.get(key) == str(path):
+                        del resolved[key]
+                    data.setdefault("refused", {})[key] = str(path)
+                    vaultgit.atomic_write(store, json.dumps(data, indent=1) + "\n")
+                    exc.discard_id = selection_id(key, path, path.lstat(), refused=True)
+        except (OSError, ValueError, RuntimeError, TypeError):
+            log.warning("Could not record the refused GGUF", exc_info=True)
+        raise
+
+
 def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
     """The configured repo's matching quant — resolved once, then offline.
 
@@ -880,7 +916,7 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
         cached = Path(recorded)
         if cached.is_file():
             try:
-                _validate_gguf_file(cached)
+                _check_download(cached, store, record_key)
                 return cached.resolve()
             except BadGGUF:
                 # A second network lookup can mask the refusal as an outage.
@@ -908,11 +944,13 @@ def resolve_model_file(model: str, cfg, *, on_download=None) -> Path:
                            cache_dir=cfg.gguf_cache_dir or None,
                            **({"tqdm_class": bar} if bar is not None else {}))
     path = Path(path).resolve()
-    _validate_gguf_file(path)        # a refused download is never recorded as hers
+    _check_download(path, store, record_key)
     if store is not None:
         with vaultgit.file_lock(store):
             data = _read_store(store)
             data.setdefault("resolved", {})[record_key] = str(path)
+            if data.get("refused", {}).get(record_key) == str(path):
+                del data["refused"][record_key]
             _write_store(store, data)
     return path
 
@@ -1286,6 +1324,26 @@ def _human_wait(seconds: float) -> str:
     return f"~{seconds / 3600:.1f} h"
 
 
+@dataclass
+class BootListener:
+    """A boot board follows retries only while its runtime still uses this file."""
+
+    notify: Callable[[Fetch], None]
+    wanted: Callable[[], bool]
+    skip: Callable[[], None] | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, compare=False)
+
+    def __call__(self, fetch: Fetch | None = None) -> None:
+        # A live retune can arrive on the event loop while the download
+        # thread is updating this same line. Serialize only this listener.
+        with self._lock:
+            if not self.wanted():
+                if self.skip is not None:
+                    self.skip()
+            elif fetch is not None:
+                self.notify(fetch)
+
+
 class Fetch:
     """One file being brought onto the disk and proven to load.
 
@@ -1307,6 +1365,7 @@ class Fetch:
         self.first_load = False              # the one-time preflight runs on this load
         self.retryable = True                # False once it failed loading, not fetching
         self.refused = False                 # the file arrived and was not fit to open
+        self.discard_id = ""
         self.dismissed = False               # its failure was read and put away
         self.attempt_id = uuid.uuid4().hex   # a stale banner cannot dismiss a later failure
         self._logged = -1.0
@@ -1314,7 +1373,10 @@ class Fetch:
         self._listeners: list = []
         # Only boot boards follow another attempt. A turn waiting on this
         # particular fetch must still finish when this attempt fails.
-        self.boot_listeners: list = []
+        self.boot_listeners: list[BootListener] = []
+
+    def waiting(self) -> list[BootListener]:
+        return [board for board in self.boot_listeners if board.wanted()]
 
     # -- reading ------------------------------------------------------------
     @property
@@ -1357,6 +1419,7 @@ class Fetch:
                     "done_bytes": self.done_bytes, "total_bytes": self.total_bytes,
                     "retryable": retryable, "retry_after": after,
                     "refused": self.refused, "dismissed": self.dismissed,
+                    "discard_id": self.discard_id,
                     "attempt_id": self.attempt_id,
                     "rate": round(self.rate), "error": self.error,
                     "detail": self.line()}
@@ -1569,13 +1632,16 @@ def _remote_size(repo: str, filename: str) -> int:
         return 0
 
 
-def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> Fetch | None:
+def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
+                      recovered: Fetch | None = None) -> Fetch | None:
     """Start fetching this model in the background unless it is under way.
 
     Returns the fetch to watch, or None when the file is already on disk and
     `warm` is off. With `warm`, a finished download is also loaded once —
     the one-time preflight — so "ready" means she can answer, not merely that
     a file exists. Any number of characters sharing one file share one fetch.
+    A confirmed discard or verified replacement may supersede the exact
+    failed attempt in `recovered` without waiting for a normal retry.
     """
     if not model.startswith("gguf/"):
         return None
@@ -1586,20 +1652,22 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> F
         rested = (fetch is not None and fetch.state == FAILED and fetch.retryable
                   and fetch.finished is not None
                   and time.monotonic() - fetch.finished >= _RETRY_SECONDS)
-        fresh = fetch is None or rested
+        replaced = recovered is not None and recovered is fetch and fetch.state == FAILED
+        fresh = fetch is None or rested or replaced
         if fresh:
             if fetch is not None:
-                following = fetch.boot_listeners.copy()
+                following = fetch.waiting()
                 # A retry from the switchboard is still a boot download when
                 # a character is waiting for the file to load.
                 warm = warm or bool(following)
-            if not warm and downloaded(model, cfg):
+            if not warm and not replaced and downloaded(model, cfg):
                 return None
             fetch = Fetch(model, key[0], key[1])
             fetch.boot_listeners.extend(following)
             _fetches[key] = fetch
         if warm and listener is not None:
-            fetch.boot_listeners.append(listener)
+            fetch.boot_listeners.append(listener if isinstance(listener, BootListener)
+                                        else BootListener(listener, lambda: True))
     for board in following:
         fetch.listen(board)
     if listener is not None:
@@ -1608,6 +1676,22 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True) -> F
         threading.Thread(target=_run_fetch, args=(fetch, model, cfg, warm), daemon=True,
                          name=f"gguf-fetch-{key[0]}").start()
     return fetch
+
+
+def reused(model: str, cfg) -> None:
+    """A verified local file supersedes a failed transfer immediately. Wake
+    only the boards still waiting for it. A library-only choice stays cold."""
+    key = _fetch_key(model, cfg)
+    with _fetches_lock:
+        fetch = _fetches.get(key)
+        if fetch is None or fetch.state != FAILED:
+            return
+        if not fetch.waiting():
+            ready = Fetch(model, key[0], key[1])
+            ready.move(READY)
+            _fetches[key] = ready
+            return
+    ensure_downloaded(model, cfg, warm=False, recovered=fetch)
 
 
 def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
@@ -1636,7 +1720,7 @@ def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
         # blob (`bbd8f4db…`), which is what the boot line said on 1 Dec
         if fetch.total_bytes:
             fetch.progress(fetch.total_bytes)
-        if warm:
+        if warm and (not fetch.boot_listeners or fetch.waiting()):
             fetch.first_load = preflight_pending(model, cfg)
             fetch.move(CHECKING)
             fetch.retryable = False          # from here a failure is the file's, not the wire's
@@ -1647,6 +1731,7 @@ def _run_fetch(fetch: Fetch, model: str, cfg, warm: bool) -> None:
         log.exception("GGUF fetch of %s failed", model)
         if isinstance(e, BadGGUF):           # the cached file would only be refused again
             fetch.retryable, fetch.refused = False, True
+            fetch.discard_id = e.discard_id
         fetch.move(FAILED, error=(e.reason if isinstance(e, BadGGUF) else str(e))[:300])
 
 

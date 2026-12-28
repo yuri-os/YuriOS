@@ -157,14 +157,14 @@ h1, h2, p { margin-top: 0; }
 .name-ask #user-name-help { font-size: 15px; }
 .name-ask form:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .name-ask input[type="text"] {
-  width: min(280px, 100%); height: 40px; padding: 0 14px; border: 1px solid var(--rule);
-  border-radius: 2px; color: var(--ink); background: var(--ground); font: 13px var(--font-sans, inherit);
+  width: min(280px, 100%); min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--rule);
+  border-radius: 2px; color: var(--ink); background: var(--ground); font: 16px var(--font-sans, inherit);
 }
 .name-ask input[type="text"]:focus { outline: none; border-color: var(--acid-dark); box-shadow: 0 0 0 3px rgb(215 255 88 / .06); }
 .name-ask .form-note { margin: 12px 0 0; color: var(--acid); font: 11px/1.5 var(--font-mono); }
-.character-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 286px), 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.character-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 286px), 1fr)); gap: 12px; }
 .character-grid:empty { display: none; }
-.character-card { min-width: 0; min-height: 352px; display: flex; flex-direction: column; padding: 24px; position: relative; overflow: hidden; background: var(--ground); }
+.character-card { border: 1px solid var(--rule); min-width: 0; min-height: 352px; display: flex; flex-direction: column; padding: 24px; position: relative; overflow: hidden; background: var(--ground); }
 .character-card::before { content: ""; position: absolute; inset: 0; opacity: .25; pointer-events: none; background: radial-gradient(circle at 100% 0, var(--character-accent, #7c8a7f), transparent 38%); }
 .character-card::after { content: ""; position: absolute; top: 0; left: 0; width: 0; height: 2px; background: var(--acid); transition: width .25s ease; }
 .character-card:hover { z-index: 1; background: #111715; box-shadow: 0 18px 55px rgb(0 0 0 / .34); }
@@ -179,7 +179,7 @@ h1, h2, p { margin-top: 0; }
 }
 .portrait::after { content: ""; position: absolute; inset: 5px; border: 1px solid rgb(255 255 255 / .08); border-radius: inherit; }
 .portrait img { width: 100%; height: 100%; object-fit: cover; }
-.status-chip { display: inline-flex; align-items: center; gap: 7px; color: var(--soft); font: 9px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
+.status-chip { display: inline-flex; align-items: center; gap: 7px; color: var(--soft); font: 11px var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--state-color, var(--dim)); box-shadow: 0 0 10px color-mix(in srgb, var(--state-color, var(--dim)) 75%, transparent); }
 /* The unread mark (SPEC §32.5): she reached out and nobody was in the room.
    Wearing the acid because that is this design system's "look here" and there is
@@ -203,11 +203,11 @@ h1, h2, p { margin-top: 0; }
   50% { box-shadow: 0 0 0 5px transparent; }
 }
 .card-body { padding-top: 34px; flex: 1; }
-.card-body h2 { margin-bottom: 7px; font-size: 25px; line-height: 1.05; font-weight: 540; letter-spacing: -.035em; }
-.card-id { color: var(--dim); font: 9px var(--font-mono); letter-spacing: .08em; }
+.card-body h2 { overflow-wrap: anywhere; margin-bottom: 7px; font-size: 25px; line-height: 1.05; font-weight: 540; letter-spacing: -.035em; }
+.card-id { overflow-wrap: anywhere; color: var(--soft); font: 11px var(--font-mono); letter-spacing: .08em; }
 .card-description { min-height: 42px; margin: 20px 0 0; color: var(--soft); font-size: 12px; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-footer { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 10px; padding-top: 22px; border-top: 1px solid var(--rule); }
-.loop-control { display: flex; align-items: center; gap: 10px; width: max-content; cursor: pointer; }
+.loop-control { min-height: 26px; display: flex; align-items: center; gap: 10px; width: max-content; cursor: pointer; }
 .loop-control input { position: absolute; opacity: 0; pointer-events: none; }
 .switch { width: 31px; height: 17px; padding: 2px; border: 1px solid #455049; border-radius: 20px; background: var(--void); transition: .2s; }
 .switch::after { content: ""; display: block; width: 11px; height: 11px; border-radius: 50%; background: var(--dim); transition: .2s; }
@@ -215,7 +215,7 @@ h1, h2, p { margin-top: 0; }
 .loop-control input:checked + .switch::after { transform: translateX(14px); background: var(--acid); }
 .loop-control input:focus-visible + .switch { outline: 2px solid var(--acid); outline-offset: 3px; }
 .loop-stack { display: flex; flex-wrap: wrap; gap: 7px 12px; }
-.loop-stack .loop-label { font-size: 8px; }
+.loop-stack .loop-label { font-size: 11px; }
 .loop-control input:disabled + .switch { opacity: .45; }
 /* A switch the node has taken out of circuit (NOTIFY_ENABLED off). Still shows
  * her stored answer — dimmed, with the reason on the title — rather than
@@ -224,25 +224,25 @@ h1, h2, p { margin-top: 0; }
 .loop-control.is-inert .loop-label { opacity: .5; }
 .loop-label { display: grid; gap: 2px; color: var(--soft); font: 9px var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 .loop-label small { color: var(--dim); font-size: 8px; text-transform: none; letter-spacing: 0; }
-.enter-character { height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--soft); font: 9px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.enter-character { height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 5px; color: var(--soft); font: 11px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .enter-character:hover, .enter-character:focus-visible { color: var(--acid); }
 /* the three ways in: the room by name, her other two bodies as marks beside it */
-.card-ways { display: flex; align-items: center; gap: 2px; }
-.card-way { width: 32px; height: 38px; display: grid; place-items: center; color: var(--dim); }
+.card-ways { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.card-way { width: 30px; height: 38px; display: grid; place-items: center; color: var(--soft); }
 button.card-way { padding: 0; border: 0; background: transparent; cursor: pointer; }
 button.card-way:disabled { cursor: progress; opacity: .5; }
 .card-way:hover, .card-way:focus-visible { color: var(--acid); }
-.card-way svg { width: 15px; height: 15px; }
+.card-way svg { width: 17px; height: 17px; }
 .open-detail { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--rule); background: transparent; color: var(--soft); cursor: pointer; }
 .open-detail:hover { border-color: var(--acid-dark); color: var(--acid); }
 
 /* Grid view is a wall of card art: the portrait fills the tile whole — contained,
    so nothing of the card is cropped away — and the record reads off a scrim at
    its foot. The circle is a list-view idea, so every rule here stays off .list. */
-.character-grid:not(.list) .character-card { min-height: 0; aspect-ratio: 2 / 3; justify-content: flex-end; padding: 0; }
+.character-grid:not(.list) .character-card { width: 100%; min-height: 0; justify-content: flex-end; padding: 66% 0 0; }
 .character-grid:not(.list) .character-card::before {
-  inset: auto 0 0; z-index: 1; height: 70%; opacity: 1;
-  background: linear-gradient(to top, rgb(5 8 7 / .96) 0 34%, rgb(5 8 7 / .76) 62%, transparent);
+  inset: 0; z-index: 1; opacity: 1;
+  background: linear-gradient(to bottom, transparent 0 25%, rgb(5 8 7 / .3) 38%, rgb(5 8 7 / .78) 60%, #080c0a 86%);
 }
 /* the art drops below the scrim (z-index 1) that the record reads off */
 .character-grid:not(.list) .card-top { position: absolute; z-index: 0; inset: 0; display: block; }
@@ -251,6 +251,9 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   background: linear-gradient(160deg, color-mix(in srgb, var(--character-accent, var(--soft)) 22%, var(--panel)), var(--void));
 }
 .character-grid:not(.list) .portrait::after { content: none; }
+.character-grid:not(.list) .portrait:not(.has-art) {
+  height: auto; aspect-ratio: 3 / 2; color: var(--soft);
+}
 .character-grid:not(.list) .portrait.has-art::before {
   content: ""; position: absolute; inset: -6%;
   background: var(--portrait-art) center / cover no-repeat;
@@ -268,11 +271,13 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   border-color: color-mix(in srgb, var(--acid) 55%, transparent);
   background: rgb(5 8 7 / .72); backdrop-filter: blur(6px);
 }
-/* the record block is the same height on every tile — the description keeps its
-   two-line box even when a character has no profile note, and a long name takes
-   an ellipsis rather than a second line — so the names sit on one line across
-   the wall instead of floating up and down with the text under them */
-.character-grid:not(.list) .card-body { flex: none; z-index: 2; padding: 0 20px 2px; }
+/* Reserve room for the portrait above each name. Let a longer description,
+   tags or a Continue link expand the body without pushing titles out of line. */
+.character-grid:not(.list) .card-body {
+  flex: 1 0 auto; z-index: 2; padding: 12px 20px 2px;
+  background: linear-gradient(to bottom, rgb(5 8 7 / .72), #080c0a);
+  box-shadow: 0 -16px 28px rgb(5 8 7 / .45);
+}
 .character-grid:not(.list) .card-body h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .character-grid:not(.list) .card-description { margin-top: 11px; }
 /* Four doors and the record button no longer fit beside the loop switches on a
@@ -284,9 +289,7 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   z-index: 2; padding: 16px 20px 18px; border-top-color: rgb(255 255 255 / .1);
   grid-template-columns: minmax(0, 1fr) auto; row-gap: 15px; align-items: center;
 }
-/* the three switches share that top line, with ~16px to spare on the narrowest
-   tile the wall ever makes; a wider fallback mono wraps them rather than
-   spilling, which is why the stack is still flex-wrap */
+/* Let the switches wrap independently of the room links. */
 .character-grid:not(.list) .loop-stack { grid-column: 1 / -1; gap: 7px 10px; }
 .character-grid:not(.list) .skeleton { min-height: 0; aspect-ratio: 2 / 3; display: flex; flex-direction: column; padding: 0; }
 .character-grid:not(.list) .skeleton i:nth-child(1) { width: 100%; height: auto; flex: 1; border-radius: 0; }
@@ -294,7 +297,7 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .character-grid:not(.list) .skeleton i:nth-child(3) { width: 70%; margin: 14px 0 22px 20px; }
 
 .character-grid.list { display: grid; grid-template-columns: 1fr; }
-.character-grid.list .character-card { min-height: 128px; display: grid; grid-template-columns: 108px minmax(160px, .75fr) minmax(220px, 1.5fr) auto; align-items: center; gap: 22px; padding: 22px 25px; }
+.character-grid.list .character-card { min-height: 128px; display: grid; grid-template-columns: 108px minmax(160px, .85fr) minmax(320px, 1.35fr); align-items: center; gap: 22px; padding: 22px 25px; }
 /* portrait with its state read underneath it, both inside the first column —
    the chip used to be placed by hand and landed on top of the name and ID */
 .character-grid.list .card-top { display: grid; justify-items: center; gap: 9px; }
@@ -321,18 +324,21 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .detail-drawer {
   width: min(500px, 100vw); height: 100dvh; display: flex; flex-direction: column; position: fixed; z-index: 30; top: 0; right: 0;
   padding: 34px 38px 0; border-left: 1px solid var(--rule); background: #0d1311; box-shadow: var(--shadow);
+  overflow-y: auto; overscroll-behavior: contain;
   transform: translateX(102%); visibility: hidden; transition: transform .3s cubic-bezier(.2,.75,.2,1), visibility .3s;
 }
-.detail-drawer.open { transform: translateX(0); visibility: visible; }
+.detail-drawer > * { flex-shrink: 0; }
+.detail-drawer.open { transform: translateX(0); visibility: visible; transition-property: transform; }
 .drawer-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
-.drawer-head h2 { margin: 0; font-size: 32px; font-weight: 520; letter-spacing: -.04em; }
+.drawer-head h2 { overflow-wrap: anywhere; margin: 0; font-size: 32px; font-weight: 520; letter-spacing: -.04em; }
 .drawer-identity { display: flex; align-items: center; gap: 18px; margin: 26px 0; padding: 18px; border: 1px solid var(--rule); background: var(--ground); }
 .drawer-identity .portrait { width: 88px; height: 88px; }
 .drawer-meta { min-width: 0; display: grid; gap: 7px; }
-.drawer-meta small { overflow: hidden; color: var(--dim); font: 9px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.drawer-meta small { overflow: hidden; color: var(--soft); font: 11px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 /* the primary way in spans the row; the other two rooms, the export and the
    settings sit under it in pairs */
 .drawer-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.drawer-actions .button { font-size: 12px; min-height: 44px; }
 .drawer-actions .button-primary { grid-column: 1 / -1; }
 .drawer-settings { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 16px; }
 .drawer-settings a { color: var(--acid); font-size: 12px; padding: 4px 0; }
@@ -345,10 +351,10 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .review-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 15px; }
 #approve-error { margin: -14px 0 20px; }
 #approve-error:empty { margin: 0; min-height: 0; }
-.detail-tabs { display: flex; gap: 24px; margin-top: 34px; border-bottom: 1px solid var(--rule); }
-.detail-tabs button { padding: 0 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--dim); cursor: pointer; font: 9px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
+.detail-tabs { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 34px; border-bottom: 1px solid var(--rule); }
+.detail-tabs button { padding: 0 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--soft); cursor: pointer; font: 11px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
 .detail-tabs button[aria-selected="true"] { border-color: var(--acid); color: var(--ink); }
-.detail-content { min-height: 0; flex: 1; overflow: auto; padding: 23px 3px 25px 0; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+.detail-content { min-height: 160px; flex: 1; overflow: auto; padding: 23px 3px 25px 0; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 .detail-placeholder { display: grid; place-items: center; min-height: 180px; color: var(--dim); font: 10px var(--font-mono); text-align: center; }
 .detail-error { padding: 14px; border-left: 2px solid var(--red); background: rgb(239 120 111 / .07); color: var(--red); font: 10px/1.55 var(--font-mono); }
 .detail-retry { margin-top: 12px; color: var(--ink); text-decoration: underline; border: 0; background: none; cursor: pointer; }
@@ -443,7 +449,7 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .loop-settings legend { padding:0 6px; color:var(--dim); font:8px var(--font-mono); text-transform:uppercase; letter-spacing:.1em; }
 .loop-settings label { display:flex; align-items:center; gap:8px; color:var(--soft); }
 .loop-settings label.is-inert { opacity:.55; cursor:not-allowed; }
-.loop-settings .field-note { flex-basis:100%; margin:0; color:var(--dim); font-size:11px; line-height:1.5; }
+.loop-settings .field-note { flex-basis: 100%; margin:0; color:var(--dim); font-size:11px; line-height:1.5; }
 .archive-copy { color: var(--soft); font-size: 13px; line-height: 1.7; }
 .modal-danger { border-top-color: var(--red); }
 .modal-danger .eyebrow { color: var(--red); }
@@ -487,24 +493,22 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(7px); } }
 
 @media (max-width: 900px) {
-  .topbar { grid-template-columns: 1fr auto; }
+  .topbar { grid-template-columns: 1fr auto; height: 64px; padding: 0 16px; }
   .topbar-state { display: none; }
   .workspace { grid-template-columns: 1fr; }
   .index-rail { display: none; }
   .board-head { grid-template-columns: 1fr; align-items: start; gap: 28px; }
   .board-tools { width: 100%; }
   .search-wrap { width: auto; flex: 1; }
-  .character-grid.list .character-card { grid-template-columns: 96px minmax(130px, .8fr) minmax(150px, 1.2fr) auto; }
-}
-
-@media (max-width: 680px) {
-  .topbar { height: 64px; padding: 0 16px; }
   .brand-copy small { display: none; }
   .topbar > .button, .topbar-actions .button { width: 40px; padding: 0; justify-content: center; }
   /* Icon-only actions still need their accessible names. */
   .topbar > .button span, .topbar-actions .button span {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
+}
+
+@media (max-width: 680px) {
   .board { padding: 39px 16px 60px; }
   .board-head { margin-bottom: 29px; }
   /* the sign sizes itself off its own clamp — no override needed here */
@@ -513,10 +517,8 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
   .search-wrap { flex-basis: calc(100% - 98px); }
   .character-grid { grid-template-columns: 1fr; }
   .character-card { min-height: 316px; padding: 21px; }
-  /* one poster per row on a phone: a 2:3 tile at full width scrolls forever, and
-     the art is contained either way, so the tile can be squarer without losing any of it */
-  .character-grid:not(.list) .character-card, .character-grid:not(.list) .skeleton { aspect-ratio: 4 / 5; }
-  .character-grid.list .character-card { min-height: 168px; grid-template-columns: 76px 1fr; gap: 14px; padding: 18px; }
+  .character-grid:not(.list) .skeleton { aspect-ratio: 4 / 5; }
+  .character-grid.list .character-card { min-height: 168px; grid-template-columns: 76px minmax(0, 1fr); gap: 14px; padding: 18px; }
   .character-grid.list .portrait { width: 64px; height: 64px; }
   .character-grid.list .card-description { display: none; }
   /* Same break the wall makes on a narrow tile, for the same reason: four doors
@@ -562,8 +564,8 @@ button.card-way:disabled { cursor: progress; opacity: .5; }
 .download-banner[hidden] { display: none; }
 .download-banner > b { color: var(--acid, #d7ff58); font-weight: 600; letter-spacing: .08em;
   text-transform: uppercase; font-size: 10px; }
-.download-row { display: flex; align-items: center; gap: 12px; }
-.download-row[data-state="failed"] { color: var(--amber, #f4bd62); flex-wrap: wrap; }
+.download-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.download-row[data-state="failed"] { color: var(--amber, #f4bd62); }
 .download-text { flex: 1 1 16rem; overflow-wrap: anywhere; }
 .download-bar { flex: 0 0 12em; height: 6px; accent-color: var(--acid, #d7ff58); }
 
@@ -871,3 +873,53 @@ a.world-resident-pill:hover { border-color: var(--acid); color: var(--acid); }
 .drawer-tag-input:focus { border-color: var(--acid-dark); }
 .drawer-tag-input::placeholder { color: var(--dim); }
 .drawer-tag-add { min-height: 32px; padding: 0 12px; font-size: 9px; }
+
+/* A short invitation after setup. Returning users go straight to the cards. */
+#first-chat:not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 16px 24px; margin: 0 0 28px; padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--rule); border-left: 3px solid var(--acid);
+  background: linear-gradient(110deg, #19251d, var(--panel) 85%);
+}
+#first-chat h2 { font-size: clamp(21px, 3vw, 26px); font-weight: 550; letter-spacing: -.03em; margin: 0 0 6px; }
+#welcome-note { color: var(--soft); font-size: 16px; line-height: 1.5; margin: 0; max-width: 46ch; }
+.welcome-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.welcome-actions .button, .notice .button, .download-row .button, .name-ask .button {
+  font: 550 15px/1.4 var(--font-sans); text-transform: none; letter-spacing: 0;
+  min-height: 44px; padding: 9px 14px; white-space: normal; overflow-wrap: anywhere;
+}
+#welcome-dismiss { border-color: transparent; }
+.last-chat:not([hidden]) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px; color: var(--acid);
+  width: fit-content; min-height: 38px; font-size: 15px;
+}
+.last-chat span { margin-left: 4px; color: var(--ink); font-size: 13px; }
+.last-chat:hover strong { text-decoration: underline; }
+.notice, .download-banner { font: 15px/1.5 var(--font-sans); overflow-wrap: anywhere; }
+.notice p { margin: 4px 0 10px; }
+.notice summary, .download-row summary { cursor: pointer; padding: 8px 0; color: var(--ink); }
+.download-row details { flex-basis: 100%; min-width: 0; }
+.download-row details p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.download-bar { max-width: 100%; }
+:where(a, button, summary, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--acid); outline-offset: 3px;
+}
+@media (max-width: 1080px) and (min-width: 681px) {
+  .character-grid.list .character-card { grid-template-columns: 96px minmax(0, 1fr); gap: 16px; }
+  .character-grid.list .card-footer { grid-column: 1 / -1; min-width: 0; align-items: center; }
+}
+@media (max-width: 680px) {
+  .character-grid:not(.list) .card-footer { padding-inline: 12px; }
+  .welcome-actions { width: 100%; }
+  #welcome-room { width: 100%; }
+  .download-banner { margin-inline: 16px; }
+}
+
+@media (max-height: 940px), (max-width: 680px) {
+  .detail-drawer .detail-content { flex: none; overflow: visible; }
+}
+@media (max-width: 440px) {
+  .board-tools .search-wrap { flex-basis:100%; }
+  .detail-tabs { justify-content: space-between; gap: 8px; }
+  .detail-tabs button { letter-spacing: 0; }
+}

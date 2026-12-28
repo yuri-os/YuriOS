@@ -11,6 +11,19 @@ import { startDownloadBanner } from '../dashboard/downloads.js';
 
 const reply = (downloads) => async () => ({ ok: true, json: async () => ({ downloads }) });
 
+it('distinguishes a lost connection from an empty list while waiting for first chat', async () => {
+  const queue = [], changes = [];
+  const missed = async () => { throw new Error('offline'); };
+  const polls = [missed, missed, missed, missed, reply([])];
+  startDownloadBanner(document.createElement('div'), {
+    fetchImpl: () => polls.shift()(), schedule: tick => queue.push(tick),
+    onChange: active => changes.push(active),
+  });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  while (polls.length) await queue.shift()();
+  expect(changes).toEqual([null, []]);
+});
+
 it('shows each download with its progress, and nothing when there is none', async () => {
   const banner = document.createElement('div');
   const later = [];

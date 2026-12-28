@@ -280,6 +280,7 @@ class Runtime:
         # the event loop (start_async) — tools without holding the rest of
         # boot (SPEC §7.2); selfies is known now. /api/boot serves it.
         self.boot = BootBoard(who=cfg.character_id)
+        self._gguf_boot: list[gguf.BootListener] = []
         # absent from the allowlist = no hand (§7.3) — runtime.tool_rates
         self.guard = Guard(rates_per_min=runtime.tool_rates(cfg),
                            log_dir=cfg.tool_log_dir, clock=self.clock,
@@ -1763,6 +1764,11 @@ class Runtime:
         changes = rewire.differences(self.cfg, wanted)
         state = getattr(self.brain, "state", None) if self._owns_models else None
         applied = rewire.apply(state, self.cfg, changes, meter=self.context)
+        if {"chat_model", "utility_model"}.intersection(applied):
+            # Release this character's old boot lines even if the transfer
+            # stalls and never reports another byte. Others may still need it.
+            for listener in self._gguf_boot:
+                listener()
         # How forward she is (§18.2e) is the mind's, and no model server's business.
         # It is woken so a sleep planned on the old knobs is planned again.
         model_moved = bool(set(applied) - set(rewire.REACH_OUT_FIELDS))

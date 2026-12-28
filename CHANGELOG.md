@@ -13,11 +13,26 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- A small startup window shows progress and elapsed time. You can hide it
+  while YuriOS opens or choose **Try again** if startup fails. Repeated
+  clicks share one launch. Closing an error window dismisses the message.
+- Switching models during a download clears the old startup step as soon
+  as that character stops using the file. Other characters can keep downloading.
+- After setup, choose **Talk to Yuri** or **Text only**. Conversation starters
+  fill an editable draft. On return, the switchboard offers **Continue**
+  on the last companion’s card while keeping every character available.
+- Setup, download and chat errors give a next step and expandable details.
+  The switchboard and character drawer are easier to use on small screens
+  and with a keyboard. Confirming text with an input method no longer sends it.
 - House settings identifies the running program and data folders. Storage estimates
   include shared Hugging Face model weights, and uninstall explains what stays.
 - **Models → Downloaded models** shows local language model sizes and who uses them.
   You can remove unused downloads or reuse a compatible file from another YuriOS
-  installation on the same drive. First-run setup also offers reuse.
+  installation on the same drive. Setup still offers reuse after a failed
+  download. Reusing a checked file clears the earlier error right away.
+  Retrying a download no longer loads a model a character stopped using.
+- Pressing Escape repeatedly keeps first-run setup open. A missing storage
+  estimate no longer interrupts uninstall.
 
 - Opening YuriOS from a Mac disk image now asks you to move it to Applications
   before setting up your data. Existing login items and the terminal command
@@ -35,8 +50,8 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Setup and the switchboard now show interrupted model downloads and why they
   stopped. **Retry download** starts the file again from the beginning, and
   **Dismiss** clears the message. **Keep waiting** gives a slow restart more time.
-- A model file that doesn't pass its safety check now says so, with the reason,
-  instead of looking like a connection problem.
+- A failed safety check explains why YuriOS stopped. You can confirm
+  **Discard and download again** to have YuriOS check a fresh copy.
 - A download cut off by a crash no longer leaves gigabytes behind: the next
   download of that model removes them.
 - Startup messages point to the next step for invalid settings, a full disk, a

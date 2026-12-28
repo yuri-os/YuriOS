@@ -63,5 +63,13 @@
 /* Still in the page, so a screen reader hears it fill, but taking no room. */
 .model-setup-form > .model-setup-status:empty { min-height:0; margin-bottom:-10px; }
 .model-setup-card > .model-setup-status:empty { min-height:0; margin-bottom:-14px; }
-.model-setup-card { min-width:0; box-sizing:border-box; }
-.model-setup-form, .model-setup-field, .model-setup-row { min-width:0; }
+.model-setup-card, .model-setup-form, .model-setup-row, .model-setup-field { min-width:0; box-sizing:border-box; }
+.model-setup-card { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.model-setup-secondary { white-space:normal; }
+.model-setup-actions details { color:var(--soft,#a5afa6); font-size:14px; }
+.model-setup-actions summary { padding:10px 0; cursor:pointer; color:var(--ink,#edf2e8); }
+.model-setup-actions details p { white-space:pre-wrap; margin:0 0 8px; }
+@media (max-width:400px) {
+  .model-setup[open] { padding:10px; }
+  .model-setup-card { padding:16px; }
+}

@@ -107,11 +107,6 @@ async function boot() {
   // Voice starts muted and its heavy socket is demand-driven in voice.js.
   window.WorldControls.init({ setMuted: (m) => viseme.setMuted(m) });
 
-  // The gate's button only becomes real once her body is loaded (the click
-  // handler is attached below, after the load): disable it until then so a slow
-  // wake *reads* as one instead of silently swallowing the click — the boot log
-  // beside it already says what's still loading (SPEC §6.4).
-  if (els.enterBtn) els.enterBtn.disabled = true;
   if (drawn) {
     try {
       await stage.loadModel(await bodyUrl());
@@ -121,10 +116,6 @@ async function boot() {
       els.caption.textContent = 'her body failed to load — check web/models/';
     }
   }
-  // …and enabled either way: a body that failed to load must not lock you out
-  // of her — the voice loop is the part that matters.
-  if (els.enterBtn) els.enterBtn.disabled = false;
-
   const enter = () => {
     viseme.context().resume();                 // she can speak now
 
@@ -171,6 +162,8 @@ async function boot() {
       setTimeout(() => els.enter.remove(), 700);
       enter();
     }, { once: true });
+    // A failed body load must still leave a working way into the chat.
+    els.enterBtn.disabled = false;
   }
 }
 

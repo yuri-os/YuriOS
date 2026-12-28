@@ -16,7 +16,7 @@ from pathlib import Path
 import httpx
 from pydantic import ValidationError
 
-from yurios import daemon
+from yurios import daemon, startup
 from yurios.models import (DEFAULT_HUGGINGFACE_MODEL, NONE, PROVIDER_PREFIXES,
                             yuricore_choices,
                             download_gguf,
@@ -219,6 +219,10 @@ class _BootWatch:
             if marker and step.strip():
                 self.last_step = f" — last step: {step.strip()}"
                 self._echo(f"  … {step.strip()}")
+                # Only fixed labels go to the webview. Log lines may contain
+                # provider errors, paths or a private character name.
+                startup.stage("Preparing the chat model…" if "language model" in step
+                              else "Loading your characters…")
         return True
 
 
@@ -1243,18 +1247,17 @@ def _extra_launchers(expected: Path) -> list[Path]:
 
 
 def _kept_data(root: Path) -> None:
-    from yurios.app.providers import gguf
-    from yurios.world.host.storage import retained
-
     print(f"Settings and local data kept at {root}.")
     try:
+        from yurios.app.providers import gguf
+        from yurios.storage import retained
+
         cfg = _configured_cfg(root)
-    except (OSError, ValueError):
-        print("Check your saved folder settings for characters and downloaded models.")
-    else:
         print(f"Characters, memories and conversations: {root / cfg.data_dir}")
         print(f"Language model downloads: {root / gguf.cache_directory(cfg)}")
-    print(retained(root))
+        print(retained(root))
+    except Exception:  # A damaged install must still finish uninstalling.
+        print("Storage estimate unavailable. Check your saved character and model folders.")
     print("Reinstall with this data folder to restore your setup. Back it up before removing "
           "anything. A model shared with another installation still takes up space there.")
 
@@ -1425,7 +1428,7 @@ def _launch_help(root: Path, exc: Exception) -> str:
         return ("YuriOS couldn’t find the files a new character starts from. "
                 "Download YuriOS again, then open the new copy.")
     return (f"YuriOS ran into a problem during startup ({type(exc).__name__}). "
-            f"Open it again. {_where_to_look(root)}")
+            "Open it again.")
 
 
 def _where_to_look(root: Path) -> str:
@@ -1475,15 +1478,16 @@ def _refused_start(root: Path, reason: str) -> str:
 def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command its args
     """Start her if she isn't running, then open the house in the browser, signed in.
 
-    What a double-click runs. With no terminal to print to, a failure is also a
-    desktop notification, or the click would simply seem to do nothing — and
+    What a double-click runs. With no terminal to print to, a failure appears
+    in the startup window or a desktop notification. This
     that covers an exception as much as a refusal: a `.env` that doesn't parse
     raises before anything can return a code."""
     root = _root()
     try:
         return _open(root)
     except Exception as exc:
-        launcher.notify("YuriOS couldn't start", _launch_help(root, exc))
+        if startup.failed("YuriOS couldn't start", _launch_help(root, exc), _where_to_look(root)):
+            return 1
         raise
 
 
@@ -1495,21 +1499,24 @@ def _open(root: Path) -> int:
         # The menu entry is a convenience; it is no reason not to open her.
         print(f"Could not update YuriOS's desktop entries: {exc}", file=sys.stderr)
         command = None
+    startup.stage("Starting the local service…")
     failure = io.StringIO()
     with contextlib.redirect_stderr(_Tee(sys.stderr, failure)):
         code = command_start(argparse.Namespace(foreground=False))
     if code:
-        launcher.notify("YuriOS couldn't start",
-                        f"{_refused_start(root, failure.getvalue())} {_where_to_look(root)}")
+        startup.failed("YuriOS couldn't start", _refused_start(root, failure.getvalue()),
+                       _where_to_look(root))
         return code
     if command is not None:
         # After she is up, so a first launch that fails says one thing — why.
         _announce_command(command)
     cfg = _configured_cfg(root)
     base = _base(cfg)
+    startup.stage("Opening the switchboard…")
     if not launcher.open_url(launcher.signed_in_url(base, cfg.owner_token or "", "/")):
         print(f"No browser to open; she is at {base}/", file=sys.stderr)
-        launcher.notify("YuriOS is running", f"Open {base}/ in your browser.")
+        startup.failed("YuriOS is running", "Couldn’t open your browser. Check your default "
+                       f"browser or open {base}/ yourself.", "The local service is still running.")
         return 1
     return 0
 
@@ -2058,6 +2065,12 @@ def main(argv: list[str] | None = None) -> int:
     # Nothing the user typed changes meaning: a subcommand that takes a path
     # resolves it while parsing, above (`yurios.ctl.util.here`).
     root = _root()
+    if args.command == "open":
+        return startup.run(root, lambda: _dispatch(args, root))
+    return _dispatch(args, root)
+
+
+def _dispatch(args: argparse.Namespace, root: Path) -> int:
     if paths.packaged():
         # No installer ran: the first command makes her data folder (SPEC §45).
         from yurios.firstrun import environment, prepare
@@ -2069,7 +2082,8 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, SeedError) as exc:
             print(f"Cannot prepare YuriOS's data folder at {root}: {exc}", file=sys.stderr)
             if args.command == "open":
-                launcher.notify("YuriOS couldn't prepare its data folder", _launch_help(root, exc))
+                startup.failed("YuriOS couldn't prepare its data folder", _launch_help(root, exc),
+                               _where_to_look(root))
             return 1
         _finish_cut_off_update(root)
     try:
@@ -2077,7 +2091,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"Cannot enter the YuriOS installation at {root}: {exc}", file=sys.stderr)
         if args.command == "open":
-            launcher.notify("YuriOS couldn't open its data folder", _launch_help(root, exc))
+            startup.failed("YuriOS couldn't open its data folder", _launch_help(root, exc),
+                           _where_to_look(root))
         return 1
     previous_mask = os.umask(0o077)
     try:

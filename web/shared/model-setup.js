@@ -13,8 +13,9 @@
  * The panel builds its own markup, so a page adds it with two tags (this
  * script and /shared/model-setup.css) and nothing else.
  */
+import { beginWelcome } from './first-chat.js';
 import { detailMessage } from './http.js';
-import { failureMessage, retryButton, retryTransfer } from './download-recovery.js';
+import { failureMessage, retryButton, retryTransfer, technicalDetails } from './download-recovery.js';
 import { waitForBoot } from './restart.js';
 
 const apiPath = (path) => window.YuriOSRuntime?.apiPath(path) || path;
@@ -29,11 +30,17 @@ const POLL_MISSES = 4;
 // The browser makes the rest of the document inert. Also keep Tab inside the
 // dialog at its edges and keep page shortcuts (including search) out of setup.
 function openSetup(panel, title, status) {
+  // Chromium can make a repeated close request non-cancelable.
+  panel.setAttribute('closedby', 'none');
   panel.addEventListener('cancel', event => event.preventDefault());
   panel.addEventListener('keydown', event => {
     event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
-    const controls = [...panel.querySelectorAll('button, input, select')]
+    const controls = [...panel.querySelectorAll('button, input, select, summary')]
       .filter(node => !node.disabled && !node.closest('[hidden]'));
     const first = controls[0], last = controls.at(-1);
     const at = document.activeElement;
@@ -278,7 +285,10 @@ export function mountModelSetup(setup, { root = document.body,
     busy(false);
     downloadStopped = true;
     say(failureMessage(download), 'error');
-    if (!download.retryable) return;
+    actions.replaceChildren();
+    const reason = download.error || download.detail;
+    if (reason) actions.append(technicalDetails(reason));
+    if (!download.retryable && !download.discard_id) return;
     const retry = retryButton(download, async () => {
       busy(true);
       say('Checking the saved download…');
@@ -289,7 +299,7 @@ export function mountModelSetup(setup, { root = document.body,
           throw new Error('The model choice changed. Refresh this page to see the latest setup.');
         }
         if (latest.download.state === 'failed') {
-          await retryTransfer(download.model, apiPath('/api/models/gguf/download'));
+          await retryTransfer(download, apiPath('/api/models/gguf/download'));
         }
         await follow(download.model);
       } catch (error) {
@@ -297,7 +307,7 @@ export function mountModelSetup(setup, { root = document.body,
         say(`Couldn’t check the download. ${error.message}`, 'error');
       }
     }, 'model-setup-secondary');
-    actions.replaceChildren(retry);
+    actions.prepend(retry);
     if (!retry.disabled) retry.focus();
   }
 
@@ -349,8 +359,44 @@ export function mountModelSetup(setup, { root = document.body,
       await follow(saved.model, saved);
     } catch (error) {
       if (error.status === 412) { reload(); return; }
-      say(error.message || 'Could not save that model', 'error');
       busy(false);
+      if (error instanceof TypeError || [401, 403].includes(error.status)) {
+        // A lost response doesn't tell us whether the choice was saved.
+        // Re-read setup without silently sending a key or a second choice.
+        say(error.status
+          ? 'Open YuriOS again on this computer to sign in, then check setup.'
+          : 'Lost contact with YuriOS. Make sure it’s running, then check whether your choice was saved.', 'error');
+        const check = el('button', { type: 'button', textContent: 'Check setup',
+          className: 'model-setup-secondary' });
+        check.onclick = async () => {
+          check.disabled = true;
+          say('Checking setup…');
+          try {
+            const latest = await call(apiPath('/api/onboarding'), { signal: AbortSignal.timeout?.(10000) });
+            if (!check.isConnected) return;
+            if (latest.configured || changedBoot(latest) ||
+                ['downloading', 'ready', 'failed'].includes(latest.download?.state)) {
+              reload();
+              return;
+            }
+            actions.replaceChildren();
+            say('Setup is still waiting for a choice. Check your model, then try again.', 'warn');
+            status.focus();
+          } catch (problem) {
+            if (!check.isConnected) return;
+            say(problem.status === 401 || problem.status === 403
+              ? 'Open YuriOS again on this computer to sign in, then check setup.'
+              : 'Still can’t reach YuriOS. Reopen it on this computer, then check setup.', 'error');
+            actions.replaceChildren(check, technicalDetails(problem.message));
+            check.disabled = false;
+            check.focus();
+          }
+        };
+        actions.replaceChildren(check, technicalDetails(error.message));
+        check.focus();
+        return;
+      }
+      say(error.message || 'Could not save that model', 'error');
     }
   }
 
@@ -384,7 +430,10 @@ async function load() {
   } catch {
     return;    // not local, or not up yet — the boot poller already says so
   }
-  if (!setup.configured) mountModelSetup(setup);
+  if (!setup.configured) {
+    beginWelcome(setup);
+    mountModelSetup(setup);
+  }
 }
 
 if (!window.__YURIOS_MODEL_SETUP_TEST__) load();

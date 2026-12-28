@@ -40,13 +40,10 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import uvicorn
-
 from yurios.pairing import sign_in_code as pairing_sign_in_code
 from yurios.pairing import window_link
 
 from .config import Config
-from .main import create_app
 from .voice.ws_limits import uvicorn_ws_options
 
 
@@ -119,6 +116,10 @@ def _serve(cfg: Config) -> tuple[threading.Thread, list[BaseException]]:
 
     def serve() -> None:
         try:
+            import uvicorn
+
+            from .main import create_app
+
             uvicorn.Server(uvicorn.Config(
                 create_app(cfg), host=cfg.host, port=cfg.port, log_level="warning",
                 **uvicorn_ws_options(cfg))).run()
@@ -168,7 +169,31 @@ def _prefer_xwayland_for_qt() -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
 
-def _pick_gui(cfg: Config) -> str | None:
+#: Who her window says it is to the desktop (SPEC §6.5): the same name as the
+#: AppImage's menu entry, `yurios.desktop`, which is what a dock matches a window
+#: to. Unnamed, Qt takes the script's — `__main__.py`, with a stock icon.
+APP_ID = "yurios"
+
+
+def _name_the_app(gui: str | None) -> None:
+    """Give the window's process the desktop's name for YuriOS, before Qt starts.
+
+    On X11 (where her window runs, `_prefer_xwayland_for_qt`) the dock matches a
+    window by its WM_CLASS: Qt takes the instance from `RESOURCE_NAME` and the
+    class from the application name, and both must be set before pywebview makes
+    the QApplication. The desktop file name is the same answer for Wayland.
+    """
+    if gui != "qt":
+        return
+    os.environ.setdefault("RESOURCE_NAME", APP_ID)
+    # By name, as `_pick_gui` probes them: mypy stays out of the binding's stubs.
+    qtcore = importlib.import_module("qtpy.QtCore")
+    qtgui = importlib.import_module("qtpy.QtGui")
+    qtcore.QCoreApplication.setApplicationName(APP_ID)
+    qtgui.QGuiApplication.setDesktopFileName(APP_ID)
+
+
+def _pick_gui(cfg: Config | None = None) -> str | None:
     """WINDOW_GUI (.env) → pywebview's `gui` arg. Default (empty) = auto: prefer
     Qt (QtWebEngine = Chromium) when its stack is importable, else fall back to the
     platform engine (Linux: GTK/WebKitGTK, kept usable by the DMA-BUF quirk in
@@ -178,7 +203,7 @@ def _pick_gui(cfg: Config) -> str | None:
 
     The binding is PySide6 (LGPL-3.0), not PyQt6 (GPL-3.0): the window ships in
     the AppImage, and a GPL binding would make the whole download GPL."""
-    gui = (cfg.window_gui or "").strip().lower()
+    gui = (cfg.window_gui or "").strip().lower() if cfg else ""
     if gui not in ("", "qt"):
         return gui
 

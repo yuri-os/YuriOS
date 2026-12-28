@@ -12,7 +12,7 @@
  * while something downloads; every ten seconds otherwise, because a download
  * can begin while the page is open (a GGUF saved in House settings). */
 
-import { dismissTransfer, failureMessage, retryButton, retryTransfer } from "../shared/download-recovery.js";
+import { dismissTransfer, failureMessage, retryButton, retryTransfer, technicalDetails } from "../shared/download-recovery.js";
 
 const FAST_MS = 1000;
 const IDLE_MS = 10000;
@@ -28,10 +28,10 @@ export function downloadRow(snap, doc = document, send = fetch) {
   if (snap.state === "failed") {
     text.textContent = failureMessage(snap);
     row.append(text);
-    if (snap.retryable) {
+    if (snap.retryable || snap.discard_id) {
       const retry = retryButton(snap, async () => {
         try {
-          const next = await retryTransfer(snap.model, undefined, send);
+          const next = await retryTransfer(snap, undefined, send);
           row.replaceWith(downloadRow(next, doc, send));
         } catch (error) {
           text.textContent = error.message;
@@ -57,6 +57,7 @@ export function downloadRow(snap, doc = document, send = fetch) {
       }
     };
     row.append(dismiss);
+    if (snap.error || snap.detail) row.append(technicalDetails(snap.error || snap.detail));
     return row;
   }
   const bar = doc.createElement("progress");
@@ -69,22 +70,29 @@ export function downloadRow(snap, doc = document, send = fetch) {
   return row;
 }
 
-export function startDownloadBanner(banner, { fetchImpl = fetch, schedule = setTimeout } = {}) {
+export function startDownloadBanner(banner, { fetchImpl = fetch, schedule = setTimeout, onChange = () => {} } = {}) {
+  let misses = 0;
   const tick = async () => {
     let active;
     try {
-      const r = await fetchImpl("/api/models/gguf/downloads", { cache: "no-store" });
+      const r = await fetchImpl("/api/models/gguf/downloads", {
+        cache: "no-store", signal: AbortSignal.timeout?.(10000),
+      });
       if (r.ok) active = (await r.json()).downloads || [];
     } catch { /* restarting: the next look will say */ }
     if (!active) {
       // A missed poll says nothing about the outcome of a transfer.
+      if (++misses === 4) onChange(null);
       schedule(tick, FAST_MS);
       return;
     }
+    misses = 0;
+    onChange(active);
     banner.hidden = active.length === 0;
     const label = banner.querySelector("b") || document.createElement("b");
     if (!label.parentElement) banner.append(label);
-    label.textContent = active.length === 1 ? "Her model" : "Her models";
+    const title = active.length === 1 ? "Her model" : "Her models";
+    if (label.textContent !== title) label.textContent = title;
     // Keep each failed attempt's focused controls and countdown in place
     // even while a different model is downloading. Removing and re-appending
     // a button would drop its keyboard focus.

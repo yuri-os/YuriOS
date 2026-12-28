@@ -118,4 +118,5 @@ if (embedded) {
     setTimeout(() => els.enter.remove(), 500);
     enter();
   }, { once: true });
+  els.enterBtn.disabled = false;
 }

@@ -296,6 +296,7 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
     cfg = rt.cfg
     wanted = [m for m, ours in ((cfg.chat_model, chat), (cfg.utility_model, utility))
               if ours and (m or "").startswith("gguf/")]
+    rt._gguf_boot = []
     for n, model in enumerate(dict.fromkeys(wanted)):
         key = "models" if n == 0 else f"models-{n}"
         label = "mind · language model" if len(set(wanted)) == 1 else (
@@ -317,8 +318,20 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
             else:
                 rt.boot.progress(key, fetch.line())
 
+        def still_wanted(model=model) -> bool:
+            stopping = getattr(rt, "stopping", None)
+            return (not (stopping and stopping.is_set())
+                    and ((chat and rt.cfg.chat_model == model)
+                         or (utility and rt.cfg.utility_model == model)))
+
+        def skip(key=key) -> None:
+            if rt.boot.unresolved((key,)):
+                rt.boot.done(key, state="skipped", detail="no longer needed")
+
+        listener = gguf.BootListener(heard, still_wanted, skip)
+        rt._gguf_boot.append(listener)
         try:
-            gguf.ensure_downloaded(model, cfg, listener=heard)
+            gguf.ensure_downloaded(model, cfg, listener=listener)
         except Exception as e:  # a model id that names no repository, say
             rt.boot.done(key, state="failed", detail=str(e)[:160])
 

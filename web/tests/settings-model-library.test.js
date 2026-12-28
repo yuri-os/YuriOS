@@ -47,3 +47,15 @@ it("shows dependencies without a remove action and handles a changed reuse offer
     { method: "POST", body: { boot_id: "this-boot", id: "elsewhere", model: file.model } }]);
   expect(panel.querySelector(".model-entry")).toBeNull();
 });
+
+it("explains a refused file and requires confirmation to discard it", async () => {
+  const request = vi.fn().mockResolvedValueOnce({ ...report, files: [{ ...file, refused: true }] });
+  const panel = modelLibrarySection(vi.fn(), request);
+  panel.querySelector("button").click();
+  await vi.waitFor(() => expect(panel.textContent).toContain("Failed its safety check"));
+  const discard = panel.querySelector(".model-entry button");
+  expect(discard.textContent).toBe("Discard");
+  discard.click();
+  expect(panel.textContent).toContain("download and check a fresh copy");
+  expect(request).toHaveBeenCalledTimes(1);
+});

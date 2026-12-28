@@ -1,0 +1,28 @@
+/* Reserve the status area from first paint so a boot update never moves the
+   entry button out from under the pointer. Long details scroll with the card. */
+#enter { overflow-y:auto; }
+#enter .enter-card { width:min(560px, 100%); margin:auto; min-width:0; overflow-wrap:anywhere; }
+#enter .enter-sub { font-size:16px; }
+#enter-btn {
+  min-height:46px; font:600 16px/1.4 var(--font-sans,system-ui);
+  letter-spacing:normal; text-transform:none;
+}
+#enter-btn:disabled { cursor:progress; opacity:.6; }
+#enter-btn:focus-visible, #boot-list summary:focus-visible {
+  outline:2px solid var(--acid); outline-offset:3px;
+}
+#boot-list { min-height:128px; }
+#boot-list .boot-panel { font:15px/1.5 var(--font-sans,system-ui); }
+#boot-list .bt-head { font:inherit; letter-spacing:normal; margin:0; }
+#boot-list summary { cursor:pointer; color:var(--soft); padding:9px 0 0; }
+#boot-list .bt-list { padding-top:12px; }
+#boot-list .bt-row {
+  grid-template-columns:auto minmax(0,1fr) auto; gap:4px 10px; white-space:normal;
+  padding:6px 0; font:13px/1.5 var(--font-mono,monospace);
+}
+#boot-list .bt-detail { color:var(--soft); grid-area:2 / 2 / 3 / -1; }
+#boot-list .bt-detail:empty { display:none; }
+#boot-list .bt-secs { color:var(--soft); }
+@media (prefers-reduced-motion:reduce) {
+  #enter, #boot-list .bt-load { animation:none; transition:none; }
+}

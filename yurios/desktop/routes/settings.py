@@ -376,11 +376,37 @@ async def gguf_download_start(request: Request):
     _require_local(request)
     from yurios.app.providers import gguf
 
-    model = str((await json_object(request)).get("model") or "")
+    body = await json_object(request)
+    model = str(body.get("model") or "")
     if not model.startswith("gguf/"):
         raise HTTPException(400, "a gguf/<owner/name>[:quant] model is required")
+    cfg = _config(request)
+    if "discard_id" in body:
+        from yurios.app.providers import gguf_library
+        from yurios.security import require_json
+
+        require_json(request)
+        if not is_direct_local(request):
+            raise HTTPException(403, "Replace files on the computer running YuriOS.")
+        failed = gguf.fetch_for(model, cfg)
+        if (failed is None or failed.state != gguf.FAILED or not failed.refused
+                or not failed.discard_id or body.get("attempt_id") != failed.attempt_id
+                or body["discard_id"] != failed.discard_id or failed.model != model):
+            raise HTTPException(409, "The download changed. Check the latest message.")
+        try:
+            await asyncio.to_thread(gguf_library.remove, ENV_PATH.parent, cfg,
+                                    failed.discard_id, list, retry=failed)
+        except gguf_library.Changed as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(409, "Could not discard this file. Check the model folder "
+                                     "and wait for other downloads to finish.") from exc
+        replacement = gguf.ensure_downloaded(model, cfg, warm=False, recovered=failed)
+        if replacement is None:
+            raise HTTPException(409, "The download changed. Refresh the page.")
+        return replacement.snapshot()
     try:
-        fetch = gguf.ensure_downloaded(model, _config(request), warm=False)
+        fetch = gguf.ensure_downloaded(model, cfg, warm=False)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return fetch.snapshot() if fetch is not None else {

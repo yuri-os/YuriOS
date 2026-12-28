@@ -6,7 +6,6 @@ a new selection ID whenever the file, links or record change.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -35,6 +34,7 @@ class Entry:
     size: int
     shared: bool
     id: str
+    refused: bool
 
     @property
     def model(self) -> str:
@@ -67,14 +67,14 @@ def _read(cache: Path) -> dict:
     except (ValueError, RecursionError) as exc:
         raise Changed("Could not read the model download record.") from exc
     if not isinstance(data, dict) or not all(isinstance(data.get(k, {}), dict)
-                                             for k in ("resolved", "probed")):
+                                             for k in ("resolved", "probed", "refused")):
         raise Changed("Unrecognized model download record.")
     return data
 
 
-def _entries(cache: Path, data: dict) -> list[Entry]:
+def _entries(cache: Path, data: dict, *, refused: bool = False) -> list[Entry]:
     result = []
-    for key, raw in data.get("resolved", {}).items():
+    for key, raw in data.get("refused" if refused else "resolved", {}).items():
         repo, _, quant = key.partition(" :: ")
         if (not gguf._REPO_ID.fullmatch(repo) or "--" in repo or ".." in repo
                 or not re.fullmatch(r"[\w.+-]+", quant) or not isinstance(raw, str)):
@@ -91,10 +91,8 @@ def _entries(cache: Path, data: dict) -> list[Entry]:
             continue
         if not stat.S_ISREG(info.st_mode):
             continue
-        signature = (key, raw, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns,
-                     info.st_size, info.st_nlink)
-        token = hashlib.sha256(repr(signature).encode()).hexdigest()
-        result.append(Entry(cache, repo, quant, path, info.st_size, info.st_nlink > 1, token))
+        token = gguf.selection_id(key, path, info, refused=refused)
+        result.append(Entry(cache, repo, quant, path, info.st_size, info.st_nlink > 1, token, refused))
     return result
 
 
@@ -111,7 +109,8 @@ def _sources(root: Path) -> dict[Path, str]:
     """Only conventional YuriOS roots and the checkout named by our launcher.
     A private YURIOS_ROOT remains isolated. Never search the home directory."""
     app = paths.platform_data_dir()
-    if root not in (app, paths.PROGRAM_DIR):
+    root = root.resolve()
+    if root not in (app.resolve(), paths.PROGRAM_DIR):
         return {}
     home = Path.home()
     sources = {app: "installed app", home / "YuriOS": "Git checkout",
@@ -124,9 +123,19 @@ def _sources(root: Path) -> dict[Path, str]:
                 sources[target.parents[2]] = "Git checkout"
         except (OSError, RuntimeError):
             pass
-    return {folder / "models": label for folder, label in sources.items()
-            if folder != root and not gguf._linked(folder)
-            and (folder == app or (folder / "pyproject.toml").is_file())}
+    # The Hub records canonical paths. Resolve home aliases only after
+    # rejecting a linked installation, and never resolve a linked cache.
+    result = {}
+    for folder, label in sources.items():
+        try:
+            if gguf._linked(folder) or (folder != app and not (folder / "pyproject.toml").is_file()):
+                continue
+            canonical = folder.resolve()
+            if canonical != root:
+                result[canonical / "models"] = label
+        except (OSError, RuntimeError):
+            continue
+    return result
 
 
 @dataclass(frozen=True)
@@ -220,8 +229,12 @@ def offers(root: Path, cfg) -> list[dict]:
     return list(result.values())
 
 
-def _current(cache: Path, token: str) -> Entry:
-    for item in _entries(cache, _read(cache)):
+def _current(cache: Path, token: str, *, include_refused: bool = False) -> Entry:
+    data = _read(cache)
+    entries = _entries(cache, data)
+    if include_refused:
+        entries.extend(_entries(cache, data, refused=True))
+    for item in entries:
         if item.id == token:
             return item
     raise Changed("This file changed. Refresh the list and choose again.")
@@ -255,8 +268,13 @@ def reuse(root: Path, cfg, model: str, token: str) -> None:
         if _active(item):
             raise Changed("A download or check is in progress. Wait for it to finish.")
         if cache == here:
-            gguf._validate_gguf_file(item.path)
+            previous = gguf.fetch_for(model, cfg)
+            if (previous and previous.state == gguf.FAILED
+                    and not previous.retryable and not previous.refused):
+                raise Changed("This file failed to load. Restart YuriOS or choose another model.")
+            gguf._check_download(item.path, here / gguf._STORE_NAME, item.key)
             _current(cache, token)
+            gguf.reused(model, cfg)
             return
         here.mkdir(mode=paths.PRIVATE_DIR_MODE, exist_ok=True)
         if gguf._linked(here):
@@ -281,6 +299,7 @@ def reuse(root: Path, cfg, model: str, token: str) -> None:
         except Exception:
             dest.unlink(missing_ok=True)
             raise
+        gguf.reused(model, cfg)
         return
     raise Changed("The local model is no longer available. Refresh or choose a download.")
 
@@ -333,7 +352,8 @@ def _blocked(item: Entry, owned: bool, data: dict, uses: list[str]) -> str:
         return "Custom or linked cache. Manage this file where you store it."
     if uses:
         return "Switch models and restart YuriOS before removing this file."
-    if list(data["resolved"].values()).count(str(item.path)) != 1:
+    if sum(list(data.get(group, {}).values()).count(str(item.path))
+           for group in ("resolved", "refused")) != 1:
         return "Several model choices share this file."
     try:
         if _layout(item) is not None:
@@ -348,35 +368,50 @@ def inventory(root: Path, cfg, configurations) -> dict:
     data = _read(cache)
     owned = _owned(root, cfg)
     files = []
-    for item in _entries(cache, data):
-        uses = _uses(item, configurations)
+    for item in _entries(cache, data) + _entries(cache, data, refused=True):
+        uses = _uses(item, [] if item.refused else configurations)
         files.append({"id": item.id, "model": item.model, "bytes": item.size,
-                      "uses": uses, "shared": item.shared,
+                      "uses": uses, "shared": item.shared, "refused": item.refused,
                       "blocked": _blocked(item, owned, data, uses)})
     return {"cache": str(cache), "files": files,
             "available": [o for o in offers(root, cfg) if not o["local"]]}
 
 
-def remove(root: Path, cfg, token: str, configurations) -> dict:
+def remove(root: Path, cfg, token: str, configurations, *, retry: gguf.Fetch | None = None) -> dict:
     if not _owned(root, cfg):
         raise Changed("Only files in this installation's own cache can be removed.")
     cache = _cache(root, cfg)
     store = cache / gguf._STORE_NAME
-    item = _current(cache, token)
+    item = _current(cache, token, include_refused=True)
+    if retry is not None and (not item.refused or retry.discard_id != token
+                              or retry.repo != item.repo or retry.quant != item.quant):
+        raise Changed("Check the latest download before replacing this file.")
     layout = _layout(item)
     if layout is None:
         raise Changed("This cache entry is shared or has changed. No files were removed.")
     with _hub_lock(item, layout), vaultgit.file_lock(store):
         data = _read(cache)
-        if (_current(cache, token) != item or not _owned(root, cfg)
+        if retry is not None and gguf.fetch_for(retry.model, cfg) is not retry:
+            raise Changed("This download changed. Refresh and check the latest message.")
+        if item.refused:
+            # Even a hand-edited refusal record must never authorize removal
+            # of a usable model, particularly the currently selected one.
+            try:
+                gguf._validate_gguf_file(item.path)
+            except gguf.BadGGUF:
+                pass
+            else:
+                raise Changed("The file now passes its check. Leave it in place and restart YuriOS.")
+        if (_current(cache, token, include_refused=True) != item or not _owned(root, cfg)
                 or _layout(item) != layout):
             raise Changed("The file changed. Refresh and try again.")
-        reason = _blocked(item, True, data, _uses(item, configurations()))
+        reason = _blocked(item, True, data, _uses(item, [] if item.refused else configurations()))
         if reason:
             raise Changed(reason)
         # Remove only this exact choice. A future download needs a fresh
         # preflight even if the Hub gives it the same path.
-        del data["resolved"][item.key]
+        records = data["refused" if item.refused else "resolved"]
+        del records[item.key]
         for key in list(data.get("probed", {})):
             if key.startswith("[" + json.dumps(str(item.path)) + ","):
                 del data["probed"][key]
@@ -393,12 +428,16 @@ def remove(root: Path, cfg, token: str, configurations) -> dict:
                     hub.sweep_shared_blob(item.path, cache_dir=cache)
         except OSError:
             if item.path.is_file():
-                data["resolved"][item.key] = str(item.path)
+                records[item.key] = str(item.path)
                 _save(cache, data)
             raise
-    # A previously finished fetch must not answer "ready" after removal.
-    with gguf._fetches_lock:
-        for key, fetch in list(gguf._fetches.items()):
-            if not fetch.active and item.matches(fetch.repo, fetch.quant):
-                del gguf._fetches[key]
+    # A replacement inherits the live listeners. Plain removal retires
+    # the previous status only for this installation's cache.
+    if retry is None:
+        with gguf._fetches_lock:
+            for key, fetch in list(gguf._fetches.items()):
+                if (key[2] == str(gguf.cache_directory(cfg)) and not fetch.active
+                        and item.matches(fetch.repo, fetch.quant)
+                        and (not item.refused or fetch.refused)):
+                    del gguf._fetches[key]
     return {"removed": item.model, "shared": item.shared or item.path.exists()}

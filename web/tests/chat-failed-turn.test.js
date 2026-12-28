@@ -89,3 +89,14 @@ it('leaves the room alone when the id belongs to no line', async () => {
   window.WorldChat.failPending('client-nobody', 'no reply');
   expect(document.querySelectorAll('.msg')).toHaveLength(0);
 });
+
+it('explains uncertain delivery and keeps the technical detail as plain text', async () => {
+  await room();
+  window.WorldChat.addPendingUser('hello', 'client');
+  window.WorldChat.failPending('client', 'not received', '<img src=bad>');
+  const notice = document.querySelector('.msg.you .turn-help');
+  expect(notice.textContent).toContain('Check whether your message arrived');
+  expect(notice.querySelector('details').open).toBe(false);
+  expect(notice.querySelector('details').textContent).toContain('<img src=bad>');
+  expect(notice.querySelector('img')).toBeNull();
+});

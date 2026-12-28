@@ -6,23 +6,34 @@ import { detailMessage } from "./http.js";
 /** The server's own words as a sentence, so more can follow them. */
 const sentence = (text) => (!text || /[.!?…]$/.test(text) ? text : `${text}.`);
 
+export function technicalDetails(reason) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Technical details";
+  const text = document.createElement("p");
+  text.textContent = reason;
+  details.append(summary, text);
+  return details;
+}
+
 export function failureMessage(snap) {
   const name = snap.filename || snap.model;
   if (snap.refused) {
+    const next = snap.discard_id
+      ? "You can discard this copy and download again. YuriOS will check the new file before use."
+      : "Choose another model.";
     return `${name} didn’t pass its safety check, so YuriOS hasn’t opened it. `
-      + `Choose another model. ${sentence(`Reason: ${snap.error || snap.detail}`)}`;
+      + next;
   }
   if (!snap.retryable) {
-    return `YuriOS couldn’t load ${name}. Choose another model or restart YuriOS. ${snap.error || snap.detail}`;
+    return `YuriOS couldn’t load ${name}. Choose another model or restart YuriOS.`;
   }
   const amount = snap.done_bytes > 0 ? ` after ${new Intl.NumberFormat(undefined, {
     style: "unit", unit: "megabyte", maximumFractionDigits: 1,
   }).format(snap.done_bytes / 1e6)}` : "";
   const reason = snap.error || snap.detail || "";
-  // What isn't recognised is shown as it came: a guess would send people to fix
-  // a connection that was never the problem.
+  // Keep the provider's original reason available under Technical details.
   let advice = "Check your connection and available storage.";
-  if (reason) advice += ` ${sentence(`The error was: ${reason}`)}`;
   if (/disk space|no space left/i.test(reason)) advice = sentence(reason);
   else if (/\b(?:401|403)\b|gated repo|unauthorized/i.test(reason))
     advice = "The model provider denied access. Check your account or choose a public model.";
@@ -37,7 +48,7 @@ export function retryButton(snap, retry, className) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
-  button.textContent = "Retry download";
+  button.textContent = snap.discard_id ? "Discard and download again" : "Retry download";
   if (snap.retry_after > 0) {
     button.disabled = true;
     button.textContent = `Retry in ${snap.retry_after} s`;
@@ -52,6 +63,9 @@ export function retryButton(snap, retry, className) {
     setTimeout(tick, 1000);
   }
   button.onclick = async () => {
+    if (snap.discard_id && !window.confirm(
+      `Discard the failed copy of ${snap.filename || snap.model} and download the whole file again? `
+      + "Your conversations will stay here.")) return;
     button.disabled = true;
     try { await retry(); } finally { button.disabled = false; }
   };
@@ -71,8 +85,8 @@ async function post(path, body, send, fallback) {
   return data;
 }
 
-export const retryTransfer = (model, path = "/api/models/gguf/download", send = fetch) =>
-  post(path, { model }, send, "Couldn’t retry the download.");
+export const retryTransfer = ({ model, attempt_id, discard_id }, path = "/api/models/gguf/download", send = fetch) =>
+  post(path, discard_id ? { model, attempt_id, discard_id } : { model }, send, "Couldn’t retry the download.");
 
 /** Puts a failure away. The model stays as it was: this only clears the notice. */
 export const dismissTransfer = ({ model, attempt_id }, send = fetch) =>

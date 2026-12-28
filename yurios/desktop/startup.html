@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; base-uri 'none'; form-action 'none'">
+<title>YuriOS</title>
+<style>
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body {
+  margin:0; color-scheme:dark; font:16px/1.48 system-ui,sans-serif; color:#edf2e8;
+  background:radial-gradient(ellipse at top right,#1c2c21,#0c1110 75%); min-height:100vh;
+  border:1px solid #384939; overflow-wrap:anywhere;
+}
+header { display:flex; align-items:center; border-bottom:1px solid #28342e }
+.brand { flex:1; padding:17px 26px; font-weight:660; letter-spacing:.055em; cursor:move; user-select:none }
+.brand::before {
+  content:""; display:inline-block; width:15px; height:15px; margin:0 15px 0 1px;
+  border:1px solid #d7ff58; box-shadow:inset 0 0 0 3px #0c1110,inset 0 0 0 5px #d7ff58;
+  transform:rotate(45deg);
+}
+button, summary { cursor:pointer; font:inherit; color:inherit }
+button { border:1px solid #56625a; padding:8px 15px; border-radius:4px; background:transparent; min-height:42px }
+button:hover,summary:hover { color:#d7ff58 }
+:focus-visible { outline:2px solid #d7ff58; outline-offset:3px }
+#hide { border:0; font-size:24px; margin-right:9px; padding:0 11px }
+main { padding:clamp(18px,6vw,32px) }
+h1 { font-size:23px; line-height:1.25; letter-spacing:-.03em; font-weight:560; margin:0 0 12px }
+p { margin:10px 0; color:#c0cbc3 }
+.track { background:#354238; border-radius:4px; margin:23px 0 13px; overflow:hidden }
+.track::before { content:""; display:block; height:4px; width:38%; background:#d7ff58; animation:move 1.6s ease-in-out infinite alternate }
+@keyframes move { to { transform:translateX(164%) } }
+@media (prefers-reduced-motion:reduce) { .track::before { width:100%; animation:none } }
+#timer, #hint, details { font-size:14px; color:#afbeb4 }
+#hint { margin-top:24px }
+#retry { background:#d7ff58; color:#0c1110; font-weight:600; border-color:transparent; margin-right:8px }
+summary { padding:8px 0; width:fit-content }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand pywebview-drag-region">YuriOS</div>
+  <button type="button" id="hide" aria-label="Hide startup window" title="Hide startup window">×</button>
+</header>
+<main>
+  <h1 id="title">Starting YuriOS…</h1>
+  <p role="status" id="message">Preparing your data…</p>
+  <div id="waiting">
+    <div class="track" aria-hidden="true"></div>
+    <span id="timer" role="timer"></span>
+    <p id="hint">You can hide this window. The switchboard will open in your browser.</p>
+  </div>
+  <div id="actions" hidden>
+    <button type="button" id="retry">Try again</button>
+    <button type="button" id="close">Close</button>
+    <details><summary>Technical details</summary><p id="detail"></p></details>
+  </div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const start = Date.now();
+const clock = setInterval(() => {
+  const elapsed = Math.floor((Date.now() - start) / 1000);
+  byId('timer').textContent = elapsed + (elapsed === 1 ? ' second' : ' seconds');
+  if (elapsed >= 15) byId('title').textContent = 'Still getting things ready…';
+}, 1000);
+function present(data) {
+  byId('message').textContent = data.stage || data.advice;
+  if (!data.title) return;
+  clearInterval(clock);
+  byId('title').textContent = data.title;
+  byId('waiting').hidden = true;
+  byId('actions').hidden = false;
+  byId('detail').textContent = data.detail;
+  document.querySelector('details').hidden = !data.detail;
+  byId('hide').title = 'Close';
+  byId('hide').setAttribute('aria-label', 'Close');
+  byId('retry').focus();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') byId('hide').click();
+});
+</script>
+</body>
+</html>

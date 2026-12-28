@@ -205,7 +205,7 @@ begin
   Python := InstalledPython();
   if Python = '' then exit;
   Script := 'from yurios import paths, firstrun; root = paths.platform_data_dir(); ' +
-            'firstrun.environment(root); from yurios.world.host.storage import retained; print(retained(root))';
+            'firstrun.environment(root); from yurios.storage import retained; print(retained(root))';
   try
     if ExecAndCaptureOutput(Python, '-X utf8 -c "' + Script + '"', '', SW_HIDE,
                             ewWaitUntilTerminated, Code, Output) then

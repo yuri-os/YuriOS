@@ -816,6 +816,7 @@ class CharacterHost:
                 # registry-derived effective paths and backend overrides.
                 app.state.house_config = self.base
                 app.state.house_boot_id = self.boot_id
+                app.state.character_created_at = record.created_at
                 app.state.model_setup = self.model_setup
                 app.state.owner_boundary = self.owner_boundary
                 app.state.owner_configured_host = self.base.host
@@ -907,6 +908,7 @@ class CharacterHost:
             "blocks_available": self.base.blocks_enabled,
             "state": state,
             "runtime_state": self.states.get(record.id, "offline"),
+            "created_at": record.created_at,
             "error": self.errors.get(record.id),
             "enabled": record.lifecycle.enabled,
             "review_required": record.lifecycle.review_required,

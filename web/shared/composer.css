@@ -86,3 +86,22 @@
 .send-queue{
   font:9px var(--font-mono); letter-spacing:.12em; text-transform:uppercase;
 }
+
+.chat-starters { display:flex; flex-wrap:wrap; gap:8px; padding:8px 0 0; }
+.chat-starters button {
+  background:var(--panel); color:var(--ink); font:14px/1.4 var(--font-sans,system-ui);
+  border:1px solid var(--rule); padding:8px 12px; cursor:pointer; min-height:42px;
+  border-radius:6px; text-align:left; overflow-wrap:anywhere;
+}
+.chat-starters button:hover { border-color:var(--acid-dark); }
+.chat-starters button:focus-visible, .composer-input #text:focus-visible,
+#messages .msg-retry button:focus-visible, #messages summary:focus-visible {
+  outline:2px solid var(--acid); outline-offset:2px;
+}
+.composer-input #text { font-size:16px; }
+#messages .turn-help { font:14px/1.5 var(--font-sans,system-ui); color:var(--amber); overflow-wrap:anywhere; }
+#messages .turn-help summary { color:var(--soft); cursor:pointer; padding:6px 0; }
+@media (max-height:520px) {
+  .chat-starters { flex-wrap:nowrap; overflow-x:auto; }
+  .chat-starters button { flex:none; }
+}

@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from yurios.characters import CharacterRegistry
+from yurios.desktop import window as desktop_window
 from yurios.world import window
 from yurios.world.config import Config
 from yurios.world import desktop_windows
@@ -403,7 +404,7 @@ def test_the_window_names_itself_for_the_dock_before_qt_starts(monkeypatch):
 
     modules = {"qtpy.QtCore": SimpleNamespace(QCoreApplication=_QtApp),
                "qtpy.QtGui": SimpleNamespace(QGuiApplication=_QtApp)}
-    monkeypatch.setattr(window.importlib, "import_module", modules.__getitem__)
+    monkeypatch.setattr(desktop_window.importlib, "import_module", modules.__getitem__)
     monkeypatch.delenv("RESOURCE_NAME", raising=False)
     _QtApp.names.clear()
     window._name_the_app("qt")
@@ -412,7 +413,7 @@ def test_the_window_names_itself_for_the_dock_before_qt_starts(monkeypatch):
 
 
 def test_a_window_on_another_engine_is_not_given_qt(monkeypatch):
-    monkeypatch.setattr(window.importlib, "import_module",
+    monkeypatch.setattr(desktop_window.importlib, "import_module",
                         lambda name: pytest.fail(f"imported {name}"))
     window._name_the_app("gtk")
     window._name_the_app(None)

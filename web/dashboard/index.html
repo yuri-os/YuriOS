@@ -116,7 +116,7 @@
             <span class="neon-tube">Your characters</span>
             <span class="neon-rail" aria-hidden="true"></span>
           </h1>
-          <p class="intro">Independent minds, one quiet control surface. Open a room or inspect what has been happening between visits.</p>
+          <p class="intro">Choose a character to chat with, or see what happened while you were away.</p>
         </div>
         <div class="board-tools">
           <label class="search-wrap">
@@ -139,6 +139,17 @@
       </header>
 
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="first-chat" aria-labelledby="welcome-title" hidden>
+        <div>
+          <h2 id="welcome-title" tabindex="-1">Welcome to YuriOS</h2>
+          <p id="welcome-note" role="status"></p>
+        </div>
+        <div class="welcome-actions">
+          <a id="welcome-room" class="button button-primary"></a>
+          <a id="welcome-text" class="button button-quiet">Text only</a>
+          <button type="button" id="welcome-dismiss" class="button button-quiet">Dismiss</button>
+        </div>
+      </section>
       <section id="user-name-ask" class="name-ask" hidden>
         <p class="eyebrow">Optional</p>
         <h2>What should your companions call you?</h2>
@@ -212,7 +223,7 @@
   </main>
 
   <div id="drawer-shade" class="drawer-shade" hidden></div>
-  <aside id="detail-drawer" class="detail-drawer" aria-labelledby="drawer-name" aria-hidden="true">
+  <aside role="dialog" aria-modal="true" inert id="detail-drawer" class="detail-drawer" aria-labelledby="drawer-name" aria-hidden="true">
     <header class="drawer-head">
       <div>
         <p class="eyebrow">Character record</p>

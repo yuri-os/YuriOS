@@ -231,3 +231,191 @@ def test_busy_hub_lock_prevents_file_or_record_removal(separate, cfg):
     with WeakFileLock(lock), pytest.raises(TimeoutError):
         library.remove(root, cfg, file["id"], list)
     assert original.exists() and snap.exists() and record.read_bytes() == before
+
+
+def test_home_alias_finds_canonical_checkouts_but_not_a_linked_cache(separate, cfg, monkeypatch):
+    root, source = separate
+    home = root.parent
+    alias = home.parent / "via-link"
+    alias.symlink_to(home, target_is_directory=True)
+    monkeypatch.setattr(Path, "home", lambda: alias)
+    monkeypatch.setattr(paths, "platform_data_dir", lambda: alias / root.name)
+    original, _ = cached(source)
+    offer, = library.offers(root, cfg)
+    library.reuse(alias / root.name, cfg, MODEL, offer["id"])
+    assert gguf.resolve_model_file(MODEL, cfg).samefile(original)
+    assert not library.offers(home.parent / "private", cfg)
+    monkeypatch.setattr(paths, "PROGRAM_DIR", source)
+    (source / "models").rename(source / "external")
+    (source / "models").symlink_to(source / "external", target_is_directory=True)
+    assert not library.offers(source, cfg)
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_reload_after_failure_offers_reuse_and_clears_the_failed_transfer(
+        separate, cfg, monkeypatch, refused):
+    root, source = separate
+    original, _ = cached(source)
+    failures = []
+
+    def fail(fetch, *args):
+        failures.append(fetch)
+        fetch.refused, fetch.retryable = refused, not refused
+        fetch.move(gguf.FAILED, error="broken")
+
+    monkeypatch.setattr(gguf, "_run_fetch", fail)
+    client, _ = _first_run_client(cfg, root, monkeypatch)
+    with client:
+        client.post("/api/onboarding", json={"model": MODEL}).raise_for_status()
+        from tests.test_gguf_fetch import _until
+        _until(lambda: failures and failures[0].state == gguf.FAILED)
+        setup = client.get("/api/onboarding").json()
+        assert setup["download"]["state"] == "failed"
+        offer, = setup["local_models"]
+        saved = client.post("/api/onboarding", json={"model": MODEL, "reuse_id": offer["id"]})
+        assert saved.json()["state"] == "ready"
+        assert client.get("/api/models/gguf/downloads").json()["downloads"] == []
+        assert client.get("/api/onboarding").json()["download"]["state"] == "ready"
+        gguf.gate(MODEL, cfg)
+        assert gguf.resolve_model_file(MODEL, cfg).samefile(original)
+        assert len(failures) == 1
+
+
+def test_reuse_after_failed_boot_wakes_the_live_board(separate, cfg, monkeypatch):
+    from types import SimpleNamespace
+
+    from tests.test_gguf_fetch import _until
+    from yurios.world import runtime
+    from yurios.world.boot import BootBoard
+
+    root, source = separate
+    cached(source)
+    live = cfg.model_copy(update={"chat_model": MODEL})
+    rt = SimpleNamespace(cfg=live, boot=BootBoard())
+    loads = []
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    with monkeypatch.context() as patch:
+        def offline(*args, **kw):
+            raise OSError("offline")
+        patch.setattr(gguf, "resolve_model_file", offline)
+        runtime.fetch_gguf(rt, chat=True, utility=False)
+        _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "failed")
+    offer, = library.offers(root, cfg)
+    library.reuse(root, cfg, MODEL, offer["id"])
+    _until(lambda: rt.boot.snapshot()["services"][0]["state"] == "ready")
+    assert loads == [MODEL]
+    gguf.gate(MODEL, live)
+
+
+@pytest.mark.parametrize("layout", ["legacy", "xet", "direct"])
+def test_discard_only_the_refused_file_then_verify_the_new_download(
+        separate, cfg, monkeypatch, layout):
+    import huggingface_hub as hub
+
+    from tests.test_gguf_fetch import _until
+
+    root, _ = separate
+    path, snap = cached(root, layout)
+    path.write_bytes(b"broken")
+    # It was refused on first download, before any successful resolution.
+    (root / "models/yurios-gguf.json").unlink()
+    transfers = []
+    monkeypatch.setattr(hub.HfApi, "list_repo_files", lambda *a, **kw: [snap.name])
+    monkeypatch.setattr(gguf, "_check_room", lambda *a: None)
+    monkeypatch.setattr(gguf, "_remote_size", lambda *a: 0)
+
+    def transfer(**kwargs):
+        transfers.append(snap.exists())
+        if len(transfers) > 1:
+            assert not path.exists() and not snap.is_symlink()
+            _write_gguf(snap, tensors=[("weights", (512, 512), F32)])
+        return str(snap)
+
+    monkeypatch.setattr(hub, "hf_hub_download", transfer)
+    client, env = _first_run_client(cfg, root, monkeypatch)
+    with client:
+        client.post("/api/onboarding", json={"model": MODEL}).raise_for_status()
+        _until(lambda: gguf.fetch_for(MODEL, cfg).state == gguf.FAILED)
+        before = env.read_bytes()
+        failed = client.get("/api/onboarding").json()["download"]
+        assert failed["refused"] and failed["discard_id"] and not failed["retryable"]
+        assert not gguf.downloaded(MODEL, cfg) and not library.offers(root, cfg)
+        row, = library.inventory(root, cfg, [("House", cfg)])["files"]
+        assert row["refused"] and not row["blocked"] and row["id"] == failed["discard_id"]
+        url = "/api/models/gguf/download"
+        body = {k: failed[k] for k in ("model", "discard_id", "attempt_id")}
+        assert client.post(url, json={"model": MODEL}).json()["refused"]
+        assert client.post(url, json={**body, "attempt_id": "stale"}).status_code == 409
+        assert client.post(url, json={**body, "discard_id": "other"}).status_code == 409
+        assert path.exists() and transfers == [True]
+        client.post(url, json=body).raise_for_status()
+        _until(lambda: gguf.fetch_for(MODEL, cfg).state == gguf.READY)
+        assert client.get("/api/onboarding").json()["download"]["state"] == "ready"
+        assert client.post(url, json=body).status_code == 409
+        assert gguf.resolve_model_file(MODEL, cfg) == snap
+        assert transfers == [True, False] and env.read_bytes() == before
+
+
+def test_refusal_record_cannot_delete_a_replaced_or_usable_file(separate, cfg):
+    root, _ = separate
+    original, snap = cached(root)
+    original.write_bytes(b"broken")
+    with pytest.raises(gguf.BadGGUF):
+        gguf.resolve_model_file(MODEL, cfg)
+    file, = library.inventory(root, cfg, [])["files"]
+    assert file["refused"] and not gguf.downloaded(MODEL, cfg)
+    _write_gguf(original, tensors=[("weights", (512, 512), F32)])
+    with pytest.raises(library.Changed):
+        library.remove(root, cfg, file["id"], list)
+    current, = library.inventory(root, cfg, [])["files"]
+    with pytest.raises(library.Changed, match="passes"):
+        library.remove(root, cfg, current["id"], list)
+    assert original.exists() and snap.exists()
+
+
+def test_a_second_bad_download_is_rejected_again_under_the_real_hub_lock(
+        separate, cfg, monkeypatch):
+    from tests.test_gguf_fetch import MODEL as choice
+    from tests.test_gguf_fetch import SIZE, _controlled_hub, _until
+
+    root, _ = separate
+    starts = []
+
+    def transfer(url, output, **kw):
+        starts.append(output.tell())
+        output.write(b"x" * SIZE)
+
+    _controlled_hub(monkeypatch, transfer)
+    client, _ = _first_run_client(cfg, root, monkeypatch)
+    with client:
+        client.post("/api/onboarding", json={"model": choice}).raise_for_status()
+        _until(lambda: gguf.fetch_for(choice, cfg).state == gguf.FAILED)
+        first = gguf.fetch_for(choice, cfg)
+        assert first.refused and first.discard_id
+        body = {"model": choice, "attempt_id": first.attempt_id, "discard_id": first.discard_id}
+        url = "/api/models/gguf/download"
+        client.post(url, json=body).raise_for_status()
+        _until(lambda: gguf.fetch_for(choice, cfg).state == gguf.FAILED)
+        second = gguf.fetch_for(choice, cfg)
+        assert second is not first and second.refused and second.discard_id
+        assert client.post(url, json=body).status_code == 409
+        assert not gguf.downloaded(choice, cfg)
+        assert starts == [0, 0]
+        row, = library.inventory(root, cfg, [])["files"]
+        assert row["refused"] and row["id"] == second.discard_id
+        library.remove(root, cfg, row["id"], list)
+        assert not library.inventory(root, cfg, [])["files"]
+        assert client.get("/api/onboarding").json()["download"]["state"] == "idle"
+
+
+def test_reselecting_the_same_file_cannot_bypass_a_failed_preflight(separate, cfg):
+    root, _ = separate
+    cached(root)
+    fetch = gguf.Fetch(MODEL, "test/demo", "Q4_K_M")
+    fetch.retryable = False
+    fetch.move(gguf.FAILED, error="unsupported architecture")
+    gguf._fetches[gguf._fetch_key(MODEL, cfg)] = fetch
+    choice, = library.offers(root, cfg)
+    with pytest.raises(library.Changed, match="Restart"):
+        library.reuse(root, cfg, MODEL, choice["id"])
+    assert gguf.fetch_for(MODEL, cfg) is fetch

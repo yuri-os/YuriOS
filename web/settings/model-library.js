@@ -24,7 +24,7 @@ export function modelLibrarySection(changed = () => {}, request = api) {
         title: `${file.bytes.toLocaleString()} bytes` }));
     const actions = el("div", { className: "model-actions" });
     const entry = el("div", { className: "model-entry" }, details, actions);
-    const action = button(available ? "Reuse file" : "Remove", () => {
+    const action = button(available ? "Reuse file" : file.refused ? "Discard" : "Remove", () => {
       if (available) {
         change("reuse", { id: file.id, boot_id: boot, model: file.model });
         return;
@@ -35,12 +35,15 @@ export function modelLibrarySection(changed = () => {}, request = api) {
       });
       const confirm = button("Confirm removal", () => change("remove", { id: file.id, boot_id: boot }));
       confirm.classList.add("is-armed");
-      actions.replaceChildren(el("span", { textContent: file.shared
+      actions.replaceChildren(el("span", { textContent: file.refused
+        ? "Discard this failed copy? Choose the model again to download and check a fresh copy."
+        : file.shared
         ? "Remove this installation’s link? Other copies will keep the disk space."
         : `Remove this file? Using it again may require a ${size} download.` }), cancel, confirm);
       cancel.focus();
     });
     action.setAttribute("aria-label", `${action.textContent} ${name}`);
+    if (file.refused) details.append(el("p", { textContent: "Failed its safety check. YuriOS did not open this file." }));
     if (file.shared) details.append(el("p", { textContent: "Shared disk space" }));
     if (file.blocked) details.append(el("p", { textContent: file.blocked }));
     else actions.append(action);

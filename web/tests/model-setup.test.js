@@ -97,6 +97,26 @@ it('saves the choice, restarts the house and reloads onto the new boot', async (
   expect(reload).toHaveBeenCalledOnce();
 });
 
+it('checks an interrupted save without silently sending the key twice', async () => {
+  const offline = () => { throw new TypeError('Failed to fetch'); };
+  serve({ 'POST /api/onboarding': offline, 'GET /api/onboarding': offline });
+  const { choose, reload } = await mount();
+  await choose({ provider: 'openrouter', model: 'my/model', api_key: 'private' });
+  expect(status()).toContain('check whether your choice was saved');
+  expect($('.model-setup-actions details').textContent).toContain('Failed to fetch');
+  const check = $('.model-setup-actions button');
+  expect(check).toBe(document.activeElement);
+  check.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reload).not.toHaveBeenCalled();
+  expect(check).toBe(document.activeElement);
+  routes['GET /api/onboarding'] = { configured: true };
+  check.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reload).toHaveBeenCalledOnce();
+  expect(calls.map(c => c.key)).toEqual(['POST /api/onboarding', 'GET /api/onboarding', 'GET /api/onboarding']);
+});
+
 it('waits for a GGUF download before it restarts anything', async () => {
   let polls = 0;
   let boot = 'old';
@@ -229,7 +249,7 @@ it('never restarts on immediate failure and retries only the download after the 
   const { choose, reload } = await mount();
   await choose({ model: failed.model });
   expect(status()).toContain('88 MB');
-  expect(status()).toContain('Connection lost');         // the real reason, not only a guess
+  expect($('.model-setup-actions details').textContent).toContain('Connection lost');         // the real reason, not only a guess
   expect(status()).toContain('from the beginning');
   const button = $('.model-setup-actions button');
   expect(button.disabled).toBe(true);
@@ -327,7 +347,8 @@ it('shows why a file was refused and never offers the same file again', async ()
   await mount({ ...SETUP, download: { ...failed, retryable: false, refused: true,
     error: 'its chat template contains a shell command' } });
   expect(status()).toBe('YuriCore.gguf didn’t pass its safety check, so YuriOS hasn’t opened it. '
-    + 'Choose another model. Reason: its chat template contains a shell command.');
+    + 'Choose another model.');
+  expect($('.model-setup-actions details').textContent).toContain('its chat template contains a shell command');
   expect($('.model-setup-actions button')).toBeNull();
 });
 
@@ -359,6 +380,7 @@ it('keeps keys in the picker across collapsed, expanded and busy states', async 
   const shortcut = vi.fn();
   document.addEventListener('keydown', shortcut);
   try {
+    expect(press('Escape')).toBe(true);
     const first = $('.model-recommendation');
     const other = $('.model-setup-other');
     const submit = $('.model-setup-primary');
@@ -372,6 +394,8 @@ it('keeps keys in the picker across collapsed, expanded and busy states', async 
     press('Tab');
     expect(document.activeElement).toBe(first);
     other.click();
+    expect(press('Escape')).toBe(true);
+    expect(press('Escape')).toBe(true);
     expect(other.getAttribute('aria-expanded')).toBe('true');
     expect($('#model-setup-options').hidden).toBe(false);
     press('Tab', true);
@@ -379,6 +403,8 @@ it('keeps keys in the picker across collapsed, expanded and busy states', async 
     press('Tab');
     expect(document.activeElement).toBe(first);
     busy(true);
+    expect(press('Escape')).toBe(true);
+    expect(shortcut).not.toHaveBeenCalled();
     for (const shift of [true, false]) {
       expect(press('Tab', shift)).toBe(true);
       expect(document.activeElement).toBe($('.model-setup-card > .model-setup-status'));
@@ -438,4 +464,26 @@ it('offers reuse separately and never starts a download after a refused local fi
   $('.model-setup-download').click();
   await vi.advanceTimersByTimeAsync(0);
   expect(calls[1].body).toEqual({ model });
+});
+
+it('asks before discarding a refused download and binds confirmation to the same failed copy', async () => {
+  const download = { ...failed, retryable: false, retry_after: 0, refused: true,
+    attempt_id: 'attempt', discard_id: 'copy', error: 'truncated' };
+  serve({
+    'GET /api/onboarding': { ...SETUP, download },
+    'POST /api/models/gguf/download': [409, {detail: 'File changed.'}],
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    await mount({ ...SETUP, download });
+    const button = $('.model-setup-actions button');
+    expect(button.textContent).toBe('Discard and download again');
+    button.click();
+    expect(calls).toHaveLength(0);
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.at(-1)).toEqual({ key: 'POST /api/models/gguf/download',
+      body: {model: failed.model, attempt_id: 'attempt', discard_id: 'copy'} });
+    expect(status()).toContain('File changed.');
+  } finally { confirm.mockRestore(); }
 });

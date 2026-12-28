@@ -8,7 +8,9 @@ companions or starting the conversation over.
 **Already have a packaged copy?** Follow the instructions for the
 [Windows installer](installation.md#the-installer), [macOS app](installation.md#the-macos-app)
 or [Linux AppImage](installation.md#the-linux-appimage). Launch YuriOS and it will open
-the switchboard in your browser. Continue to step 2.
+the switchboard in your browser. You can hide the startup window while you wait.
+If startup fails, follow the advice in the window and choose **Try again**.
+Expand **Technical details** if you need help finding the log.
 
 ### Installing from source
 
@@ -45,14 +47,20 @@ YuriCore is designed for uncensored roleplay and can produce mature content.
 The page shows download progress. When YuriOS runs under its usual supervisor, the page
 restarts it and reconnects automatically. You can close the tab during the download.
 Leave YuriOS running and reopen the page to finish setup.
+If the connection drops while saving the choice, **Check setup** looks for the
+saved choice without sending your API key again.
 
 If YuriOS closes during the download, open it again. It remembers your choice
 and starts the unfinished file from the beginning. Check the switchboard for
 progress. If the transfer fails, check your connection and free space, then
 choose **Retry download** after the one-minute countdown. A retry also starts
 the file from the beginning. You don't need to save the model again.
-If YuriOS says a file didn't pass its safety check, it hasn't opened that file. Choose
-another model.
+If YuriOS says a file didn't pass its safety check, it hasn't opened that file.
+On this computer, **Discard and download again** asks for confirmation, then
+checks a fresh copy. If it fails again, choose another model. You can also
+review failed files under **House settings → Models → Downloaded models**.
+If you have another compatible copy, **Use existing** checks it and clears
+the old download error without waiting for the countdown.
 If loading the model takes several minutes, **Keep waiting** checks again without
 restarting a second time. For other ways of starting YuriOS, follow the instructions on screen.
 
@@ -60,7 +68,23 @@ Choose **Other models and services** to use [another model or server](models.md)
 conversation history and charge for background work while you're away.
 If you prefer the terminal, run `yurios configure` followed by `yurios restart`.
 
-## 3. Run her
+## 3. Start a conversation
+
+After setup, choose **Talk to Yuri** for the 3D room or **Text only** for a
+simpler view. If you have several companions, choose a character on the
+switchboard. You can also dismiss the invitation and come back later.
+In the text room, choose **Start talking**. Expand **Startup details** if
+you want to check which services are available.
+In a new chat, try a suggested line or write your own. You can edit the
+suggestion before you send it.
+
+If a reply fails, check the message beside your question. If the connection
+dropped, check whether your message arrived before choosing **Resend**.
+Expand **Technical details** to see the original error.
+
+YuriOS opens on the switchboard each time. After you receive a reply, look
+for **Continue** on that character’s card to return in the same view.
+This shortcut is remembered in this browser. It stores no message text.
 
 The switchboard can ask what your companions should call you. A nickname is fine.
 All companions on this installation share it. Choose **Skip for now** to leave

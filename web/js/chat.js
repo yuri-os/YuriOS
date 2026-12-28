@@ -1792,6 +1792,20 @@
     if (receipt) receipt.textContent = reason;
     if (div.dataset.messageId) unansweredIds.add(div.dataset.messageId);
     markUnanswered(div, reason);
+    if (detail && !div.querySelector('.turn-help')) {
+      const help = document.createElement('div');
+      help.className = 'turn-help';
+      help.textContent = reason === 'not received'
+        ? 'Connection lost. Check whether your message arrived before sending it again.'
+        : 'The reply didn’t finish. Check the connection or model, then choose Resend.';
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Technical details';
+      details.append(summary, document.createTextNode(detail));
+      help.append(details);
+      div.append(help);
+    }
+    return true;
   }
 
   /** A queued line leaves the queue (SPEC §2.6): its receipt goes from
@@ -2346,6 +2360,11 @@
       loadInbox(),
     ]).then(([d, waiting]) => {
       const history = d.messages || [];
+      window.WorldChat.opening = {
+        created: d.character_created_at,
+        newChat: Array.isArray(d.messages) && !d.has_more && !waiting.length &&
+          !history.some(m => m.role === 'user' || m.reply_to),
+      };
       flushBackfill(merge(history, waiting), Boolean(d.has_more),
                     history.find((m) => m.id)?.id || null);
     });

@@ -901,10 +901,11 @@ def test_status_lists_all_characters_from_a_host(tmp_path, monkeypatch, capsys):
     assert "Viewers    unknown\n\n      Yuri" in output
 
 
-def test_uninstall_removes_only_the_global_launcher_and_venv(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("broken", [False, True])
+def test_uninstall_removes_only_the_global_launcher_and_venv(tmp_path, monkeypatch, capsys, broken):
     from argparse import Namespace
 
-    from yurios import cli
+    from yurios import cli, storage
 
     venv = tmp_path / ".venv"
     target = venv / "bin" / "yurios"
@@ -922,6 +923,10 @@ def test_uninstall_removes_only_the_global_launcher_and_venv(tmp_path, monkeypat
     monkeypatch.setattr(cli, "_wait_for_shutdown", lambda cfg: True)
     exec_calls = []
     monkeypatch.setattr(cli.os, "execv", lambda path, args: exec_calls.append((path, args)))
+    if broken:
+        def missing_dependency(root):
+            raise ImportError("damaged optional package")
+        monkeypatch.setattr(storage, "retained", missing_dependency)
 
     assert cli.command_uninstall(Namespace(yes=True)) == 0
 
@@ -929,7 +934,9 @@ def test_uninstall_removes_only_the_global_launcher_and_venv(tmp_path, monkeypat
     assert venv.exists()
     assert exec_calls == [("/bin/rm", ["rm", "-rf", str(venv)])]
     assert preserved.read_text(encoding="utf-8") == "CHAT_MODEL=NONE\n"
-    assert "were preserved" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "were preserved" in output and str(tmp_path) in output
+    assert ("Storage estimate unavailable" in output) == broken
 
 
 def test_uninstall_also_removes_the_link_that_made_yurios_work_at_once(
@@ -1313,3 +1320,13 @@ def test_another_room_follows_the_same_setup_instead_of_overwriting_it(cfg, tmp_
         assert download["state"] == "downloading" and download["model"] == model
         assert second.post("/api/onboarding", json={"model": "NONE"}).status_code == 409
         assert env.read_bytes() == saved
+
+
+def test_picker_and_history_identify_the_same_character_generation(cfg, tmp_path, monkeypatch):
+    client, _ = _first_run_client(cfg.model_copy(update={"character_id": "first"}), tmp_path, monkeypatch)
+    client.app.state.character_created_at = "2026-01-01T00:00:00+00:00"
+    with client:
+        state = client.get("/api/onboarding").json()
+        assert state["character_id"] == "first"
+        assert state["character_created_at"] == client.app.state.character_created_at
+        assert client.get("/api/history").json()["character_created_at"] == state["character_created_at"]

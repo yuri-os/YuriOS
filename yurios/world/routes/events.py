@@ -121,8 +121,11 @@ async def history(request: Request,
     including on other channels, and a browser that reuses an earlier empty
     snapshot opens the room onto a blank column until a hard refresh.
     """
-    return JSONResponse(request.app.state.rt.history(limit=limit, before=before),
-                        headers={"Cache-Control": "no-store"})
+    page = request.app.state.rt.history(limit=limit, before=before)
+    created = getattr(request.app.state, "character_created_at", None)
+    if created and not before:
+        page = {**page, "character_created_at": created}
+    return JSONResponse(page, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/selfies/{name}")

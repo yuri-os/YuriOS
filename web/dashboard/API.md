@@ -12,6 +12,7 @@ Returns either a JSON array or `{ "characters": [...] }`. Each active character 
 ```json
 {
   "id": "yuri",
+  "created_at": "2026-07-13T11:12:00+00:00",
   "name": "Yuri",
   "state": "awake",
   "loop_enabled": true,
@@ -37,6 +38,10 @@ locked (SPEC §18.4.6): with `notify.available` false it stays live, keeps her a
 house rings again, and says on itself that nothing rings meanwhile. `hands` is whether she may
 use a tool at all — in a reply and on her own (SPEC §26.1); it is also mirrored in `loops` for
 the four-switch stack on the tile.
+
+`created_at` is the registry creation time. The browser matches this value and
+`id` to the hosted room's `character_created_at` and character id before offering
+**Continue**. Without a match the card keeps only its regular room links.
 
 `updated_at` is when a line last landed in her conversation, from either side and any medium
 (the transcript's modification time), or `null` if she has never spoken; the drawer shows it as

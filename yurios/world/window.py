@@ -26,7 +26,6 @@ daemon. It is what the switchboard's and the tray's Desktop buttons spawn
 """
 from __future__ import annotations
 
-import importlib
 import logging
 import os
 import sys
@@ -38,7 +37,7 @@ from urllib.parse import quote
 
 # Build #2 launcher internals, called not copied (§2.2's discipline):
 from yurios.desktop.window import (
-    _is_wsl, _pick_gui, _require_webview, _run_wsl_window, _wait_for_server,
+    _is_wsl, _name_the_app, _pick_gui, _require_webview, _run_wsl_window, _wait_for_server,
     _wsl_bind_host, _wsl_window_url, shown, single_use_window_url,
 )
 from yurios.characters import CharacterRegistry
@@ -165,30 +164,6 @@ def run(cfg: Config | None = None) -> None:
         return
 
     _float(cfg, desktop_url(cfg), title="yuri")
-
-
-#: Who her window says it is to the desktop (SPEC §6.5): the same name as the
-#: AppImage's menu entry, `yurios.desktop`, which is what a dock matches a window
-#: to. Unnamed, Qt takes the script's — `__main__.py`, with a stock icon.
-APP_ID = "yurios"
-
-
-def _name_the_app(gui: str | None) -> None:
-    """Give the window's process the desktop's name for YuriOS, before Qt starts.
-
-    On X11 (where her window runs, `_prefer_xwayland_for_qt`) the dock matches a
-    window by its WM_CLASS: Qt takes the instance from `RESOURCE_NAME` and the
-    class from the application name, and both must be set before pywebview makes
-    the QApplication. The desktop file name is the same answer for Wayland.
-    """
-    if gui != "qt":
-        return
-    os.environ.setdefault("RESOURCE_NAME", APP_ID)
-    # By name, as `_pick_gui` probes them: mypy stays out of the binding's stubs.
-    qtcore = importlib.import_module("qtpy.QtCore")
-    qtgui = importlib.import_module("qtpy.QtGui")
-    qtcore.QCoreApplication.setApplicationName(APP_ID)
-    qtgui.QGuiApplication.setDesktopFileName(APP_ID)
 
 
 def _float(cfg: Config, url: str, *, title: str, storage: Path | None = None,

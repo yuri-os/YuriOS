@@ -172,6 +172,63 @@ def test_the_boot_board_shows_the_download_and_settles_when_she_can_answer(tmp_p
     assert rt.boot.snapshot()["done"]
 
 
+async def test_retune_releases_only_the_character_that_left_a_shared_download(cfg, tmp_path, monkeypatch):
+    from yurios.desktop.voice.backends.fakes import FakeBrain
+    from yurios.world import runtime
+    from yurios.world.main import Runtime
+
+    hub = Hub(tmp_path, monkeypatch)
+    loads = []
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    config = cfg.model_copy(update={"chat_model": MODEL, "utility_model": MODEL,
+                                    "gguf_cache_dir": str(tmp_path)})
+    rt = Runtime(config, brain=FakeBrain())
+    rt.boot = BootBoard()
+    other = SimpleNamespace(cfg=config.model_copy(), boot=BootBoard())
+    runtime.fetch_gguf(rt, chat=True, utility=True)
+    runtime.fetch_gguf(other, chat=True, utility=False)
+    fetch = gguf.fetch_for(MODEL, config)
+    try:
+        assert hub.half.wait(5)
+        await rt.retune({"chat_model": "ollama/second"})
+        assert not rt.boot.snapshot()["done"]         # utility still needs the same file
+        await rt.retune({"utility_model": "ollama/second"})
+        switched = rt.boot.snapshot()
+        assert switched["done"] and switched["services"][0]["state"] == "skipped"
+        assert not other.boot.snapshot()["done"] and fetch.active
+    finally:
+        hub.go.set()
+        _until(lambda: other.boot.snapshot()["done"])
+    assert other.boot.snapshot()["services"][0]["state"] == "ready"
+    assert rt.boot.snapshot()["services"] == switched["services"]
+    assert loads == [MODEL]
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_an_obsolete_fetch_settles_even_when_the_next_update_is_the_last(tmp_path, monkeypatch, failure):
+    from yurios.world import runtime
+    from yurios.world.config import Config as WorldConfig
+
+    cfg = WorldConfig(_env_file=None, gguf_cache_dir=str(tmp_path), chat_model=MODEL)
+    rt = SimpleNamespace(cfg=cfg, boot=BootBoard())
+    loads = []
+
+    def transfer(model, cfg, *, on_download):
+        rt.cfg.chat_model = "NONE"
+        if failure:
+            raise OSError("old transfer failed")
+        return tmp_path / FILE
+
+    monkeypatch.setattr(gguf, "resolve_model_file", transfer)
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    runtime.fetch_gguf(rt, chat=True, utility=False)
+    fetch = gguf.fetch_for(MODEL, cfg)
+    _until(lambda: not fetch.active)
+    _until(lambda: rt.boot.snapshot()["done"])
+    assert rt.boot.snapshot()["services"][0]["state"] == "skipped"
+    assert not loads
+
+
 def test_a_model_already_here_is_not_fetched_for_the_picker(tmp_path, monkeypatch):
     cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
     monkeypatch.setattr(gguf, "downloaded", lambda model, cfg: True)
@@ -409,3 +466,35 @@ def test_killed_first_run_reopens_offline_then_retries_once_from_the_saved_choic
     assert attempts == [0, 0]
     assert not list((root / "models").rglob("*.incomplete"))
     assert env.read_bytes() == saved and chat.read_text() == "previous conversation\n"
+
+
+@pytest.mark.parametrize("change", ["stopped", "switched", "during_retry"])
+def test_retry_does_not_load_a_model_after_the_last_user_leaves(tmp_path, monkeypatch, change):
+    from yurios.world import runtime
+    from yurios.world.config import Config as WorldConfig
+
+    cfg = WorldConfig(_env_file=None, gguf_cache_dir=str(tmp_path), chat_model=MODEL)
+    rt = SimpleNamespace(cfg=cfg, boot=BootBoard(), stopping=threading.Event())
+    attempts, loads = [], []
+
+    def transfer(model, cfg, *, on_download):
+        attempts.append(model)
+        if len(attempts) == 1:
+            raise OSError("Connection lost")
+        if change == "during_retry":
+            rt.stopping.set()
+        return tmp_path / FILE
+
+    monkeypatch.setattr(gguf, "resolve_model_file", transfer)
+    monkeypatch.setattr(gguf, "_load_model", lambda model, cfg: loads.append(model))
+    runtime.fetch_gguf(rt, chat=True, utility=False)
+    first = gguf.fetch_for(MODEL, cfg)
+    _until(lambda: first.state == gguf.FAILED)
+    first.finished -= gguf._RETRY_SECONDS
+    if change == "stopped":
+        rt.stopping.set()
+    if change == "switched":
+        rt.cfg.chat_model = "NONE"
+    second = gguf.ensure_downloaded(MODEL, cfg, warm=False)
+    _until(lambda: second.state == gguf.READY)
+    assert attempts == [MODEL, MODEL] and not loads

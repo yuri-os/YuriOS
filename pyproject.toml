@@ -357,7 +357,7 @@ packages = { find = { include = ["yurios*"] } }
 
 [tool.setuptools.package-data]
 # the pinned voice clip the qwen3_tts backend clones (B2 §3.3) ships with the package
-"yurios.desktop" = ["voice/assets/*.wav"]
+"yurios.desktop" = ["voice/assets/*.wav", "startup.html"]
 # her look + the selfie template library (§7.6) travel with the forge
 "yurios.forge" = ["characters/*.yaml", "templates/*.yaml"]
 # the portrait a migrated/first-run Yuri starts with, until the forge renders her one

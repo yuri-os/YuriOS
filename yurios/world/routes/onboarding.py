@@ -52,8 +52,12 @@ def _download(request: Request) -> dict:
     original = state.pop("fetch", None)
     if original is None:
         return state
-    fetch = gguf.fetch_for(state["model"], _config(request)) or original
-    snap = fetch.snapshot()
+    fetch = gguf.fetch_for(state["model"], _config(request))
+    if fetch is None and original.state == gguf.FAILED:
+        # The owner discarded the rejected copy from Downloaded models.
+        # The old attempt's replacement button no longer identifies a file.
+        return {"state": "idle", "detail": "", "model": ""}
+    snap = (fetch or original).snapshot()
     if snap["state"] not in (gguf.READY, gguf.FAILED):
         snap["state"] = "downloading"
     return snap
@@ -122,10 +126,13 @@ async def onboarding(request: Request):
     # loop: nvidia-smi is a subprocess.
     card = await asyncio.to_thread(_card) if not configured else None
     local = []
-    if not configured and is_direct_local(request) and _download(request)["state"] == "idle":
+    if (not configured and is_direct_local(request)
+            and _download(request)["state"] in ("idle", "failed")):
         local = await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, _config(request))
     return {
         "configured": configured,
+        "character_id": request.app.state.rt.cfg.character_id,
+        "character_created_at": getattr(request.app.state, "character_created_at", None),
         "boot_id": getattr(request.app.state, "house_boot_id", None),
         "model": request.app.state.rt.cfg.chat_model,
         "gpu": gpu_summary(card) if card else None,

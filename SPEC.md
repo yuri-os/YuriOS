@@ -773,7 +773,13 @@ the two answers. A failed download says why, rests 60 s, and the next caller sta
 The switchboard and first-run panel **MUST** keep an interrupted download visible and offer
 **Retry download** after that rest. A fetch reports `retryable` and `retry_after` in seconds.
 Retrying uses the same cache and the existing download route, leaves the saved connection alone
-and carries forward any boot boards waiting for a load. A retry starts the file from its first
+and carries forward boot boards still waiting for a load. A retry from a download control
+**MUST NOT** load a model just because a stopped or retuned character once needed it.
+Check for a live consumer again before preflight. When a live model change (§31.4)
+leaves neither chat nor utility using a pending download, that character's boot
+board **MUST** mark the step skipped immediately, even if the transfer has stalled.
+Later progress or failure **MUST NOT** reopen the obsolete step. Other characters
+still using the same file continue to follow it. A retry starts the file from its first
 byte: the Hub writes each attempt to a partial of its own and deletes it when the attempt fails.
 So the page **MUST NOT** say that saved data will be reused, and neither the space check nor the
 progress line may count a partial from an earlier attempt. A process killed mid-transfer leaves
@@ -782,10 +788,14 @@ Hub blobs with a recognizable per-attempt name. It **MUST NOT** follow links ins
 to do so, remove unrecognized files or remove a partial whose Hub lock is held. The cache can
 be shared. Updating the local record of completed downloads and preflights **MUST** replace it
 atomically, preserving other entries updated by this process.
-The message for a failed transfer **MUST** carry the reason when it isn't one the page
-recognises. A file refused by the check below (`refused`) **MUST** be reported as a file that
-didn't pass its check and wasn't opened, with the reason, and **MUST NOT** be offered as a
-retry, because the cached file would only be refused again. The switchboard **MUST** let a failure
+Setup and the switchboard **MUST** explain a failed transfer,
+suggest a next step and keep the original reason available as expandable plain text.
+A file refused by the check below (`refused`) **MUST** be reported as a file that
+didn't pass its check and wasn't opened, with the reason. A normal retry **MUST NOT** reopen
+that copy. For a refused download in the managed cache, setup and the switchboard **MUST**
+offer a separate confirmed discard and fresh download. This requires a direct local request,
+the current failed attempt and the exact file selection (§45.2). Check the replacement
+before registering or loading it, even if it fails again. The switchboard **MUST** let a failure
 be dismissed (`POST /api/models/gguf/download/dismiss`), since her model may have changed since;
 dismissing clears the notice and changes nothing else. The banner **MUST** send the fetch's
 `attempt_id` when dismissing. A stale ID cannot dismiss a newer failure. A missed poll or
@@ -1173,6 +1183,10 @@ be forgotten. A line that never reached the host at all is the page's own: resen
 from the composer and delete simply takes it off. A process that dies mid-reply unwinds nothing,
 so the host **MUST** look when it opens the conversation: the newest line of yours in a session,
 with no reply of hers after it, is unanswered. A murmur or a photo that landed is not a reply to it.
+The sending room **MUST** keep a failed line available for manual recovery. When the
+request loses its connection, advise checking whether the line arrived before resending.
+When the reply failed, point to Resend. Any diagnostic supplied for that line belongs
+in expandable plain text. Enter during input method composition **MUST NOT** send a turn.
 Until 25 Dec 2026 such a line read as answered for good, and sending it again was refused. A reply you had her say again (§39) stays one line: its
 alternatives ride the row, and the fold hands every reader the one that stands. `GET /api/history?before=<message id>&limit=` walks back
 through it, which the chat surface **MUST** offer as a single control at the top of the column
@@ -1318,9 +1332,12 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   orbit-controls model viewer: somebody, not an asset to inspect.
 - §6.4 **The enter gesture.** The page **MUST** gate on one click before connecting the
   sockets, so the `AudioContext` is user-activated and the greeting (§9)
-  is audible. A **boot board** (`yurios/world/boot.py`) shows the kernel-boot log while she
-  wakes; the SSE stream opens after the gesture and the enter gate polls `/api/health` for
-  readiness. A service **MAY** declare itself non-blocking: it keeps its line on the board and
+  is audible. The text and 3D entry buttons **MUST** stay disabled until their click
+  handlers are attached. Reserve space for startup status so updates do not move the
+  button. Show a short summary with the service log under **Startup details**. The
+  **boot board** (`yurios/world/boot.py`) supplies that log through `/api/boot`.
+  The SSE stream opens after the gesture. A service **MAY** declare itself non-blocking:
+  it keeps its line on the board and
   still lands terminal, but is left out of `done`, so the gate does not wait on it. That is for
   a service the rooms genuinely degrade around and no other — the embedder is the one (§2.4),
   because a recall without it is an empty Vault rather than a broken turn. Everything the gate
@@ -2857,9 +2874,13 @@ what is saved but waiting for a restart.
 
   On the switchboard, in the room and in the text client, setup **MUST** open as a modal
   dialog with focus inside. Tab and Shift+Tab cycle through its available controls. Page
-  shortcuts **MUST NOT** run behind it. When no controls are available, focus stays on
+  shortcuts **MUST NOT** run behind it. Escape, including repeated presses, **MUST NOT**
+  dismiss required setup. When no controls are available, focus stays on
   progress. Show the download source and size, give both choices plain names with their
   technical labels available, and keep other providers accessible in one action.
+  When a connection drops while saving, offer to check setup again without resubmitting
+  the choice or credentials. A direct room link **MUST** stay on that room across setup.
+  The switchboard offers a first conversation (§32.1).
 
   **YuriCore is the first offer.** YuriCore-9B (`Yuri-OS/YuriCore-9B-GGUF`), fine-tuned on
   YuriOS's own prompts and loops, **MUST** be the recommended choice on the first-run panel, first
@@ -2867,7 +2888,8 @@ what is saved but waiting for a restart.
   → Models (`GET`/`POST /api/models/yuricore`) that sets both `CHAT_MODEL` and `UTILITY_MODEL`
   and starts any required download at once (§2.4). On a direct local connection the
   first-run panel and Models page **MUST** offer compatible local files (§45.2) with
-  their source and size. Reuse is an explicit choice. A failed reuse **MUST NOT**
+  their source and size, including on reload after a failed download. Reuse is an
+  explicit choice. A failed reuse **MUST NOT**
   start a download or change the selected model. `install.sh` **SHOULD** name YuriCore,
   sized to the machine.
   Both published quants (`Q8_0`, `Q4_K_M`) **MUST** be offered, the recommended one first and
@@ -5561,6 +5583,24 @@ Vaults remain isolated.
   serves — the raw Live2D entry included — **MUST** reference them stamped with their content
   (`?v=<hash>`): `no-cache` cannot recall a copy a browser already holds, a new address can, and
   nobody is expected to know to hard-reload.
+  - **First conversation.** In a browser that saw first-run setup, offer a dismissible
+    invitation on the board after configuration. For one available character, offer
+    **Talk to Yuri** (using the character’s name) and **Text only** once the model transfer is clear. For several,
+    ask the person to choose a card. Keep the board usable. A new conversation may
+    offer two starters. Choosing one **MUST** fill an empty editable draft and **MUST
+    NOT** send it, replace a draft, or cover an existing conversation.
+  - **Returning.** Opening YuriOS **MUST** still land on the board. A browser may add
+    **Continue** to the existing card for the last character who answered a turn sent
+    from that browser. Use the mode of that turn (3D, Live2D or text), preserving card
+    order, unread indicators and other entrances. Visits, automatic greetings and
+    background messages **MUST NOT** change the shortcut. Store only the character
+    id, registry creation time, mode and send time for it, locally to the browser.
+    Match both id and creation time so a replacement character cannot inherit it.
+    Omit the shortcut for a missing, unavailable or unreviewed character.
+  - **Keyboard and recovery.** The character drawer **MUST** keep keyboard focus
+    inside while open and return focus on close. A failed registry request **MUST**
+    offer a retry and keep the diagnostic available. A failed read is never an empty
+    registry.
 - §32.2 **State is the truth, not a guess.** A character's reported state is `attention` when she
   is under review, else her mind's activity state when a runtime is up, else the host's own
   `offline` / `starting` / `ready` / `failed`. A failed character reports her error. The board
@@ -6998,6 +7038,7 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   Explain what uninstall keeps and the Windows deletion choice. The uninstaller
   **SHOULD** report the model and other measured sizes separately. These are estimates
   across configured locations. Shared files need not free space when one copy goes away.
+  An unavailable estimate or broken reporting dependency **MUST NOT** interrupt uninstall.
   **Check storage** (`GET /api/house/storage`) is also direct local only. It **MUST** measure
   on demand off the event loop, returning only approximate file sizes and a partial-result flag.
   Count model cache files (including the Hub's cache-wide `blobs/xx/<hash>` payloads)
@@ -7019,6 +7060,11 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   overrides including offline characters, downloads and models loaded this session.
   Unknown layouts, ambiguous references and custom caches **MUST** stay read-only.
   Preserve other snapshots, other installations' files and user data.
+  A refused GGUF in the managed cache **MUST** be listed separately from usable
+  weights and excluded from reuse. The local owner may discard the refused copy
+  even if its model name is configured. The server **MUST** verify that the file
+  still fails its check and recheck its identity, cache ownership, locks and
+  resident uses before removal. An old refusal cannot authorize deleting a good file.
 
   Local setup **MAY** look for recorded downloads at the platform data location and
   known YuriOS checkout locations without searching the home directory or reading
@@ -7026,6 +7072,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   check known YuriCore sizes and pass the normal file audit (§2.4) before registration.
   Share bytes through an independent hard link on the same filesystem. Removing either
   name **MUST NOT** break the other. Reuse alone changes no provider or character settings.
+  Resolve home-folder aliases when matching installations. Successful reuse **MUST**
+  supersede a previous failure for that model and cache immediately, without a retry
+  delay or restart. A live boot board waiting for that file follows its load.
 - §45.3 **First run.** A packaged program has no installer step. The first `yurios` command, or a
   server started directly, **MUST** prepare its installation before reading `.env`
   (`yurios.firstrun.prepare`):
@@ -7132,12 +7181,28 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     the address that was checked (the first IPv4 one, where uvicorn binds a name), never to the
     name for the connection to resolve again. Starlette's `testclient` marker, loopback to
     `is_loopback` for an incoming peer, is a name like any other outbound. A launch
-    that fails — by a refusal or an exception — also says why in a desktop notification, since a
-    double-click has no terminal. The launcher's error message **SHOULD** name a next step
+    that fails **MUST** say why even when there is no terminal. The launcher's
+    error message **SHOULD** name a next step
     that fits the failure, and **MUST** name the log only when there is one: a launch that
     failed before the supervisor started has none.
-    A configuration validation error **MUST NOT** echo a rejected setting value in the
-    notification. Any other arguments are a `yurios` command.
+    A configuration validation error **MUST NOT** echo a rejected setting value in
+    the window or notification. Any other arguments are a `yurios` command.
+  - **Startup feedback.** On a graphical desktop `open` **SHOULD** show the current
+    step and elapsed time in a small window using the desktop pet's webview and bundled
+    markup, available before the server starts. Hiding it **MUST NOT** cancel startup.
+    Close it after handing the board to the browser. On failure, show advice, keep
+    diagnostics expandable, and offer **Try again** and **Close**. Retry repeats the
+    normal checks. The window **MUST NOT** receive credentials, sign-in codes or raw
+    logs. A missing or failed window **MUST NOT** prevent startup or suppress the
+    usual desktop notification on failure. Once the window has shown the error,
+    closing it through the operating system **MUST NOT** trigger a second notification.
+    Login startup and `start` stay quiet.
+    While this window is starting or open, concurrent clicks for the same installation
+    **SHOULD** raise it and share the launch. A click that finds the launcher
+    lock held **MUST NOT** start a second launch if raising the window fails.
+    The short-lived lock on
+    `.yurios/open.lock` coordinates launchers only. The supervisor's held lock
+    remains the authority for whether the house is running.
   - **Desktop entries.** `yurios desktop on|off` writes or removes the applications-menu entry
     (`$XDG_DATA_HOME/applications/yurios.desktop` and its icon); `yurios autostart on|off`
     writes or removes the login entry (`$XDG_CONFIG_HOME/autostart/yurios.desktop`), which runs
@@ -7368,7 +7433,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     off: `status` says so, and `on` leaves that choice alone. The Start menu entry is the
     installer's, so `yurios desktop` reports it and points there. `yurios uninstall` opens the
     installer's uninstaller and exits, since it can't delete the program it runs from. A
-    launch that fails says why in a message box, which closes by itself after two minutes.
+    launch that fails without the §45.6 window says why in a message box, which closes
+    by itself after two minutes.
   - **The tray** is the same `TrayModel` in the notification area (`tray_windows.py`, through
     pystray). The icon runs its own message loop on a thread of its own. Each click is handed
     to the house's event loop, where every tray action runs, and a click on the icon opens the
@@ -7421,8 +7487,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   - **Launching** is the AppImage's `yurios open` (§45.6), through the entry point
     (`launcher.launch_path`): the detached supervisor is started through it too. The app is
     `LSUIElement`, so it opens the house in the browser and takes no place in the Dock. A
-    launch that fails says why in a dialog showing her icon, which closes by itself after two
-    minutes. The update's outcome is said the same way. The Info.plist carries the line macOS
+    launch that fails without the §45.6 window says why in a dialog showing her icon,
+    which closes by itself after two minutes. The update's outcome is said the same way.
+    The Info.plist carries the line macOS
     shows when she first asks for the microphone.
   - **Entries.** The app is its own menu entry: Launchpad and Spotlight find it, and
     `yurios desktop` points there. `yurios autostart on|off` writes or removes a LaunchAgent,

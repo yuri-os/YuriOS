@@ -24,6 +24,7 @@
   <!-- the settings panel's shared stylesheet, served raw at /shared/ (SPEC §11) -->
   <link rel="stylesheet" href="/shared/settings.css">
   <link rel="stylesheet" href="/shared/model-setup.css">
+  <link rel="stylesheet" href="/shared/room-entry.css">
   <link rel="stylesheet" href="/shared/connection.css">
   <!-- the composer's picture affordance (SPEC §35), shared with every
        room that runs js/voice.js — served raw at /shared/, like the panel above -->
@@ -69,14 +70,11 @@
            these, so a second character's room is never labelled with the first's -->
       <h1 class="enter-name" data-char-name>your companion</h1>
       <p class="enter-sub">No room around her — her home is her World</p>
-      <!-- the boot log (SPEC §6.4): js/boot.js polls /api/boot and fills this
-           while her local voice models load — a slow wake shows progress, not a
-           blank gate. -->
-      <div id="boot-list"></div>
-      <button id="enter-btn" class="button button-primary enter-btn">
+      <button id="enter-btn" class="button button-primary enter-btn" disabled>
         Enter
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
       </button>
+      <div id="boot-list"></div>
     </div>
   </div>
 

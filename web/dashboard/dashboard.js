@@ -1,5 +1,6 @@
 import { $, $$, element, errorMessage, setBusy, showToast } from "../shared/dom.js";
 import { backupsApi, charactersApi, worldsApi } from "./api.js";
+import { WELCOME, LAST_CHAT, canChat, lastChat, welcomeCharacter, dismissWelcome } from "../shared/first-chat.js";
 import { startDownloadBanner } from "./downloads.js";
 import { initWorldsBoard } from "./worlds.js";
 import { initBackgroundStrip } from "./background.js";
@@ -35,6 +36,7 @@ import {
 
 const elements = {
   grid: $("#character-grid"),
+  welcome: $("#first-chat"),
   tagBar: $("#tag-bar"),
   tagSuggestions: $("#board-tag-suggestions"),
   empty: $("#empty-state"),
@@ -74,6 +76,7 @@ const elements = {
 
 const state = {
   characters: [],
+  downloads: undefined,
   selectedId: null,
   tab: "journal",
   detailCache: new Map(),
@@ -292,6 +295,62 @@ function tagBadges(character) {
   return element("div", { className: "card-tags", attrs: { "aria-label": "Tags" } }, ...children);
 }
 
+// Keep the usual three entrances. The shortcut lives on the card, so coming
+// back to a house with several characters never sends you into the wrong room.
+function updateShortcut(card, character) {
+  const last = lastChat(character);
+  const link = $(".last-chat", card);
+  link.hidden = !last;
+  if (!last) { link.removeAttribute("href"); return; }
+  const mode = { sanctuary: "3D", live2d: "Live2D", text: "Text" }[last.room];
+  link.href = rooms(character)[last.room];
+  link.setAttribute("aria-label", `Continue with ${character.name} in ${mode}`);
+  link.replaceChildren(element("strong", { text: "Continue" }), icon("arrow"),
+    element("span", { text: `${mode} · ${formatRelativeTime(last.at)}` }));
+}
+
+function showWelcome() {
+  const panel = elements.welcome;
+  const c = elements.notice.hidden && welcomeCharacter(state.characters);
+  const single = state.characters.length === 1;
+  const first = panel.hidden;
+  panel.hidden = !c;
+  if (!c) return;
+  const transfer = state.downloads?.find(d => d.model === c.model);
+  const checking = c.model.startsWith("gguf/") && !state.downloads;
+  const ready = canChat(c);
+  const room = $("#welcome-room");
+  const text = $("#welcome-text");
+  let note = "Choose a character below to start a conversation.";
+  if (single) {
+    if (!ready) note = "Check the character’s status below before starting a chat.";
+    else if (checking) note = state.downloads === null
+      ? "Can’t check the model yet. Make sure YuriOS is running. We’ll keep checking."
+      : "Checking the chat model…";
+    else if (transfer?.state === "failed") note = "The model needs attention. See the download notice above.";
+    else if (transfer) note = "Getting the model ready. You can follow the progress above.";
+    else note = "Open the 3D world or choose text only. A simple hello is a good start.";
+  }
+  if ($("#welcome-note").textContent !== note) $("#welcome-note").textContent = note;
+  room.hidden = text.hidden = !single || !ready || checking || !!transfer;
+  if (!room.hidden) {
+    room.href = rooms(c).sanctuary;
+    if (room.textContent !== `Talk to ${c.name}`) room.textContent = `Talk to ${c.name}`;
+    text.href = rooms(c).text;
+  }
+  if (first && document.activeElement === document.body && !$("dialog[open]")) {
+    (room.hidden ? $("#welcome-title") : room).focus();
+  }
+}
+
+function updateVisit() {
+  showWelcome();
+  for (const card of elements.grid.querySelectorAll("[data-character-id]")) {
+    const character = state.characters.find(c => c.id === card.dataset.characterId);
+    if (character) updateShortcut(card, character);
+  }
+}
+
 function characterCard(character) {
   const card = element("article", { className: "character-card", attrs: { "data-character-id": character.id } });
   card.style.setProperty("--character-accent", character.accent);
@@ -319,6 +378,7 @@ function characterCard(character) {
     : null;
   const body = element("div", { className: "card-body" },
     element("h2", { text: character.name }),
+    element("a", { className: "last-chat" }),
     element("span", { className: "card-id", text: `ID / ${character.id}` }),
     ...(blocksRow ? [blocksRow] : []),
     ...(budgetNote ? [budgetNote] : []),
@@ -396,6 +456,7 @@ function characterCard(character) {
     handsLabel(), notifyLabel());
   const footer = element("div", { className: "card-footer" }, controls, ways, details);
   card.append(top, body, footer);
+  updateShortcut(card, character);
   return card;
 }
 
@@ -480,6 +541,7 @@ function renderTagBar() {
 
 function renderCharacters() {
   renderTagBar();
+  showWelcome();
   const hasFilter = Boolean(elements.search.value.trim()) || Boolean(state.activeBlock) || state.activeTags.length > 0;
   const shown = filterCharacters(state.characters, elements.search.value, {
     tags: state.activeTags,
@@ -524,7 +586,16 @@ async function loadCharacters({ quiet = false } = {}) {
   } catch (error) {
     if (error.name === "AbortError") return;
     if (!quiet) elements.grid.replaceChildren();
-    elements.notice.textContent = `Character registry unavailable: ${errorMessage(error)}`;
+    elements.welcome.hidden = true;
+    const retry = element("button", { className: "button button-quiet", text: "Try again",
+      attrs: { type: "button" } });
+    retry.onclick = () => { elements.refresh.focus(); loadCharacters({ quiet: true }); };
+    const summary = [401, 403].includes(error.status)
+      ? "Open YuriOS again on this computer to sign in, then try again."
+      : "Couldn’t load your characters. Check that YuriOS is running, then try again.";
+    elements.notice.replaceChildren(element("p", { text: summary }), retry,
+      element("details", {}, element("summary", { text: "Technical details" }),
+        element("p", { text: errorMessage(error) })));
     elements.notice.hidden = false;
     elements.empty.hidden = true;
     elements.summary.textContent = "node unavailable";
@@ -817,22 +888,35 @@ function syncDrawer() {
   renderDrawerMetaChips(character);
 }
 
+let drawerOpener;
+function setDrawerModal(open) {
+  for (const el of $$(".topbar, main.workspace, #model-downloads")) el.inert = open;
+  elements.drawer.inert = !open;
+}
+
 function openDrawer(id, { focusTags = false } = {}) {
+  if (!elements.drawer.classList.contains("open")) drawerOpener = document.activeElement;
   if (state.selectedId !== id) state.journal = { view: "days", page: 0, day: null };
   state.selectedId = id;
   elements.approveError.textContent = "";      // last character's start failure
   elements.exportError.textContent = "";
   syncDrawer();
+  setDrawerModal(true);
   elements.drawer.classList.add("open");
   elements.drawer.setAttribute("aria-hidden", "false");
   elements.shade.hidden = false;
   document.body.style.overflow = "hidden";
   loadDetail(state.tab);
-  setTimeout(() => (focusTags ? ($("#drawer-tag-input") || $("#drawer-close")) : $("#drawer-close")).focus(), 50);
+  const close = $("#drawer-close");
+  (focusTags ? ($("#drawer-tag-input") || close) : close).focus();
 }
 
 function closeDrawer() {
   state.detailRequest?.abort();
+  const opened = elements.drawer.classList.contains("open");
+  setDrawerModal(false);
+  if (opened) (drawerOpener?.isConnected && drawerOpener !== document.body
+    ? drawerOpener : elements.grid).focus();
   elements.drawer.classList.remove("open");
   elements.drawer.setAttribute("aria-hidden", "true");
   elements.shade.hidden = true;
@@ -2358,7 +2442,21 @@ function wireEvents() {
   elements.gridView.addEventListener("click", () => setView("grid"));
   elements.listView.addEventListener("click", () => setView("list"));
   elements.refresh.addEventListener("click", () => loadCharacters({ quiet: true }));
-  startDownloadBanner($("#model-downloads"));
+  startDownloadBanner($("#model-downloads"), { onChange(downloads) {
+    state.downloads = downloads;
+    showWelcome();
+  } });
+  $("#welcome-dismiss").addEventListener("click", () => {
+    dismissWelcome();
+    elements.welcome.hidden = true;
+    elements.grid.focus();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) loadCharacters({ quiet: true });
+  });
+  window.addEventListener("storage", event => {
+    if ([LAST_CHAT, WELCOME, null].includes(event.key)) updateVisit();
+  });
   $("#drawer-close").addEventListener("click", closeDrawer);
   elements.exportButton.addEventListener("click", () => exportCharacter(state.selectedId));
   $("#export-review-confirm").addEventListener("click", () => {
@@ -2482,10 +2580,24 @@ function wireEvents() {
   });
   wireDropZone($("#drop-zone"), $("#png-file"), $("#file-name"));
   document.addEventListener("keydown", (event) => {
-    if (event.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+    if (event.defaultPrevented || event.isComposing || $("dialog[open]")) return;
+    if (elements.drawer.classList.contains("open")) {
+      if (event.key === "Escape") { event.preventDefault(); closeDrawer(); }
+      if (event.key === "Tab") {
+        const controls = $$("a[href],button:enabled,input:enabled,select:enabled,textarea:enabled,summary", elements.drawer)
+          .filter(node => !node.closest("[hidden]") && node.tabIndex >= 0 && node.getClientRects().length);
+        const edge = event.shiftKey ? controls[0] : controls.at(-1);
+        if (document.activeElement === edge || !elements.drawer.contains(document.activeElement)) {
+          event.preventDefault();
+          (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+        }
+      }
+      return;
+    }
+    if (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey &&
+        !document.activeElement.isContentEditable && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
       event.preventDefault(); elements.search.focus();
     }
-    if (event.key === "Escape" && elements.drawer.classList.contains("open") && !$('dialog[open]')) closeDrawer();
   });
 }
 

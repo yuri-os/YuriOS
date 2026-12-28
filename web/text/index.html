@@ -31,6 +31,7 @@
   <!-- the .env panel's shared stylesheet, served raw at /shared/ (SPEC §11) -->
   <link rel="stylesheet" href="/shared/settings.css">
   <link rel="stylesheet" href="/shared/model-setup.css">
+  <link rel="stylesheet" href="/shared/room-entry.css">
   <link rel="stylesheet" href="/shared/connection.css">
   <!-- the composer's picture affordance (SPEC §35), shared with every
        room that runs js/voice.js — served raw at /shared/, like the panel above -->
@@ -167,12 +168,12 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <p class="eyebrow">Text room</p>
       <h1 class="enter-name" data-char-name>your companion</h1>
-      <p class="enter-sub">No room, no body — her words and her voice</p>
-      <div id="boot-list"></div>
-      <button id="enter-btn" class="button button-primary enter-btn">
+      <p class="enter-sub">Type a message to chat. Voice is optional.</p>
+      <button id="enter-btn" class="button button-primary enter-btn" disabled>
         Start talking
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
       </button>
+      <div id="boot-list"></div>
     </div>
   </div>
 

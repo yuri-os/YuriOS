@@ -98,6 +98,9 @@ def test_host_lists_and_dispatches_isolated_characters(tmp_path, monkeypatch):
     with TestClient(app) as client:
         listing = client.get("/api/characters").json()
         assert {item["id"] for item in listing["characters"]} == {"yuri", "mika"}
+        for row in listing["characters"]:
+            created = registry.require(row["id"]).created_at
+            assert row["created_at"] == app.state.host.apps[row["id"]].state.character_created_at == created
         assert client.get("/api/characters/yuri/health").json() == {"character": "Yuri"}
         assert client.get("/api/characters/mika/health").json() == {"character": "Mika"}
         assert app.state.host.runtime("yuri") is not app.state.host.runtime("mika")

@@ -192,11 +192,16 @@ it('tells the room when the turn itself failed, not just the console', async () 
   await vi.waitFor(() => expect(els.send.classList.contains('processing')).toBe(false));
 
   els.text.value = 'did the install take?';
+  els.text.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+  expect(els.text.value).toBe('did the install take?');
+  expect(window.WorldChat.addPendingUser).not.toHaveBeenCalled();
+  window.WorldChat.failPending.mockReturnValue(true);
   els.send.click();
 
   await vi.waitFor(() => expect(window.WorldChat.failPending)
-    .toHaveBeenCalledWith(expect.any(String), 'no reply', expect.any(String)));
-  expect(els.text.placeholder).toContain('turn failed');
+    .toHaveBeenCalledWith(expect.any(String), 'no reply', expect.stringContaining('turn failed')));
+  expect(els.text.placeholder).toContain('Resend');
+  expect(els.text.placeholder).not.toContain('another thread');
 });
 
 it('says not received when the request never landed', async () => {
@@ -293,7 +298,8 @@ it('marks the line when a spoken turn comes back with no reply', async () => {
     message: "she didn't answer — the model refused to answer. Send it again to retry.",
   }) });
 
-  expect(window.WorldChat.failPending).toHaveBeenCalledWith('voice-client', 'no reply');
+  expect(window.WorldChat.failPending).toHaveBeenCalledWith('voice-client', 'no reply',
+    expect.stringContaining('the model refused to answer'));
   expect(els.text.placeholder).toContain('the model refused to answer');
   expect(els.status.textContent).not.toBe('error');
 });

@@ -20,6 +20,7 @@
  */
 
 import '../shared/runtime.js';
+import { trackChat } from '../shared/first-chat.js';
 import { detailMessage } from '../shared/http.js';
 import { createMicGate, cutRumble } from './mic-gate.js';
 
@@ -36,11 +37,28 @@ const PREROLL = 8;              // frames kept before onset so the first word is
 
 export function initVoice({ viseme, els }) {
   const runtime = window.YuriOSRuntime;
+  const chat = trackChat(els.text, runtime.characterId);
   const WS_URL = runtime.wsUrl('/ws/voice');
   const sessionKey = runtime.sessionKey();
 
   let ws = null;
-  let sessionId = window.localStorage?.getItem(sessionKey) || null;
+  let sessionId = null;
+  try { sessionId = window.localStorage.getItem(sessionKey); } catch { /* browser storage disabled */ }
+
+  function rememberSession(id) {
+    sessionId = id;
+    try { window.localStorage.setItem(sessionKey, id); } catch { /* keep the session in this tab */ }
+    window.dispatchEvent(new Event("room-session"));
+  }
+
+  function failedTurn(clientId, reached, detail) {
+    // Some rooms have no chat column. Keep the reason in the composer there.
+    const marked = window.WorldChat?.failPending?.(clientId, reached ? 'no reply' : 'not received', detail);
+    if (marked) notice(reached ? 'No reply. Check the model and try Resend.'
+      : 'Connection lost. Check whether your message arrived.');
+    else if (detail) notice(detail);
+  }
+
   let listening = false;
   let warming = false;              // the server is loading her voice for us (§9.9)
   let composerPlaceholder = null;   // the room's own wording, restored after a warm
@@ -233,9 +251,7 @@ export function initVoice({ viseme, els }) {
     }
     switch (m.type) {
       case 'session':
-        sessionId = m.session_id;
-        window.localStorage?.setItem(sessionKey, sessionId);
-        window.dispatchEvent(new Event("room-session"));
+        rememberSession(m.session_id);
         break;
       // her voice loads when the first client enters the room and is freed when
       // the last one leaves (SPEC §9.9) — so the first socket in can wait ~20 s
@@ -274,6 +290,7 @@ export function initVoice({ viseme, els }) {
         enqueueAudio(decodePCM(m.pcm), m.sr);
         break;
       case 'done':
+        chat.replied(m.client_id, m.message?.id);
         showLatency(m.latency);
         if (m.message) window.WorldChat?.receiveMessage?.(m.message);
         completeLlm(m.client_id, m.active_selfies || []);
@@ -306,8 +323,7 @@ export function initVoice({ viseme, els }) {
           // and the answer is what is missing, same as the HTTP path. Marked on
           // the line and said in the composer — `.caption` is display:none in
           // the browser room, so a reason written only there is never seen.
-          window.WorldChat?.failPending?.(m.client_id, 'no reply');
-          if (m.message) notice(m.message);
+          failedTurn(m.client_id, true, m.message);
         } else {
           setStatus('error', 'error');
           if (m.message) els.caption.textContent = m.message;
@@ -385,6 +401,7 @@ export function initVoice({ viseme, els }) {
       silenceMs = isSpeech ? 0 : silenceMs + frameMs;
       if (silenceMs >= HANGOVER_MS || utteranceMs >= MAX_UTTERANCE_MS) {   // endpoint (B2 §4.2)
         speaking = false; speechRun = 0; setStatus('live', 'online');
+        chat.sent(speechRequestId);
         ws.send(JSON.stringify({ type: 'endpoint', client_id: speechRequestId }));
         speechRequestId = null;
       }
@@ -485,6 +502,7 @@ export function initVoice({ viseme, els }) {
    * the composer busy exactly as it would have at the request's return. */
   function replyArrived(clientId, messageId) {
     if (!processing || !clientId || clientId !== requestId || transport !== 'http') return;
+    chat.replied(clientId, messageId);
     answered.add(clientId);
     completeLlm(clientId);
     readResent(clientId, messageId);
@@ -553,6 +571,7 @@ export function initVoice({ viseme, els }) {
    *  her voice is on (so a queued line is answered aloud like a typed one), HTTP
    *  otherwise. The line is already drawn. */
   function dispatch(text, sent, clientId) {
+    chat.sent(clientId);
     if (wantsVoice() && ws?.readyState === 1) {
       beginProcessing(clientId, 'voice');
       if (playing) { stopPlayback(); ws.send(JSON.stringify({ type: 'bargein' })); }
@@ -903,14 +922,11 @@ export function initVoice({ viseme, els }) {
         completeLlm(clientId, data.active_selfies || []);
         return;
       }
-      if (data.session_id) {
-        sessionId = data.session_id;
-        window.localStorage?.setItem(sessionKey, sessionId);
-        window.dispatchEvent(new Event("room-session"));
-      }
+      if (data.session_id) rememberSession(data.session_id);
       if (data.user_message) window.WorldChat?.confirmUser?.(data.user_message);
       // HTTP covers a missed final event. If SSE already released the
       // composer, replaying that reply would erase the next turn's draft.
+      chat.replied(clientId, data.message?.id);
       const delivered = answered.delete(clientId);
       if (data.message && !delivered) window.WorldChat?.receiveMessage?.(data.message);
       completeLlm(clientId, data.active_selfies || []);
@@ -926,13 +942,7 @@ export function initVoice({ viseme, els }) {
       // answered and the turn itself broke (a 502 off turns.py) — the line got
       // to her, the reply is what is missing. Only a fetch that never came back
       // is genuinely not received.
-      window.WorldChat?.failPending?.(clientId, reached ? 'no reply' : 'not received',
-                                      e.message);
-      // notice(), not the caption directly: `.caption` is display:none in the
-      // browser room (the chat column carries text there), so writing to it
-      // made every failed turn invisible. notice() writes both it and the
-      // composer placeholder, which is the line every room has.
-      notice(e.message);
+      failedTurn(clientId, reached, e.message);
       finishProcessing();
     }
   }
@@ -1010,6 +1020,7 @@ export function initVoice({ viseme, els }) {
     if (!messageId || processing || warming) return false;
     endReplay();
     const clientId = newRequestId();
+    chat.sent(clientId);
     resent = clientId;
     window.WorldChat?.beginResend?.(clientId, messageId);
     window.WorldChat?.addPendingUser?.(text, clientId, imageUrl);
@@ -1031,6 +1042,7 @@ export function initVoice({ viseme, els }) {
   buildStop();
 
   els.text.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter') { e.preventDefault(); sendText(); return; }
     // Send is not Stop any more: the one word on it is the one action it has.
     // Cancelling is its own button beside it while she answers, and Escape —

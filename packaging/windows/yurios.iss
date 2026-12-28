@@ -68,9 +68,17 @@ WizardSmallImageFile={#WizardSmall}
 ChangesEnvironment=yes
 CloseApplications=no
 RestartApplications=no
+; The boxes show what is set on this computer now, never what an earlier Setup
+; was told: `yurios autostart` or Windows' own settings may have changed it since.
+UsePreviousTasks=no
 
 [Tasks]
-Name: "autostart"; Description: "Start YuriOS when I sign in (she opens nothing; the tray icon shows she is there)"
+; One choice, off for a new install. Where the login entry is already there its
+; box starts ticked, and unticking it removes the entry. An entry switched off in
+; Windows' own settings, or one that isn't ours, gets no box and is left alone.
+#define AutostartText "Start YuriOS when I sign in (she opens nothing; the tray icon shows she is there)"
+Name: "autostart"; Description: "{#AutostartText}"; Flags: unchecked; Check: LoginEntryIs('off')
+Name: "keepautostart"; Description: "{#AutostartText}"; Check: LoginEntryIs('on')
 Name: "desktopicon"; Description: "Put a YuriOS shortcut on the desktop"; Flags: unchecked
 
 [Files]
@@ -90,8 +98,8 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 ; `current` first, for everything outside Setup that goes through it. [Run]
 ; comes before ssPostInstall, so the link is made here rather than there.
 Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios --version"; Flags: runhidden waituntilterminated; BeforeInstall: LinkCurrent
-Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart on"; Flags: runhidden waituntilterminated; Tasks: autostart
-Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart off"; Flags: runhidden waituntilterminated; Tasks: not autostart
+Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart on"; Flags: runhidden waituntilterminated; Tasks: autostart or keepautostart
+Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart off"; Flags: runhidden waituntilterminated; Tasks: not keepautostart; Check: LoginEntryIs('on')
 ; Through Explorer and her Start menu entry, not as Setup's child: what Setup
 ; starts inherits its RedirectionGuard, and her house runs on for days.
 Filename: "{win}\explorer.exe"; Parameters: """{userprograms}\YuriOS.lnk"""; Description: "Open YuriOS now"; Flags: postinstall nowait skipifsilent
@@ -103,6 +111,43 @@ Type: dirifempty; Name: "{app}\bin"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+var
+  LoginEntry: String;
+
+{ The login entry as Setup found it, by the same rule as `login_state` in
+  yurios/winsetup.py. Read once, before any page: [Run] changes the answer. }
+function ReadLoginEntry(): String;
+var
+  Command: String;
+  Approved: AnsiString;
+begin
+  Result := 'off';
+  if not RegQueryStringValue(HKEY_CURRENT_USER,
+      'Software\Microsoft\Windows\CurrentVersion\Run', 'YuriOS', Command) then
+    exit;
+  Result := 'on';
+  if Pos('-m yurios start', Command) = 0 then
+    Result := 'foreign'
+  else if RegQueryBinaryValue(HKEY_CURRENT_USER,
+      'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
+      'YuriOS', Approved) then
+    if Length(Approved) > 0 then
+      if Ord(Approved[1]) mod 2 = 1 then
+        Result := 'switched-off';
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  LoginEntry := ReadLoginEntry();
+  Log('Login entry before Setup: ' + LoginEntry);
+  Result := True;
+end;
+
+function LoginEntryIs(State: String): Boolean;
+begin
+  Result := LoginEntry = State;
+end;
+
 function NeedsAddPath(Folder: string): Boolean;
 var
   Path: string;

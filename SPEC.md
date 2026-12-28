@@ -7207,7 +7207,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     hidden for the first 1.5 seconds of each attempt. This delay **MUST NOT** hold
     up the browser or an error message. If still starting, it **SHOULD** show the
     current step and time since launch in a small window using the desktop pet's
-    webview and bundled markup, available before the server starts. Skip the window
+    webview and bundled markup, available before the server starts. An engine that can't run
+    that page (Internet Explorer's, which pywebview falls back to on Windows without WebView2)
+    counts as no window, and **MUST NOT** be reported as having shown an error. Skip the window
     if startup finishes while the view loads. Hiding it **MUST NOT** cancel startup.
     Close it after handing the board to the browser. On failure, show advice, keep
     diagnostics expandable, and offer **Try again** and **Close**. Retry repeats the
@@ -7423,8 +7425,12 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     card. The Vulkan build needs only `vulkan-1.dll`, which every GPU driver installs; where it
     is missing the probe **MUST** say so by name, since Windows names only the DLL it was
     opening. The wheel's own copies of the DLLs for C programs, its headers and its link
-    libraries are left out. The window is pywebview over the WebView2 runtime Windows ships, with
-    no Qt. The license list is
+    libraries are left out. The window is pywebview over Microsoft's WebView2 runtime, with
+    no Qt. Windows 11 ships that runtime; a Windows 10 computer may not have it, and the
+    installer neither carries nor installs it. Each time a window is wanted, YuriOS **MUST**
+    look for it where Microsoft documents (`winsetup.webview2`). Without it her desktop window
+    is unavailable, for a reason that names the runtime (§6.5), startup uses the message box
+    below, and everything in the browser works. The license list is
     written as for the AppImage (§45.6), with the C++ runtime, MinGit, Node and Inno Setup as
     components. Modules are compiled ahead of time with unchecked hashes, because an update's
     unpacked files carry new timestamps. What only a compiler reads is left out
@@ -7446,7 +7452,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     `current` by the link itself, without following it (`winsetup.install_dir`). "Open YuriOS
     now" goes through Explorer and the Start menu entry, so her long-running house isn't Setup's
     child. It stops her before it writes anything. It offers to start her at sign-in, which is
-    `yurios autostart on`. The uninstaller stops her, removes every version folder (including
+    `yurios autostart on` and **MUST** be off unless chosen. Run again to repair or update, it
+    **MUST** show the login entry as it is now, not the answer an earlier Setup was given, and
+    change it only if the person changes the box. An entry switched off in Windows, or one that
+    isn't YuriOS's, gets no box and is left alone. The uninstaller stops her, removes every version folder (including
     ones an update added), the link, the command's `PATH` entry and the login entry. Her data
     (`%APPDATA%\YuriOS`) **MUST** stay unless the person says yes to a question that defaults to
     no; a silent uninstall never deletes it. The installer is unsigned:

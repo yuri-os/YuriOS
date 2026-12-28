@@ -44,6 +44,10 @@ VALUE = "YuriOS"
 APP_ID = "YuriOS.YuriOS"
 #: What marks a Run value as ours: it runs this program's `start`.
 _OURS = "-m yurios start"
+#: Where Microsoft's installer records the WebView2 runtime, as its docs say to
+#: look: `pv` is a version for the machine (the 32-bit view) or for this user.
+_WEBVIEW2 = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+WEBVIEW2_URL = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/"
 
 
 class Registry(Protocol):
@@ -56,6 +60,17 @@ class Registry(Protocol):
 
 if sys.platform == "win32":
     import winreg
+
+    def _webview2_versions() -> list[object]:
+        found: list[object] = []
+        for root, key in ((winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\{_WEBVIEW2}"),
+                          (winreg.HKEY_CURRENT_USER, rf"Software\{_WEBVIEW2}")):
+            try:
+                with winreg.OpenKey(root, key) as handle:
+                    found.append(winreg.QueryValueEx(handle, "pv")[0])
+            except OSError:
+                continue
+        return found
 
     class WinRegistry:
         """HKEY_CURRENT_USER, through winreg."""
@@ -79,6 +94,9 @@ if sys.platform == "win32":
             except FileNotFoundError:
                 pass
 else:
+    def _webview2_versions() -> list[object]:
+        return []
+
     class WinRegistry:
         """No registry here: nothing is set, so nothing is found."""
 
@@ -174,6 +192,15 @@ def login_off(registry: Registry | None = None) -> bool:
 
 
 # ---- the desktop -----------------------------------------------------------
+
+def webview2() -> bool:
+    """Whether the WebView2 runtime is here. Windows 11 has it, and most Windows
+    10 computers. Without it pywebview falls back to Internet Explorer's engine,
+    which runs neither her page nor the startup window's: a failed launch showed
+    an empty window, and the message box that would have said why stayed away."""
+    return any(isinstance(version, str) and version.strip(" 0.")
+               for version in _webview2_versions())
+
 
 def set_app_id() -> None:
     """Carry the Start menu entry's app id (no-op off Windows). Never raises."""

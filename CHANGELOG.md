@@ -83,9 +83,11 @@ Everything since 0.2.0. It becomes the next release's notes.
   her data.
 - **A Windows installer.** `YuriOS-<version>-windows-x64-setup.exe` installs her
   for your account alone: no administrator, no WSL, nothing else to install
-  first. It adds a Start menu entry, an optional start at sign-in, a `yurios`
+  first. It adds a Start menu entry, a start at sign-in if you tick it, a `yurios`
   command for any new terminal, and a tray icon with Help and Stop. Her desktop
-  window uses the WebView2 that Windows ships. Updates and rollback work as on
+  window uses Microsoft's WebView2, which Windows 11 has; on a Windows 10
+  computer without it, the tray says what to install and the browser still
+  works. Running the installer again keeps your sign-in choice. Updates and rollback work as on
   Linux. The uninstaller asks before it deletes her data, and the answer
   defaults to no. Like the AppImage, it uses an NVIDIA card through Vulkan when
   one is there, and the CPU otherwise; LM Studio can run her model on any other

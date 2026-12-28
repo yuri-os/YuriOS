@@ -597,7 +597,8 @@ download against its `.sha256` file first if you like:
 `(Get-FileHash .\YuriOS-…-setup.exe).Hash` in PowerShell.
 
 The installer puts the program in `%LOCALAPPDATA%\Programs\YuriOS` and offers to start her when you
-sign in, which is on by default. At the end it opens YuriOS. The first launch makes her data
+sign in. That is off unless you tick it. Running the installer again shows your current choice and
+keeps it. At the end it opens YuriOS. The first launch makes her data
 folder (`%APPDATA%\YuriOS`), starts her and opens the house in your browser, already signed in.
 Later launches from the Start menu open the house again, starting her first if she isn't running.
 If she can't start, a message says why.
@@ -610,7 +611,10 @@ If she can't start, a message says why.
   arrow. Drag it onto the taskbar to keep it in view.
 - **Start at sign-in:** `yurios autostart on` or `off`, or Settings → Apps → Startup. Switching it
   off in Settings is respected: `yurios autostart status` says so, and nothing switches it back on.
-- **Her desktop window:** included. It uses the WebView2 runtime that Windows already has.
+- **Her desktop window:** included. It uses Microsoft's WebView2 runtime, which Windows 11 and most
+  Windows 10 computers already have. If yours doesn't, the tray says so. Everything in the browser
+  works without it. To get the window, choose **Download WebView2** on
+  [Microsoft's page](https://developer.microsoft.com/microsoft-edge/webview2/consumer/).
 - **Your GPU:** with an NVIDIA card and its driver, her GGUF model runs on the card through
   Vulkan, as in the [AppImage](#the-linux-appimage): the installer carries both builds of
   llama.cpp and checks at each start which one works here, so there is nothing else to install.
@@ -630,7 +634,7 @@ If she can't start, a message says why.
 - **Licenses:** `/help/licenses`, and `YuriOS-<version>-windows-x64.licenses.md` beside the
   download.
 
-To build one (on a Windows machine, or from Linux over SSH to one):
+To build one (on a Windows machine, or from Linux or a Mac over SSH to one):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1   # → dist\YuriOS-<version>-windows-x64-setup.exe, .zip

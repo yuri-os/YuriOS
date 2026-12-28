@@ -19,7 +19,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, cast
 
-from yurios import launcher, paths, proc
+from yurios import launcher, paths, proc, winsetup
 
 _LOCK = ".yurios/open.lock"
 _PROGRESS_DELAY = 1.5
@@ -34,6 +34,8 @@ def available() -> bool:
     if sys.platform.startswith("linux") and not (
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return False
+    if sys.platform == "win32" and not winsetup.webview2():
+        return False                 # errors go to the message box instead (§45.9)
     return importlib.util.find_spec("webview") is not None
 
 
@@ -267,6 +269,10 @@ def _window() -> None:
     def display() -> None:
         try:
             if not window.events.loaded.wait(10):
+                return
+            if webview.renderer == "mshtml":
+                # Internet Explorer's engine can't run this page. Leaving before
+                # "shown" hands an error back to the message box.
                 return
             # Use the pet's engine with local markup only. No JS API or
             # application session. A button can only signal its fixed action.

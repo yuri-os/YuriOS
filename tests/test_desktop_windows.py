@@ -138,6 +138,26 @@ def test_a_packaged_build_without_the_window_does_not_send_anyone_to_an_installe
     assert reason == "this build of YuriOS has no desktop window"
 
 
+@pytest.mark.parametrize("versions, here", [
+    ([], False), ([""], False), (["0.0.0.0"], False), ([None], False),
+    (["150.0.4078.65"], True), (["0.0.0.0", "150.0.4078.65"], True)])
+def test_windows_without_webview2_offers_no_window_and_says_what_is_missing(
+        monkeypatch, versions, here):
+    """pywebview would open Internet Explorer's engine instead, on a page it
+    can't run (SPEC §45.9). Asked again at each click, so installing the runtime
+    is enough: nothing has to restart."""
+    from yurios import startup, winsetup
+
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setattr(winsetup, "_webview2_versions", lambda: versions)
+    reason = desktop_windows.unavailable()
+    assert (reason is None) is here
+    assert here or "WebView2" in str(reason)
+    assert startup.available() is here
+
+
 def test_the_reason_can_be_asked_before_anyone_clicks():
     """The tray greys her row with it rather than offering a switch that fails."""
     windows = DesktopWindows("127.0.0.1", 8768, spawn=Spawner(), check=lambda: "no pywebview")

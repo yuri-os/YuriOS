@@ -52,6 +52,45 @@ def test_failure_interrupts_progress_delay(monkeypatch):
     assert messages.qsize() == 1
 
 
+@pytest.mark.parametrize("renderer, shown", [("mshtml", False), ("edgechromium", True)])
+def test_an_engine_that_cannot_run_the_page_never_claims_the_error_was_shown(
+        tmp_path, monkeypatch, capsys, renderer, shown):
+    """Windows without WebView2 gets Internet Explorer's engine. It loads the page
+    and runs none of it: "shown" there kept the message box away, and a failed
+    launch was an empty window (SPEC §45.9)."""
+    import sys
+    import threading
+
+    closed = threading.Event()
+    events = SimpleNamespace(loaded=threading.Event(), closed=closed)
+    drawn = []
+    window = SimpleNamespace(
+        events=events, destroy=closed.set, hide=lambda: None, run_js=drawn.append,
+        show=lambda: drawn.append("window"),
+        dom=SimpleNamespace(get_element=lambda name: SimpleNamespace(on=lambda *a: None)))
+    webview = SimpleNamespace(renderer=None, create_window=lambda *a, **kw: window)
+
+    def start(**kw):
+        webview.renderer = renderer
+        events.loaded.set()
+        assert closed.wait(5)
+
+    webview.start = start
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    (tmp_path / ".yurios").mkdir()
+    (tmp_path / startup._LOCK).touch()
+
+    def messages(queue):
+        queue.put({"title": "Failed", "advice": "Try again"})
+        queue.put(None)
+
+    monkeypatch.setattr(startup, "_read_messages", messages)
+    monkeypatch.setattr("yurios.desktop.window._pick_gui", lambda *a: None)
+    startup._window()
+    assert ("shown" in capsys.readouterr().out) is shown and bool(drawn) is shown
+
+
 @pytest.fixture
 def panels(monkeypatch):
     created = []

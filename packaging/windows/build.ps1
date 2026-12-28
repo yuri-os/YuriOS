@@ -3,7 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 [-Commit <sha>] [-Built <date>]
 #
 # Run it on Windows 10/11 x64 from a `git archive` of the commit being built (or
-# use packaging/windows/build.sh from a Linux checkout, which does that over
+# use packaging/windows/build.sh from a Linux or Mac checkout, which does that over
 # SSH). It fetches uv and a CPython 3.12 for the build, then runs build.py with
 # it; everything it downloads is pinned by SHA-256. Needs the network and about
 # 15 GB free. No administrator rights.

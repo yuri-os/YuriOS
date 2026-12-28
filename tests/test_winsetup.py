@@ -13,6 +13,7 @@ import pytest
 from yurios import launcher, winsetup
 
 BUILD = {"version": "0.3.0", "target": "windows-x86_64"}
+ROOT = Path(__file__).resolve().parent.parent
 
 
 class Registry:
@@ -221,6 +222,37 @@ def test_the_windows_gpu_llama_cpp_keeps_only_what_its_loader_reads(tmp_path):
     assert build.prune_build_only(gpu, build.GPU_UNUSED_DIRS) == (len(gone), 5 * len(gone))
     assert all((gpu / name).is_file() for name in kept)
     assert not any((gpu / name).exists() for name in gone)
+
+
+def test_setup_offers_sign_in_start_unticked_and_never_undoes_a_later_choice():
+    """Setup remembered its first answer and applied it again at every repair,
+    over whatever `yurios autostart` or Windows' settings had said since (SPEC §45.9)."""
+    setup = (ROOT / "packaging/windows/yurios.iss").read_text(encoding="utf-8")
+    line = {name: next(row for row in setup.splitlines() if row.startswith(f'Name: "{name}"'))
+            for name in ("autostart", "keepautostart")}
+    assert "UsePreviousTasks=no" in setup
+    assert line["autostart"].endswith("Flags: unchecked; Check: LoginEntryIs('off')")
+    assert line["keepautostart"].endswith("\"; Check: LoginEntryIs('on')")
+    off = next(row for row in setup.splitlines() if "yurios autostart off" in row and "Filename" in row)
+    assert off.endswith("Tasks: not keepautostart; Check: LoginEntryIs('on')")
+    # Setup reads the entry by the program's own rule.
+    assert winsetup.RUN_KEY in setup and winsetup.APPROVED_KEY in setup
+    assert f"Pos('{winsetup._OURS}', Command)" in setup
+
+
+def test_every_window_library_the_packaged_builds_add_is_pinned():
+    """Two builds of one commit must carry the same window: the Windows and Mac
+    builds install pywebview by name, held to constraints.txt (SPEC §45.9)."""
+    build = windows_build()
+    for name in ("pywebview", "pythonnet", "clr-loader", "bottle", "proxy-tools",
+                 "pyobjc-framework-webkit"):
+        assert build.constraint(name)
+
+
+def test_the_windows_build_can_be_started_from_a_mac():
+    """macOS's mktemp has no --suffix, and that was the script's first step."""
+    script = (ROOT / "packaging/windows/build.sh").read_text(encoding="utf-8")
+    assert "mktemp -d" in script and "mktemp --" not in script
 
 
 def test_the_pinned_llama_cpp_has_a_reviewed_windows_vulkan_wheel():

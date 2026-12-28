@@ -49,8 +49,9 @@ commit="$(git rev-parse HEAD)"
 built="$(git show -s --format=%cI HEAD)"
 version="$(git show HEAD:pyproject.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)"
 remote="yurios-build-${commit:0:12}"
-tarball="$(mktemp --suffix=.tar)"
-trap 'rm -f "$tarball"' EXIT
+scratch="$(mktemp -d)"          # a folder: macOS's mktemp has no --suffix
+trap 'rm -rf "$scratch"' EXIT
+tarball="$scratch/source.tar"
 git archive --format=tar --prefix="$remote/" HEAD -o "$tarball"
 
 # Into the builder's profile folder (where an SSH session starts), one folder

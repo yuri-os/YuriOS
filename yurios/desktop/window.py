@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from yurios import winsetup
 from yurios.pairing import sign_in_code as pairing_sign_in_code
 from yurios.pairing import window_link
 
@@ -261,6 +262,9 @@ def _require_webview() -> None:
             "desktop-window mode needs pywebview — install the extra:\n"
             '    pip install -e ".[desktop]"   # or: pip install "pywebview[gtk]"\n'
             f"(import failed: {e})")
+    if sys.platform == "win32" and not winsetup.webview2():
+        raise SystemExit("the desktop window needs Microsoft's WebView2 runtime. Install it, "
+                         f"then try again: {winsetup.WEBVIEW2_URL}")
 
 
 def _wsl_bind_host(cfg: Config) -> Config:

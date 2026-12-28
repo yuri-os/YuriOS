@@ -25,7 +25,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-from yurios import paths
+from yurios import paths, winsetup
 
 log = logging.getLogger("world.desktop_windows")
 
@@ -56,6 +56,8 @@ def unavailable() -> str | None:
         if paths.packaged():
             return "this build of YuriOS has no desktop window"
         return "the desktop window isn't installed — ./install.sh --desktop adds it"
+    if sys.platform == "win32" and not winsetup.webview2():
+        return "the desktop window needs Microsoft's WebView2 runtime, which isn't installed"
     if sys.platform.startswith("linux") and not (
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return "the house has no graphical session to open a window on"

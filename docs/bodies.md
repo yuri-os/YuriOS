@@ -195,6 +195,10 @@ Clicking that line opens this section. The line will say one of these:
   `./install.sh --desktop` to add all of it, then click her row again. You don't need to restart.
 - **"This build of YuriOS has no desktop window"**: a packaged build that left it out. Nothing can
   be added to a packaged build, so use a build that carries it. The Linux AppImage does.
+- **"The desktop window needs Microsoft's WebView2 runtime, which isn't installed"**: some Windows
+  10 computers don't have it. Choose **Download WebView2** on
+  [Microsoft's page](https://developer.microsoft.com/microsoft-edge/webview2/consumer/), install it,
+  then click her row again. You don't need to restart.
 - **"The house has no graphical session to open a window on"**: she was started where there is no
   screen, such as over SSH, from a service, or on a server. Start her from your desktop session,
   for example from the applications menu, and the window can open.

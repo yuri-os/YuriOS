@@ -32,6 +32,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import zipfile
 from pathlib import Path
 
@@ -60,6 +61,7 @@ DEFAULT_MCP_FILE = "mcp-servers.json"
 #: The bundles the browser writes are kept beside the terminal's, and only the
 #: newest few of the page's own are kept: each is a fresh copy of the same facts.
 SUPPORT_KEEP = 5
+SUPPORT_PREVIEW_SECONDS = 600
 _SUPPORT_NAME = re.compile(r"yurios-support-\d{8}-\d{6}\.zip", re.ASCII)
 DEFAULT_OVERLAY_FILE = "data/selfie-extra.yaml"
 _SECRET_ENV_RE = re.compile(r"(?:KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH)", re.IGNORECASE)
@@ -386,6 +388,9 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
     # --- support bundle (SPEC §36.7) ---------------------------------------------
 
     support_lock = asyncio.Lock()
+    # One in-memory snapshot per house. A stale tab must never save or discard
+    # a newer preview. Keep the ID out of URLs and access logs.
+    previews: dict[str, support.Report] = {}
 
     def support_dir() -> Path:
         return daemon.runtime_dir(daemon.install_root()) / "support"
@@ -399,11 +404,13 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
         resolved = path.resolve()
         return resolved if resolved.parent == folder.resolve() and resolved.is_file() else None
 
-    def write_support_bundle() -> tuple[Path, int]:
+    def write_support_bundle(report: support.Report | None) -> tuple[Path, int]:
         folder = support_dir()
         if folder.is_symlink():
             raise OSError("cannot write to a linked support folder")
-        path = support.write_bundle(daemon.install_root(), from_house=True)
+        root = daemon.install_root()
+        path = (support.write_bundle(root, from_house=True, report=report)
+                if report else support.write_bundle(root, from_house=True))
         # The CLI uses the same filenames. Unmarked and unreadable archives
         # are never ours to delete. Always keep the one we just promised.
         kept = 1
@@ -421,23 +428,53 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
                 candidate.unlink(missing_ok=True)
         return path, path.stat().st_size
 
+    @app.post("/api/house/support-bundle/preview")
+    async def preview_support_bundle(request: Request):
+        _require_local(request)
+        if support_lock.locked():
+            raise HTTPException(409, "A support report is being prepared. Try again shortly.")
+        async with support_lock:
+            try:
+                report = await asyncio.to_thread(support.prepare_report, daemon.install_root())
+            except Exception:
+                raise HTTPException(500, "Could not collect local diagnostics.") from None
+            token = secrets.token_urlsafe()
+            previews.clear()
+            previews[token] = report
+            asyncio.get_running_loop().call_later(SUPPORT_PREVIEW_SECONDS, previews.pop, token, None)
+            return JSONResponse({"preview_id": token, "summary": report.summary, "files": report.parts},
+                                headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/house/support-bundle/preview")
+    async def cancel_support_preview(request: Request):
+        _require_local(request)
+        body = await json_object(request)
+        previews.pop(str(body.get("preview_id")), None)
+        return {"ok": True}
+
     @app.post("/api/house/support-bundle")
     async def support_bundle(request: Request):
         """Write a redacted bundle and answer where to fetch it. Sends nothing."""
         _require_local(request)
+        payload = await json_object(request, optional=True)
+        token = str(payload.get("preview_id", ""))
         if support_lock.locked():
             raise HTTPException(409, "a support bundle is already being written")
         async with support_lock:
+            report = previews.get(token)
+            if payload and report is None:
+                raise HTTPException(409, "This preview has expired. Cancel and preview the report again.")
             # The doctor's table and the log scan take seconds: off the loop,
             # or every character's room waits for them.
             try:
-                path, size = await asyncio.to_thread(write_support_bundle)
+                path, size = await asyncio.to_thread(write_support_bundle, report)
             except FileExistsError as exc:
                 raise HTTPException(409, "a bundle with this timestamp already exists, "
                                          "retry shortly") from exc
             except OSError as exc:
                 log.exception("support bundle failed")
                 raise HTTPException(500, f"couldn't write the bundle: {exc}") from exc
+            previews.pop(token, None)
         return {"filename": path.name, "size": size,
                 "folder": str(path.parent),
                 "url": f"/api/house/support-bundle/{path.name}"}

@@ -7,6 +7,7 @@ a new selection ID whenever the file, links or record change.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -17,8 +18,8 @@ from pathlib import Path
 
 from yurios import paths
 from yurios.app import vaultgit
-from yurios.app.providers import gguf
-from yurios.models import YURICORE_QUANTS, YURICORE_REPO
+from yurios.app.providers import gguf, gguf_room
+from yurios.models import YURICORE_QUANTS, YURICORE_REPO, yuricore_model
 
 
 class Changed(ValueError):
@@ -201,6 +202,50 @@ def _compatible(item: Entry) -> bool:
         if item.matches(YURICORE_REPO, q.quant):
             return item.size == q.size
     return item.size >= 1024 * 1024
+
+
+def yuricore_space(cfg) -> dict:
+    """Local estimate for both buttons, without resolving a repo or starting a transfer."""
+    cache = gguf.cache_directory(cfg)
+    try:
+        free, _ = gguf_room.free_space(cache)
+    except (OSError, ValueError):
+        free = None
+    try:
+        base = cache.resolve()
+        recorded = {e.model for e in _entries(base, _read(base)) if _compatible(e)}
+    except (OSError, ValueError, RuntimeError):
+        recorded = set()
+    needed = {}
+    for q in YURICORE_QUANTS:
+        model = yuricore_model(q.quant)
+        cached = model in recorded
+        if not cached:
+            # The Hub can already have the complete file without a YuriOS record.
+            try:
+                from huggingface_hub import try_to_load_from_cache
+
+                path = try_to_load_from_cache(YURICORE_REPO, q.file, cache_dir=str(cache))
+                cached = isinstance(path, str) and Path(path).stat().st_size == q.size
+            except (ImportError, OSError, ValueError):
+                pass
+        needed[model] = 0 if cached else q.size + gguf_room.HEADROOM
+    return {"free_bytes": free, "required_bytes": needed}
+
+
+def check_yuricore_space(model: str, cfg) -> None:
+    """Refuse a known shortfall before changing settings. A later fetch checks again."""
+    if model not in {yuricore_model(q.quant) for q in YURICORE_QUANTS}:
+        return
+    fetch = gguf.fetch_for(model, cfg)
+    if fetch is not None and fetch.active:
+        return
+    space = yuricore_space(cfg)
+    free = space["free_bytes"]
+    needed = space["required_bytes"][model]
+    if free is not None and needed > free:
+        raise Changed(f"Free up {math.ceil((needed - free) / 1e7) / 100:.2f} GB on the model "
+                      "drive, then choose this model again. Your settings are unchanged.")
 
 
 def offers(root: Path, cfg) -> list[dict]:

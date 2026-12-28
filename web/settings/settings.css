@@ -542,6 +542,12 @@ table.grid-table tr:last-child td { border-bottom: 0; }
  * with room under its last line, whichever line that is. */
 .sec-prose .sec-body { padding-bottom: 16px; }
 .sec-prose .row-actions { padding-bottom: 0; }
+.support-review { min-width: 0; }
+.support-review[hidden], .sec-prose .row-actions button[hidden] { display: none; }
+.support-review details { margin: 0 18px; border-bottom: 1px solid var(--rule); }
+.support-review summary { cursor: pointer; padding: 10px 0; color: var(--ink); }
+.support-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20rem;
+  overflow: auto; font: 13px/1.55 var(--font-mono); color: var(--soft); }
 .storage-sizes { display: grid; grid-template-columns: 1fr auto; margin: 12px 18px 0; max-width: 32rem; }
 .storage-sizes dt, .storage-sizes dd { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--rule); }
 .storage-sizes dd { padding-left: 10px; text-align: right; font: 12px var(--font-mono); }

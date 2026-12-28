@@ -13,6 +13,13 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- Check model download space before choosing YuriCore. If the drive is
+  short, YuriOS explains how much to free and leaves your settings alone.
+- If your browser cannot open, you can quit the running copy from the
+  startup window after confirming who will be disconnected.
+- Review the redacted support report before saving it in House settings
+  or from the startup error window. Canceling leaves no report file.
+
 - A small startup window shows progress and elapsed time. You can hide it
   while YuriOS opens or choose **Try again** if startup fails. Repeated
   clicks share one launch. Closing an error window dismisses the message.

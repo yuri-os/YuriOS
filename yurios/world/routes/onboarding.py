@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 from yurios.app.providers.catalog import PROVIDERS, provider_models
 from yurios.app.providers import gguf, gguf_fit, gguf_library
 from yurios.desktop.routes.settings import (ENV_PATH, _as_saved, _config,
-                                            _require_local, reuse_choice)
+                                            _require_local, check_yuricore_space, reuse_choice)
 from yurios.security import is_direct_local, json_object
 from yurios.models import (NONE, PROVIDER_PREFIXES, PROVIDER_SETTINGS,
                            download_gguf, gpu_summary, yuricore_choices,
@@ -126,9 +126,12 @@ async def onboarding(request: Request):
     # loop: nvidia-smi is a subprocess.
     card = await asyncio.to_thread(_card) if not configured else None
     local = []
-    if (not configured and is_direct_local(request)
-            and _download(request)["state"] in ("idle", "failed")):
-        local = await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, _config(request))
+    space = None
+    if not configured and _download(request)["state"] in ("idle", "failed"):
+        cfg = _config(request)
+        space = await asyncio.to_thread(gguf_library.yuricore_space, cfg)
+        if is_direct_local(request):
+            local = await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, cfg)
     return {
         "configured": configured,
         "character_id": request.app.state.rt.cfg.character_id,
@@ -138,6 +141,7 @@ async def onboarding(request: Request):
         "gpu": gpu_summary(card) if card else None,
         "recommendations": yuricore_choices(card) if not configured else [],
         "local_models": local,
+        "space": space,
         "providers": _providers(_house(request)),
         "download": _download(request),
     }
@@ -190,6 +194,8 @@ async def _choose(request: Request, payload: dict):
     model, connection, cfg = _connect(request, payload)
     if "reuse_id" in payload:
         await reuse_choice(request, cfg, model, payload["reuse_id"])
+    elif model.startswith("gguf/"):
+        await check_yuricore_space(model, cfg)
     # A probe is an HTTP round trip with a timeout; off the loop, because every
     # character's room shares it.
     check = await asyncio.to_thread(validate_model, cfg, model)

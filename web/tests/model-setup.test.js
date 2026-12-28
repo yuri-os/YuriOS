@@ -487,3 +487,14 @@ it('asks before discarding a refused download and binds confirmation to the same
     expect(status()).toContain('File changed.');
   } finally { confirm.mockRestore(); }
 });
+
+it('shows the shortfall and distinguishes unknown space from a cached file', async () => {
+  const [small, large] = SETUP.recommendations.map(c => c.id);
+  await mount({ ...SETUP, space: { free_bytes: 6e9, required_bytes: { [small]: 6343992864, [large]: 103e8 } } });
+  expect($('.model-recommendation').textContent).toContain('6.35 GB needed including spare space · 6.00 GB free. Free up 0.35 GB');
+  expect($('.model-setup').textContent).toContain('starts over');
+  document.body.innerHTML = '';
+  await mount({ ...SETUP, space: { free_bytes: null, required_bytes: { [small]: 0, [large]: 103e8 } } });
+  expect($('.model-recommendation').textContent).toContain('No extra download');
+  expect($('.model-setup').textContent).toContain('Free space could not be checked');
+});

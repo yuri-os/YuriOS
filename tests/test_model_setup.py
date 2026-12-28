@@ -1330,3 +1330,21 @@ def test_picker_and_history_identify_the_same_character_generation(cfg, tmp_path
         assert state["character_id"] == "first"
         assert state["character_created_at"] == client.app.state.character_created_at
         assert client.get("/api/history").json()["character_created_at"] == state["character_created_at"]
+
+
+def test_model_forms_recheck_free_space_before_saving(cfg, tmp_path, monkeypatch):
+    from yurios.app.providers import gguf_room
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(gguf_room, "free_space", lambda path: (123, "private path"))
+    cfg.gguf_cache_dir = str(tmp_path / "models")
+    client, env = _first_run_client(cfg, tmp_path, monkeypatch)
+    before = env.read_bytes()
+    with client:
+        for route, body in [("/api/onboarding", {"model": yuricore_choices(None)[0]["id"]}),
+                            ("/api/models/yuricore", {"quant": "Q4_K_M"})]:
+            space = client.get(route).json()["space"]
+            assert space["free_bytes"] == 123 and "private path" not in str(space)
+            refused = client.post(route, json=body)
+            assert refused.status_code == 409 and "Free up" in refused.json()["detail"]
+            assert env.read_bytes() == before

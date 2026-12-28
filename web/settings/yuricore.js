@@ -13,6 +13,7 @@
  * the line above the tiles names what each of them is on now.
  */
 import { api, button, el, section, status } from "./ui.js";
+import { interruptionNote, spaceNote } from "../shared/model-space.js";
 
 /** The two rows a pick writes over, saved or not. */
 const PICKED = ["CHAT_MODEL", "UTILITY_MODEL"];
@@ -39,8 +40,14 @@ export function tileAction(choice, current) {
 
 /** One quant's tile: what it is, what it costs, why it is or isn't the one.
  *  aria-disabled, not disabled: the tile in use keeps its focus and its words. */
-export function choiceTile(choice, { current, onPick }) {
+export function choiceTile(choice, { current, onPick, space }) {
+  const cached = space?.required_bytes?.[choice.id] === 0;
   const action = tileAction(choice, current);
+  if (cached && !choice.downloaded && !choice.download && !choice.reuse) {
+    action.label = "Check and use the cached file for chat and utility";
+  }
+  const estimate = choice.download || choice.downloaded ? "" : choice.reuse
+    ? "No extra download space needed." : spaceNote(space, choice.id);
   const tile = el("button", { type: "button",
     className: `yuricore-choice${action.selected ? " is-selected" : ""}` },
   el("span", { className: "yuricore-choice-head" },
@@ -51,8 +58,9 @@ export function choiceTile(choice, { current, onPick }) {
   el("span", { className: "yuricore-why", textContent: choice.hardware }),
   el("span", { className: "yuricore-facts",
     textContent: (choice.reuse ? `${choice.size} · shared on this computer`
-      : `${choice.size} download${choice.downloaded ? " · already downloaded" : ""}`)
+      : `${choice.size} ${choice.downloaded || cached ? "· already downloaded" : "download"}`)
       + ` · ${choice.needs} · ${choice.note}` }),
+  estimate ? el("span", { className: "yuricore-why", textContent: estimate }) : null,
   el("span", { className: "yuricore-action", textContent: action.label }));
   tile.dataset.quant = choice.quant;
   tile.setAttribute("aria-pressed", String(action.selected));
@@ -102,7 +110,7 @@ export function yuricoreSection(ctx) {
     el("p", { className: "yuricore-intro", textContent: "The model made for YuriOS: "
       + "fine-tuned on her own prompts, tools and background loops. Click one to make it "
       + "both her chat model and her utility model. The choice saves immediately. "
-      + "Reusing a file shares disk space and keeps conversations separate." }),
+      + "Reusing a file shares disk space and keeps conversations separate. " + interruptionNote }),
     line, now, tiles, separate, note.node);
   const card = section("YuriCore — one-click setup", body);
   card.classList.add("sec-yuricore");
@@ -144,10 +152,11 @@ export function yuricoreSection(ctx) {
     now.textContent = nowLine(offer);
     const current = { chat: offer.chat_model, utility: offer.utility_model };
     const held = tiles.contains(document.activeElement) && document.activeElement.dataset.quant;
-    tiles.replaceChildren(...offer.choices.map((c) => choiceTile(c, { current, onPick: pick })));
+    tiles.replaceChildren(...offer.choices.map((c) => choiceTile(c, { current, onPick: pick, space: offer.space })));
     const found = offer.choices.filter(c => c.reuse);
     separate.hidden = !found.length;
-    separate.replaceChildren(...found.map(c => button(`Download a separate copy of ${c.label} (${c.size})`,
+    separate.replaceChildren(...found.map(c => button([`Download a separate copy of ${c.label} (${c.size})`,
+      spaceNote(offer.space, c.id)].filter(Boolean).join(" · "),
       () => pick({ ...c, reuse: null }, tiles.querySelector(`[data-quant="${c.quant}"]`)))));
     if (held) tiles.querySelector(`[data-quant="${held}"]`)?.focus();
     if (offer.choices.some((c) => c.download))

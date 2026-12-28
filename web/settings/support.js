@@ -17,37 +17,70 @@ export function sizeLabel(bytes) {
 }
 
 export function supportSection({ request = api, save = saveFile } = {}) {
+  const path = "/api/house/support-bundle";
   const note = status();
+  note.node.setAttribute("role", "status");
   const result = el("p", { className: "sec-status", hidden: true });
-  const write = button("Write a support bundle", async () => {
-    write.disabled = true;
+  const review = el("div", { className: "support-review", hidden: true });
+  const preview = button("Preview report", async () => {
+    preview.disabled = true;
     result.hidden = true;
-    note.say("Writing the bundle — this takes a few seconds…");
+    note.say("Preparing a local preview…");
     try {
-      const made = await request("/api/house/support-bundle", { method: "POST" });
+      const data = await request(path + "/preview", { method: "POST" });
+      if (!data.preview_id || !data.files) throw new Error("Try opening House settings again.");
+      const body = { preview_id: data.preview_id };
+      const summary = el("p", { className: "sec-text", textContent: data.summary, tabIndex: -1 });
+      const cancel = button("Cancel", () => {
+        reset();
+        request(path + "/preview", { method: "DELETE", body }).catch(() => {});
+      });
+      const write = button("Save report", async () => {
+        write.disabled = cancel.disabled = true;
+        note.say("Saving the reviewed report…");
+        try {
+          const made = await request(path, { method: "POST", body });
+          const link = el("a", { className: "text-link", href: apiPath(made.url),
+            download: made.filename, textContent: made.filename });
+          result.replaceChildren("Saved ", link, ` (${sizeLabel(made.size)}). A copy stays in `,
+            el("code", { textContent: made.folder }), ". Nothing was sent anywhere.");
+          reset();
+          result.hidden = false;
+          link.focus();
+          save(link);
+        } catch (error) {
+          note.say(`Couldn’t save the report. ${error.message}`, "error");
+          write.disabled = cancel.disabled = false;
+        }
+      }, "button button-primary");
+      review.replaceChildren(summary,
+        el("p", { className: "sec-text", textContent: "Check each file before sharing. Logs can still contain "
+          + "names and web addresses. This preview expires in 10 minutes." }),
+        ...Object.entries(data.files).map(([name, text]) => el("details", {},
+          el("summary", { textContent: name }), el("pre", { textContent: text, tabIndex: 0 }))),
+        el("div", { className: "row-actions" }, write, cancel));
       note.say("");
-      const link = el("a", { className: "text-link", href: apiPath(made.url),
-        download: made.filename, textContent: made.filename });
-      result.replaceChildren(
-        "Saved ", link, ` (${sizeLabel(made.size)}). A copy stays in `,
-        el("code", { textContent: made.folder }),
-        ". Nothing was sent anywhere: open it and read it before you attach it to an issue.");
-      result.hidden = false;
-      save(link);
+      preview.hidden = true;
+      review.hidden = false;
+      summary.focus();
     } catch (error) {
-      note.say(`Couldn't write the bundle: ${error.message}`, "error");
+      note.say(`Couldn’t prepare the report. ${error.message}`, "error");
     } finally {
-      write.disabled = false;
+      preview.disabled = false;
     }
   });
+  function reset() {
+    review.replaceChildren();
+    review.hidden = true;
+    preview.hidden = false;
+    preview.focus();
+    note.say("");
+  }
   const panel = section("Support bundle", [
-    el("p", { className: "sec-text", textContent: "For a bug report: versions, why she last stopped, what .env selects "
-      + "against what is installed, disk space, and the end of the log with secrets, your name "
-      + "and your home folder scrubbed out. It never holds her Vault, memories, journals, "
-      + "prompts, pictures, cards or any key. The log tail can still name a page she read." }),
-    el("p", { className: "sec-text" }, "The same as ",
-      el("code", { textContent: "yurios doctor --bundle" }), " in a terminal."),
-    el("div", { className: "row-actions" }, write), note.node, result,
+    el("p", { className: "sec-text", textContent: "Review system details, settings, disk space and recent errors. "
+      + "YuriOS hides keys and leaves out chats and memories. Nothing is uploaded. "
+      + "Saving creates a ZIP on this computer and downloads a copy in your browser." }),
+    el("div", { className: "row-actions" }, preview), review, note.node, result,
   ]);
   panel.classList.add("sec-prose");
   return panel;

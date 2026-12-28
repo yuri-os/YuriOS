@@ -31,6 +31,7 @@ import sys
 import tempfile
 import zipfile
 from collections import Counter
+from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -68,6 +69,7 @@ PACKAGES = (
 _BEARER = re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 _PROVIDER_KEY = re.compile(r"\b(?:sk|pk|rk|hf|gh[pousr]|xox[abp])[-_][A-Za-z0-9_-]{12,}")
 _URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
+_SIGN_IN = re.compile(r"(?i)([?&]code=)[^&\s\"']+")
 _ASSIGNED = re.compile(
     r"(?i)\b([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|passwd))\b(\s*[=:]\s*)"
     r"(\"?)[^\s\"&,;]+")
@@ -161,11 +163,12 @@ def redactor(secrets: Iterable[str], *, user_name: str = "",
         text = _BEARER.sub(r"\1<redacted>", text)
         text = _PROVIDER_KEY.sub("<redacted>", text)
         text = _URL_USERINFO.sub(r"\1<redacted>@", text)
+        text = _SIGN_IN.sub(r"\1<redacted>", text)
         text = _ASSIGNED.sub(r"\1\2\3<redacted>", text)
-        if name is not None:
-            text = name.sub("<user>", text)
         if home:
             text = text.replace(home, "~")
+        if name is not None:
+            text = name.sub("<user>", text)
         return text
 
     return clean
@@ -313,8 +316,8 @@ def doctor_text(cfg: Any) -> str:
     from yurios import doctor
     out = io.StringIO()
     try:
-        doctor.report(doctor.collect(cfg),
-                      network=doctor.search_lines(cfg) + doctor.engine_lines()
+        # A report must work offline, even with a remote search service configured.
+        doctor.report(doctor.collect(cfg), network=doctor.engine_lines()
                       + doctor.network_lines(cfg), out=out, cfg=cfg)
     except Exception as exc:  # noqa: BLE001 — a bundle with a broken doctor still ships
         out.write(f"\n(doctor failed: {exc!r})\n")
@@ -352,20 +355,30 @@ def _log_lines(path: Path, count: int) -> list[str]:
         return []
 
 
-def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
-                 now: datetime.datetime | None = None, from_house: bool = False) -> Path:
-    """Write the bundle and return its path. Reads only what is named above."""
-    if cfg is None:
-        from yurios.world.config import Config
-        cfg = Config()
+@dataclass(frozen=True)
+class Report:
+    """A redacted snapshot. The preview and the ZIP use exactly the same text."""
+
+    parts: dict[str, str]
+    summary: str
+
+
+def prepare_report(root: Path, *, cfg: Any = None,
+                   now: datetime.datetime | None = None) -> Report:
+    """Collect once, without creating files. Invalid settings must not leak into diagnostics."""
     root = Path(root)
-    made = (now or datetime.datetime.now().astimezone())
-    stamp = made.strftime("%Y%m%d-%H%M%S")
-    if dest is None:
-        dest = daemon.runtime_dir(root) / "support" / f"yurios-support-{stamp}.zip"
-    elif dest.is_dir() or dest.suffix.lower() != ".zip":
-        dest = dest / f"yurios-support-{stamp}.zip"      # a folder, made if need be
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    made = now or datetime.datetime.now().astimezone()
+    if cfg is None:
+        try:
+            from yurios.world.config import Config
+            cfg = Config(_env_file=root / ".env")  # type: ignore[call-arg]  # pydantic-settings
+        except (ImportError, OSError, ValueError):
+            # Without the real config we cannot identify all personal values,
+            # profile secrets or log entries, so omit those sources entirely.
+            summary = "YuriOS couldn’t read its settings. This limited report contains only system information."
+            clean = redactor([], home=str(Path.home()))
+            return Report({"README.txt": summary + "\nNothing was sent anywhere.\n",
+                           "system.json": _json(_scrub(versions(root), clean))}, summary)
 
     data_dir = Path(getattr(cfg, "data_dir", root / "data"))
     if not data_dir.is_absolute():
@@ -387,12 +400,11 @@ def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
     except (OSError, ValueError) as exc:
         layout = {"error": f"no readable layout.json: {type(exc).__name__}"}
 
+    drives = disk({"install": root, "data": data_dir})
     parts: dict[str, str] = {
         "README.txt": README.format(made=made.isoformat(timespec="seconds"),
                                     log_lines=LOG_LINES, scan=ERROR_SCAN_LINES),
-        "system.json": _json(_scrub({**versions(root),
-                                     "disk": disk({"install": root, "data": data_dir})},
-                                    clean)),
+        "system.json": _json(_scrub({**versions(root), "disk": drives}, clean)),
         "daemon.json": _json(_scrub({"running": pid is not None, "pid": pid,
                                      "last_exit": daemon.last_exit(root)}, clean)),
         "doctor.txt": clean(doctor_text(cfg)),
@@ -402,6 +414,28 @@ def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
         "log-tail.txt": "\n".join(tail) + ("\n" if tail else ""),
         "recent-errors.json": _json(errors),
     }
+    free = drives["data"].get("free_bytes")
+    space = f"{free / 1e9:.1f} GB free on the data drive" if free is not None else "Free space unknown"
+    state = "running" if pid is not None else "stopped"
+    count = sum(e["count"] for e in errors)
+    summary = f"YuriOS is {state}. {space}. {count} recent error{'s' if count != 1 else ''} listed."
+    return Report(parts, summary)
+
+
+def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
+                 now: datetime.datetime | None = None, from_house: bool = False,
+                 report: Report | None = None, exclusive: bool = False) -> Path:
+    """Save only the snapshot the user reviewed, or collect one for the CLI."""
+    made = now or datetime.datetime.now().astimezone()
+    report = report or prepare_report(root, cfg=cfg, now=made)
+    stamp = made.strftime("%Y%m%d-%H%M%S")
+    if dest is None:
+        dest = daemon.runtime_dir(root) / "support" / f"yurios-support-{stamp}.zip"
+        if (from_house or exclusive) and dest.parent.is_symlink():
+            raise OSError("cannot write to a linked support folder")
+    elif dest.is_dir() or dest.suffix.lower() != ".zip":
+        dest = dest / f"yurios-support-{stamp}.zip"
+    dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{dest.name}.", suffix=".tmp", dir=dest.parent)
     os.close(fd)
@@ -414,15 +448,15 @@ def write_bundle(root: Path, dest: Path | None = None, *, cfg: Any = None,
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
             if from_house:
                 archive.comment = HOUSE_BUNDLE
-            for name, text in parts.items():
+            for name, text in report.parts.items():
                 archive.writestr(f"yurios-support-{stamp}/{name}", text)
-        if from_house:
+        if from_house or exclusive:
             # The terminal may have written the same second's filename.
             dest.touch(mode=0o600, exist_ok=False)
         try:
             temporary.replace(dest)
         except OSError:
-            if from_house:
+            if from_house or exclusive:
                 dest.unlink(missing_ok=True)
             raise
     finally:

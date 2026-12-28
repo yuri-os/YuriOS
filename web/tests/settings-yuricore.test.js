@@ -193,3 +193,14 @@ it('offers the local file and a separate download as distinct actions', async ()
   node.querySelector('.model-actions button').click();
   expect(calls.at(-1).body).toEqual({quant: 'Q4_K_M'});
 });
+
+it('distinguishes reuse from a separate copy on a short drive', async () => {
+  const reuse = { id: 'other', source: 'Git' };
+  serve({ 'GET /api/models/yuricore': [200, { ...OFFER,
+    choices: [choice(Q4, { reuse }), choice(Q8)],
+    space: { free_bytes: 5e9, required_bytes: { [Q4]: 6.35e9, [Q8]: 10.30e9 } } }] });
+  const node = await card({ unsaved: () => 0, saved: vi.fn() });
+  expect(tile(node, 'Q4_K_M').textContent).toContain('No extra download space');
+  expect(node.querySelector('.model-actions').textContent).toContain('Free up 1.35 GB');
+  expect(tile(node, 'Q8_0').textContent).toContain('Free up 5.30 GB');
+});

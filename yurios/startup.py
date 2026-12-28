@@ -1,9 +1,8 @@
 """Feedback for a desktop open, before the house can serve a page (SPEC §45.6).
 
 The optional webview has its own process. A missing display, a broken Qt
-plugin or a closed panel must never take down startup. Only plain status
-text goes down the pipe. The page can ask for a retry after a failure, but
-never gets a sign-in code, credentials, or access to the command line.
+plugin or a closed panel must never take down startup. The window gets status
+and a redacted preview on request. Only fixed actions travel back.
 """
 from __future__ import annotations
 
@@ -22,6 +21,8 @@ from typing import Any, cast
 from yurios import launcher, paths, proc
 
 _LOCK = ".yurios/open.lock"
+_ACTIONS = ("retry", "close", "quit", "preview", "cancel", "save", "folder")
+_REPLIES = {action.encode() for action in (*_ACTIONS, "shown")}
 _current: ContextVar[Panel | None] = ContextVar("startup_panel", default=None)
 
 
@@ -36,6 +37,8 @@ def available() -> bool:
 
 class Panel:
     def __init__(self, root: Path):
+        self.root = root
+        self.quit_service: Callable[[], tuple[bool, str]] | None = None
         self.child = subprocess.Popen(
             [launcher.console_python(), "-P", "-m", "yurios.startup"],
             cwd=paths.PROGRAM_DIR, env={**os.environ, "YURIOS_ROOT": str(root)},
@@ -51,14 +54,14 @@ class Panel:
         try:
             with self.child.stdout as stream:
                 for line in stream:
-                    if line.strip() in (b"shown", b"retry", b"close"):
+                    if line.strip() in _REPLIES:
                         self.replies.put(line.strip())
         except OSError:
             pass
         finally:
             self.replies.put(b"exit")
 
-    def send(self, **fields: str) -> bool:
+    def send(self, **fields: Any) -> bool:
         pipe = self.child.stdin
         if pipe is None or self.child.poll() is not None:
             return False
@@ -70,7 +73,8 @@ class Panel:
             return False
 
     def failure(self, title: str, advice: str, detail: str) -> bool:
-        if not self.send(title=title, advice=advice, detail=detail):
+        if not self.send(title=title, advice=advice, detail=detail,
+                         canQuit=self.quit_service is not None):
             return False
         # A backend may be installed but unable to paint its first page.
         try:
@@ -80,7 +84,37 @@ class Panel:
             return False
         # Once shown, quitting through the window manager (EOF) dismisses
         # the error just like Close. Only an explicit retry repeats the launch.
-        self.retry = self.replies.get() == b"retry"
+        report = saved = None
+        while True:
+            action = self.replies.get()
+            if action in (b"exit", b"close", b"retry"):
+                self.retry = action == b"retry"
+                break
+            if action == b"quit" and self.quit_service:
+                stopped, message = self.quit_service()
+                self.quit_service = None
+                self.send(stopped=stopped, message=message)
+            elif action == b"cancel":
+                report = None
+            elif action == b"folder" and saved:
+                if not launcher.open_url(str(saved.parent)):
+                    self.send(problem="Open the folder using the path above.")
+            elif action == b"preview":
+                report = None
+                try:
+                    from yurios import support
+
+                    report = support.prepare_report(self.root)
+                    self.send(summary=report.summary, files=report.parts)
+                except Exception:
+                    self.send(problem="Couldn’t prepare diagnostics. Check access to the data folder.")
+            elif action == b"save" and report:
+                try:
+                    saved = support.write_bundle(self.root, report=report, exclusive=True)
+                    report = None
+                    self.send(saved=str(saved))
+                except OSError:
+                    self.send(problem="Couldn’t save. Check folder access and free space, then try again.")
         return True
 
     def close(self) -> None:
@@ -103,11 +137,14 @@ def stage(message: str) -> None:
         panel.send(stage=message)
 
 
-def failed(title: str, advice: str, detail: str = "") -> bool:
+def failed(title: str, advice: str, detail: str = "", *,
+           quit_service: Callable[[], tuple[bool, str]] | None = None) -> bool:
     """Whether the panel handled the error. Keep the notification fallback."""
     panel = _current.get()
-    if panel and panel.failure(title, advice, detail):
-        return True
+    if panel:
+        panel.quit_service = quit_service
+        if panel.failure(title, advice, detail):
+            return True
     launcher.notify(title, f"{advice} {detail}".strip())
     return False
 
@@ -180,9 +217,11 @@ def _window() -> None:
         else:
             window.hide()
 
-    def retry(event: dict) -> None:
-        if failure.is_set():
-            print("retry", flush=True)
+    def handler(action: str):
+        def send_action(event: dict) -> None:
+            if failure.is_set():
+                print(action, flush=True)
+        return send_action
 
     def display() -> None:
         try:
@@ -190,11 +229,11 @@ def _window() -> None:
                 return
             # Use the pet's engine with local markup only. No JS API or
             # application session. A button can only signal its fixed action.
-            for selector, handler in (("#hide", hide), ("#close", hide), ("#retry", retry)):
-                button = window.dom.get_element(selector)
+            for action in ("hide", *_ACTIONS):
+                button = window.dom.get_element("#" + action)
                 if button is None:
                     return
-                button.on("click", handler)
+                button.on("click", hide if action == "hide" else handler(action))
             # The window manager can quit the GUI before the launcher closes
             # its pipe. Avoid holding the interpreter's stdin lock at shutdown.
             with os.fdopen(os.dup(sys.stdin.fileno()), "rb") as messages:
@@ -203,7 +242,7 @@ def _window() -> None:
                     if "advice" in data:
                         failure.set()
                     window.run_js(f"present({json.dumps(data)})")
-                    if failure.is_set():
+                    if "advice" in data:
                         window.show()
                         print("shown", flush=True)
         finally:

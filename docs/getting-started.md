@@ -10,7 +10,10 @@ companions or starting the conversation over.
 or [Linux AppImage](installation.md#the-linux-appimage). Launch YuriOS and it will open
 the switchboard in your browser. You can hide the startup window while you wait.
 If startup fails, follow the advice in the window and choose **Try again**.
-Expand **Technical details** if you need help finding the log.
+If the browser won’t open and YuriOS is running, **Quit YuriOS** lets you stop
+it for everyone on this computer. **Keep running** cancels that request.
+Choose **Preview support report** to [review diagnostics](troubleshooting.md#asking-for-help)
+even when the switchboard won’t open.
 
 ### Installing from source
 
@@ -41,7 +44,10 @@ and settings stay separate. You can also download a separate copy from Hugging F
 You won't need an account or an API key.
 **YuriCore Standard** (5.8 GB) uses less memory. **YuriCore Higher Precision**
 (9.8 GB) uses more memory to retain finer detail.
-Leave room for the separate memory and voice downloads.
+Check the free space shown with each download. The amount needed includes a
+safety margin. If you’re short, free up the amount shown and choose again.
+A failed space check leaves your previous choice in place. Leave room for
+the separate memory and voice downloads.
 YuriCore is designed for uncensored roleplay and can produce mature content.
 
 The page shows download progress. When YuriOS runs under its usual supervisor, the page

@@ -36,6 +36,13 @@ p { margin:10px 0; color:#c0cbc3 }
 #hint { margin-top:24px }
 #retry { background:#d7ff58; color:#0c1110; font-weight:600; border-color:transparent; margin-right:8px }
 summary { padding:8px 0; width:fit-content }
+.buttons { display:flex; flex-wrap:wrap; gap:8px }
+#retry { margin:0 }
+#preview,#folder { border:0; color:#d7ff58; padding-left:0 }
+#quit { border-color:#efac84; color:#ffcfb3 }
+pre { overflow-wrap:anywhere; white-space:pre-wrap; max-height:14rem; overflow:auto; font-size:13px }
+button:disabled { opacity:.6; cursor:wait }
+#status:empty { margin:0 }
 </style>
 </head>
 <body>
@@ -52,10 +59,27 @@ summary { padding:8px 0; width:fit-content }
     <p id="hint">You can hide this window. The switchboard will open in your browser.</p>
   </div>
   <div id="actions" hidden>
-    <button type="button" id="retry">Try again</button>
-    <button type="button" id="close">Close</button>
-    <details><summary>Technical details</summary><p id="detail"></p></details>
+    <div class="buttons">
+      <button type="button" id="retry">Try again</button>
+      <button type="button" id="ask" hidden>Quit YuriOS</button>
+      <button type="button" id="close">Close</button>
+    </div>
+    <button type="button" id="preview">Preview support report</button>
+    <details id="technical"><summary>Technical details</summary><p id="detail"></p></details>
+    <p id="saved" hidden></p>
+    <button type="button" id="folder" hidden>Show in folder</button>
   </div>
+  <div id="confirm" hidden>
+    <p>Quitting stops all companions, interrupts conversations and downloads, and disconnects everyone using this copy.</p>
+    <div class="buttons"><button id="back">Keep running</button><button id="quit">Quit for everyone</button></div>
+  </div>
+  <div id="review" hidden>
+    <p id="summary" tabindex="-1"></p>
+    <p>Keys are hidden. Logs may still include names or web addresses. Check these files before sharing. Nothing is uploaded.</p>
+    <div id="files"></div>
+    <div class="buttons"><button id="save">Save report</button><button id="cancel">Cancel</button></div>
+  </div>
+  <p id="status" role="status"></p>
 </main>
 <script>
 const byId = id => document.getElementById(id);
@@ -65,21 +89,89 @@ const clock = setInterval(() => {
   byId('timer').textContent = elapsed + (elapsed === 1 ? ' second' : ' seconds');
   if (elapsed >= 15) byId('title').textContent = 'Still getting things ready…';
 }, 1000);
+function pane(id) {
+  for (const name of ['actions','confirm','review']) byId(name).hidden = id !== name;
+  byId('message').hidden = id !== 'actions';
+  byId('title').textContent = id === 'confirm' ? 'Quit YuriOS?' :
+    id === 'review' ? 'Support report' : byId('actions').dataset.heading;
+  byId('status').textContent = '';
+  window.scrollTo(0,0);
+}
+function busy(text) {
+  for (const id of ['preview','ask','quit','back','cancel','save','retry']) byId(id).disabled = !!text;
+  byId('status').textContent = text;
+}
+byId('ask').onclick = () => { pane('confirm'); byId('back').focus(); };
+byId('back').onclick = () => { pane('actions'); byId('ask').focus(); };
+byId('quit').onclick = () => busy('Stopping YuriOS…');
+byId('preview').onclick = () => busy('Preparing a local preview…');
+byId('save').onclick = () => busy('Saving the reviewed report…');
+byId('cancel').onclick = () => {
+  byId('files').replaceChildren();
+  pane('actions');
+  byId('preview').focus();
+};
 function present(data) {
+  busy('');
+  if (data.problem) {
+    byId('status').textContent = data.problem;
+    byId('status').scrollIntoView();
+    return;
+  }
+  if (data.files) {
+    pane('review');
+    byId('summary').textContent = data.summary;
+    byId('files').replaceChildren();
+    for (const [name,text] of Object.entries(data.files)) {
+      const box = document.createElement('details');
+      const label = document.createElement('summary');
+      label.textContent = name;
+      const file = document.createElement('pre');
+      file.textContent = text;
+      file.tabIndex = 0;
+      box.append(label,file);
+      byId('files').append(box);
+    }
+    byId('summary').focus();
+    return;
+  }
+  if (data.saved) {
+    byId('files').replaceChildren();
+    pane('actions');
+    byId('saved').textContent = 'Saved locally at ' + data.saved;
+    byId('saved').hidden = byId('folder').hidden = false;
+    byId('folder').focus();
+    return;
+  }
+  if ('stopped' in data) {
+    byId('actions').dataset.heading = data.stopped ? 'YuriOS has stopped' : 'Check YuriOS';
+    byId('ask').hidden = byId('technical').hidden = true;
+    byId('retry').hidden = data.stopped;
+    byId('message').textContent = data.message;
+    pane('actions');
+    byId('close').focus();
+    return;
+  }
   byId('message').textContent = data.stage || data.advice;
   if (!data.title) return;
   clearInterval(clock);
   byId('title').textContent = data.title;
   byId('waiting').hidden = true;
-  byId('actions').hidden = false;
+  byId('actions').dataset.heading = data.title;
+  pane('actions');
+  byId('ask').hidden = !data.canQuit;
   byId('detail').textContent = data.detail;
-  document.querySelector('details').hidden = !data.detail;
+  byId('technical').hidden = !data.detail;
   byId('hide').title = 'Close';
   byId('hide').setAttribute('aria-label', 'Close');
   byId('retry').focus();
 }
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') byId('hide').click();
+  if (e.key === 'Escape') {
+    if (!byId('confirm').hidden) byId('back').click();
+    else if (!byId('review').hidden) byId('cancel').click();
+    else byId('hide').click();
+  }
 });
 </script>
 </body>

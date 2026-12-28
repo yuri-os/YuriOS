@@ -436,6 +436,15 @@ async def reuse_choice(request: Request, cfg, model: str, token: str) -> None:
                                  "support for hard links, or choose a download.") from exc
 
 
+async def check_yuricore_space(model: str, cfg) -> None:
+    from yurios.app.providers import gguf_library
+
+    try:
+        await asyncio.to_thread(gguf_library.check_yuricore_space, model, cfg)
+    except gguf_library.Changed as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.get("/api/models/yuricore")
 async def yuricore_offer(request: Request):
     """YuriCore's two quants for this machine (SPEC §11.3.4): which one its card
@@ -460,6 +469,7 @@ async def yuricore_offer(request: Request):
     chat = saved.get("CHAT_MODEL") or cfg.chat_model
     utility = saved.get("UTILITY_MODEL") or cfg.utility_model
     return {"gpu": gpu_summary(card), "choices": choices,
+            "space": await asyncio.to_thread(gguf_library.yuricore_space, cfg),
             "apple_silicon": on_apple_silicon(),
             "chat_model": chat, "utility_model": utility,
             "restart_pending": (chat, utility) != (cfg.chat_model, cfg.utility_model)}
@@ -483,6 +493,8 @@ async def yuricore_choose(request: Request):
     cfg = _config(request)
     if "reuse_id" in body:
         await reuse_choice(request, cfg, model, body["reuse_id"])
+    else:
+        await check_yuricore_space(model, cfg)
     # Only what differs from the saved file is written: `apply` reports every
     # key it is handed, and a second click must not ask for a restart.
     saved = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}

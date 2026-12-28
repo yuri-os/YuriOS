@@ -163,3 +163,42 @@ def test_real_panel_protocol_handles_failure_or_missing_display(monkeypatch, tmp
         startup._current.reset(token)
         panel.close()
     assert panel.child.poll() is not None
+
+
+@pytest.mark.parametrize("after", [None, 5679, 5678])
+def test_browser_quit_only_stops_the_original_lock_holder(tmp_path, monkeypatch, after):
+    path = cli._pid_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text("5678")
+    assert cli._browser_quit(tmp_path) is None  # stale file, even with a listener
+    pid = 5678
+    stops = []
+    monkeypatch.setattr(cli, "_read_pid", lambda p: pid)
+    monkeypatch.setattr(cli.processes, "request_stop", stops.append)
+    monkeypatch.setattr(cli, "_wait_for_exit", lambda p: True)
+    stop = cli._browser_quit(tmp_path)
+    pid = after
+    assert stop()[0] == (after == 5678)
+    assert stops == ([5678] if after == 5678 else [])
+
+
+def test_startup_report_cancel_save_and_quit_are_explicit(tmp_path, monkeypatch):
+    from queue import Queue
+    from yurios import support
+
+    panel = startup.Panel.__new__(startup.Panel)
+    panel.root = tmp_path
+    panel.replies = Queue()
+    sent = []
+    panel.send = lambda **fields: sent.append(fields) or True
+    report = support.Report({"README.txt": "test"}, "summary")
+    monkeypatch.setattr(support, "prepare_report", lambda root: report)
+    stops = []
+    panel.quit_service = lambda: (True, stops.append(True) or "stopped")
+    for action in b"shown preview cancel save preview save quit quit close".split():
+        panel.replies.put(action)
+    assert panel.failure("Title", "Advice", "")
+    assert sent[0]["canQuit"] and len(stops) == 1
+    assert [item["files"] for item in sent if "files" in item] == [report.parts] * 2
+    assert len([item for item in sent if "saved" in item]) == 1
+    assert len(list(tmp_path.rglob("*.zip"))) == 1

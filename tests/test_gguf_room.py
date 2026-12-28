@@ -247,3 +247,48 @@ def test_cleanup_never_follows_a_link_in_the_cache(tmp_path):
     gguf._sweep_partials(cfg, repo)
     assert (folder / "blobs" / partial.name).is_symlink()
     assert (folder / "blobs" / "notes.0123abcd.incomplete").exists()
+
+
+def test_yuricore_preview_counts_whole_file_on_model_drive(tmp_path, monkeypatch):
+    from yurios.app.providers import gguf_library
+    from yurios.models import YURICORE_QUANTS
+
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+    seen = []
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (seen.append(d) or 7 * GB, "drive"))
+    downloads = _hub(monkeypatch, size=0)
+    (tmp_path / "old.incomplete").write_bytes(b"partial")
+    estimate = gguf_library.yuricore_space(cfg)
+    assert seen == [tmp_path] and estimate["free_bytes"] == 7 * GB
+    assert estimate["required_bytes"][MODEL] == YURICORE_QUANTS[1].size + gguf_room.HEADROOM
+    gguf_library.check_yuricore_space(MODEL, cfg)
+    with pytest.raises(gguf_library.Changed, match="Free up 3.30 GB"):
+        gguf_library.check_yuricore_space(MODEL.replace("Q4_K_M", "Q8_0"), cfg)
+    assert not downloads
+
+
+def test_space_preview_unknown_and_cached(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    from yurios.app.providers import gguf_library
+    from yurios.models import YURICORE_QUANTS
+
+    cfg = Config(_env_file=None, gguf_cache_dir=str(tmp_path))
+
+    def unavailable(_):
+        raise OSError("no stats")
+
+    monkeypatch.setattr(gguf_room, "free_space", unavailable)
+    _hub(monkeypatch, size=0)
+    assert gguf_library.yuricore_space(cfg)["free_bytes"] is None
+    gguf_library.check_yuricore_space(MODEL, cfg)
+    monkeypatch.setattr(gguf_room, "free_space", lambda d: (1, "drive"))
+    path = tmp_path / FILE
+    monkeypatch.setattr(gguf_library, "YURICORE_QUANTS", (replace(YURICORE_QUANTS[1], size=1024),))
+    path.write_bytes(bytes(1024))
+    _hub(monkeypatch, size=0, cached=str(path))
+    assert gguf_library.yuricore_space(cfg)["required_bytes"][MODEL] == 0
+    gguf_library.check_yuricore_space(MODEL, cfg)
+    path.write_bytes(b"unfinished")
+    with pytest.raises(gguf_library.Changed):
+        gguf_library.check_yuricore_space(MODEL, cfg)

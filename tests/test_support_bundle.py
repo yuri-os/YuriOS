@@ -225,3 +225,28 @@ def test_the_cli_writes_the_bundle_where_it_was_asked(tmp_path, monkeypatch, cap
     assert cli.main(["doctor", "--bundle"]) == 0
     assert seen["dest"] is None                       # the default: .yurios/support/
     assert "Nothing was sent anywhere" in capsys.readouterr().out
+
+
+def test_preview_is_local_and_save_uses_only_the_reviewed_text(install, monkeypatch):
+    from yurios import doctor
+
+    root, cfg = install
+    monkeypatch.setattr(doctor, "search_lines", lambda *args: pytest.fail("live probe"))
+    log = root / ".yurios/yurios.log"
+    log.write_text(log.read_text() + "open /auth?code=private-sign-in\n")
+    report = support.prepare_report(root, cfg=cfg)
+    assert not (root / ".yurios/support").exists()
+    for secret in [*SECRETS, *PRIVATE, "private-sign-in", USER_NAME]:
+        assert secret not in str(report)
+    log.write_text("late change")
+    saved = support.write_bundle(root, report=report, exclusive=True)
+    with zipfile.ZipFile(saved) as archive:
+        assert {Path(n).name: archive.read(n).decode() for n in archive.namelist()} == report.parts
+
+
+def test_invalid_config_returns_only_safe_system_information(install, monkeypatch):
+    root, _ = install
+    monkeypatch.setenv("PORT", "secret-bad-port")
+    report = support.prepare_report(root)
+    assert set(report.parts) == {"README.txt", "system.json"}
+    assert "secret-bad-port" not in str(report) and "limited" in report.summary

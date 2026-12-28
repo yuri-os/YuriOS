@@ -1387,3 +1387,27 @@ def test_reuse_without_switching_model_and_custom_folder_is_read_only(
     assert custom.post(url + "/remove", json={
         "id": info["files"][0]["id"], "boot_id": info["boot_id"]}).status_code == 409
     assert original.is_file()
+
+
+def test_preview_never_writes_until_saved_and_rejects_old_tabs(board, monkeypatch):
+    monkeypatch.setenv("YURIOS_ROOT", str(board.root))
+    support = house_routes.support
+    report = support.Report({"log-tail.txt": "<sample>"}, "review")
+    monkeypatch.setattr(support, "prepare_report", lambda root: report)
+    path = "/api/house/support-bundle"
+    preview = path + "/preview"
+    response = board.client.post(preview)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["files"] == report.parts
+    token = {"preview_id": response.json()["preview_id"]}
+    assert board.client.request("DELETE", preview, json=token).status_code == 200
+    assert board.client.post(path, json=token).status_code == 409
+    stale = board.client.post(preview).json()
+    current = board.client.post(preview).json()
+    assert board.client.post(path, json={"preview_id": stale["preview_id"]}).status_code == 409
+    assert not (board.root / ".yurios/support").exists()
+    token = {"preview_id": current["preview_id"]}
+    made = board.client.post(path, json=token).json()
+    with zipfile.ZipFile(io.BytesIO(board.client.get(made["url"]).content)) as archive:
+        assert archive.read(archive.namelist()[0]) == b"<sample>"
+    assert board.client.post(path, json=token).status_code == 409

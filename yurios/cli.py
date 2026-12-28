@@ -1491,6 +1491,33 @@ def command_open(args) -> int:  # noqa: ARG001 - argparse hands every command it
         raise
 
 
+def _browser_quit(root: Path):
+    """Bind confirmation to this launch's held lock, never a port or a stale PID."""
+    path = _pid_path(root)
+    try:
+        identity = path.lstat()
+        pid = _read_pid(path)
+        if not pid or pid <= 1 or pid == os.getpid() or path.is_symlink() or path.parent.is_symlink():
+            return None
+    except OSError:
+        return None
+
+    def stop() -> tuple[bool, str]:
+        try:
+            current = path.lstat()
+            if (path.parent.is_symlink() or not os.path.samestat(identity, current)
+                    or current.st_mtime_ns != identity.st_mtime_ns or _read_pid(path) != pid):
+                return False, "This launch has changed. Open YuriOS again to check its status."
+            processes.request_stop(pid)
+        except OSError:
+            return False, "Couldn’t confirm the running copy. Open YuriOS again to check its status."
+        if not _wait_for_exit(path):
+            return False, "YuriOS is taking longer to stop. Check again before reopening."
+        return True, "The local service has stopped. You can close this window."
+
+    return stop
+
+
 def _open(root: Path) -> int:
     try:
         launcher.integrate(root)
@@ -1513,10 +1540,12 @@ def _open(root: Path) -> int:
     cfg = _configured_cfg(root)
     base = _base(cfg)
     startup.stage("Opening the switchboard…")
+    quit_service = _browser_quit(root)
     if not launcher.open_url(launcher.signed_in_url(base, cfg.owner_token or "", "/")):
         print(f"No browser to open; she is at {base}/", file=sys.stderr)
         startup.failed("YuriOS is running", "Couldn’t open your browser. Check your default "
-                       f"browser or open {base}/ yourself.", "The local service is still running.")
+                       f"browser or open {base}/ yourself.", "The local service is still running.",
+                       quit_service=quit_service)
         return 1
     return 0
 

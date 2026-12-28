@@ -387,9 +387,17 @@ yurios doctor --bundle             # writes .yurios/support/yurios-support-<stam
 yurios doctor --bundle ~/Desktop   # …or into a folder you name
 ```
 
-Without a terminal: **House settings → Overview → Support bundle → Write a support bundle**
-writes the same zip into the same folder and hands your browser a copy to save. The page
-keeps its last five bundles. Archives from the terminal and older unmarked copies stay put.
+Choose **House settings → Overview → Support bundle → Preview report**.
+Open each filename to read what the ZIP will contain. Check logs for personal
+details. **Cancel** leaves no file. **Save report** writes the reviewed files
+to `.yurios/support/` and downloads a copy in your browser. If ten minutes
+pass or another tab prepares a report, cancel and preview again. The page keeps
+its last five bundles. Terminal archives and older unmarked copies stay put.
+
+If the switchboard won’t open, choose **Preview support report** in the startup
+error window. **Save report** works offline. Choose **Show in folder** to find
+the ZIP. If YuriOS can’t read its settings you’ll see a limited system report.
+Nothing is uploaded.
 
 The bundle is versions, disk space, why she last stopped, the doctor's table, your settings with
 every key, token and password shown only as set or not, each character's models and switches, and

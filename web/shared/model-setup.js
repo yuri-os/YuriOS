@@ -14,6 +14,7 @@
  * script and /shared/model-setup.css) and nothing else.
  */
 import { beginWelcome } from './first-chat.js';
+import { interruptionNote, spaceNote } from './model-space.js';
 import { detailMessage } from './http.js';
 import { failureMessage, retryButton, retryTransfer, technicalDetails } from './download-recovery.js';
 import { waitForBoot } from './restart.js';
@@ -145,6 +146,8 @@ export function mountModelSetup(setup, { root = document.body,
   const recommendations = el('div', { className: 'model-recommendations' },
     ...(setup.recommendations || []).flatMap((item) => {
       const found = local.find(file => file.model === item.id);
+      const space = spaceNote(setup.space, item.id);
+      const cached = setup.space?.required_bytes?.[item.id] === 0;
       const name = { Q4_K_M: 'YuriCore Standard', Q8_0: 'YuriCore Higher Precision' }[item.quant];
       const button = el('button', { type: 'button',
         className: `model-recommendation${item.recommended ? ' is-recommended' : ''}` },
@@ -152,14 +155,18 @@ export function mountModelSetup(setup, { root = document.body,
           item.recommended ? el('span', { className: 'model-recommendation-badge',
             textContent: 'Recommended' }) : ''),
         el('span', { textContent: found
-          ? `Use existing ${item.size} file from ${found.source}` : `Download ${item.size}` }),
+          ? `Use existing ${item.size} file from ${found.source}`
+          : cached ? `Use cached ${item.size} file` : `Download ${item.size}` }),
+        found ? el('small', { textContent: 'No extra download space needed.' })
+          : space ? el('small', { className: 'model-space', textContent: space }) : '',
         el('small', { textContent: item.hardware }),
         el('small', { textContent: name ? item.label : item.note || '' }));
       button.addEventListener('click', () => choose(found
         ? { model: item.id, reuse_id: found.id } : { model: item.id }));
       if (!found || found.local) return [button];
       return [button, el('button', { type: 'button', className: 'model-setup-download',
-        textContent: `Download a separate copy of ${name || item.label} (${item.size})`,
+        textContent: `Download a separate copy of ${name || item.label} (${item.size})`
+          + (space ? ` · ${space}` : ''),
         onclick: () => choose({ model: item.id }) })];
     }));
   for (const file of local) {
@@ -179,7 +186,8 @@ export function mountModelSetup(setup, { root = document.body,
       title,
       setup.recommendations?.length ? el('p', { className: 'model-setup-copy', textContent:
         'YuriCore runs on your computer. New downloads come from Hugging Face. '
-        + 'You won’t need an account. Standard uses less memory. Higher Precision uses more to keep finer details.' }) : '',
+        + 'No account needed. Standard uses less memory. Higher Precision keeps finer details. '
+        + interruptionNote }) : '',
       local.some(file => !file.local) ? el('p', { className: 'model-setup-copy',
         textContent: 'We found models on this computer. Reuse shares the model file to save space. '
           + 'Your settings and conversations stay separate.' }) : '',

@@ -2892,6 +2892,13 @@ what is saved but waiting for a restart.
   explicit choice. A failed reuse **MUST NOT**
   start a download or change the selected model. `install.sh` **SHOULD** name YuriCore,
   sized to the machine.
+  Before either browser picker starts a new YuriCore download it **MUST** show
+  free space on the model drive, the required space including the §2.4 reserve
+  and any shortfall. Report unknown space explicitly. Explain that quitting
+  restarts an incomplete download from zero. A complete cached file or explicit
+  reuse requires no extra download space. A separate copy needs the full amount.
+  Use local information on a worker thread. Recheck before saving and leave
+  settings unchanged on a known shortfall. Keep the transfer check itself.
   Both published quants (`Q8_0`, `Q4_K_M`) **MUST** be offered, the recommended one first and
   marked, with the reason in words. All of these take the one answer `models.yuricore_choices`
   gives: `Q8_0` when its whole-GPU need at a 32k context — the file less its host-resident
@@ -5917,6 +5924,15 @@ The terminal is a first-class client of the host, not a second implementation of
   bundles it wrote and deletes only its own older bundles. Terminal and unmarked archives **MUST**
   survive page writes, including a filename collision (`409`). The panel **MUST** say what the
   bundle holds before it is written and, after, where the kept copy is and that nothing was sent.
+  House settings and the startup failure window **MUST** offer a plain-text preview
+  of the redacted files and a warning about personal details in logs. Preparation
+  **MUST NOT** write the archive, probe a service or upload anything. Redact one-use
+  sign-in codes in URLs. With unreadable settings, limit the report to system
+  information. **Save report** writes exactly the reviewed files. **Cancel**
+  discards the preview without writing. The house accepts only its latest in-memory
+  preview ID for up to ten minutes. A superseded, canceled, saved or expired ID
+  **MUST** fail closed. The original bodyless POST remains available to API clients.
+  The startup window works without the server and never overwrites a previous ZIP.
 
 ---
 
@@ -7196,6 +7212,12 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     logs. A missing or failed window **MUST NOT** prevent startup or suppress the
     usual desktop notification on failure. Once the window has shown the error,
     closing it through the operating system **MUST NOT** trigger a second notification.
+    If the browser cannot open, offer **Quit YuriOS** only for a verified
+    running installation. Warn that everyone will be disconnected and ask
+    for confirmation. Check the same held runtime lock and owner again before
+    signaling, then wait for shutdown. A stale request **MUST NOT** stop a
+    replacement or act on a port alone. The failure window can preview and
+    save a local support report (§36.7) using fixed actions only.
     Login startup and `start` stay quiet.
     While this window is starting or open, concurrent clicks for the same installation
     **SHOULD** raise it and share the launch. A click that finds the launcher

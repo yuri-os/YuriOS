@@ -8,7 +8,8 @@ companions or starting the conversation over.
 **Already have a packaged copy?** Follow the instructions for the
 [Windows installer](installation.md#the-installer), [macOS app](installation.md#the-macos-app)
 or [Linux AppImage](installation.md#the-linux-appimage). Launch YuriOS and it will open
-the switchboard in your browser. You can hide the startup window while you wait.
+the switchboard in your browser. If startup takes longer than 1.5 seconds,
+a small window shows progress. You can hide it while you wait.
 If startup fails, follow the advice in the window and choose **Try again**.
 If the browser won’t open and YuriOS is running, **Quit YuriOS** lets you stop
 it for everyone on this computer. **Keep running** cancels that request.

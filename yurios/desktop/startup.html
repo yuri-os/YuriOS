@@ -83,12 +83,12 @@ button:disabled { opacity:.6; cursor:wait }
 </main>
 <script>
 const byId = id => document.getElementById(id);
-const start = Date.now();
-const clock = setInterval(() => {
-  const elapsed = Math.floor((Date.now() - start) / 1000);
+let start, clock;
+function tick() {
+  const elapsed = Math.floor((performance.now() - start) / 1000);
   byId('timer').textContent = elapsed + (elapsed === 1 ? ' second' : ' seconds');
   if (elapsed >= 15) byId('title').textContent = 'Still getting things ready…';
-}, 1000);
+}
 function pane(id) {
   for (const name of ['actions','confirm','review']) byId(name).hidden = id !== name;
   byId('message').hidden = id !== 'actions';
@@ -112,6 +112,11 @@ byId('cancel').onclick = () => {
   byId('preview').focus();
 };
 function present(data) {
+  if (data.stage && 'elapsed' in data) {
+    start = performance.now() - data.elapsed * 1000;
+    tick();
+    clock = setInterval(tick, 1000);
+  }
   busy('');
   if (data.problem) {
     byId('status').textContent = data.problem;

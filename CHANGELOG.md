@@ -20,8 +20,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Review the redacted support report before saving it in House settings
   or from the startup error window. Canceling leaves no report file.
 
-- A small startup window shows progress and elapsed time. You can hide it
-  while YuriOS opens or choose **Try again** if startup fails. Repeated
+- Fast launches open the switchboard directly. After 1.5 seconds, a small
+  window shows progress and elapsed time. You can hide it while YuriOS opens.
+  Errors appear immediately and offer **Try again**. Repeated
   clicks share one launch. Closing an error window dismisses the message.
 - Switching models during a download clears the old startup step as soon
   as that character stops using the file. Other characters can keep downloading.

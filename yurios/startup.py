@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
@@ -21,6 +22,7 @@ from typing import Any, cast
 from yurios import launcher, paths, proc
 
 _LOCK = ".yurios/open.lock"
+_PROGRESS_DELAY = 1.5
 _ACTIONS = ("retry", "close", "quit", "preview", "cancel", "save", "folder")
 _REPLIES = {action.encode() for action in (*_ACTIONS, "shown")}
 _current: ContextVar[Panel | None] = ContextVar("startup_panel", default=None)
@@ -41,7 +43,8 @@ class Panel:
         self.quit_service: Callable[[], tuple[bool, str]] | None = None
         self.child = subprocess.Popen(
             [launcher.console_python(), "-P", "-m", "yurios.startup"],
-            cwd=paths.PROGRAM_DIR, env={**os.environ, "YURIOS_ROOT": str(root)},
+            cwd=paths.PROGRAM_DIR, env={**os.environ, "YURIOS_ROOT": str(root),
+                                        "YURIOS_OPEN_STARTED": str(time.monotonic())},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.replies: Queue[bytes] = Queue()
@@ -194,7 +197,45 @@ def run(root: Path, start: Callable[[], int]) -> int:
         os.close(fd)
 
 
+_Messages = Queue[dict[str, Any] | None]
+
+
+def _read_messages(messages: _Messages) -> None:
+    # A separate reader lets a failure or browser handoff interrupt the delay.
+    # Don't hold the interpreter's stdin lock if the GUI quits first.
+    try:
+        with os.fdopen(os.dup(sys.stdin.fileno()), "rb") as stream:
+            for line in stream:
+                messages.put(json.loads(line))
+    finally:
+        messages.put(None)
+
+
+def _pending(messages: _Messages, latest: dict[str, Any],
+             deadline: float) -> dict[str, Any] | None:
+    """Coalesce progress until the deadline. Failure and EOF take priority."""
+    while "stage" in latest:
+        try:
+            data = messages.get(timeout=max(0, deadline - time.monotonic()))
+        except Empty:
+            break
+        if data is None:
+            return None
+        latest = data
+    return latest
+
+
 def _window() -> None:
+    started = float(os.environ.get("YURIOS_OPEN_STARTED", time.monotonic()))
+    messages = _Messages()
+    threading.Thread(target=_read_messages, args=(messages,), daemon=True).start()
+    first = messages.get()
+    if first is None:
+        return
+    initial = _pending(messages, first, started + _PROGRESS_DELAY)
+    if initial is None:
+        return
+
     import webview
 
     from yurios.desktop.window import _name_the_app, _pick_gui
@@ -206,7 +247,7 @@ def _window() -> None:
     failure = threading.Event()
 
     window = webview.create_window("YuriOS", html=html, width=454, height=360,
-                                   min_size=(320, 260), frameless=True, easy_drag=False,
+                                   min_size=(320, 260), hidden=True, frameless=True, easy_drag=False,
                                    background_color="#0c1110", text_select=True, zoomable=True)
     if window is None:
         return
@@ -234,17 +275,23 @@ def _window() -> None:
                 if button is None:
                     return
                 button.on("click", hide if action == "hide" else handler(action))
-            # The window manager can quit the GUI before the launcher closes
-            # its pipe. Avoid holding the interpreter's stdin lock at shutdown.
-            with os.fdopen(os.dup(sys.stdin.fileno()), "rb") as messages:
-                for line in messages:
-                    data = json.loads(line)
-                    if "advice" in data:
-                        failure.set()
-                    window.run_js(f"present({json.dumps(data)})")
-                    if "advice" in data:
-                        window.show()
-                        print("shown", flush=True)
+            # Startup may already have finished while the webview loaded.
+            data = _pending(messages, initial, 0)
+            first_paint = True
+            while data is not None:
+                if first_paint:
+                    data["elapsed"] = time.monotonic() - started
+                if "advice" in data:
+                    failure.set()
+                window.run_js(f"present({json.dumps(data)})")
+                if first_paint or "advice" in data:
+                    window.show()
+                if first_paint:
+                    threading.Thread(target=bring_forward, daemon=True).start()
+                    first_paint = False
+                if "advice" in data:
+                    print("shown", flush=True)
+                data = messages.get()
         finally:
             window.destroy()
 
@@ -257,7 +304,6 @@ def _window() -> None:
                 modified = changed
 
     threading.Thread(target=display, daemon=True).start()
-    threading.Thread(target=bring_forward, daemon=True).start()
     webview.start(gui=cast(Any, gui), private_mode=True)
 
 

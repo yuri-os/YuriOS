@@ -7203,9 +7203,12 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     failed before the supervisor started has none.
     A configuration validation error **MUST NOT** echo a rejected setting value in
     the window or notification. Any other arguments are a `yurios` command.
-  - **Startup feedback.** On a graphical desktop `open` **SHOULD** show the current
-    step and elapsed time in a small window using the desktop pet's webview and bundled
-    markup, available before the server starts. Hiding it **MUST NOT** cancel startup.
+  - **Startup feedback.** On a graphical desktop `open` **MUST** keep progress
+    hidden for the first 1.5 seconds of each attempt. This delay **MUST NOT** hold
+    up the browser or an error message. If still starting, it **SHOULD** show the
+    current step and time since launch in a small window using the desktop pet's
+    webview and bundled markup, available before the server starts. Skip the window
+    if startup finishes while the view loads. Hiding it **MUST NOT** cancel startup.
     Close it after handing the board to the browser. On failure, show advice, keep
     diagnostics expandable, and offer **Try again** and **Close**. Retry repeats the
     normal checks. The window **MUST NOT** receive credentials, sign-in codes or raw

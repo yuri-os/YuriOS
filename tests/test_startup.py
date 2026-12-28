@@ -1,10 +1,55 @@
 """Before the web server is available, double-clicks share an optional panel."""
 from argparse import Namespace
 from pathlib import Path
+from queue import Empty, Queue
+from types import SimpleNamespace
 
 import pytest
 
 from yurios import cli, launcher, startup
+
+
+def test_fast_open_finishes_without_loading_the_webview(tmp_path, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "webview", None)
+    monkeypatch.setenv("YURIOS_ROOT", str(tmp_path))
+    monkeypatch.setattr(startup.sys, "stdin", (tmp_path / "pipe").open("w+b"))
+    with startup.sys.stdin as pipe:
+        pipe.write(b'{"stage":"Starting"}\n{"stage":"Opening"}\n')
+        pipe.seek(0)
+        startup._window()
+
+
+def test_progress_uses_one_deadline_and_keeps_only_the_latest_step(monkeypatch):
+    now = iter([10.0, 11.0, 11.5])
+    monkeypatch.setattr(startup, "time", SimpleNamespace(monotonic=lambda: next(now)))
+    waits = []
+
+    def get(timeout):
+        waits.append(timeout)
+        if len(waits) == 1:
+            return {"stage": "Starting"}
+        raise Empty
+
+    step = startup._pending(SimpleNamespace(get=get), {"stage": "Preparing"},
+                            10.0 + startup._PROGRESS_DELAY)
+    assert waits == [1.5, 0.5]
+    assert step == {"stage": "Starting"}
+    # Browser handoff during webview initialization must not flash a late window.
+    messages = Queue()
+    messages.put(None)
+    assert startup._pending(messages, step, 0) is None
+
+
+def test_failure_interrupts_progress_delay(monkeypatch):
+    monkeypatch.setattr(startup, "time", SimpleNamespace(monotonic=lambda: 5))
+    error = {"title": "Failed", "advice": "Try again"}
+    messages = Queue()
+    messages.put(error)
+    messages.put(None)
+    assert startup._pending(messages, {"stage": "Preparing"}, 6.5) == error
+    assert messages.qsize() == 1
 
 
 @pytest.fixture
@@ -183,7 +228,6 @@ def test_browser_quit_only_stops_the_original_lock_holder(tmp_path, monkeypatch,
 
 
 def test_startup_report_cancel_save_and_quit_are_explicit(tmp_path, monkeypatch):
-    from queue import Queue
     from yurios import support
 
     panel = startup.Panel.__new__(startup.Panel)

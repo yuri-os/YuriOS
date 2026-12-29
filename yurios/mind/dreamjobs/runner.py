@@ -368,8 +368,13 @@ class DreamRunner:
             jobs.sort(key=lambda j: j.priority, reverse=True)
         return jobs
 
+    def _enabled(self, job: DreamJob) -> bool:
+        if isinstance(job, ResearchJob) and not getattr(self.hands, "granted", True):
+            return False
+        return job.enabled(self.cfg)
+
     def enabled_jobs(self) -> list[DreamJob]:
-        return [j for j in self.roster() if j.enabled(self.cfg)]
+        return [j for j in self.roster() if self._enabled(j)]
 
     def get(self, name: str) -> DreamJob | None:
         return next((j for j in self.roster() if j.name == name), None)
@@ -422,7 +427,7 @@ class DreamRunner:
         ctx = self._context()
         out = []
         for job in self.roster():
-            enabled = job.enabled(self.cfg)
+            enabled = self._enabled(job)
             try:
                 pending = job.backlog(ctx, self.ledger) if enabled else []
             except Exception:  # noqa: BLE001

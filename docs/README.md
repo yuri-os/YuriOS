@@ -6,6 +6,13 @@ plain language. Where the two disagree, the SPEC wins — and that is a bug wort
 
 ## Experimental — and it can spend
 
+Start in **Chat only**. Review the [three activity modes](getting-started.md#2-give-her-a-brain)
+under **House settings → Overview → Privacy and background activity**. Requested
+replies, summaries, independent calls, embeddings, web searches and images
+can involve different services. Check each permission and the provider’s
+billing page. **Pause background work** persists until resumed. **Quiet until
+morning** leaves approved work running.
+
 This is a reference implementation of *initiative*, not a hardened product. Much of the autonomous
 half is new and still moving: the tick loop, DREAM, self-edits, [her desk](mind.md#her-desk-and-her-skills),
 [the shelf](mind.md#the-shelf-drop-folder-rag), and above all [the web hands](tools.md#web_search-read_page-and-research).
@@ -16,7 +23,7 @@ model first.
 then keeps going on its own for as long as it takes — searching, fetching pages, and reading each
 one. A long document is a model call per passage plus an embedding per chunk: dozens to hundreds
 of calls, over half an hour, from one sentence you said in passing. On a local model that is fan
-noise. On a metered API it is a bill, and nothing in the loop stops to ask you first.
+noise. On a metered API an approved run can incur charges without asking again for each page.
 
 What stands between you and that:
 
@@ -32,7 +39,7 @@ What stands between you and that:
 - **`RESEARCH_MAX_CALLS=100`** caps estimated model calls admitted to one run; pages that do
   not fit wait unread on the shelf. `RESEARCH_MAX_PAGES` and `TOOL_RATE_RESEARCH` also bound
   how far one run and one minute can reach.
-- **Mind tools are enabled by default**: `MIND_TOOLS_ENABLED=true`,
+- **The underlying tool switches also apply**. Their defaults are `MIND_TOOLS_ENABLED=true`,
   `MIND_TOOL_ALLOWLIST=*`, and each character's `hands` switch is on by default. The
   guard still checks the backend, budget pressure, cooldown, rate limit, and daily cap
   before dispatch. To restrict her, set an explicit `MIND_TOOL_ALLOWLIST` or turn off

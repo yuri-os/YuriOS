@@ -199,7 +199,7 @@ async def test_recovery_moves_her_off_the_gguf_fallback(monkeypatch):
         _owns_models=True, brain=SimpleNamespace(state=state),
         cfg=SimpleNamespace(chat_model="lm_studio/qwen", lmstudio_preload=True,
                             embed_backend="sentence_tf"),
-        context=None, boot=BootBoard())
+        context=None, boot=BootBoard(), catch_up_memory=lambda: None)
     fake._fallback_line = lambda: world_main.Runtime._fallback_line(fake)
     monkeypatch.setattr(rewire, "rebuild",
                         lambda st, c, meter=None: rebuilt.append(True))

@@ -38,6 +38,8 @@ its own chat-id variable so pairing mode asks for hers.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import logging
 import re
@@ -247,6 +249,8 @@ class TelegramChannel(Channel):
         if not self.chat_id:
             return
         if event.get("type") != "message" or event.get("role") != "assistant":
+            return
+        if event.get("channel") != self.name and activity.quiet(getattr(self.rt, "cfg", None)):
             return
         if event.get("channel") != self.name and not self.sending_enabled:
             return

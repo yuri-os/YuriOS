@@ -54,6 +54,8 @@ unplugging it degrades gracefully instead of going quiet.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import html
 import logging
@@ -196,6 +198,8 @@ class NotifyChannel(Channel):
         if self.backend == "off":
             return
         if event.get("type") != "message" or event.get("role") != "assistant":
+            return
+        if not activity.allowed(getattr(self.rt, "cfg", None), "notify"):
             return
         if not event.get("unheard"):
             return

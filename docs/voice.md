@@ -5,8 +5,11 @@ one real-time websocket. Every one of them has a fake, so she boots and runs wit
 installed; a fake seam is simply silent, and says so on startup.
 
 The default install gives you all three, CPU-only, no CUDA: faster-whisper ears, the kokoro voice,
-silero turn-taking. Their model weights fetch themselves the first time a client opens the voice
-connection (for example, when you unmute her or start listening), and after that she is offline.
+silero turn-taking. Allow voice for the companion in **House settings → Overview →
+Privacy and background activity**. The models can download at first use or on
+startup if you configured preloading. Playback works without microphone access.
+Turning off voice in House settings closes that companion’s open voice connections,
+including idle ones. Text chat stays available.
 That first download is about 470 MB, and the room shows how much of it has arrived.
 
 ## Using it

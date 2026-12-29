@@ -119,6 +119,12 @@ def _make_multi_resident_setup(
         reg.add(rec)
 
     host = CharacterHost(cfg, reg, embedder=FakeEmbedder())
+    # This fixture exercises unattended speech and spatial audio.
+    from yurios import activity
+    for resident in reg:
+        effective = host.effective_config(resident)
+        host.activity.change(host.activity.data["revision"], character=activity.key(resident),
+                             row=activity.choice("independent", ["voice", "autonomy"], effective))
     wreg = WorldRegistry(cfg.data_dir)
     wreg.add(
         WorldRecord(
@@ -463,7 +469,7 @@ async def test_two_residents_converse_in_earshot_distant_excluded_and_unattended
 
 
 def test_multiplexed_world_audio_websocket_handles_mic_target_switch_and_spatial_tts(
-    tmp_path: Path, seeded_vault: Path,
+    tmp_path: Path, seeded_vault: Path, allow_voice,
 ):
     cfg = _base_cfg(tmp_path, mind_enabled=False, utility_enabled=False)
     reg = CharacterRegistry(cfg.data_dir)
@@ -501,6 +507,7 @@ def test_multiplexed_world_audio_websocket_handles_mic_target_switch_and_spatial
     app = create_host_app(cfg, reg, embedder=FakeEmbedder(), worlds=worlds)
 
     with TestClient(app) as client:
+        allow_voice(client)
         host = app.state.host
         audio_hub = app.state.world_audio
         yuri_rt = host.runtime("yuri")

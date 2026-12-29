@@ -32,6 +32,8 @@ never a crash, and never silence about a promise she made.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -216,6 +218,9 @@ def build_forge(cfg) -> tuple["ImageForge", str]:
     if name == "openrouter":
         backend = make_backend("openrouter", model=cfg.selfie_model,
                                api_key=cfg.openrouter_api_key)
+        if getattr(cfg, "_activity", None):
+            backend.activity_cfg = cfg
+            backend.activity_route = activity.scope(cfg, "images")
         if not backend.health():               # no key anywhere → fail loudly
             log.warning(
                 "selfies: no OpenRouter key found — every shot will fail until "
@@ -359,6 +364,8 @@ class RenderStopped(Exception):
 class SelfieLab:
     """Owns the render tasks. `start()` is the §7.5 host-side realisation."""
 
+    activity_cfg: object | None = None
+
     def __init__(self, forge, *, clock: Clock,
                  post: Callable[..., dict],
                  speak: Callable[[str], Awaitable[bool]],
@@ -465,6 +472,7 @@ class SelfieLab:
         dies with the `except` clause, the release actually frees, and only then
         does `parked()` bring her brain home. What reaches the caller is a light
         copy that still answers to the same name."""
+        activity.check(self.activity_cfg, "images")
         self._kept_warm = False
         self._claim_card()
         shot = self._shot

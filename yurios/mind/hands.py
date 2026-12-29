@@ -42,6 +42,8 @@ genuinely needs a sandbox.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import json
 import logging
@@ -376,6 +378,12 @@ def permits(cfg: object, tool: str) -> bool:
     return names is None or tool in names
 
 
+def autonomous_permits(cfg: object, tool: str, *, granted: bool) -> bool:
+    """The live switches shared by the mind and DREAM's direct web calls."""
+    return (granted and bool(getattr(cfg, "mind_tools_enabled", False))
+            and permits(cfg, tool) and activity.tool_allowed(cfg, tool, background=True))
+
+
 def describe_hands(cfg: object | None = None) -> list[dict]:
     """The whole vocabulary `MIND_TOOL_ALLOWLIST` is written in.
 
@@ -495,6 +503,13 @@ class Hands:
             names.append(name)
         return tuple(dict.fromkeys(names))
 
+    @property
+    def permitted_names(self) -> tuple[str, ...]:
+        """Filter live approvals at offer time. The guard keeps the configured
+        allowlist so a later approval works without rebuilding the guard."""
+        return tuple(name for name in self.allowlist
+                     if activity.tool_allowed(self.cfg, name, background=True))
+
     def _warn(self, name: str, message: str, *args) -> None:
         """One line per bad name, whatever the tick rate."""
         if name in self._warned:
@@ -506,13 +521,12 @@ class Hands:
     def enabled(self) -> bool:
         """Both switches, an allowlist with something in it, and a way to call.
 
-        `mind_tools_enabled` is already the two switches multiplied together by
-        the time a character runtime sees it (host.config_for_character), which
-        is what keeps "in series" from becoming "whichever was checked last".
+        The house switch stays on the config. The character switch is live
+        and independent of it, as are the owner's activity permissions.
         """
         return bool(getattr(self.cfg, "mind_tools_enabled", False)
                     and self.granted
-                    and self.allowlist
+                    and self.permitted_names
                     and self.guard is not None
                     and self._runner() is not None)
 
@@ -610,12 +624,15 @@ class Hands:
         trace with its score and its reason, instead of as an exception behind
         a decision that already committed.
         """
-        if not getattr(self.cfg, "mind_tools_enabled", False):
+        if (not getattr(self.cfg, "mind_tools_enabled", False)
+                or not activity.allowed(self.cfg, "tools")
+                or not activity.allowed(self.cfg, "autonomy")):
             return Offer(reason="")             # off means invisible, trace included
         if not self.granted:
             return Offer(reason="her hands are switched off for this character")
-        if not self.allowlist:
-            return Offer(reason="no hand is on MIND_TOOL_ALLOWLIST")
+        names = self.permitted_names
+        if not names:
+            return Offer(reason="" if self.allowlist else "no hand is on MIND_TOOL_ALLOWLIST")
         if self.guard is None or self._runner() is None:
             if self.guard is not None and self._starting():
                 return Offer(reason="her hands are still starting")
@@ -635,10 +652,10 @@ class Hands:
         # call cap and the fingerprint cooldown — so a day of thinking must not
         # lock it (§26.3). Live, a selfie she had been asked for sat held all
         # afternoon behind a ceiling her goal work had spent.
-        tools = tuple(t for t in self.allowlist
+        tools = tuple(t for t in names
                       if klass(t) == "cheap"
                       or (room and (t in NEEDS_CAMERA or not over)))
-        held = tuple(t for t in self.allowlist if t not in tools)
+        held = tuple(t for t in names if t not in tools)
         why = []
         if held and not room:
             why.append("they wait until the room is empty")
@@ -665,6 +682,8 @@ class Hands:
         caller, which may have a better answer to one than no (a page she
         already read is on her shelf: `handwork.dispatch`).
         """
+        if not activity.tool_allowed(self.cfg, tool, background=True):
+            return False, "blocked by Privacy and background activity"
         available = self.offer(state=state, pressure=pressure,
                                user_present=user_present)
         if not available:
@@ -733,6 +752,10 @@ class Hands:
         assert self.guard is not None
         runner = self._runner()
         t0 = self.guard.clock.now()
+        if not autonomous_permits(self.cfg, tool, granted=self.granted):
+            reason = "blocked by hands or activity settings"
+            self.guard.audit(tool, args, f"denied: {reason}", 0.0, "")
+            return "denied", reason
         ok, reason = self.guard.check(tool, args)
         if not ok or runner is None:
             reason = reason or "no tool server is running"

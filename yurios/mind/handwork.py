@@ -611,6 +611,10 @@ class LoopHands:
     def __init__(self, loop) -> None:
         self.loop = loop
 
+    @property
+    def granted(self) -> bool:
+        return self.loop.hands.granted
+
     def offer(self) -> Offer:
         """Her hands, less `create_goal`: a goal is filed from one of her
         goals (§22.1), and a night files its own through the stock-take.

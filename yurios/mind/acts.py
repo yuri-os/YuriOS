@@ -612,6 +612,17 @@ def _announce_cue(loop, timer: dict, late: float) -> str:
     return ANNOUNCE_CUE.format(label=label, user=user)
 
 
+def plain_telling(item: dict, late: float) -> str:
+    """A landed timer in the house's words, for a companion whose own initiative
+    is off or paused: a promise is kept without a mind to keep it (SPEC §7.5,
+    §44.6). No model is asked."""
+    label = str(item.get("label") or "").strip()
+    overdue = f" It was due {_ago(late)}." if late >= LATE_ANNOUNCE_AFTER_S else ""
+    if str(item.get("id") or "").startswith(REMINDER_ID):
+        return f"A reminder you asked for: {label or 'it is time'}.{overdue}"
+    return (f"Your timer is up: {label}." if label else "Your timer is up.") + overdue
+
+
 async def announce(loop) -> tuple[dict, dict, list[str]]:
     """A landed timer — a promise, so it is delivered, not dropped (SPEC §7.5).
 
@@ -630,7 +641,7 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
     delivery = f"timer:{t.get('id')}:{t['due']}" if t.get("due") is not None else ""
     if await _went_out(loop, delivery) is not None:
         loop._pending_announce.pop(0)
-        _complete_timer_promises(loop, t)
+        complete_timer_promises(loop, t)
         return ({"what": "noted", "result": "timer already announced"}, {}, [])
     loop.controller.set_expression("surprised", 0.6, reset_ms=4000)
     # A render can hold her model for minutes. Waited out here, before she is told
@@ -642,7 +653,7 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         spoken = await loop.say_aloud(cue)
     if spoken:
         loop._pending_announce.pop(0)
-        _complete_timer_promises(loop, t)
+        complete_timer_promises(loop, t)
         return ({"what": "speak", "result": "announced the timer"}, {},
                 [f"told them the “{t.get('label')}” timer finished"])
     text = await loop._compose(cue)
@@ -658,7 +669,7 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
     loop.post_message("assistant", text, proactive=True, unheard=unheard,
                       delivery_id=delivery)
     loop._pending_announce.pop(0)
-    _complete_timer_promises(loop, t)
+    complete_timer_promises(loop, t)
     return ({"what": "speak",
              "result": "announced the timer (unheard)" if unheard
                        else "announced the timer"}, {},
@@ -695,7 +706,7 @@ async def _tell_research(loop, item: dict) -> tuple[dict, dict, list[str]]:
             {}, [f"told them what I found reading up on {trim(topic, 120)}"])
 
 
-def _complete_timer_promises(loop, timer: dict) -> None:
+def complete_timer_promises(loop, timer: dict) -> None:
     """Close promises owned by this countdown only after delivery (SPEC §7.5)."""
     timer_id = str(timer.get("id") or "")
     # Off the board first: until now it was kept on the file so that a restart

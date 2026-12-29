@@ -3,8 +3,12 @@
 YuriOS runs on Linux, macOS, and Windows (natively from its installer, or from a checkout through
 WSL). The base install includes
 sentence-transformers so local memory works without an embedding server. It pulls Torch but no
-CUDA is required and no model weights are downloaded until the embedder first starts; each optional
-voice, camera, or desktop backend is still an extra.
+CUDA is required. A fresh house waits for a model choice. **Chat only** saves
+conversations without fetching memory weights. Memory and voice have separate
+permissions under **House settings → Overview → Privacy and background activity**.
+Review each companion there after an upgrade or restore. A missing GGUF needs
+an explicit download unless YuriOS was interrupted during an approved transfer.
+The camera and desktop backends are optional.
 
 ## The script
 
@@ -523,7 +527,7 @@ platform and selected CPU/CUDA build:
 | `.[tts-sovits]` | `TTS_BACKEND=gpt_sovits` — client for a server you run | +2 MB |
 | `.[forge-local]` | `SELFIE_BACKEND=diffusers` — local SDXL in-process, **wants CUDA**; checkpoint (~7 GB) is user-supplied | +0.1 GB |
 | `.[forge-krea2]` | the same camera for a Krea 2 checkpoint (INT4, **wants CUDA**); also needs HF access to the gated `krea/Krea-2-Raw` | +40 MB |
-| `.[llm]` | direct llama.cpp fallback for unavailable LM Studio; downloads the selected Q4_K_M GGUF on first use | platform-dependent |
+| `.[llm]` | direct llama.cpp fallback for unavailable LM Studio; requires an approved local GGUF | platform-dependent |
 | `.[voice,tts-qwen]` | `TTS_BACKEND=qwen3_tts` — the designed voice, **wants CUDA** | 2.1 GB |
 | `.[desktop]` | `--window`: pywebview + Qt (PySide6, QtWebEngine) | 681 MB |
 | `.[gpu]` | genuinely everything: GPU voice and Qt, on CUDA torch | 6.4 GB |

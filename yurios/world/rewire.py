@@ -38,6 +38,7 @@ log = logging.getLogger("world.rewire")
 BRAIN_FIELDS: tuple[str, ...] = (
     "chat_model", "utility_model",
     "lmstudio_base_url", "lmstudio_api_key", "ollama_base_url", "openrouter_api_key",
+    "openai_compatible_base_url", "openai_compatible_api_key",
     "connection_api_key", "chat_thinking", "chat_reasoning_effort", "utility_thinking", "utility_max_tokens",
     "temperature", "max_reply_tokens", "reply_length", "context_length",
     *REACH_OUT_FIELDS,                 # how forward she is (§18.2e): read per tick
@@ -49,7 +50,8 @@ BRAIN_FIELDS: tuple[str, ...] = (
 # they land on the Config.
 _PROVIDER_FIELDS = frozenset({
     "chat_model", "utility_model", "lmstudio_base_url", "lmstudio_api_key",
-    "ollama_base_url", "openrouter_api_key", "connection_api_key", "chat_thinking", "chat_reasoning_effort",
+    "ollama_base_url", "openrouter_api_key", "openai_compatible_base_url", "openai_compatible_api_key",
+    "connection_api_key", "chat_thinking", "chat_reasoning_effort",
     "utility_thinking", "utility_max_tokens",
 })
 

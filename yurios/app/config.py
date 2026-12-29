@@ -9,7 +9,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import PrivateAttr, field_validator
+from yurios.activity import Binding
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 #: The reply-length ladder, shortest first (SPEC §38). The order is the room's:
@@ -18,6 +19,8 @@ REPLY_LENGTHS: tuple[str, ...] = ("terse", "brief", "natural", "full", "expansiv
 
 
 class Config(BaseSettings):
+    _explicit_transfer: bool = PrivateAttr(default=False)
+    _activity: Binding | None = PrivateAttr(default=None)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # model access (via LiteLLM — the router seam, §3.1). The model id's PREFIX

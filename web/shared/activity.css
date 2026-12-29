@@ -1,0 +1,30 @@
+.activity-panel, .activity-options {
+  display:grid; gap:10px; min-width:0; overflow-wrap:anywhere;
+  color:var(--ink,#edf2e8); font:14px/1.5 var(--font-sans,system-ui);
+}
+.activity-panel {
+  padding:18px; border:1px solid var(--rule,#35433c);
+  background:var(--panel,#111816); margin-block:12px;
+}
+.activity-panel h3, .activity-panel p, .activity-options p { margin:0; }
+.activity-panel h3 { font-size:16px; font-weight:560; }
+.activity-panel p, .activity-options p { color:var(--soft,#a5afa6); }
+.activity-panel .activity-status { color:var(--amber,#f4bd62); }
+.activity-status:empty, .activity-options [hidden] { display:none !important; }
+.activity-panel details { padding:12px 0; border-top:1px solid var(--rule,#35433c); }
+.activity-panel details > * + * { margin-top:10px; }
+.activity-panel summary, .activity-panel a { color:var(--acid,#d7ff58); cursor:pointer; }
+.activity-panel summary { font-size:15px; }
+.activity-controls { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+.activity-panel button, .activity-options select {
+  font:inherit; color:inherit; background:var(--ground,#0c1110);
+  cursor:pointer; padding:8px 12px; border:1px solid var(--rule,#35433c);
+  justify-self:start; max-width:100%; min-width:0;
+}
+.activity-panel button:hover, .activity-options select:hover { border-color:var(--acid,#d7ff58); }
+.activity-options label { display:flex; gap:9px; align-items:baseline; cursor:pointer; }
+.activity-options label:first-child { align-items:center; flex-wrap:wrap; justify-content:space-between; }
+.activity-options input[type=checkbox] { margin:0; width:16px; height:16px; flex-shrink:0; accent-color:var(--acid,#d7ff58); }
+.activity-panel :focus-visible { outline:2px solid var(--acid,#d7ff58); outline-offset:3px; }
+.model-setup .activity-options { border-block:1px solid var(--rule,#35433c); padding-block:12px; }
+.model-setup[open] { align-items:safe center; grid-template-columns:minmax(0,1fr); }

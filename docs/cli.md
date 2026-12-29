@@ -85,6 +85,11 @@ yurios character set yuri mind false
 yurios character set yuri hands false   # live; utility and dream restart her
 ```
 
+A fresh `yurios configure` installation starts in **Chat only**. The command
+checks the selected server or downloads the chosen GGUF. Review each companion
+under **House settings → Overview → Privacy and background activity** to
+authorize a new online reply route, memory, voice or independent activity.
+
 ## Characters
 
 ```bash

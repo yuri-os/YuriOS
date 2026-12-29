@@ -12,9 +12,12 @@ handlers against fakes — no API key, no model download (§13.3).
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import importlib.util
 import logging
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -37,29 +40,64 @@ WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 log = logging.getLogger("mvw.main")
 
 
-def _ensure_index_matches_embedder(store, cfg: Config) -> None:
+def _ensure_index_matches_embedder(store, cfg: Config,
+                                   stop: Callable[[], bool] = lambda: False, *,
+                                   defer: bool = False) -> None:
     """Keep the recall cache honest across an embedder change (§4.3).
 
     The index stores which embedder built its vectors. A same-dim model swap
     (e.g. ollama→lm_studio, both 768-d nomic) would not crash but would silently
     poison recall — the stored vectors and new query vectors live in different
     spaces. So on any mismatch we rebuild from the authoritative .md files instead
-    of trusting stale vectors. A fresh/empty index is just stamped."""
+    of trusting stale vectors. A fresh/empty index is just stamped.
+
+    An embedder that cannot do it now (a closed server, a paused house) costs her
+    neither her start nor the old index: it is set aside as `stale`, and
+    `refresh_memory` tries again when the embedder is back (§2.4)."""
     from yurios.app.memory.reindex import reindex, _embedder_id
 
     current = _embedder_id(cfg)
     if store.index.stored_embedder_id == current:
+        store.index.stale = False
         return
     if store.index.count() == 0:
         store.index.set_embedder_id(current)  # nothing to rebuild, just record it
+        store.index.stored_embedder_id = current
+        store.index.stale = False
+        return
+    if defer:
+        # A cold embedder and a full rebuild both belong behind house startup.
+        # Exclude the old vectors from recall until the replacement is ready.
+        store.index.stale = True
         return
     log.warning(
         "re-indexing memory: embedding model changed (%s → %s) — rebuilding the "
         "recall cache from the Vault's .md files",
         store.index.stored_embedder_id or "unknown", current)
-    n = reindex(store.vault, embedder=store.embedder, embed_dim=cfg.embed_dim,
-                embedder_id=current, index=store.index)
+    try:
+        n = reindex(store.vault, embedder=store.embedder, embed_dim=cfg.embed_dim,
+                    embedder_id=current, index=store.index, stop=stop)
+    except Exception as e:  # noqa: BLE001 — she starts without memory search
+        store.index.stale = True
+        log.warning("re-indexing put off (%s: %s). Memory search is off until %s answers. "
+                    "The old index and the .md files are untouched", type(e).__name__, e, current)
+        return
     log.warning("re-indexing done: %d chunks rebuilt with %s", n, current)
+
+
+def refresh_memory(store, cfg: Config, stop: Callable[[], bool] = lambda: False) -> bool:
+    """One step of bringing her index up to date with her files: the rebuild a
+    start had to put off, then what was written while search was off or its
+    server away (SPEC §44.6). Blocking. True while there is more to do."""
+    from yurios.app.memory.reindex import catch_up
+
+    if getattr(store.embedder, "disabled", False):
+        return False
+    if store.index.stale:
+        _ensure_index_matches_embedder(store, cfg, stop)
+        if store.index.stale:
+            return False
+    return catch_up(store.vault, store.embedder, store.index)
 
 
 @dataclass
@@ -85,12 +123,16 @@ class AppState:
 def _default_embedder(cfg: Config, *, wait: bool = True):
     if cfg.embed_backend == "ollama":
         from yurios.app.providers.ollama import OllamaEmbedder
-        return OllamaEmbedder(cfg.embed_model, cfg.embed_dim)
+        return OllamaEmbedder(cfg.embed_model, cfg.embed_dim, cfg.ollama_base_url)
     if cfg.embed_backend == "lm_studio":
         # same local LM Studio server as the chat model — one process, no Ollama
         from yurios.app.providers.lmstudio import LMStudioEmbedder
         embedder = LMStudioEmbedder(cfg.embed_model, cfg.embed_dim, cfg.lmstudio_base_url,
                                     api_key=cfg.lmstudio_api_key)
+        if getattr(cfg, "_activity", None):
+            # A managed route has separate consent for each backend. Defer
+            # contact to a checked call and never fetch fallback weights.
+            return embedder
         try:
             # Construction only records the endpoint; verify it before opening the
             # index so a disconnected default server can use the local fallback.
@@ -122,12 +164,15 @@ def _lmstudio_ids(cfg: Config, *, chat: bool, embed: bool) -> list[str]:
     prefix is LiteLLM routing, not part of the id) and the embedder
     (EMBED_BACKEND=lm_studio). Only counts the seams we are actually building —
     an injected fake never touches a server, so the test suite never reaches for
-    localhost:1234."""
+    localhost:1234 — and only the ones allowed to run (SPEC §44.6), wherever that
+    server is: one on another computer is hers to pin once it is approved."""
     ids: list[str] = []
-    if embed and cfg.embed_backend == "lm_studio":
+    if embed and cfg.embed_backend == "lm_studio" and activity.allowed(cfg, "recall"):
         ids.append(cfg.embed_model)
     if chat:
-        models = (cfg.chat_model, cfg.utility_model) if cfg.utility_enabled else (cfg.chat_model,)
+        models = [cfg.chat_model] if activity.allowed(cfg, "reply") else []
+        if cfg.utility_enabled and activity.allowed(cfg, "summaries"):
+            models.append(cfg.utility_model)
         ids += [m.split("/", 1)[1] for m in models
                 if m.startswith("lm_studio/")]
     return ids
@@ -214,6 +259,8 @@ def _use_gguf_fallback(cfg: Config, model: str) -> bool:
     # Keep a minimal `pip install -e .` usable with its existing LiteLLM route.
     # install.sh includes this optional runtime, while source/test installs need
     # not compile or download llama.cpp merely by constructing a provider.
+    if not activity.contactable(cfg, model):
+        return False
     if not (cfg.gguf_fallback and model.startswith("lm_studio/")
             and importlib.util.find_spec("llama_cpp") is not None):
         return False
@@ -263,11 +310,14 @@ def build_chat_model(cfg: Config, *, meter=None):
         from yurios.app.providers.gguf import GGUFChatModel
         return GGUFChatModel(cfg.chat_model, cfg, temperature=cfg.temperature, meter=meter)
     from yurios.app.providers.openrouter import LiteLLMChatModel
-    return LiteLLMChatModel(cfg.chat_model, model_api_key(cfg, cfg.chat_model), cfg.temperature,
+    result = LiteLLMChatModel(cfg.chat_model, model_api_key(cfg, cfg.chat_model), cfg.temperature,
                             api_base=model_api_base(cfg, cfg.chat_model),
                             thinking=cfg.chat_thinking,
                             reasoning_effort=cfg.chat_reasoning_effort,
                             meter=meter)
+    result.activity_cfg = cfg
+    result.activity_route = activity.scope(cfg, "chat")
+    return result
 
 
 def build_utility_model(cfg: Config):
@@ -281,10 +331,13 @@ def build_utility_model(cfg: Config):
         return GGUFUtilityModel(cfg.utility_model, cfg, max_tokens=cfg.utility_max_tokens,
                                 thinking=cfg.utility_thinking)
     from yurios.app.providers.openrouter import LiteLLMUtilityModel
-    return LiteLLMUtilityModel(cfg.utility_model, model_api_key(cfg, cfg.utility_model),
+    result = LiteLLMUtilityModel(cfg.utility_model, model_api_key(cfg, cfg.utility_model),
                                max_tokens=cfg.utility_max_tokens,
                                thinking=cfg.utility_thinking,
                                api_base=model_api_base(cfg, cfg.utility_model))
+    result.activity_cfg = cfg
+    result.activity_route = activity.scope(cfg, "utility")
+    return result
 
 
 def create_app(cfg: Config | None = None, *, chat_model=None, utility_model=None,
@@ -321,7 +374,16 @@ def create_app(cfg: Config | None = None, *, chat_model=None, utility_model=None
         utility_log=utility_log)
     store.blocks_enabled = cfg.blocks_enabled
     # rebuild the recall cache if the embedder changed since it was last built (§4.3)
-    _ensure_index_matches_embedder(store, cfg)
+    if not getattr(embedder, "needs_restart", False):
+        _ensure_index_matches_embedder(store, cfg, defer=getattr(cfg, "_activity", None) is not None)
+    if getattr(cfg, "_activity", None) is None and getattr(embedder, "ready", True):
+        # The house does this behind her start, and again on every Resume
+        # (`Runtime.catch_up_memory`). On its own this app has no later.
+        try:
+            while refresh_memory(store, cfg):
+                pass
+        except Exception as e:  # noqa: BLE001 — the next start tries again
+            log.warning("memory search is still behind (%s: %s)", type(e).__name__, e)
 
     @asynccontextmanager
     async def lifespan(app):

@@ -1,3 +1,4 @@
+@import url("/shared/activity.css");
 /* The House settings page (SPEC §11.2). Same tokens and the same shell as the
  * mind debug page (web/mind/mind.css) — top bar, a rail of sections on the
  * left, a stage on the right — so the two read as one product. The rows inside

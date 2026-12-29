@@ -54,6 +54,9 @@ class FakeRuntime:
     async def set_mind_enabled(self, enabled: bool):
         return None
 
+    async def permissions_changed(self, *, mind: bool):
+        self.mind_allowed = mind
+
     def set_hands_enabled(self, enabled: bool):
         self.hands_granted = enabled
 

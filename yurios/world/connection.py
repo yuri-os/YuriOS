@@ -277,12 +277,18 @@ class ConnectionWatch:
         with self._lock:
             self._failure = f"her last reply failed: {text[:200]}"
         if self._loop is not None:
-            task = self._loop.create_task(self.recheck(quiet=True),
-                                          name="connection-recheck")
-            self._asks.add(task)                 # held, or it may be collected
-            task.add_done_callback(self._asks.discard)
+            self.ask_again()
         else:
             self._publish()
+
+    def ask_again(self) -> None:
+        """Recheck behind whatever noticed: a failed turn, a memory server that
+        did not answer, or a change in what she may use. The loop only."""
+        if self._loop is None or not self.tracking:
+            return
+        task = self._loop.create_task(self.recheck(quiet=True), name="connection-recheck")
+        self._asks.add(task)                     # held, or it may be collected
+        task.add_done_callback(self._asks.discard)
 
     def turn_ok(self) -> None:
         with self._lock:

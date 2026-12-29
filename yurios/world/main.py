@@ -18,6 +18,8 @@ starts on FastAPI startup so it lives on the server's event loop.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import datetime
 import json
@@ -39,6 +41,7 @@ from yurios.desktop.voice.fillers import FillerBank
 from yurios.desktop.voice.ws_limits import VoiceConnectionLimiter, uvicorn_ws_options
 
 from yurios.mind.together import Activities
+from yurios.mind import acts
 from yurios.mind.hands import permits
 from yurios.mind.lane import shared_lane
 from yurios.mind.loop import MindLoop
@@ -58,7 +61,7 @@ from yurios.app.providers.admission import waited_on
 from yurios.app.conversation import (INTERNAL_FIELDS, RECORD_ROLES, ConversationLog, swipeable,
                                     unanswered)
 from yurios.app.corpus import CorpusLogger, UnratableLine
-from yurios.app.routes.chat import drop_owed
+from yurios.app.routes.chat import drop_owed, resume_owed
 from ..kernel.clock import Clock
 from .config import Config
 from . import gallery, raw_assets, runtime
@@ -321,6 +324,13 @@ class Runtime:
         #: server name -> calls/minute for the tools it turns out to offer,
         #: filled from mcp-servers.json and spent at discovery (start_async).
         self._external_rates: dict[str, int] = {}
+        #: Entries of `mcp-servers.json` not started yet: other people's code
+        #: does not run before the owner allows her tools (SPEC §44.6).
+        self._unmounted: list[dict] = []
+        self._own_hands_up = False
+        self._discovered: list = []            # every tool found, offered or not
+        self._images_asked: tuple[str, bool] | None = None
+        self._catching: asyncio.Task | None = None
         # Her reading desk (SPEC §7.7) — runtime.build_reading.
         self.research, self.research_status = runtime.build_reading(self)
         # Whether the providers behind her voice are ours to rebuild (SPEC §31.4).
@@ -389,6 +399,12 @@ class Runtime:
                                  max_bytes=cfg.mind_signal_max_bytes)
         self.mind: MindLoop | None = None
         self.mind_status = "disabled"
+        # Timers that landed with no mind running to announce them (§7.5), and
+        # whether start-up has got as far as knowing there is none.
+        self._landed: list[dict] = []
+        self._telling: asyncio.Task | None = None
+        self._quiet_changed = asyncio.Event()
+        self._mind_decided = False
         # What is waiting on you, said in the chat as well as the panel
         # (§41.7, §23.2): a block stage parked for your OK, an edit she queued.
         # The edit queue is read through her mind, which is what rules on it.
@@ -428,6 +444,7 @@ class Runtime:
         # The mind speaks *through a live voice connection* so barge-in and the
         # OutEvent stream work exactly as they do for a real turn.
         self._ambient: dict[str, Callable[..., Awaitable[bool]]] = {}
+        self.voice_rooms: set[asyncio.Task] = set()
         # in-flight turn count + its idle gate (§7.6): the selfie lab's parker
         # must never unload her LLM while a turn streams from it.
         self._turns_in_flight = 0
@@ -475,6 +492,49 @@ class Runtime:
         self.hub.publish("timers", self.timers.snapshot(), sticky="timers")
         if not self.timers.due.empty() and self.mind is not None:
             self.mind.bus.wake.set()
+        self._tell_landed()
+
+    def _mindless(self) -> bool:
+        """Start-up is over and nothing is ticking: she is reactive, or paused."""
+        return self._mind_decided and (self._mind_task is None or self._mind_task.done())
+
+    def _tell_landed(self) -> None:
+        """Keep the promises that came due while no mind was running (SPEC §7.5).
+
+        A timer somebody asked for is not her own initiative, so it does not wait
+        for permission to have any: it is said plainly in the chat. A reading they
+        asked for needs none of this: the desk posts what became of it itself."""
+        if self.loop is None or self.stopping.is_set() or not self._mindless():
+            return
+        while not self.timers.due.empty():
+            t = self.timers.due.get_nowait()
+            self._landed.append({"id": t.id, "label": t.label, "due": t.due})
+        if self._landed and (self._telling is None or self._telling.done()):
+            self._telling = self.loop.create_task(self._tell_plainly(), name="promises")
+            self._tasks.append(self._telling)
+            self._telling.add_done_callback(self._forget_task)
+
+    async def _tell_plainly(self) -> None:
+        while self._landed:
+            if left := activity.quiet_left(self.cfg):
+                self._quiet_changed.clear()
+                await self.clock.sleep(left, wake=self._quiet_changed)
+                continue
+            await self.wait_no_turn()
+            if activity.quiet(self.cfg):       # Quiet may have started during that turn
+                continue
+            item = self._landed[0]
+            due = float(item["due"])
+            self.post_message(
+                "assistant", acts.plain_telling(item, max(0.0, self.clock.now() - due)),
+                proactive=True, unheard=not self.hub.viewers,
+                delivery_id=f"timer:{item['id']}:{item['due']}")
+            self._landed.pop(0)
+            async with self.timers.off_loop():
+                if self.mind is not None:      # paused: her own list has it too
+                    acts.complete_timer_promises(self.mind, item)
+                else:
+                    self.timers.ack(item["id"], due)
 
     @property
     def effective_present(self) -> bool:
@@ -954,6 +1014,7 @@ class Runtime:
         her own work? The one rule (SPEC §26.1), read live: the house switch,
         her switchboard toggle, and `MIND_TOOL_ALLOWLIST`."""
         return bool(self.cfg.mind_tools_enabled and self._hands_granted
+                    and activity.tool_allowed(self.cfg, tool, background=activity.autonomous.get())
                     and permits(self.cfg, tool))
 
     def tell_mind_of_call(self, line: dict) -> None:
@@ -1234,6 +1295,9 @@ class Runtime:
         """Offer the cue to each connected voice session; the first one free to
         speak takes it. False = nobody could (no client, or a turn in flight) —
         the caller decides whether that's a drop or a re-queue (§8.3)."""
+        if (not activity.allowed(self.cfg, "voice") or not activity.allowed(self.cfg, "autonomy")
+                or activity.quiet(self.cfg)):
+            return False
         for session_id, inject in list(self._ambient.items()):
             try:
                 if await inject(cue, origin=origin):
@@ -1463,8 +1527,14 @@ class Runtime:
         for a switch that was never the problem. It shows in /api/health and,
         when the answer is no, in the boot panel."""
         from yurios.app.providers.vision import probe
+        reachable = activity.contactable(self.cfg, self.cfg.chat_model)
+        self._images_asked = (self.cfg.chat_model, reachable)
         try:
-            self.image_input, self.image_input_status = await probe(self.cfg)
+            if self.cfg.chat_image_input == "auto" and not reachable:
+                # Asked as soon as it may be: `permissions_changed` comes back here.
+                self.image_input, self.image_input_status = False, "waiting for online replies to be allowed"
+            else:
+                self.image_input, self.image_input_status = await probe(self.cfg)
         except Exception as e:                 # noqa: BLE001 — never a boot failure
             log.warning("could not tell whether %s takes images (%s) — assuming "
                         "text only", self.cfg.chat_model, e)
@@ -1518,18 +1588,14 @@ class Runtime:
                             "own server alone: %s", self.cfg.mcp_servers, e)
                 extra = []
             if extra:
-                children = [("yurios", runner)]
-                untrusted = []
+                # Wrapped even when nothing may use them yet, so that allowing it
+                # later mounts them without a restart (`_mount_servers`).
+                runner = MultiToolRunner([("yurios", runner)])
                 for entry in extra:
-                    children.append((entry["name"],
-                                     McpToolRunner(command=entry["command"],
-                                                   env=entry["env"])))
-                    if entry.get("trusted") is False:
-                        untrusted.append(entry["name"])
                     self._external_rates[entry["name"]] = (
                         entry["rate"] if entry["rate"] is not None
                         else self.cfg.tool_rate_external)
-                runner = MultiToolRunner(children, untrusted=untrusted)
+                self._unmounted = extra
         elif runner is None and self.cfg.tools_backend == "fake":
             from .tools.fakes import FakeToolRunner
             runner = FakeToolRunner()
@@ -1572,7 +1638,8 @@ class Runtime:
         if self.cfg.mind_enabled and not self.model_configured:
             self.mind_status = "waiting for model selection"
             self.boot.done("mind", state="skipped", detail="choose a language model")
-        elif self.cfg.mind_enabled and self.autonomous:
+        elif (self.cfg.mind_enabled and self.autonomous
+              and activity.allowed(self.cfg, "autonomy")):
             try:
                 self.mind = self._build_mind()
                 self.mind_status = "running"
@@ -1586,7 +1653,10 @@ class Runtime:
                 self.mind_status = f"failed: {e}"
                 self.boot.done("mind", state="failed", detail=str(e)[:80])
         elif self.cfg.mind_enabled:
-            self.boot.done("mind", state="skipped", detail="no brain state")
+            if self.autonomous:
+                self.mind_status = "paused"
+            self.boot.done("mind", state="skipped", detail=(
+                "paused by activity settings" if self.autonomous else "no brain state"))
 
         # the channels (SPEC §10.5): each adapter polls its medium and renders
         # the hub; a failed channel leaves her reachable everywhere else.
@@ -1598,7 +1668,166 @@ class Runtime:
                 self.boot.done("channels", detail=detail)
             else:
                 self.boot.done("channels", state="failed", detail=detail)
+        self._mind_decided = True
+        self._tell_landed()                    # what landed before that was known
+        self.catch_up_memory()
         self.readahead.nudge()
+
+    def _behind(self, coroutine, *, name: str) -> None:
+        """Run something slow behind the caller; Stop cancels it with the rest."""
+        task = asyncio.create_task(coroutine, name=name)
+        self._tasks.append(task)
+        task.add_done_callback(self._forget_task)
+
+    # ---- what the owner allows her, changed while she is up (SPEC §44.6) ----
+
+    async def permissions_changed(self, *, mind: bool) -> None:
+        """Catch up with the owner's choices: after one is saved, after a pause
+        or a resume, and after she moved to another model. `mind` is her own
+        autonomy switch, which this can only narrow.
+
+        Quick. Whatever asks a server goes on behind it, because this answers a
+        button that every character on the node is waiting behind."""
+        if self.stopping.is_set():
+            return
+        self._quiet_changed.set()
+        if not activity.allowed(self.cfg, "voice"):
+            # An idle listener may never send us another frame. Wake the room
+            # itself so it detaches the injector and releases the voice stack.
+            while self.voice_rooms:
+                self.voice_rooms.pop().cancel()
+        if self.autonomous:
+            await self.set_mind_enabled(mind and activity.allowed(self.cfg, "autonomy"))
+            if self.mind is not None:
+                self.mind.bus.wake.set()       # Quiet may be over: look again now
+        self._tell_landed()
+        state = getattr(self.brain, "state", None)
+        if state is not None:
+            resume_owed(state)
+        if self._owns_models:
+            runtime.fetch_gguf(self, **self._gguf_ours)    # her utility model may be wanted now
+        reachable = activity.contactable(self.cfg, self.cfg.chat_model)
+        if self._owns_models and self._images_asked != (self.cfg.chat_model, reachable):
+            self._behind(self._probe_image_input(), name="image-input")
+            if reachable and self.cfg.chat_model.startswith("lm_studio/"):
+                self._behind(self._repin_lmstudio(), name="lmstudio-repin")
+        self.connection.ask_again()
+        if self._unmounted:
+            self._behind(self._mount_servers(), name="tool-servers")
+        embedder = getattr(getattr(state, "store", None), "embedder", None)
+        if embedder is not None and activity.allowed(self.cfg, "recall"):
+            if not (getattr(embedder, "ready", True) or getattr(embedder, "needs_restart", False)):
+                # Its download was refused until now. It catches up as it lands.
+                runtime.announce_embedder(self, embedder, self.cfg)
+            else:
+                self.catch_up_memory()
+
+    @property
+    def memory_needs_restart(self) -> bool:
+        """Her memory was built off, or for another model: only a restart moves it."""
+        store = getattr(getattr(self.brain, "state", None), "store", None)
+        return bool(getattr(getattr(store, "embedder", None), "needs_restart", False))
+
+    def memory_answered(self, answered: bool) -> None:
+        """Her memory server went quiet, or came back. Called from a worker."""
+        if self.loop is None or self.stopping.is_set():
+            return
+        try:
+            self.loop.call_soon_threadsafe(
+                self.catch_up_memory if answered else self.connection.ask_again)
+        except RuntimeError:                   # the loop has closed under us
+            pass
+
+    def catch_up_memory(self) -> None:
+        """Index what was said while memory search was off, paused or out of
+        reach, behind whatever she is doing now (SPEC §2.4, §44.6)."""
+        store = getattr(getattr(self.brain, "state", None), "store", None)
+        index = getattr(store, "index", None)
+        if (store is None or index is None or self.loop is None or self.stopping.is_set()
+                or not (index.stale or index.behind())
+                or getattr(store.embedder, "disabled", False)
+                or not getattr(store.embedder, "ready", True)
+                or (self._catching is not None and not self._catching.done())):
+            return
+        self._catching = self.loop.create_task(self._catch_up_memory(store), name="memory-catch-up")
+
+    async def _catch_up_memory(self, store) -> None:
+        """Not among `_tasks`: a cancel would let go of the Vault lock with a
+        worker still writing. It stops between rows instead, and `stop_async`
+        waits on that lock before it closes the index."""
+        from yurios.app.main import refresh_memory
+        try:
+            more = True
+            while more and not self.stopping.is_set():
+                async with self.brain.state.vault_lock:
+                    more = not self.stopping.is_set() and await asyncio.to_thread(
+                        refresh_memory, store, self.cfg, self.stopping.is_set)
+        except Exception as e:  # noqa: BLE001 — the mark stands, so it is tried again
+            log.warning("memory search is still behind (%s: %s)", type(e).__name__, e)
+
+    async def _mount_servers(self) -> None:
+        """Start the owner's extra tool servers once her tools are allowed, at
+        boot or the moment they are (SPEC §7.2, §44.6)."""
+        if not self._own_hands_up:
+            return                             # start-up comes here itself
+        runner = self._tool_runner
+        if (not self._unmounted or not isinstance(runner, MultiToolRunner)
+                or not (activity.allowed(self.cfg, "reply_tools")
+                        or activity.allowed(self.cfg, "tools"))):
+            return
+        from .tools.client import McpToolRunner
+        entries, self._unmounted = self._unmounted, []
+        specs = await runner.mount(
+            [(entry["name"], McpToolRunner(command=entry["command"], env=entry["env"]))
+             for entry in entries],
+            untrusted=[entry["name"] for entry in entries if entry.get("trusted") is False])
+        self._wire_tools(runner, specs)
+
+    def _wire_tools(self, runner, specs: list) -> None:
+        """Admit what discovery found, and hand it to her brain."""
+        self._discovered = specs
+        # `GOALS_ENABLED` gets the spawned server ready while the mind is
+        # still booting. If that boot failed (or the fake runner advertised
+        # everything), do not tell the model it has a hand with no GoalStore
+        # behind it.
+        if getattr(self.brain, "goals", None) is None:
+            specs = [spec for spec in specs
+                     if spec.name not in ("create_goal", "show_held_picture")]
+        # Discovery is the allowlist for tools nobody here could name in
+        # advance (§7.3) — that is, a third-party server's. Hers are
+        # deliberately NOT admitted this way: the rates in __init__ are
+        # her allowlist, and they encode decisions discovery can't see
+        # (SELFIE_BACKEND=off leaves the camera out of the buckets, and
+        # the fake runner advertises it regardless). Auto-admitting
+        # everything would quietly hand back the hands config took away.
+        #
+        # Only `MultiToolRunner` keeps `started` as the (name, child)
+        # list this walks; a single runner uses the same attribute for
+        # a plain "did I come up" bool. Iterating that raised
+        # `TypeError: 'bool' object is not iterable` — inside the except
+        # below, so `TOOLS_BACKEND=fake` booted her handless with one
+        # warning and no discovery ever ran.
+        servers = getattr(runner, "started", None)
+        for name, child in (servers if isinstance(servers, list) else []):
+            if name == "yurios":
+                continue
+            rate = self._external_rates.get(name, self.cfg.tool_rate_external)
+            for spec in specs:
+                if runner.server_of(spec.name) == name and \
+                        self.guard.allow(spec.name, rate):
+                    log.info("tools: %s admitted at %d/min (from the %r "
+                             "server)", spec.name, rate, name)
+        self.brain.set_tools(runner, specs)
+        self.tool_count = len(specs)
+        self.tools_status = ("fake" if type(runner).__name__ == "FakeToolRunner"
+                             else "mcp")
+        detail = f"{self.tools_status} · {len(specs)} tools"
+        if isinstance(runner, MultiToolRunner):
+            detail += f" · {len(runner.started)} servers"
+            for name, why in runner.failures.items():
+                log.warning("tools: %s is not mounted (%s)", name, why)
+        self._tools_detail = detail
+        self.boot.done("tools", detail=self._tools_line())
 
     async def _start_tools(self, runner) -> None:
         """Discover, admit, wire. The boot line stays on `loading` until this
@@ -1606,48 +1835,10 @@ class Runtime:
         from .tools.client import start_failure
         try:
             specs = await runner.start()
-            # `GOALS_ENABLED` gets the spawned server ready while the mind is
-            # still booting. If that boot failed (or the fake runner advertised
-            # everything), do not tell the model it has a hand with no GoalStore
-            # behind it.
-            if getattr(self.brain, "goals", None) is None:
-                specs = [spec for spec in specs
-                         if spec.name not in ("create_goal", "show_held_picture")]
-            # Discovery is the allowlist for tools nobody here could name in
-            # advance (§7.3) — that is, a third-party server's. Hers are
-            # deliberately NOT admitted this way: the rates in __init__ are
-            # her allowlist, and they encode decisions discovery can't see
-            # (SELFIE_BACKEND=off leaves the camera out of the buckets, and
-            # the fake runner advertises it regardless). Auto-admitting
-            # everything would quietly hand back the hands config took away.
-            #
-            # Only `MultiToolRunner` keeps `started` as the (name, child)
-            # list this walks; a single runner uses the same attribute for
-            # a plain "did I come up" bool. Iterating that raised
-            # `TypeError: 'bool' object is not iterable` — inside the except
-            # below, so `TOOLS_BACKEND=fake` booted her handless with one
-            # warning and no discovery ever ran.
-            servers = getattr(runner, "started", None)
-            for name, child in (servers if isinstance(servers, list) else []):
-                if name == "yurios":
-                    continue
-                rate = self._external_rates.get(name, self.cfg.tool_rate_external)
-                for spec in specs:
-                    if runner.server_of(spec.name) == name and \
-                            self.guard.allow(spec.name, rate):
-                        log.info("tools: %s admitted at %d/min (from the %r "
-                                 "server)", spec.name, rate, name)
-            self.brain.set_tools(runner, specs)
-            self.tool_count = len(specs)
-            self.tools_status = ("fake" if type(runner).__name__ == "FakeToolRunner"
-                                 else "mcp")
-            detail = f"{self.tools_status} · {len(specs)} tools"
-            if isinstance(runner, MultiToolRunner):
-                detail += f" · {len(runner.started)} servers"
-                for name, why in runner.failures.items():
-                    log.warning("tools: %s is not mounted (%s)", name, why)
-            self._tools_detail = detail
-            self.boot.done("tools", detail=self._tools_line())
+            self._wire_tools(runner, specs)
+            # hers first, so nobody else's can take the name of one (§7.2)
+            self._own_hands_up = True
+            await self._mount_servers()
         except asyncio.CancelledError:
             for key in self.boot.unresolved(("tools",)):
                 self.boot.done(key, state="skipped", detail="stopped")
@@ -1869,6 +2060,8 @@ class Runtime:
         fallback — rebuilt here, so the next token comes from LM Studio again —
         and nothing was pinned, so her models are loaded and pinned now, behind
         the answer, exactly as a live model swap does it (§31.4)."""
+        # Her memory may be on it, whoever built her models.
+        self.catch_up_memory()
         if not self._owns_models or getattr(self.brain, "state", None) is None:
             return
         if not any(link.provider == "lmstudio" for link in links):
@@ -1897,11 +2090,13 @@ class Runtime:
 
     async def set_mind_enabled(self, enabled: bool) -> None:
         """Pause/resume autonomy without taking conversation offline."""
-        if enabled:
+        if enabled and activity.allowed(self.cfg, "autonomy") and self.model_configured:
             if self.mind is None:
                 if not self.autonomous:
                     raise RuntimeError("this brain has no autonomy state")
                 self.mind = self._build_mind()
+                if self._own_hands_up:         # create_goal has a GoalStore now
+                    self._wire_tools(self._tool_runner, self._discovered)
             if self._mind_task is None or self._mind_task.done():
                 self._start_mind_task()
             self.mind_status = "running"
@@ -1919,6 +2114,10 @@ class Runtime:
         if task is not None and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+        if self.mind is not None:
+            # Promises she had noticed and not yet kept do not wait for her.
+            self._landed += self.mind.hand_back()
+            self._tell_landed()
         self.mind_status = "paused"
         if self._world_driver_cb is not None:
             self._world_driver_cb("schedule")

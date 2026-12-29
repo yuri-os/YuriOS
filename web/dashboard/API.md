@@ -89,7 +89,7 @@ and avoids downloading every journal on registry load.
 - `GET /api/characters/{id}/log`
 - `GET /api/characters/{id}/context-history`
 
-`POST /api/characters/{id}/approve` accepts the review and starts her; `{"hands": false}` starts her chat only.
+`POST /api/characters/{id}/approve` accepts the review and starts her; `{"hands": false}` starts her with tools off.
 `POST /api/characters/{id}/start` / `stop` bring a reviewed character up or down
 without archiving. `POST /api/characters/{id}/clone` duplicates the whole tree
 under a new id; a running source is stopped for the copy and restarted, and a
@@ -281,7 +281,7 @@ answer 404 for a name the listing does not hold.
 A character whose summary carries `review_required: true` was imported from a card
 this node did not write: she is registered, her rooms are served, and nothing is
 running behind them. `POST /api/characters/{id}/approve` takes an optional
-`{ "hands": bool }` — `false` is the board's **Approve, chat only**, which turns her `hands`
+`{ "hands": bool }` — `false` is the board's **Approve without tools**, which turns her `hands`
 switch off before she starts; left out, the switch stays as it was — and returns
 `{ "character": {...}, "started": bool, "error": string|null }`. The two flags are
 separate on purpose — the review is cleared either way, and a runtime that failed to

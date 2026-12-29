@@ -251,6 +251,15 @@ def test_a_hosted_brain_parks_a_neighbours_model(cfg, spied_windows, monkeypatch
                              ("restore", ("qwen3-8b",), 16384)]
 
 
+def test_camera_never_restores_a_previous_accounts_models_on_a_new_connection(
+        cfg, spied_windows, monkeypatch):
+    p = make_parker(cfg, 5.0, lmstudio_api_key="previous")
+    monkeypatch.setattr(p, "_await_free", lambda before: None)
+    with p.parked():
+        p.cfg.lmstudio_api_key = "other-account"
+    assert [call[0] for call in spied_windows] == ["evict"]
+
+
 def test_a_neighbour_comes_back_in_its_own_window_not_hers(cfg, spied_windows,
                                                            monkeypatch):
     # Her CONTEXT_LENGTH describes a load SHE performs; the neighbour was

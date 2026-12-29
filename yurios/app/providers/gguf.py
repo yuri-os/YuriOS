@@ -16,6 +16,8 @@ in-process half of the loan).
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import atexit
 import contextlib
@@ -991,29 +993,30 @@ def resolve_model_file(model: str, cfg, *, on_download=None, again: bool = False
         if group == "refused":
             _record(store, record_key, cached)
         return cached.resolve()
-    try:
-        from huggingface_hub import HfApi, hf_hub_download
-    except ImportError as e:
-        raise RuntimeError("GGUF fallback needs `pip install -e '.[llm]'`") from e
+    with activity.transfer(cfg, record_key):
+        try:
+            from huggingface_hub import HfApi, hf_hub_download
+        except ImportError as e:
+            raise RuntimeError("GGUF fallback needs `pip install -e '.[llm]'`") from e
 
-    _sweep_partials(cfg, repo)
-    files = _weights(HfApi().list_repo_files(repo_id=repo, repo_type="model"))
-    matches = _matching(files, quant)
-    if len(matches) != 1:
-        raise RuntimeError(
-            f"{repo} has no unambiguous {quant} GGUF file; pick one of: "
-            f"{', '.join(quant_choices(files)) or '(no single-file GGUF there)'}")
-    _check_room(repo, matches[0], cfg)
-    # the one slow step: whoever watches is told, and may hand back a progress
-    # bar for the hub to report bytes to as they arrive
-    bar = on_download(repo, matches[0]) if on_download is not None else None
-    path = hf_hub_download(repo_id=repo, filename=matches[0], repo_type="model",
-                           cache_dir=cfg.gguf_cache_dir or None,
-                           **({"tqdm_class": bar} if bar is not None else {}))
-    path = Path(path).resolve()
-    _check_download(path, store, record_key)
-    _record(store, record_key, path)
-    return path
+        _sweep_partials(cfg, repo)
+        files = _weights(HfApi().list_repo_files(repo_id=repo, repo_type="model"))
+        matches = _matching(files, quant)
+        if len(matches) != 1:
+            raise RuntimeError(
+                f"{repo} has no unambiguous {quant} GGUF file; pick one of: "
+                f"{', '.join(quant_choices(files)) or '(no single-file GGUF there)'}")
+        _check_room(repo, matches[0], cfg)
+        # the one slow step: whoever watches is told, and may hand back a progress
+        # bar for the hub to report bytes to as they arrive
+        bar = on_download(repo, matches[0]) if on_download is not None else None
+        path = hf_hub_download(repo_id=repo, filename=matches[0], repo_type="model",
+                               cache_dir=cfg.gguf_cache_dir or None,
+                               **({"tqdm_class": bar} if bar is not None else {}))
+        path = Path(path).resolve()
+        _check_download(path, store, record_key)
+        _record(store, record_key, path)
+        return path
 
 
 def _check_room(repo: str, filename: str, cfg) -> None:
@@ -2211,6 +2214,7 @@ class GGUFChatModel:
 
     async def stream(self, messages: list[dict], **params) -> AsyncIterator[str]:
         async with inference_admission().slot(CHAT_PRIORITY):
+            activity.check(self._cfg, params.get("activity_purpose", "autonomy"))
             loaded = await _acquire_current(self)
             try:
                 handler = getattr(loaded, "no_think_handler", None)
@@ -2406,6 +2410,7 @@ class GGUFUtilityModel:
 
     async def complete_detailed(self, messages: list[dict], **params) -> tuple[str, dict]:
         async with inference_admission().slot(UTILITY_PRIORITY):
+            activity.check(self._cfg, "autonomy" if activity.autonomous.get() else "summaries")
             loaded = await _acquire_current(self)
             try:
                 # Per-call override, like the LiteLLM route's: DREAM's research

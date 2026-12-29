@@ -336,6 +336,10 @@ def _start_gguf_downloads(cfg, payload: dict, written: list[str]) -> list[dict]:
     still be running a different model until that restart."""
     from yurios.app.providers import gguf
 
+    # Saving it is the request (SPEC §44.6). Marked on a copy, and written down
+    # by the fetch, so a restart partway carries on with this file and no other.
+    cfg = cfg.model_copy()
+    cfg._explicit_transfer = True
     out = []
     for key in ("CHAT_MODEL", "UTILITY_MODEL"):
         model = str(payload.get(key) or "")
@@ -416,6 +420,8 @@ async def gguf_download_start(request: Request):
                 or request_id != failed.attempt_id):
             raise HTTPException(409, "The download changed. Check the latest message.")
     try:
+        cfg = cfg.model_copy()
+        cfg._explicit_transfer = True
         fetch = gguf.ensure_downloaded(model, cfg, warm=False, recovered=failed,
                                        again=again, request_id=request_id)
     except gguf.StaleDownload as exc:

@@ -22,7 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from collections.abc import Mapping, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 log = logging.getLogger("world.tools")
 
@@ -303,10 +303,22 @@ class MultiToolRunner:
         return frozenset(self._untrusted_tools)
 
     async def start(self) -> list[ToolSpec]:
+        return await self._start(self.children)
+
+    async def mount(self, children: Sequence[tuple[str, object]], *,
+                    untrusted: Sequence[str] = ()) -> list[ToolSpec]:
+        """Add servers to a runner that is already up, once the owner has allowed
+        them (SPEC §44.6). Answers with every tool there is now."""
+        children = list(children)
+        self.children += children
+        self._untrusted_servers |= frozenset(untrusted)
+        return await self._start(children)
+
+    async def _start(self, children: Sequence[tuple[str, Any]]) -> list[ToolSpec]:
         results = await asyncio.gather(
-            *(child.start() for _name, child in self.children),
+            *(child.start() for _name, child in children),
             return_exceptions=True)
-        for (name, child), outcome in zip(self.children, results):
+        for (name, child), outcome in zip(children, results):
             if isinstance(outcome, BaseException):
                 why = start_failure(outcome)
                 log.warning("mcp server %r didn't start — skipping it: %s",

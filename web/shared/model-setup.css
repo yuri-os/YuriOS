@@ -1,3 +1,4 @@
+@import url("/shared/activity.css");
 /* First-run model selection (SPEC §11.3.4), over whichever page you opened
  * first: the switchboard, the room or the text client. Their tokens are the
  * same names, and each has a fallback here so the panel stands on any page. */

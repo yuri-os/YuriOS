@@ -21,6 +21,8 @@ kept, and the message says so rather than pretending.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import hashlib
 import logging
@@ -366,6 +368,8 @@ class Researcher:
     #: end of the run that answers it.
     KEEP_RUNS = 8
 
+    activity_cfg: object | None = None
+
     def __init__(self, search, fetcher, *, clock: Clock,
                  post: Callable[..., dict],
                  speak: Callable[[str], Awaitable[bool]],
@@ -653,6 +657,7 @@ class Researcher:
                 if run["stopped"]:
                     return None            # never fetched: nothing to keep
                 try:
+                    activity.check(self.activity_cfg, "research")
                     page = await self.fetcher.fetch(hit["url"])
                 except Exception as e:
                     # One page refusing to be read is not a failed run — it is
@@ -818,6 +823,7 @@ class Researcher:
                 break
             run["queries"].append(query)
             try:
+                activity.check(self.activity_cfg, "research")
                 found = await self.search.search(query, depth)
             except Exception as e:
                 log.exception("research: the search failed")

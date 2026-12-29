@@ -20,6 +20,8 @@ import json
 import os
 import urllib.error
 import urllib.request
+
+from yurios import activity
 from pathlib import Path
 from typing import Optional
 
@@ -58,10 +60,13 @@ class OpenRouterBackend(ImageBackend):
         self.timeout = timeout
         self._supports_edit = supports_edit
         self._uncensored = uncensored
+        self.activity_cfg: object | None = None
+        self.activity_route = ""
         self._api_key = api_key.strip()
 
     def _key(self) -> str:
-        key = self._api_key or _env_key()
+        # A managed camera cannot silently switch to another account.
+        key = self._api_key or ("" if self.activity_cfg is not None else _env_key())
         if not key:
             raise RuntimeError("no API key: set OPENROUTER_API_KEY in .env, "
                                "$OPENROUTER_TOKEN, or ~/.config/openrouter/key")
@@ -91,6 +96,7 @@ class OpenRouterBackend(ImageBackend):
             "Authorization": f"Bearer {self._key()}",
             "Content-Type": "application/json",
         })
+        activity.check(self.activity_cfg, "images", self.activity_route)
         r = json.load(urllib.request.urlopen(req, timeout=self.timeout))
         msg = r["choices"][0]["message"]
         images = msg.get("images") or []

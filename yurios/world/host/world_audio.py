@@ -13,6 +13,8 @@ sockets:
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import base64
 import logging
@@ -50,6 +52,19 @@ class _AudioClient:
     def __init__(self, client_id: str, send: Any) -> None:
         self.client_id = client_id
         self.send = send
+
+
+async def _acquire_voice(voice: Any) -> bool:
+    """VoiceStack counts a listener before warming. Balance even a failed warm."""
+    try:
+        await voice.acquire()
+    except activity.Denied:
+        voice.release()
+        return False
+    except BaseException:
+        voice.release()
+        raise
+    return True
 
 
 class WorldAudioHub:
@@ -118,7 +133,7 @@ class WorldAudioHub:
         """Synthesize and fan out spatial PCM for `speaker_id` iff a view is open
         and the user is within earshot (SPEC §40.9). Returns chunks broadcast."""
         clean = (text or "").strip()
-        if not clean:
+        if not clean or not activity.allowed(getattr(rt, "cfg", None), "voice"):
             return 0
         if not self.has_listeners(world_id) or not self.bridge.user_in_earshot(world_id, speaker_id):
             self.tts_skipped_unattended += 1
@@ -126,6 +141,8 @@ class WorldAudioHub:
 
         lock = self._synth_locks.setdefault(speaker_id, asyncio.Lock())
         async with lock:
+            if not activity.allowed(getattr(rt, "cfg", None), "voice"):
+                return 0
             if not self.has_listeners(world_id) or not self.bridge.user_in_earshot(world_id, speaker_id):
                 self.tts_skipped_unattended += 1
                 return 0
@@ -133,10 +150,11 @@ class WorldAudioHub:
             tts = getattr(rt, "tts", None)
             voice = getattr(rt, "voice", None)
             if tts is None and voice is not None:
-                await voice.acquire()
+                if not await _acquire_voice(voice):
+                    return 0
                 acquired = True
                 tts = getattr(rt, "tts", None)
-            if tts is None:
+            if tts is None or not activity.allowed(getattr(rt, "cfg", None), "voice"):
                 if acquired and voice is not None:
                     voice.release()
                 return 0
@@ -146,7 +164,8 @@ class WorldAudioHub:
             try:
                 chunks = await asyncio.to_thread(lambda: list(tts.stream(clean)))
                 for chunk in chunks:
-                    if not self.has_listeners(world_id):
+                    if (not self.has_listeners(world_id)
+                            or not activity.allowed(getattr(rt, "cfg", None), "voice")):
                         break
                     pcm_b64 = base64.b64encode(
                         chunk.audio.astype(np.float32).tobytes()
@@ -241,16 +260,25 @@ class WorldAudioHub:
 
         async def _ensure_stt() -> Utterance | None:
             nonlocal stt_rt, stt_acquired, utterance
-            if utterance is not None:
-                return utterance
             cid = target_id or self._pick_resident_id(wid, None)
             rt = self.host.runtime(cid) if cid else None
-            if rt is None:
+            allowed = rt is not None and activity.allowed(rt.cfg, "voice")
+            if utterance is not None:
+                if allowed and rt is stt_rt:
+                    return utterance
+                # Discard pending audio when switching residents or losing
+                # permission. A new target cannot borrow the previous grant.
+                if stt_acquired:
+                    stt_rt.voice.release()
+                    stt_acquired = False
+                stt_rt = utterance = None
+            if rt is None or not allowed:
                 return None
             if getattr(rt, "stt", None) is None and getattr(rt, "voice", None) is not None:
-                await rt.voice.acquire()
+                if not await _acquire_voice(rt.voice):
+                    return None
                 stt_acquired = True
-            if getattr(rt, "stt", None) is None:
+            if getattr(rt, "stt", None) is None or not activity.allowed(rt.cfg, "voice"):
                 if stt_acquired and getattr(rt, "voice", None) is not None:
                     rt.voice.release()
                     stt_acquired = False
@@ -264,11 +292,13 @@ class WorldAudioHub:
         active_speaker: str | None = None
         held_tts_voices: set[Any] = set()
 
-        async def _ensure_voice(rt: Any) -> None:
+        async def _ensure_voice(rt: Any) -> bool:
             voice = getattr(rt, "voice", None)
             if voice is not None and voice not in held_tts_voices:
-                await voice.acquire()
+                if not await _acquire_voice(voice):
+                    return False
                 held_tts_voices.add(voice)
+            return activity.allowed(rt.cfg, "voice")
 
         async def _run_addressed_turn(cid: str, text: str,
                                       client_msg_id: str | None) -> asyncio.Task | None:
@@ -285,7 +315,11 @@ class WorldAudioHub:
                 active_task = None
                 active_speaker = None
 
-            await _ensure_voice(rt)
+            if not activity.allowed(rt.cfg, "voice"):
+                await safe_send({"type": "error", "message": "Enable voice in House settings."})
+                return None
+            if not await _ensure_voice(rt):
+                return None
             session_id = rt.brain.resolve_session(None)
             entry = rt.post_message(
                 "user",
@@ -314,10 +348,15 @@ class WorldAudioHub:
                 committed_msg: dict[str, Any] | None = None
                 await rt.model_ready()             # her model waking (§2.4)
                 await rt.camera_done()
+                if not activity.allowed(rt.cfg, "voice"):
+                    return
                 rt.turn_started(proactive=False)
                 try:
                     trace = TurnTrace()
                     async for ev in ctrl.run_turn(session_id, text, trace=trace):
+                        if not activity.allowed(rt.cfg, "voice"):
+                            ctrl.cancel()
+                            return
                         if ev.kind == "expression" and ev.expression:
                             rt.controller.set_expression(ev.expression, 1.0, reset_ms=0)
                             continue

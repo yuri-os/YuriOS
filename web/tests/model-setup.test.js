@@ -577,3 +577,80 @@ it('shows the shortfall and distinguishes unknown space from a cached file', asy
   expect($('.model-recommendation').textContent).toContain('No extra download');
   expect($('.model-setup').textContent).toContain('Free space could not be checked');
 });
+
+it('waits for consent before provider discovery or hosted chat and keeps local choices separate', async () => {
+  serve({});
+  await mount({ ...SETUP, activity: { affected: ['Yuri'], overrides: [], revision: 'r1', memory: 'local' } });
+  const local = $('select[name=activity-mode]');
+  local.value = 'independent';
+  local.dispatchEvent(new Event('change'));
+  $('#model-setup-provider').value = 'openrouter';
+  $('#model-setup-provider').dispatchEvent(new Event('change'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(calls).toHaveLength(0);
+  expect($('.model-setup-form select[name=activity-mode]').value).toBe('chat');
+  $('#model-setup-model').value = 'vendor/model';
+  $('.model-setup-form').dispatchEvent(new Event('submit', { cancelable: true }));
+  expect(calls).toHaveLength(0);
+  expect(status()).toContain('Confirm');
+  expect($('.model-setup-card').textContent).toContain('Set up later');
+});
+
+const PLAN = { affected: ['Yuri'], overrides: [], memory: 'local' };
+const quoted = () => calls.filter(({ key }) => key === 'POST /api/onboarding')
+  .map(({ body }) => body.activity.revision);
+
+it('quotes the revision its own save moved on to when the first download fails', async () => {
+  const failed = { state: 'failed', detail: 'network down', model: 'gguf/a/b:Q8_0' };
+  serve({ 'POST /api/onboarding': () => ({ ok: true, ...failed, activity: { revision: 'r2' } }) });
+  await mount({ ...SETUP, activity: { ...PLAN, revision: 'r1' } });
+  const [first, second] = document.querySelectorAll('.model-recommendation button, button.model-recommendation');
+  first.click();
+  await vi.advanceTimersByTimeAsync(0);
+  second.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(quoted()).toEqual(['r1', 'r2']);
+});
+
+it('says so when another tab chose first, and can then be pressed again', async () => {
+  const answers = [[409, { detail: 'Review the latest setup choices before connecting.' }],
+    [200, { ok: true, state: 'failed', detail: 'x', model: 'gguf/a/b:Q8_0', activity: { revision: 'r8' } }]];
+  serve({
+    'POST /api/onboarding': () => answers.shift(),
+    'GET /api/onboarding': { ...SETUP, activity: { ...PLAN, revision: 'r7' } },
+  });
+  await mount({ ...SETUP, activity: { ...PLAN, revision: 'r1' } });
+  const pick = $('.model-recommendation button, button.model-recommendation');
+  pick.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status()).toContain('Review the latest setup choices');
+  pick.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(quoted()).toEqual(['r1', 'r7']);
+});
+
+it('requires a fresh choice for a companion using another server', async () => {
+  const review = { name: 'Yuri', house: 'selected.example', chat: 'actual.example',
+    utility: 'actual.example', remote: true, utility_remote: true, token: 'reviewed', memory: 'local' };
+  const responses = [[409, { detail: { message: 'Review both connections', review } }],
+    [400, { detail: 'Offline' }]];
+  serve({ 'POST /api/onboarding': () => responses.shift() });
+  const { choose } = await mount({ ...SETUP, activity: { ...PLAN, revision: 'r1' } });
+  $('.model-setup-form input[name=replies]').click();
+  await choose({ provider: 'openrouter', model: 'vendor/model' });
+  expect(calls).toHaveLength(1);
+  expect($('.model-setup-card').textContent).toContain('actual.example');
+  const confirm = [...document.querySelectorAll('button')]
+    .find(b => b.textContent === 'Check and save both connections');
+  confirm.click();
+  expect(calls).toHaveLength(1);
+  const box = confirm.parentElement.querySelector('input[name=replies]');
+  expect(box.checked).toBe(false);
+  box.click();
+  confirm.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].body.activity).toEqual({
+    revision: 'r1', mode: 'chat', token: 'reviewed', allow: ['replies'],
+  });
+});

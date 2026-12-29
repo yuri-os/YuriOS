@@ -33,6 +33,9 @@ from __future__ import annotations
 
 import logging
 import threading
+from contextvars import copy_context
+
+from yurios import activity
 
 
 log = logging.getLogger(__name__)
@@ -98,8 +101,9 @@ def reset_shared() -> None:
         _done.clear()
 
 
-def begin_load(model_name: str) -> None:
-    """Start loading this model if nobody has. Returns immediately (SPEC §2.4).
+def begin_load(model_name: str) -> threading.Event | None:
+    """Start loading this model if nobody has. Returns immediately (SPEC §2.4),
+    with the event that says this load is over, or None when it long was.
 
     The first caller in the process starts the thread; everyone else is a
     no-op. ``ensure_ready`` and ``embed`` both call it, so nothing that needs
@@ -108,13 +112,14 @@ def begin_load(model_name: str) -> None:
     """
     with _shared_lock:
         if model_name in _shared or model_name in _done:
-            return
+            return _done.get(model_name)
         done = threading.Event()
         _done[model_name] = done
     threading.Thread(
-        target=_load_in_background, args=(model_name, done),
+        target=copy_context().run, args=(_load_in_background, model_name, done),
         daemon=True, name=f"embed-{model_name.split('/')[-1]}",
     ).start()
+    return done
 
 
 def _load_in_background(model_name: str, done: threading.Event) -> None:
@@ -123,6 +128,16 @@ def _load_in_background(model_name: str, done: threading.Event) -> None:
         with _shared_lock:
             if _done.get(model_name) is done:
                 _shared[model_name] = model
+    except activity.Denied as e:
+        # Not a broken model: nobody has allowed the download yet. Whoever is
+        # waiting hears so, and the next one to ask starts over, because the
+        # answer changes when the owner's choice does (SPEC §44.6).
+        done.denied = e                      # type: ignore[attr-defined]
+        with _shared_lock:
+            if _done.get(model_name) is done:
+                del _done[model_name]
+        log.info("embeddings: %s is not on this computer and its download is not allowed",
+                 model_name)
     except Exception as e:
         with _shared_lock:
             if _done.get(model_name) is done:
@@ -155,6 +170,7 @@ def _load_model(model_name: str):
         log.info("embeddings: %s is not fully cached (%s: %s) — downloading "
                  "from Hugging Face once; later starts load offline",
                  model_name, type(offline_error).__name__, offline_error)
+        activity.check_memory_download()
         return _load(SentenceTransformer, model_name)
 
 
@@ -164,11 +180,11 @@ def wait_loaded(model_name: str):
     Starts the load if needed, then blocks until it finishes. Raises whatever
     the loader raised.
     """
-    begin_load(model_name)
-    with _shared_lock:
-        done = _done.get(model_name)
+    done = begin_load(model_name)
     if done is not None:
         done.wait()
+        if (denied := getattr(done, "denied", None)) is not None:
+            raise denied
     with _shared_lock:
         error = _errors.get(model_name)
         if error is not None:
@@ -232,6 +248,8 @@ class SentenceTFEmbedder:
                     f"{actual}-d vectors — the index dimension is config, "
                     "never hard-coded (§2.4); fix .env"
                 )
+        except activity.Denied:
+            raise                            # a choice, not a fault: ask again later
         except BaseException as e:
             self._error = e
             raise

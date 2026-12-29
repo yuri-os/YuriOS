@@ -126,7 +126,7 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
     app.state.purge_challenges = {}
     # The house's background lane (SPEC §44): every character's own thinking
     # queues in it, on this node's settings.
-    app.state.lane = background_routes.configure(base)
+    app.state.lane = background_routes.configure(base, policy=host.activity)
 
     @app.exception_handler(CharacterBusy)
     async def busy(_request: Request, exc: CharacterBusy) -> JSONResponse:

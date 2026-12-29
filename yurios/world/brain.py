@@ -24,6 +24,8 @@ native function-calling could later slot in behind the same ToolRunner.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import json
 import logging
@@ -669,6 +671,8 @@ class ToolBrain(BrainAdapter):
         when a trusted caller explicitly passes `allow_tools=True` — the one
         that has put `## TOOLS` in the prompt (`stream_ambient`).
         """
+        if not activity.allowed(self.cfg, "autonomy") or activity.quiet(self.cfg):
+            return
         if not allow_tools:
             async for token in super()._stream_unprompted(
                     messages, cache_points=cache_points):
@@ -740,8 +744,10 @@ class ToolBrain(BrainAdapter):
 
             # Every pass keeps the same system message, so the same points
             # (§2.4): a continuation starts where the first pass's prompt did.
+            purpose = "reply" if user_turn else "autonomy"
+            extra = {"activity_purpose": purpose} if getattr(self.cfg, "_activity", None) else {}
             stream = self.state.chat.stream(
-                messages, temperature=self.cfg.temperature,
+                messages, temperature=self.cfg.temperature, **extra,
                 max_tokens=self.cfg.max_reply_tokens,
                 cache_points=cache_points, **spoken_params())
             try:
@@ -883,7 +889,9 @@ class ToolBrain(BrainAdapter):
                 prev_spoken = "".join(spoken_this_pass)
             nudging = False
             blocked = pending_choice or call.tool in blocked_tools
-            refused = not blocked and not self._permitted(call.tool)
+            refused = not blocked and (
+                not self._permitted(call.tool) or
+                not activity.tool_allowed(self.cfg, call.tool, background=not user_turn))
             if blocked or refused:
                 if pending_choice:
                     verdict = "denied: pending goal choice"

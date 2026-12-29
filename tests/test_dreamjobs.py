@@ -1395,6 +1395,31 @@ class _FakeHands:
         return Reach(tool, dict(args), "ok", '{"saved": true}')
 
 
+async def test_research_stays_pending_if_hands_are_switched_off_mid_round(research_rig):
+    runner, _vault, model, fetcher = research_rig
+    job = runner.get("market-brief")
+    hands = _FakeHands([])
+    runner.hands = hands
+    hands.granted = False
+    assert job not in runner.enabled_jobs()
+    hands.granted = True
+    runner.cfg.mind_tool_allowlist = "web_search"
+    assert job not in runner.enabled_jobs()
+    runner.cfg.mind_tool_allowlist = "web_search,read_page"
+    assert job in runner.enabled_jobs()
+
+    async def switch_off(*args, **kwargs):
+        hands.granted = False
+        return await model.complete(*args, **kwargs)
+
+    runner.utility = switch_off
+    report = await runner.run(only="market-brief")
+    assert not report.jobs[0].days and not report.jobs[0].changed
+    assert len(model.calls) == 1 and not fetcher.fetched
+    hands.granted = True
+    assert job.backlog(runner._context(), runner.ledger)
+
+
 async def test_a_research_round_may_use_her_other_hands(research_rig_with):
     """One rule (§26.1): the night gets every hand she has. The web moves keep
     their own path — the caps count them — and `research` is never offered to

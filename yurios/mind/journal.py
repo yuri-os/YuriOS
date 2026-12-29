@@ -20,6 +20,7 @@ import datetime
 import logging
 
 from yurios.app import vaultgit
+from yurios.app.memory.index import embed_rows
 from yurios.kernel.clock import Clock
 from yurios.kernel.hub import EventHub
 
@@ -77,16 +78,22 @@ class Journal:
         # flight is not waited for even there: that would park this tick for
         # the rest of a cold torch load. A journal row is the one embedding
         # that may be dropped: the day file above is truth and the index is a
-        # cache, which is what the `except` below has always said. Recall
-        # falls back to the file until the next line.
-        if self.store is not None and getattr(self.store.embedder, "ready", True):
+        # cache, which is what the `except` below has always said. The index is
+        # marked behind instead, and the line is picked up once it can be.
+        if self.store is not None:
+            index, embedder = self.store.index, self.store.embedder
             try:
-                vec = (await asyncio.to_thread(self.store.embedder.embed, [text]))[0]
+                if not (getattr(embedder, "ready", True) or getattr(embedder, "disabled", False)):
+                    await asyncio.to_thread(index.mark_behind, day)
+                    return
+                vecs = await asyncio.to_thread(embed_rows, index, embedder, [text], day)
+                if vecs is None:
+                    return
                 await asyncio.to_thread(
-                    self.store.index.upsert,
+                    index.upsert,
                     id=f"act-{iso_of(now)}-{abs(hash(text)) % 10 ** 6}",
                     kind="event", text=text, source_path=rel, source_span="",
-                    embedding=vec, created_at=utc_iso_of(now), salience=1.0)
+                    embedding=vecs[0], created_at=utc_iso_of(now), salience=1.0)
             except Exception:  # noqa: BLE001 — the file is truth; the index is a cache
                 log.debug("journal index write skipped", exc_info=True)
 

@@ -158,6 +158,7 @@ def change(store: FileMemoryStore, session: str, body: dict, *, preview: bool,
                         store.index.upsert(**row, embedding=vector)
         except Exception:
             log.warning("Corrected fact saved to profile. Vector update deferred to rebuild.")
+            store.index.mark_behind(dt.date.today().isoformat())
             result["index_pending"] = True
     return result
 

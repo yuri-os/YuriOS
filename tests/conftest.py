@@ -208,6 +208,22 @@ def cfg(tmp_path) -> Config:
 
 
 @pytest.fixture
+def allow_voice():
+    """Voice integration tests opt in through the same controls as the owner."""
+    def grant(client):
+        path = "/api/house/activity"
+        state = client.get(path).json()
+        for row in state["characters"]:
+            result = client.post(path, json={
+                "boot_id": state["boot_id"], "revision": state["revision"],
+                "id": row["id"], "token": row["token"],
+                "mode": row["mode"], "allow": [*row["allow"], "voice"]})
+            assert result.status_code == 200
+            state = result.json()
+    return grant
+
+
+@pytest.fixture
 def guard(cfg, clock) -> Guard:
     return Guard(rates_per_min={"set_timer": 6, "cancel_timer": 6, "play_music": 6,
                                 "list_notes": 20},

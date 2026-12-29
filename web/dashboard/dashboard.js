@@ -3,6 +3,7 @@ import { backupsApi, charactersApi, worldsApi } from "./api.js";
 import { WELCOME, LAST_CHAT, canChat, lastChat, welcomeCharacter, dismissWelcome } from "../shared/first-chat.js";
 import { startDownloadBanner } from "./downloads.js";
 import { initWorldsBoard } from "./worlds.js";
+import { mountActivity } from "../shared/activity.js";
 import { initBackgroundStrip } from "./background.js";
 import { CHARACTER_TABS, characterSettingsHash } from "../shared/character-settings.js";
 import { request } from "../shared/http.js";
@@ -1906,7 +1907,7 @@ async function approveCharacter(id, { button, siblings = [], errorSlot, goTo = n
       toast(`${character.name} approved — start failed.`, "error");
       return;
     }
-    toast(`${character.name} approved and running${hands === false ? ", chat only" : ""}.`);
+    toast(`${character.name} approved and running${hands === false ? ", without tools" : ""}.`);
     if (state.selectedId === character.id) loadDetail(state.tab, true);
     // She is up, and the click that opened this was on her way in — finish it.
     if (goTo) {
@@ -2524,7 +2525,7 @@ function wireEvents() {
   drawerDesktop.hidden = !ON_THIS_MACHINE;
   drawerDesktop.addEventListener("click", (event) =>
     floatOnDesktop(event, selectedCharacter(), drawerDesktop));
-  // Each way of saying yes: `hands` left alone, or off ("chat only").
+  // Each way of saying yes: `hands` left alone, or off ("without tools").
   const drawerApprovePair = [elements.approve, $("#approve-chat-only")];
   for (const [button, hands] of [[drawerApprovePair[0]], [drawerApprovePair[1], false]]) {
     const siblings = drawerApprovePair.filter((b) => b !== button);
@@ -2662,4 +2663,5 @@ setView(state.view);
 loadCharacters();
 loadUserNameAsk();
 const worldsBoard = initWorldsBoard({ toast });
+mountActivity($("#privacy-activity"), true);
 initBackgroundStrip({ root: $("#background-work"), list: $("#background-list"), toast });

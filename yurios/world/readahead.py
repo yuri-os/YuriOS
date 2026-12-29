@@ -17,6 +17,8 @@ already kept costs a tokenizer pass and no model time.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import logging
 
@@ -42,6 +44,8 @@ class ReadAhead:
 
     def _wanted(self) -> bool:
         rt = self.rt
+        if not activity.allowed(rt.cfg, "autonomy"):
+            return False
         if rt.stopping.is_set() or not rt.autonomous or not rt.cfg.gguf_read_ahead:
             return False
         chat = getattr(getattr(rt.brain, "state", None), "chat", None)

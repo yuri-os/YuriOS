@@ -236,6 +236,17 @@ export function initVoice({ viseme, els }) {
       if (processing && transport === 'voice') finishProcessing();
       endReplay();                      // a dropped socket mid-line is a stopped line
       clearTimeout(reconnectTimer);
+      if (e.code === 1008) {
+        els.caption.textContent = e.reason || 'Enable voice in House settings to use speech.';
+        setStatus('live', 'text only');
+        if (listening) {
+          listening = false;
+          els.mic.classList.remove('on');
+          els.micLabel.textContent = 'start listening';
+          stopMic();
+        }
+        return;
+      }
       if (wantsVoice()) reconnectTimer = setTimeout(connect,
         parked || capacity ? 15000 : 1500);
     };
@@ -348,6 +359,8 @@ export function initVoice({ viseme, els }) {
   async function startMic() {
     micStream = await navigator.mediaDevices.getUserMedia({ audio: {
       channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    // Voice may have been revoked while the browser permission prompt was open.
+    if (!listening) { await stopMic(); return; }
     micCtx = new AudioContext({ sampleRate: 16000 });
     const src = micCtx.createMediaStreamSource(micStream);
     micNode = micCtx.createScriptProcessor(FRAME, 1, 1);

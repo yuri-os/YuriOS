@@ -1459,16 +1459,17 @@ Managing the daemon:
   yurios restart               # reload settings saved in .env
   yurios start --foreground    # keep logs in this terminal
 
-A gguf/ model downloads its GGUF once, before it is used, and sizes its GPU
-offload to the card when it loads. The default sentence-transformer embedder
-also downloads its small local model on first startup.
+Chat only saves conversations here. Choose a local GGUF to download or reuse.
+Memory search needs its own model. Choose whether to download it during setup
+or later in House settings under Privacy and background activity. Closing the
+tab leaves YuriOS running. Pause background work or quit on the switchboard.
 EOF
 
 if [ "$INSTALL_VOICE" = true ]; then
     cat <<'EOF'
 
-Her voice models (kokoro, faster-whisper base.en, silero) download themselves the
-first time she speaks or listens — one time, a few hundred MB, then offline.
+After you allow voice, the first use can download Kokoro, faster-whisper base.en
+and Silero (a few hundred MB). Speaking also needs microphone permission.
 EOF
 else
     cat <<'EOF'

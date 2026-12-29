@@ -108,7 +108,7 @@ The mirror of her camera: whether **you** can show **her** something. See
 
 | Key | Default | |
 |---|---|---|
-| `CHAT_IMAGE_INPUT` | `auto` | `auto` asks the provider at boot; `on`/`off` override it |
+| `CHAT_IMAGE_INPUT` | `auto` | `auto` asks the provider at boot, or once you allow online replies; `on`/`off` override it |
 | `CHAT_IMAGE_MAX_PX` | `1024` | the long side every sent picture is re-encoded down to |
 | `UPLOAD_MAX_BYTES` | `12000000` | what `POST /api/uploads` accepts, before the re-encode |
 | `UPLOAD_KEEP` | `200` | newest N kept on the shelf; older ones pruned on save |

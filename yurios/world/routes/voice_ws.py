@@ -70,6 +70,8 @@ Server → client messages (JSON; audio PCM is base64 in `pcm`):
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import contextlib
 import logging
@@ -106,6 +108,27 @@ async def voice(ws: WebSocket):
 
 async def _connected(ws: WebSocket, rt) -> None:
     await ws.accept()
+    if not activity.allowed(rt.cfg, "voice"):
+        await ws.close(code=1008, reason="Enable voice in House settings → Privacy and background activity.")
+        return
+    room = asyncio.current_task()
+    assert room is not None
+    rt.voice_rooms.add(room)
+    try:
+        await _listen(ws, rt)
+        return
+    except asyncio.CancelledError:
+        if room in rt.voice_rooms or rt.stopping.is_set():
+            raise                        # normal Stop or transport teardown
+    except activity.Denied:
+        pass                             # revoked during a cold warm-up
+    finally:
+        rt.voice_rooms.discard(room)
+    with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+        await ws.close(code=1008, reason="Voice disabled in House settings.")
+
+
+async def _listen(ws: WebSocket, rt) -> None:
     guard = VoiceSocketGuard(ws, rt.cfg)
     brain = rt.brain
     safe_send = make_sender(ws)
@@ -139,6 +162,8 @@ async def _connected(ws: WebSocket, rt) -> None:
     # exists to prevent, so the guard has to start here.
     try:
         await _warm(rt, safe_send, say=warming)
+        if not activity.allowed(rt.cfg, "voice"):
+            raise activity.Denied()
         # Always send the all-clear. A demand-driven client closes this socket
         # while muted, and a later reconnect may find an already-warm stack
         # without ever receiving the `warming` frame.
@@ -228,6 +253,8 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
         await safe_send({"type": "processing", "client_id": client_id})
         await rt.model_ready()                     # her model waking (§2.4)
         await rt.camera_done()
+        if not activity.allowed(rt.cfg, "voice"):
+            return
         rt.turn_started(proactive=proactive)       # the mind (§15.3)
         spoken: list[str] = []                     # the draft
         committed_message: dict | None = None
@@ -244,6 +271,9 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
             capture = guard.muted and not proactive and rt.cfg.chat_thinking
             with context, view.observe() if capture else nullcontext():
                 async for ev in agen:
+                    if not activity.allowed(rt.cfg, "voice"):
+                        controller.cancel()
+                        return
                     if ev.kind == "expression":        # one lane for the face (§10)
                         rt.controller.set_expression(ev.expression, 1.0, reset_ms=0)
                         continue                       # …so it never reaches the wire
@@ -315,6 +345,9 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
         """
         try:
             async for ev in controller.speak(text):
+                if not activity.allowed(rt.cfg, "voice"):
+                    controller.cancel()
+                    return
                 if ev.kind in ("done", "cancelled"):
                     break                      # `spoken` is this pump's ending
                 if not await safe_send(encode_event(ev)):
@@ -347,6 +380,8 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
     # is already in flight — the mind treats that as "she's busy".
     async def inject(cue: str, *, origin: str | None = None) -> bool:
         nonlocal turn_task
+        if not activity.allowed(rt.cfg, "voice"):
+            return False
         if rt.stopping.is_set() or busy():      # …a replay counts: one mouth
             return False
         turn_task = rt.start_live_task(run(
@@ -374,6 +409,9 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
     try:
         while True:
             msg = await guard.receive(safe_send)
+            if not activity.allowed(rt.cfg, "voice"):
+                await ws.close(code=1008, reason="Voice disabled in House settings.")
+                return
             if rt.stopping.is_set():
                 break
             if msg["type"] == "websocket.disconnect":
@@ -522,5 +560,10 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
         pass
     finally:
         rt.detach_ambient(session_id)
+        if not activity.allowed(rt.cfg, "voice"):
+            controller.cancel()
+            for task in (turn_task, replay_task):
+                if task and not task.done():
+                    task.cancel()
         await stop_turn(controller, replay_task)
         await stop_turn(controller, turn_task)

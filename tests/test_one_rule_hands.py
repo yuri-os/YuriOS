@@ -200,6 +200,9 @@ def test_a_mind_switched_on_live_keeps_her_hands_revoked(cfg, monkeypatch):
         def set_tick_callback(self, cb):
             pass
 
+        def hand_back(self):
+            return []
+
         async def run(self):
             await asyncio.Event().wait()
 
@@ -331,6 +334,7 @@ def test_both_ways_her_hands_run_hand_the_observers_the_whole_answer(
     from yurios.world.brain import ToolCall
     from yurios.world.tools.guard import Guard
 
+    cfg.search_backend = "fake"
     rows = [{"title": f"R{i}", "url": f"https://e.com/{i}", "snippet": "s" * 300}
             for i in range(5)]
     runner = FakeToolRunner(results={"web_search": {"query": "q", "results": rows}})

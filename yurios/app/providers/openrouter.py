@@ -20,6 +20,8 @@ the ones LiteLLM would send on our behalf are blanked (`_NO_ATTRIBUTION`).
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import logging
 import os
 import re
@@ -160,6 +162,8 @@ def _was_billed(exc: BaseException) -> bool:
     and the ledger would rather count a call that was free than miss one that
     was not. By class name for the connection: `Timeout` is a subclass of it.
     """
+    if isinstance(exc, activity.Denied):
+        return False
     status = getattr(exc, "status_code", None)
     if isinstance(status, int) and 400 <= status < 500 and status != 408:
         return False
@@ -259,6 +263,8 @@ class LiteLLMChatModel:
     def __init__(self, model: str, api_key: str = "", temperature: float = 0.9,
                  *, api_base: str = "", thinking: bool = True,
                  reasoning_effort: str = "", meter=None):
+        self.activity_cfg: object | None = None
+        self.activity_route = ""
         self.model = _route(model)
         self.api_base = api_base or None
         self.api_key = _route_key(self.model, api_key)
@@ -288,6 +294,8 @@ class LiteLLMChatModel:
             spend = SPEND.get()               # read here: a close runs elsewhere
             billed = True
             try:
+                activity.check(self.activity_cfg, params.get("activity_purpose", "autonomy"),
+                               self.activity_route)
                 response = await litellm.acompletion(
                     model=self.model,
                     messages=messages,
@@ -298,6 +306,7 @@ class LiteLLMChatModel:
                     stream=True,
                     **_headers(self.model),
                     **_ask_for_usage(self.model, self.meter),
+                    **({"num_retries": 0} if getattr(self.activity_cfg, "_activity", None) else {}),
                     **extra,
                 )
                 async for chunk in response:
@@ -330,6 +339,8 @@ class LiteLLMUtilityModel:
 
     def __init__(self, model: str, api_key: str = "", *,
                  max_tokens: int = 2048, thinking: bool = True, api_base: str = ""):
+        self.activity_cfg: object | None = None
+        self.activity_route = ""
         self.model = _route(model)
         self.api_base = api_base or None
         self.api_key = _route_key(self.model, api_key)
@@ -510,6 +521,11 @@ class LiteLLMUtilityModel:
         """One completion, unpacked. Its own method so a retry is the same call."""
         spend = SPEND.get()
         try:
+            activity.check(self.activity_cfg,
+                           "autonomy" if activity.autonomous.get() else "summaries",
+                           self.activity_route)
+            if getattr(self.activity_cfg, "_activity", None):
+                call = dict(call, num_retries=0)
             response = await litellm.acompletion(**call)
         except BaseException as exc:          # a cancel among them (§17.4)
             if spend is not None and _was_billed(exc):

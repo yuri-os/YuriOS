@@ -33,7 +33,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import (JSONResponse)
 
 from yurios import blocks as blockstore
-from yurios import envfile
+from yurios import activity, envfile
 from yurios.characters import (
     CardLimits, CharacterRecord, CharacterRegistry,
     ConnectionProfile, ConnectionProfiles,
@@ -627,6 +627,9 @@ class CharacterHost:
         # from the gear in her room is the token the host's boundary checks.
         self.owner_boundary: OwnerBoundary | None = None
         self.registry = registry
+        self.activity = activity.Policy(registry.data_root)
+        self.activity_lock = asyncio.Lock()
+        self.activity_nonce = uuid.uuid4().hex
         claimed: list[tuple[str, Path]] = []
         for record in registry:
             for path in (record.paths.vault, record.paths.corpus, record.paths.traces,
@@ -651,6 +654,22 @@ class CharacterHost:
             self.connections.upsert(ConnectionProfile(
                 name="default", endpoint=endpoint,
                 api_key_env="" if endpoint else "OPENROUTER_API_KEY"))
+        # Only characters present at upgrade can keep their existing local
+        # settings. An import or restore after this point always starts fresh.
+        if not self.activity.data["revision"] and not self.activity.problem:
+            rows = {}
+            for record in (() if self.activity.paused else registry):
+                if record.lifecycle.review_required or (record.models.chat or base.chat_model) in ("", "NONE"):
+                    continue
+                try:
+                    cfg = self.effective_config(record)
+                except ValueError:
+                    continue
+                old = activity.Binding(self.activity, activity.key(record), legacy=True)
+                rows[old.character] = dict(activity.choice(old.mode(cfg), list(old.grants(cfg)), cfg),
+                                           review=activity.uses_online(cfg))
+                rows[old.character].pop("weights", None)
+            self.activity.initialize(rows)
         self.apps: dict[str, FastAPI] = {}
         # One process-wide budget, not one allowance per character runtime.
         self.voice_ws_limiter = VoiceConnectionLimiter(base.voice_ws_max_connections)
@@ -717,12 +736,16 @@ class CharacterHost:
             return None
         return str(record.paths.portrait)
 
-    def effective_config(self, record: CharacterRecord) -> Config:
-        """Her `.env`, with her record's overrides laid over it (SPEC §31.2)."""
+    def effective_config(self, record: CharacterRecord, base: Config | None = None) -> Config:
+        """Her `.env`, with her record's overrides laid over it (SPEC §31.2).
+        `base` is a house about to be saved, where the caller has one."""
         profile = self.connections.get(record.connection.profile)
         if profile is None:
             raise ValueError(f"unknown connection profile: {record.connection.profile}")
-        return config_for_character(self.base, record, profile)
+        cfg = config_for_character(base or self.base, record, profile)
+        identity = activity.key(record)
+        cfg._activity = activity.Binding(self.activity, identity)
+        return cfg
 
     async def list_models(self, record: CharacterRecord, provider: str,
                           base: Config | None = None) -> dict:
@@ -739,6 +762,19 @@ class CharacterHost:
                 if other.id != record.id
                 and other.connection.profile == record.connection.profile]
 
+    def publish_activity(self) -> None:
+        from yurios.mind.lane import shared_lane
+        shared_lane().hub.publish("activity_settings", {"revision": self.activity.data["revision"]},
+                                  sticky="activity_settings")
+
+    async def reset_activity(self, record: CharacterRecord) -> None:
+        """A replacement can carry the same creation time as the original."""
+        async with self.activity_lock:
+            if not self.activity.problem:
+                await asyncio.to_thread(self.activity.change, self.activity.data["revision"],
+                                        character=activity.key(record), action="forget")
+            self.publish_activity()
+
     async def retune(self, record: CharacterRecord) -> dict[str, Any]:
         """Move a *running* character onto her current brain settings, live.
 
@@ -748,10 +784,12 @@ class CharacterHost:
         mid-conversation, and the next thing she says comes from the new model
         without her losing the thread (SPEC §31.4)."""
         rt = self.runtime(record.id)
-        if rt is None:
-            return {"applied": [], "running": False}
-        result = await rt.retune(rewire.snapshot(self.effective_config(record)))
-        return {**result, "running": True}
+        result: dict[str, Any] = {"applied": []}
+        if rt is not None:
+            result = await rt.retune(rewire.snapshot(self.effective_config(record)))
+            await rt.permissions_changed(mind=record.loops.mind)
+        self.publish_activity()
+        return {**result, "running": rt is not None}
 
     def why_not_running(self, character_id: str) -> str:
         """The reason a character has no runtime, in words for the client.
@@ -815,6 +853,7 @@ class CharacterHost:
                 # The settings route edits the house .env, not this character's
                 # registry-derived effective paths and backend overrides.
                 app.state.house_config = self.base
+                app.state.activity_host = self
                 app.state.house_boot_id = self.boot_id
                 app.state.character_created_at = record.created_at
                 app.state.model_setup = self.model_setup

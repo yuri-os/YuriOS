@@ -38,6 +38,45 @@ For WSL, run it inside Ubuntu. Keep the link, token and QR code private.
 
 ## 2. Give her a brain
 
+Choose **Set up later** to explore without downloading a model. You can
+change each companion’s choices under **House settings → Overview → Privacy
+and background activity**. Closing the tab leaves YuriOS running.
+
+| Mode | What happens after you chat |
+|---|---|
+| **Chat only** (default) | Saves the conversation here and waits for you. No extra memory processing or generated greeting. |
+| **Chat and remember** | Adds summaries and can extract details about you. Allow memory search separately to index messages. Restart when prompted to load the memory model. |
+| **Independent companion** | Also allows greetings, messages, goals and nightly jobs when her switches are on. Recommended for local YuriCore if you want her to act on her own. |
+
+The switchboard can **Pause background work** for everyone until you resume,
+even across restarts. You can still chat, ask for a search or a picture, and
+get timers you set. New messages are saved, and memory search catches up when
+you resume. **Quiet until morning** silences interruptions until
+8 am on the host. Timers and messages from that time arrive when it ends. Work can still use your battery or incur charges during
+quiet time. **Quit YuriOS** stops the supervised app on this computer.
+A request already sent can finish and cost money.
+
+**List models** and connecting contact the selected provider. A companion’s
+connection profile can use a different model, server or account. In that case,
+review both connections before saving. The new permissions apply to that
+companion. A reply can include
+instructions, conversation history, memories and attachments. Allow online
+summaries, independent calls and remote embeddings separately. Web research
+can send queries to a search service and visit other sites. Pictures can send
+prompts to an image service. Check actual charges with the provider. The counts
+in Overview include local attempts and retries and reset on restart.
+
+Review permissions after changing a model, account or server, or restoring or
+importing a companion. A change only affects what used it: a new voice engine
+puts voice on hold and leaves replies alone. Permissions belong to this house
+and companion. They do not travel in a card. Upgrades keep existing local
+settings. A companion on an online model keeps answering you, and waits for your
+review before summaries, paid pictures or anything she does on her own. A missing chat file needs a new download choice.
+
+After the first setup or upgrade, keep `activity.initialized` and `activity.json`
+together in the data folder. If the settings file goes missing, the house starts
+paused in **Chat only**. Review each companion’s permissions and resume when ready.
+
 A new installation waits for you to choose a language model. For local chat, choose
 the **Recommended** YuriCore option on the first page. If YuriOS finds a compatible
 file on this computer, choose **Use existing** to share disk space. Your conversations
@@ -132,7 +171,7 @@ Choose a character and click **Enter**. If her World is asleep, click **Start & 
 Type a message in the chat column. Try “What could we do together?” If you prefer
 a simpler view, open her [text room](bodies.md#the-text-room--no-body).
 
-To hear a reply, click its speaker button. The first [voice](voice.md) download is
+Allow voice in Privacy and background activity, then click a reply’s speaker button. The first [voice](voice.md) download is
 about 470 MB. To speak to her, click **start listening** and allow microphone access.
 You can type and listen without giving her access to your microphone.
 

@@ -34,7 +34,8 @@ _CHARACTER: _Layout = {
 _HOUSE: _Layout = {
     ".env": None,
     ".yurios": {"yurios.log": None, "last-exit.json": None, "yurios.pid": None},
-    "data": {"characters.json": None, "connections.json": None, "characters": {"*": _CHARACTER}},
+    "data": {"activity.json": None, "activity.initialized": None,
+             "characters.json": None, "connections.json": None, "characters": {"*": _CHARACTER}},
     **_CHARACTER,
 }
 

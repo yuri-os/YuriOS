@@ -477,11 +477,21 @@ def command_configure(args) -> int:
     model = normalize_model(model)
     if model.startswith("gguf/"):
         connection.update(gguf_connection_defaults())
+    from yurios import activity
+    if not activity.local(cfg, model):
+        print("This connection check contacts the selected server. Replies can send prompts, "
+              "history and attachments and may cost money.")
     check = validate_model(cfg, model)
     if not check.ok:
         print(f"Model was not saved: {check.detail}", file=sys.stderr)
         return 1
+    if cfg.chat_model in ("NONE", ""):
+        # A terminal install can precede the first registry entry. Mark it
+        # fresh so the first launch cannot mistake it for a legacy upgrade.
+        activity.Policy(root / cfg.data_dir).initialize({})
     save_model_choice(_env_path(root), model, connection=connection)
+    print("Review Privacy and background activity in House settings before using "
+          "a new online connection or enabling memory, voice or independent activity.")
     print(f"Saved CHAT_MODEL and UTILITY_MODEL as {model}.")
     if model.startswith("gguf/"):
         layers = connection.get("GGUF_N_GPU_LAYERS", "auto")
@@ -492,7 +502,10 @@ def command_configure(args) -> int:
               + ", Flash Attention enabled.")
         print("Downloading the selected GGUF if it is not already cached…")
         try:
-            path = download_gguf(_configured_cfg(root), model)
+            selected = _configured_cfg(root)
+            selected._explicit_transfer = True
+            selected.data_dir = root / selected.data_dir
+            path = download_gguf(selected, model)
         except Exception as exc:  # keep the chosen configuration for a later retry
             print(f"Model saved, but download failed: {exc}", file=sys.stderr)
             return 1

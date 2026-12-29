@@ -16,6 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from yurios import activity
 from yurios.app.providers.catalog import PROVIDERS, provider_models
 from yurios.app.providers import gguf, gguf_fit, gguf_library, llama_build
 from yurios.desktop.routes.settings import (ENV_PATH, _as_saved, _config,
@@ -134,8 +135,17 @@ async def onboarding(request: Request):
         space = await asyncio.to_thread(gguf_library.yuricore_space, cfg)
         if is_direct_local(request):
             local = await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, cfg)
+    host = getattr(request.app.state, "activity_host", None)
+    plan = {}
+    if host and not configured:
+        plan["activity"] = {
+            **activity.optional_services(request.app.state.rt.cfg),
+            "revision": host.activity.data["revision"],
+            "affected": [r.display.name or r.id for r in host.registry if not r.models.chat],
+            "overrides": [r.display.name or r.id for r in host.registry if r.models.chat],
+        }
     return {
-        "configured": configured,
+        **plan, "configured": configured,
         "character_id": request.app.state.rt.cfg.character_id,
         "character_created_at": getattr(request.app.state, "character_created_at", None),
         "boot_id": getattr(request.app.state, "house_boot_id", None),
@@ -195,8 +205,69 @@ async def choose_model(request: Request):
         setup["choosing"] = False
 
 
+def _review_connection(request: Request, house, model: str):
+    """Compare the connection on the form with the one the companion will use.
+
+    A profile can replace just the credential, even on the same server. Bind
+    confirmation to both choices, without ever returning either credential.
+    """
+    host = request.app.state.activity_host
+    rt = request.app.state.rt
+    record = host.registry.get(rt.cfg.character_id)
+    if (not record or record.lifecycle.review_required
+            or activity.key(record) != rt.cfg._activity.character or rt.model_configured):
+        raise HTTPException(409, "This companion changed. Reload setup.")
+    requested = house.model_copy(update={"chat_model": model, "utility_model": model})
+    selected = host.effective_config(record, requested)
+    form = activity.review_token(host.activity_nonce, record, requested)
+    token = activity.review_token(form, record, selected)
+    return requested, selected, token
+
+
 async def _choose(request: Request, payload: dict):
     model, connection, cfg = _connect(request, payload)
+    host = getattr(request.app.state, "activity_host", None)
+    row = None
+    if host:
+        plan = payload.get("activity")
+        if (not isinstance(plan, dict) or plan.get("revision") != host.activity.data["revision"]
+                or request.headers.get("X-YuriOS-Boot-ID") != host.boot_id
+                or request.app.state.rt.model_configured):
+            raise HTTPException(409, "Review the latest setup choices before connecting.")
+        # As she will run after the restart: the choice is saved against her own
+        # voice, camera and connection, not the house's (SPEC §44.6).
+        requested, selected, token = _review_connection(request, cfg, model)
+        different_chat = activity.scope(requested, "chat") != activity.scope(selected, "chat")
+        different_utility = activity.scope(requested, "utility") != activity.scope(selected, "utility")
+        if (different_chat or different_utility or "token" in plan) and plan.get("token") != token:
+            raise HTTPException(409, detail={
+                "message": "This companion uses a different model, server or account. "
+                           "Review the actual connections before saving.",
+                "review": {
+                    "token": token, "name": selected.companion_name or selected.character_id,
+                    "house": activity.label(requested, model),
+                    "chat": activity.label(selected, selected.chat_model),
+                    "utility": activity.label(selected, selected.utility_model),
+                    "remote": not activity.local(selected, selected.chat_model),
+                    "utility_remote": not activity.local(selected, selected.utility_model),
+                    **activity.optional_services(selected),
+                },
+            })
+        try:
+            row = activity.choice(plan.get("mode"), plan.get("allow"), selected)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if not activity.local(selected, selected.chat_model) and "replies" not in row["allow"]:
+            raise HTTPException(400, "Confirm the connection and requested replies before continuing.")
+        revision = plan["revision"]
+        identity = request.app.state.rt.cfg._activity.character
+
+        def require_current_review() -> None:
+            _, _, current = _connect(request, payload)
+            _, _, latest = _review_connection(request, current, model)
+            if revision != host.activity.data["revision"] or token != latest:
+                raise HTTPException(409, "Activity settings or connection changed. Review setup again.")
+
     if "reuse_id" in payload:
         await reuse_choice(request, cfg, model, payload["reuse_id"])
     elif model.startswith("gguf/"):
@@ -206,6 +277,13 @@ async def _choose(request: Request, payload: dict):
     check = await asyncio.to_thread(validate_model, cfg, model)
     if not check.ok:
         raise HTTPException(status_code=400, detail=check.detail)
+    if host and different_chat:
+        # The owner explicitly confirmed both the house selection and this
+        # profile. Check each with its own credentials before saving either.
+        require_current_review()
+        check = await asyncio.to_thread(validate_model, selected, selected.chat_model)
+        if not check.ok:
+            raise HTTPException(400, detail=check.detail)
     # A GGUF id says nothing about the card it has to run on, so the same
     # conservative offload/context profile the CLI writes is written here too
     # (`yurios/cli.py`'s configure). Without it the browser's first-run panel
@@ -215,7 +293,15 @@ async def _choose(request: Request, payload: dict):
     if model.startswith("gguf/"):
         connection.update(gguf_connection_defaults())
     try:
-        save_model_choice(ENV_PATH, model, connection=connection)
+        if host and row:
+            # A slow model probe must never hold up the owner's Pause.
+            async with host.activity_lock:
+                require_current_review()
+                await asyncio.to_thread(host.activity.change, revision, character=identity, row=row)
+                save_model_choice(ENV_PATH, model, connection=connection)
+                host.publish_activity()
+        else:
+            save_model_choice(ENV_PATH, model, connection=connection)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     state: dict = {}
@@ -227,6 +313,7 @@ async def _choose(request: Request, payload: dict):
     elif not model.startswith("gguf/"):
         state.update(state="ready", detail=check.detail, model=model)
     elif download_gguf is _DEFAULT_DOWNLOAD_GGUF:
+        cfg._explicit_transfer = bool(host)
         fetch = gguf.choose_download(model, cfg)
         state.update(state="ready", detail=f"Ready: {model}", model=model, fetch=fetch)
     else:
@@ -241,4 +328,8 @@ async def _choose(request: Request, payload: dict):
                 state.update(state="ready", detail=f"Ready: {path}")
 
         threading.Thread(target=download, name="yurios-model-download", daemon=True).start()
-    return {"ok": True, **_download(request), "restart_required": True}
+    result = {"ok": True, **_download(request), "restart_required": True}
+    if host:
+        # Saving moved it on. A second choice from this page quotes the new one.
+        result["activity"] = {"revision": host.activity.data["revision"]}
+    return result

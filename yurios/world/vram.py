@@ -100,6 +100,7 @@ from typing import Callable, Optional
 # more for Krea 2's INT4 transformer plus its text encoder), and parking exists
 # to get ABOVE it. A backend that isn't a resident local model says None, and
 # the parker stays out of the way entirely.
+from yurios import activity
 from yurios.forge.backends.diffusers import DiffusersBackend
 
 log = logging.getLogger("world.vram")
@@ -635,7 +636,7 @@ class LLMParker:
         # and every character's camera renders on the same one.
         self._lock = _PARK_LOCK
         # What `lend` took off the card and `give_back` owes it.
-        self._lent: Optional[tuple[list[str], dict[str, int], list]] = None
+        self._lent: Optional[tuple[tuple[str, str], list[str], dict[str, int], list]] = None
 
     def _ids(self) -> list[str]:
         """Her LM Studio models, as the server names them (empty list when her
@@ -643,6 +644,15 @@ class LLMParker:
         from yurios.app.main import _lmstudio_ids
         ids = _lmstudio_ids(self.cfg, chat=True, embed=True)
         return list(dict.fromkeys(ids))      # chat and utility are often one model
+
+    def _server(self) -> tuple[str, str]:
+        return self.cfg.lmstudio_base_url, getattr(self.cfg, "lmstudio_api_key", "")
+
+    def _may_park(self, ids: list[str]) -> bool:
+        # A local camera grants no access to another computer. Only probe
+        # a remote LM Studio if she has an approved role on that server.
+        return (getattr(self.cfg, "_activity", None) is None or bool(ids)
+                or activity.local(self.cfg, "lm_studio/"))
 
     def _neighbours(self) -> dict[str, int]:
         """The chat models on her LM Studio server that are NOT hers — another
@@ -652,9 +662,12 @@ class LLMParker:
         the camera keeps nothing on the card, without asking the server."""
         if not getattr(self.cfg, "selfie_llm_park", False) or self.floor is None:
             return {}
+        ids = self._ids()
+        if not self._may_park(ids):
+            return {}
         if self._neighbour_probe is not None:
             return dict(self._neighbour_probe())
-        return _lmstudio_neighbours(self.cfg, self._ids())
+        return _lmstudio_neighbours(self.cfg, ids)
 
     def _gguf_resident(self) -> int:
         """Her in-process llama.cpp contexts — the direct gguf/ route, direct
@@ -812,7 +825,7 @@ class LLMParker:
         also what gives them back; a render that pauses calls the pair again."""
         from yurios.app.providers import gguf
         from yurios.app.providers.lmstudio import evict
-        cfg = self.cfg
+        server = self._server()
         ids = self._ids()
         # Read once, inside the lock: what gets lent is exactly what gets
         # given back, in the window it was in.
@@ -826,14 +839,15 @@ class LLMParker:
                  self.floor or 0.0)
         # usually already shut by the lab; idempotent
         self.gate.close(self, patience_s=self.patience_s)
-        self._lent = (ids, others, [])
+        if (ids or others) and (server != self._server() or not self._may_park(self._ids())):
+            ids, others = [], {}
+        self._lent = (server, ids, others, [])
         if ids or others:
-            evict(cfg.lmstudio_base_url, ids + list(others),
-                  api_key=getattr(cfg, "lmstudio_api_key", ""))
+            evict(server[0], ids + list(others), api_key=server[1])
         # Also runs with nothing resident: it drops the in-process load
         # gate for the whole render window, so no turn or mind tick can
         # start loading her brain onto the card the render is filling.
-        self._lent = (ids, others, gguf.park(patience_s=self.patience_s))
+        self._lent = (server, ids, others, gguf.park(patience_s=self.patience_s))
         self._await_free(before)
 
     def give_back(self) -> None:
@@ -844,22 +858,27 @@ class LLMParker:
         if self._lent is None:
             self.gate.open(self)
             return
-        (ids, others, handles), self._lent = self._lent, None
+        (server, ids, others, handles), self._lent = self._lent, None
         cfg = self.cfg
         log.info("park: restoring her brain (LM Studio %s, %d GGUF)",
                  ids + list(others), len(handles))
         try:
+            # Never restore the previous account's models on a new server.
+            if not (ids or others) or server != self._server() or not self._may_park(self._ids()):
+                return
             timeout = getattr(cfg, "lmstudio_load_timeout_s", 600.0)
-            key = getattr(cfg, "lmstudio_api_key", "")
+            url, key = server
             if ids:
                 ensure_resident(
-                    cfg.lmstudio_base_url, ids,
+                    url, ids,
                     context_length=getattr(cfg, "context_length", 0),
                     timeout=timeout, api_key=key)
             # A neighbour's model comes back in its own window, one
             # load each, so one that won't fit can't take the rest down.
             for other, ctx in others.items():
-                ensure_resident(cfg.lmstudio_base_url, [other],
+                if server != self._server() or not self._may_park(self._ids()):
+                    break
+                ensure_resident(url, [other],
                                 context_length=ctx, timeout=timeout,
                                 api_key=key)
         finally:

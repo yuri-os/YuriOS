@@ -35,6 +35,8 @@ on the node (§2.4).
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import ipaddress
 import logging
 import os
@@ -161,6 +163,12 @@ def links_for(cfg, *, chat: bool = True, utility: bool = True,
     The flags are the seams this process actually builds — an injected fake
     reaches no server, so a test that injects its model never asks one."""
     seams: list[tuple[str, tuple[str, str, str, str] | None]] = []
+    if getattr(cfg, "_activity", None):
+        # Approved, wherever it is: a server on another computer that she may
+        # use is watched like one on this one (SPEC §31.5, §44.6).
+        chat = chat and activity.allowed(cfg, "reply")
+        utility = utility and activity.allowed(cfg, "summaries")
+        embed = embed and activity.allowed(cfg, "recall")
     if chat:
         seams.append(("chat", _route(cfg, cfg.chat_model)))
         if getattr(cfg, "utility_enabled", False) and utility:

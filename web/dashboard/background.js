@@ -75,6 +75,7 @@ export function initBackgroundStrip({ root, list, toast = () => {} }) {
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.type === "background") show(msg);
+      if (msg.type === "activity_settings") window.dispatchEvent(new Event("activity-settings"));
     };
   }
 

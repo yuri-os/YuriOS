@@ -6,6 +6,8 @@ happen after the reply streams — they never delay the first token.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import json
 import logging
@@ -136,8 +138,9 @@ async def _summarise(state, exchanges: str, gives_way) -> None:
 
 
 async def _defer(call):
-    """Keep a new model call behind a previous turn's unfinished work."""
-    raise GaveWay("an earlier turn is still owed")
+    """Keep a new model call behind a previous turn's unfinished work, or until
+    the owner resumes background work (SPEC §44.6)."""
+    raise GaveWay("not now")
 
 
 async def _post_turn(state, record: Record, session_id: str, turn_count: int) -> None:
@@ -145,14 +148,18 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
     owed_partner = owed_exchanges = ""
     async with state.vault_lock:
         # Check and enqueue under the same lock the worker holds while filing.
-        gives_way = _defer if writes.queue else _gives_way(state)
+        # Reading the exchange is the utility model's work: queued through a
+        # pause, and simply not done when it isn't allowed (§44.6).
+        held = activity.held(state.cfg, "summaries")
+        reads = held or activity.allowed(state.cfg, "summaries")
+        gives_way = _defer if writes.queue or held or not reads else _gives_way(state)
         retired_bootstrap = False
         try:
             if gives_way is None:
                 await state.store.remember(record)
             else:
                 written = await state.store.remember(record, gives_way=gives_way)
-                owed_partner = getattr(written, "partner_owed", "") or ""
+                owed_partner = (getattr(written, "partner_owed", "") or "") if reads else ""
             bootstrap = state.cfg.vault_dir / "soul" / "BOOTSTRAP.md"
             if bootstrap.is_file():
                 try:
@@ -162,7 +169,8 @@ async def _post_turn(state, record: Record, session_id: str, turn_count: int) ->
                     retired_bootstrap = True
                 except Exception:
                     log.exception("bootstrap retirement failed (will retry next greeting)")
-            if state.utility is not None and turn_count % state.cfg.summary_every_n == 0:
+            if (state.utility is not None and reads
+                    and turn_count % state.cfg.summary_every_n == 0):
                 window = state.store.prompt_history(state.sessions.window(
                     session_id, state.cfg.summary_every_n * 2))
 
@@ -216,9 +224,16 @@ class _Owed:
 
 def _owe(state, owed: _Owed) -> None:
     """Append under the Vault lock. A later turn cannot pass the head."""
+    _writes(state).queue.append(owed)
+    resume_owed(state)
+
+
+def resume_owed(state) -> None:
+    """Start on what is owed, if nothing is already. Called for each new debt,
+    and again when the owner resumes background work (SPEC §44.6)."""
     writes = _writes(state)
-    writes.queue.append(owed)
-    if not writes.stopping and (writes.worker is None or writes.worker.done()):
+    if (writes.queue and not writes.stopping and not activity.held(state.cfg, "summaries")
+            and (writes.worker is None or writes.worker.done())):
         writes.worker = asyncio.create_task(_pay_owed(state, writes))
 
 
@@ -226,7 +241,8 @@ async def _pay_owed(state, writes: MemoryWrites) -> None:
     """Wait outside the Vault. Stop may cancel these waits, never a write."""
     gate = inference_admission()
     park = getattr(state, "park_gate", None)
-    while writes.queue and not writes.stopping:
+    # A pause leaves the queue as it is: `resume_owed` comes back to it.
+    while writes.queue and not writes.stopping and not activity.held(state.cfg, "summaries"):
         await gate.quiet()
         if park is not None and not await park.wait():
             continue
@@ -249,6 +265,11 @@ async def _pay_owed(state, writes: MemoryWrites) -> None:
 
 async def _settle_owed(state, owed: _Owed) -> None:
     """Clear each completed step before the next one can give way."""
+    if activity.held(state.cfg, "summaries"):
+        return
+    if not activity.allowed(state.cfg, "summaries"):
+        owed.partner = owed.exchanges = ""
+        return
     done = False
     try:
         if owed.partner:
@@ -294,8 +315,8 @@ async def drop_owed(state) -> None:
     if writes.settling:
         await asyncio.gather(*writes.settling, return_exceptions=True)
     while writes.queue:
-        log.warning("%s dropped at stop: it gave way to a conversation and "
-                    "never found a quiet moment", writes.queue.popleft())
+        log.warning("%s dropped at stop: it was still waiting for a quiet moment "
+                    "or for background work to be resumed", writes.queue.popleft())
 
 
 async def refile_turn(state, record: Record) -> None:
@@ -379,7 +400,8 @@ async def chat(req: ChatRequest, request: Request):
 
     tokens = state.chat.stream(
         prompt.messages, temperature=state.cfg.temperature,
-        max_tokens=state.cfg.max_reply_tokens, cache_points=prompt.cache_points)
+        max_tokens=state.cfg.max_reply_tokens, cache_points=prompt.cache_points,
+        **({"activity_purpose": "reply"} if getattr(state.cfg, "_activity", None) else {}))
     first_token: str | None = None
     initial_error: Exception | None = None
     try:

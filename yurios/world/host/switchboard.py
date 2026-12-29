@@ -801,6 +801,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
                 raise HTTPException(500, "could not move archive back onto the board") \
                     from exc
             try:
+                await host.reset_activity(record)
                 registry.add(record)
             except Exception as exc:
                 try:

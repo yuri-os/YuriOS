@@ -237,7 +237,7 @@ def test_two_world_sockets_get_independent_stt_sessions(cfg, controller, monkeyp
     assert len(engine.sessions) == 2
 
 
-def test_host_connection_cap_is_shared_across_characters(tmp_path, monkeypatch):
+def test_host_connection_cap_is_shared_across_characters(tmp_path, monkeypatch, allow_voice):
     pytest.importorskip("fastapi")
     from starlette.testclient import TestClient
     from yurios.characters import CharacterRegistry
@@ -262,13 +262,14 @@ def test_host_connection_cap_is_shared_across_characters(tmp_path, monkeypatch):
     app = create_host_app(cfg, registry)
 
     with TestClient(app) as client:
+        allow_voice(client)
         host = app.state.host
         assert app.state.http_boundaries_installed is True
         assert not hasattr(host.apps["yuri"].state, "http_boundaries_installed")
         assert host.runtime("yuri").voice_ws_limiter is host.runtime("mika").voice_ws_limiter
         with client.websocket_connect("/ws/characters/yuri/voice") as first:
             first.send_json({"type": "hello", "session_id": "1" * 32})
-            while first.receive_json()["type"] != "done":
+            while first.receive_json()["type"] != "ready":
                 pass
             with client.websocket_connect("/ws/characters/mika/voice") as second:
                 assert second.receive_json() == {

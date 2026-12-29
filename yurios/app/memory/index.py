@@ -11,12 +11,16 @@ the index (`scripts/reindex.py`).
 """
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunk(
@@ -78,6 +82,9 @@ class ChunkIndex:
             # snapshot at open, BEFORE any upsert re-stamps it — the startup freshness
             # check (app/main.py) compares this to the configured embedder (§4.3).
             self.stored_embedder_id = self.get_embedder_id()
+        #: The rows were built by another embedder and could not be rebuilt yet.
+        #: They can be neither searched nor added to, and are kept until they can.
+        self.stale = False
 
     def get_embedder_id(self) -> str | None:
         """The embedder fingerprint that built these vectors, or None if unknown
@@ -94,6 +101,36 @@ class ChunkIndex:
                 "INSERT OR REPLACE INTO meta(key, value) VALUES ('embedder_id', ?)",
                 (value,))
             self._db.commit()
+
+    # What the Vault's files say and these rows do not yet. A chat held while
+    # memory search was off, on hold or out of reach is written to the journal
+    # and nowhere else (SPEC §2.4, §44.6).
+
+    def behind(self) -> str:
+        """The mark `mark_behind` left, or "" when nothing is missing."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT value FROM meta WHERE key = 'behind'").fetchone()
+        return row[0] if row else ""
+
+    def mark_behind(self, day: str) -> None:
+        """Something written on `day` (YYYY-MM-DD) has no row. The earliest day
+        stands; the mark itself is new each time, so `caught_up` cannot clear
+        one it has not seen."""
+        with self._lock:
+            since = min(day, self.behind().partition(" ")[0] or day)
+            self._db.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('behind', ?)",
+                (f"{since} {uuid.uuid4().hex}",))
+            self._db.commit()
+
+    def caught_up(self, mark: str) -> bool:
+        """Clear `mark`. False when more has gone missing since it was read."""
+        with self._lock:
+            done = self._db.execute(
+                "DELETE FROM meta WHERE key = 'behind' AND value = ?", (mark,)).rowcount
+            self._db.commit()
+            return bool(done) or not self.behind()
 
     def upsert(self, *, id: str, kind: str, source_path: str, source_span: str,
                text: str, embedding: list[float], created_at: str,
@@ -153,6 +190,13 @@ class ChunkIndex:
                                  [(uid,) for uid, text in rows if blocked(text)])
             self._db.commit()
 
+    def drop(self, source_path: str, text: str) -> None:
+        """Remove what one file said in these words."""
+        with self._lock:
+            self._db.execute("DELETE FROM chunk WHERE source_path = ? AND text = ?",
+                             (source_path, text))
+            self._db.commit()
+
     def count(self) -> int:
         with self._lock:
             return self._db.execute("SELECT COUNT(*) FROM chunk").fetchone()[0]
@@ -166,3 +210,28 @@ class ChunkIndex:
     def close(self) -> None:
         with self._lock:
             self._db.close()
+
+
+def embed_rows(index: ChunkIndex, embedder, texts: list[str],
+               day: str) -> list[list[float]] | None:
+    """Vectors for rows about to be written, or None when there are none to be
+    had: memory search is off or on hold, or its server is away.
+
+    Never the caller's failure. What the rows say is in the Vault's files, which
+    are the truth, so the write goes on without them and the index is marked
+    behind from `day` for `reindex.catch_up` to fill in. Blocking."""
+    if not getattr(embedder, "disabled", False) and not index.stale:
+        try:
+            return embedder.embed(texts)
+        except Exception as e:  # noqa: BLE001 — the files are the truth, not the index
+            log.warning("memory search is unavailable (%s: %s). What was just written is in "
+                        "the journal and will be indexed later", type(e).__name__, e)
+    index.mark_behind(day)
+    return None
+
+
+def query_vector(embedder, text: str) -> list[float]:
+    """The vector to search with. An embedder with permissions to keep tells a
+    search for a reply apart from a new memory (`activity.Memory`)."""
+    ask = getattr(embedder, "embed_query", None)
+    return ask(text) if ask is not None else embedder.embed([text])[0]

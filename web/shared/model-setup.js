@@ -14,6 +14,7 @@
  * script and /shared/model-setup.css) and nothing else.
  */
 import { beginWelcome } from './first-chat.js';
+import { choices } from './activity.js';
 import { interruptionNote, spaceNote } from './model-space.js';
 import { detailMessage } from './http.js';
 import { canRetry, failureMessage, retryButton, retryTransfer, technicalDetails } from './download-recovery.js';
@@ -80,7 +81,7 @@ async function call(path, options = {}) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw Object.assign(new Error(detailMessage(body, `HTTP ${response.status}`)),
-                        { status: response.status });
+                        { status: response.status, review: body?.detail?.review });
   }
   return body;
 }
@@ -124,13 +125,16 @@ export function mountModelSetup(setup, { root = document.body,
   const modelField = field('Model', model,
     el('span', { className: 'model-setup-row' }, model, listButton));
 
+  const localActivity = setup.activity && choices(setup.activity, true);
+  let onlineActivity;
+  const consent = el('div', { hidden: true });
   const form = el('form', { className: 'model-setup-form' },
-    field('Connect through', select), urlField, keyField, modelField, datalist, listStatus, submit);
+    field('Connect through', select), urlField, keyField, modelField, datalist, listStatus, consent, submit);
   const other = el('button', { type: 'button', className: 'model-setup-other',
     textContent: 'Other models and services' });
   const alternatives = el('div', { id: 'model-setup-options', hidden: !!setup.recommendations?.length },
     el('p', { className: 'model-setup-copy', textContent:
-      'You can use your own model or connect to a service. Online services may receive your messages and charge for use.' }),
+      'List models and Use this model contact the chosen server with your connection details. Online services can receive prompts, history and attachments and charge for use.' }),
     form);
   other.hidden = !alternatives.hidden;
   other.setAttribute('aria-controls', alternatives.id);
@@ -197,7 +201,15 @@ export function mountModelSetup(setup, { root = document.body,
       local.some(file => !file.local) ? el('p', { className: 'model-setup-copy',
         textContent: 'We found models on this computer. Reuse shares the model file to save space. '
           + 'Your settings and conversations stay separate.' }) : '',
-      recommendations, other, alternatives, status, actions));
+      setup.activity ? el('p', { className: 'model-setup-copy', textContent:
+        'YuriOS stays open. Pause work or quit on the switchboard. For local YuriCore we recommend Independent companion. '
+        + 'Chat model applies to ' + (setup.activity.affected.join(', ') || 'new companions') + '. '
+        + (setup.activity.overrides.length ? 'Keeping their own model · ' + setup.activity.overrides.join(', ') + '. ' : '')
+        + 'Permissions apply only to this companion.' }) : '',
+      localActivity?.node || '', recommendations, other, alternatives, status, actions,
+      setup.activity ? el('button', { type: 'button', className: 'model-setup-secondary',
+        textContent: 'Set up later', onclick: () => panel.close() }) : ''));
+
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'model-setup-title');
 
@@ -222,7 +234,11 @@ export function mountModelSetup(setup, { root = document.body,
     datalist.replaceChildren();
     sayList('');
     if (!downloadStopped) say('');
-    if (lists()) listModels();
+    if (setup.activity) {
+      consent.hidden = p.id === 'gguf';
+      onlineActivity = choices({ ...setup.activity, remote: true, utility_remote: true }, true);
+      consent.replaceChildren(el('strong', { textContent: 'Permissions for ' + p.label }), onlineActivity.node);
+    } else if (lists()) listModels();
   }
 
   function connection() {
@@ -354,6 +370,7 @@ export function mountModelSetup(setup, { root = document.body,
           continue;
         }
         if (now.configured || changedBoot(now)) { reload(); return; }
+        reviewed(now);
         download = now.download || {};
       }
       if (download.model && download.model !== chosen) {
@@ -371,16 +388,77 @@ export function mountModelSetup(setup, { root = document.body,
     }
   }
 
-  async function choose(body) {
+  /** Saving a choice moves the revision on. The next one from this page, after
+   *  a failed download say, has to quote the new one or it is refused. */
+  function reviewed(answer) {
+    if (setup.activity && answer?.activity?.revision) {
+      setup.activity.revision = answer.activity.revision;
+    }
+  }
+
+  async function choose(body, reviewedPlan = null) {
+    if (reviewedPlan) {
+      body.activity = reviewedPlan;
+    } else if (setup.activity) {
+      const local = !body.provider || body.provider === 'gguf';
+      const plan = (local ? localActivity : onlineActivity).read();
+      if (!local && !plan.allow.includes('replies')) {
+        say('Confirm requested replies to this server first.', 'warn');
+        consent.querySelector('input[name=replies]').focus();
+        return;
+      }
+      body.activity = { revision: setup.activity.revision, ...plan };
+    }
     busy(true);
     say(body.reuse_id ? 'Checking the local model…' : body.model?.startsWith('gguf/') || body.provider === 'gguf'
       ? 'Saving…' : 'Checking the connection…');
     try {
       const headers = setup.boot_id ? { 'X-YuriOS-Boot-ID': setup.boot_id } : {};
       const saved = await call(apiPath('/api/onboarding'), { body, headers });
+      reviewed(saved);
       await follow(saved.model, saved);
     } catch (error) {
       if (error.status === 412) { reload(); return; }
+      if (error.status === 409 && error.review && setup.activity) {
+        // Keep the submitted house choice fixed. A different route gets a new
+        // form with no permissions checked, including for a key-only change.
+        const row = error.review;
+        const fields = choices(row, true);
+        const confirm = el('button', { type: 'button', textContent: 'Check and save both connections',
+          onclick: () => {
+            const plan = fields.read();
+            if (row.remote && !plan.allow.includes('replies')) {
+              say('Confirm requested replies for this companion first.', 'warn');
+              fields.node.querySelector('input[name=replies]').focus();
+              return;
+            }
+            choose(body, { ...plan, token: row.token, revision: body.activity.revision });
+          } });
+        const back = el('button', { type: 'button', className: 'model-setup-secondary',
+          textContent: 'Back to model selection', onclick: () => {
+            actions.replaceChildren();
+            busy(false);
+            say('');
+            title.focus();
+          } });
+        say(error.message, 'warn');
+        actions.replaceChildren(el('div', {},
+          el('p', { textContent: 'House selection · ' + row.house }),
+          el('p', { textContent: row.name + ' · Chat · ' + row.chat }),
+          el('p', { textContent: row.name + ' · Utility · ' + row.utility }),
+          el('p', { textContent: 'The companion uses the account on the connection profile. '
+            + 'Checking can contact both servers. These permissions apply only to ' + row.name + '.' }),
+          fields.node, confirm, back));
+        fields.node.querySelector('select').focus();
+        return;
+      }
+      if (error.status === 409 && setup.activity) {
+        // Somebody else's choice landed first. Read where setup stands, so
+        // that pressing again answers what is there now.
+        const latest = await call(apiPath('/api/onboarding')).catch(() => null);
+        if (latest?.configured || (latest && changedBoot(latest))) { reload(); return; }
+        reviewed(latest);
+      }
       busy(false);
       if (error instanceof TypeError || [401, 403].includes(error.status)) {
         // A lost response doesn't tell us whether the choice was saved.
@@ -440,7 +518,7 @@ export function mountModelSetup(setup, { root = document.body,
   }
 
   select.addEventListener('change', showProvider);
-  baseUrl.addEventListener('change', () => { if (lists()) listModels(); });
+  baseUrl.addEventListener('change', () => { if (lists() && !setup.activity) listModels(); });
   listButton.addEventListener('click', listModels);
   form.addEventListener('submit', (event) => {
     event.preventDefault();

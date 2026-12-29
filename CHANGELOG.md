@@ -13,6 +13,17 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Install and run
 
+- Choose what each companion may do under **Privacy and background activity**
+  in House settings: chat only, chat and remember, or act on her own. Online
+  replies, summaries, searches, pictures, voice and tools have separate
+  permissions. If you use an online model, she keeps answering after this
+  update. Review her permissions to let her write summaries, take paid
+  pictures or act on her own again.
+- **Pause background work** stops everyone's own activity until you resume.
+  Chatting, timers, and searches and pictures you ask for carry on. Memory
+  catches up when you resume.
+- If the server for memory search is closed, she still starts and answers.
+  Messages from that time become searchable when the server is back.
 - Check model download space before choosing YuriCore. If the drive is
   short, YuriOS explains how much to free and leaves your settings alone.
 - If your browser cannot open, you can quit the running copy from the

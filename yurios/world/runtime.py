@@ -28,6 +28,8 @@ is still a cycle in the dependency graph.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import logging
 import threading
 
@@ -131,7 +133,8 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
                 from yurios.app.providers.gguf import GGUFChatModel
                 if not isinstance(chat, GGUFChatModel):
                     return None
-            stream = chat.stream(messages, temperature=0, max_tokens=128, thinking=False)
+            stream = chat.stream(messages, temperature=0, max_tokens=128, thinking=False,
+                                 activity_purpose="images")
             return "".join([token async for token in stream]).strip()
 
     async def compact(messages: list[dict]) -> str | None:
@@ -165,6 +168,7 @@ def build_camera(rt) -> tuple[SelfieLab | None, str]:
                     after=lambda: rt.readahead.nudge(),
                     show=show,
                     unload_after_s=cfg.selfie_unload_after_s)
+    lab.activity_cfg = cfg
     return lab, status
 
 
@@ -195,6 +199,7 @@ def build_reading(rt) -> tuple[Researcher | None, str]:
         # reply to land, not for a night job to finish (§7.7). Read when the
         # run waits — the Runtime builds this desk before its turn counter.
         after_turn=lambda: rt.wait_no_turn())
+    desk.activity_cfg = cfg
     return desk, cfg.search_backend
 
 
@@ -224,6 +229,10 @@ def build_brain(rt, *, chat_model, utility_model, embedder) -> ToolBrain:
     # Her model server first (SPEC §31.5): asked — and, when it is a local one
     # that is down, started — before anything is built on it. A provider built
     # while LM Studio was away is the GGUF fallback, and it stays one.
+    # Paused is not off: her replies still search what is already indexed.
+    memory_off = not activity.allowed(cfg, "recall")
+    if memory_off:
+        embedder = activity.Memory(cfg)
     watch = getattr(rt, "connection", None)     # a bare test runtime has none
     if watch is not None:
         watch.boot(chat=chat_model is None, utility=utility_model is None,
@@ -246,9 +255,15 @@ def build_brain(rt, *, chat_model, utility_model, embedder) -> ToolBrain:
             rt.boot.done("embed", state="failed", detail=str(e)[:80])
             rt.memory_status = f"failed: {e}"
             raise
+    elif memory_off:
+        rt.memory_status = "off in Privacy and background activity"
+        rt.boot.done("embed", state="skipped", detail=rt.memory_status)
     else:
         rt.boot.done("embed", detail="injected")
         rt.memory_status = "injected"
+    if not memory_off and getattr(cfg, "_activity", None):
+        embedder = activity.Memory(cfg, embedder)
+        embedder.on_answer = getattr(rt, "memory_answered", None)   # a bare test runtime has none
     brain = ToolBrain.build(
         cfg, guard=rt.guard, timers=rt.timers,
         controller=rt.controller, selfies=rt.selfies,
@@ -259,11 +274,11 @@ def build_brain(rt, *, chat_model, utility_model, embedder) -> ToolBrain:
             rt.boot.done("embed", detail=f"{cfg.embed_model} · {cfg.embed_dim}d")
             rt.memory_status = f"{cfg.embed_model} · {cfg.embed_dim}d"
         else:
-            _announce_embedder(rt, embedder, cfg)
+            announce_embedder(rt, embedder, cfg)
     return brain
 
 
-def _announce_embedder(rt, embedder, cfg: Config) -> None:
+def announce_embedder(rt, embedder, cfg: Config) -> None:
     """Start the weights, off-thread, and settle the line when they land (§2.4).
 
     `ensure_ready` is what begins the load — the constructor deliberately does
@@ -274,6 +289,13 @@ def _announce_embedder(rt, embedder, cfg: Config) -> None:
             getattr(embedder, "ensure_ready", lambda: None)()
             rt.boot.done("embed", detail=f"{cfg.embed_model} · {cfg.embed_dim}d")
             rt.memory_status = f"{cfg.embed_model} · {cfg.embed_dim}d"
+            loop = getattr(rt, "loop", None)   # none yet: start_async asks for itself
+            if loop is not None:
+                loop.call_soon_threadsafe(rt.catch_up_memory)
+        except activity.Denied as e:
+            # Waiting for the owner, not broken: asked again when that changes.
+            rt.boot.done("embed", state="skipped", detail=str(e)[:80])
+            rt.memory_status = f"waiting: {e}"
         except Exception as e:
             rt.boot.done("embed", state="failed", detail=str(e)[:80])
             rt.memory_status = f"failed: {e}"
@@ -306,7 +328,8 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
     by_key = {}
     if chat and (cfg.chat_model or "").startswith("gguf/"):
         by_key["models"] = cfg.chat_model
-    if (utility and (cfg.utility_model or "").startswith("gguf/")
+    wanted = activity.allowed(cfg, "summaries") or activity.held(cfg, "summaries")
+    if (utility and wanted and (cfg.utility_model or "").startswith("gguf/")
             and cfg.utility_model != by_key.get("models")):
         by_key["models-1"] = cfg.utility_model
     lines: dict = {}
@@ -406,7 +429,7 @@ def probe_context_window(rt, cfg: Config) -> str:
     hand keeps the window they gave it, and one too big for the card comes
     back smaller. Only an lm_studio/… route has a local server to ask. Returns
     a short label for the boot panel, "" when nothing was learned."""
-    if not cfg.chat_model.startswith("lm_studio/"):
+    if not cfg.chat_model.startswith("lm_studio/") or not activity.contactable(cfg, cfg.chat_model):
         return f"{short_tokens(cfg.context_length)} ctx" if cfg.context_length else ""
     from yurios.app.providers.lmstudio import probe_context
     found = probe_context(cfg.lmstudio_base_url,

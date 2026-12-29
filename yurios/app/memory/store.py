@@ -35,7 +35,7 @@ from yurios.app import vaultgit
 from yurios.app.conversation_style import Style
 from yurios.app.memory import governance, partner, policy as gov
 from yurios.kernel.clock import Clock
-from yurios.app.memory.index import Chunk, ChunkIndex
+from yurios.app.memory.index import Chunk, ChunkIndex, embed_rows, query_vector
 from yurios.app.providers.admission import GaveWay
 
 log = logging.getLogger("mvw.memory")
@@ -336,8 +336,9 @@ class FileMemoryStore:
         chunk_id = f"turn-{record.session_id}-{record.turn_index}"
         old = self.index.get(chunk_id)
         if old is None:
-            rel, span = await asyncio.to_thread(self._journal_append, record)
-            created = record.ts
+            # Never indexed under this id: memory search was off when it was
+            # said, or the index was rebuilt since. The journal has the line.
+            rel, span, created = await asyncio.to_thread(self._refile_unindexed, record)
         else:
             created = datetime.datetime.fromisoformat(old.created_at)
             when = created.astimezone() if created.tzinfo else created
@@ -345,7 +346,15 @@ class FileMemoryStore:
             span = await asyncio.to_thread(
                 self._rewrite_journal_line, rel, when, record)
         text = self._exchange_text(record, indexed=True)
-        vec = (await asyncio.to_thread(self.embedder.embed, [text]))[0]
+        vecs = await asyncio.to_thread(embed_rows, self.index, self.embedder, [text],
+                                       Path(rel).stem)
+        if vecs is None:
+            if old is not None:
+                # No vector for the new words, and the old ones are gone from
+                # the conversation: she must not be reminded of them meanwhile.
+                await asyncio.to_thread(self.index.drop, old.source_path, old.text)
+            return WriteResult(journal_path=rel, chunks_indexed=0, user_md_ops=0, quarantined=0)
+        vec = vecs[0]
         # A commit to the index syncs the disk several times: a worker (§15.4).
         await asyncio.to_thread(
             self.index.upsert,
@@ -354,6 +363,35 @@ class FileMemoryStore:
             salience=old.salience if old is not None else 1.0)
         return WriteResult(journal_path=rel, chunks_indexed=1,
                            user_md_ops=0, quarantined=0)
+
+    def _refile_unindexed(self, record: Record) -> tuple[str, str, datetime.datetime]:
+        """`refile` for an exchange the index has no row of its own for: find its
+        newest line by what the person said, looking back over the last two
+        days, and rewrite it there. Appended when there is none.
+        Returns (path, span, when it was said)."""
+        speaker_name, is_user = self._speaker_of(record)
+        now = record.ts.astimezone() if record.ts.tzinfo else record.ts
+        for back in range(2):
+            day = (now - datetime.timedelta(days=back)).strftime("%Y-%m-%d")
+            path = self.vault / f"memory/episodic/{day}.md"
+            if not path.exists():
+                continue
+            for line in reversed(path.read_text(encoding="utf-8").splitlines()):
+                try:
+                    when = datetime.datetime.strptime(f"{day} {line[4:9]}", "%Y-%m-%d %H:%M")
+                except ValueError:
+                    continue
+                prefix = self._journal_prefix(when, record.user_msg,
+                                              speaker_name=speaker_name, is_user=is_user)
+                if not line.startswith(prefix):
+                    continue
+                rel = f"memory/episodic/{day}.md"
+                span = self._rewrite_journal_line(rel, when, record)
+                # A row from a rebuild or a catch-up still says the old reply.
+                self.index.drop(rel, line.split("  ", 1)[1].replace("  ⇄  ", "\n"))
+                return rel, span, when.astimezone()
+        rel, span = self._journal_append(record)
+        return rel, span, record.ts
 
     def _rewrite_journal_line(self, rel: str, when: datetime.datetime,
                               record: Record) -> str:
@@ -402,13 +440,17 @@ class FileMemoryStore:
         # Off the loop, loaded or not: a cold load is tens of seconds, a server
         # embedder can hold the call for its whole timeout, and this host is
         # holding every other character's room open while it runs (§2.4).
-        vec = (await asyncio.to_thread(self.embedder.embed, [text]))[0]
-        await asyncio.to_thread(
-            self.index.upsert,
-            id=f"turn-{record.session_id}-{record.turn_index}",
-            kind="turn", source_path=rel, source_span=span, text=text,
-            embedding=vec,
-            created_at=record.ts.isoformat(), salience=1.0)
+        # None is memory search off or away: the line above is indexed later,
+        # and what she learns about you below does not need a vector.
+        vecs = await asyncio.to_thread(embed_rows, self.index, self.embedder, [text],
+                                       Path(rel).stem)
+        if vecs is not None:
+            await asyncio.to_thread(
+                self.index.upsert,
+                id=f"turn-{record.session_id}-{record.turn_index}",
+                kind="turn", source_path=rel, source_span=span, text=text,
+                embedding=vecs[0],
+                created_at=record.ts.isoformat(), salience=1.0)
 
         # 3. partner model — this is where USER.md grows (§2.1).
         # SPEC §40.9: non-user speakers (other residents in a shared World)
@@ -421,7 +463,7 @@ class FileMemoryStore:
             except GaveWay:
                 owed = text
 
-        return WriteResult(journal_path=rel, chunks_indexed=1,
+        return WriteResult(journal_path=rel, chunks_indexed=len(vecs or ()),
                            user_md_ops=applied, quarantined=held,
                            partner_owed=owed)
 
@@ -778,7 +820,7 @@ class FileMemoryStore:
         return selected
 
     def _can_recall(self) -> bool:
-        if self.index.count() == 0:
+        if self.index.stale or self.index.count() == 0:
             return False   # empty Vault ⇒ []; assembly proceeds on SOUL + USER.md alone
         # Weights still loading (SPEC §2.4): same as empty, not a freeze of the
         # event loop and not a failed turn.
@@ -794,8 +836,18 @@ class FileMemoryStore:
         back as the other person's half alone (§2.1)."""
         if not self._can_recall():
             return []
-        return self._rank(self.embedder.embed([query])[0], k, leave_out,
-                          her_replies, query=query)
+        q = self._query_vector(query)
+        return [] if q is None else self._rank(q, k, leave_out, her_replies, query=query)
+
+    def _query_vector(self, query: str) -> list[float] | None:
+        """None when the embedder cannot answer. A memory server that is closed
+        costs her this one search, never the reply (SPEC §2.4)."""
+        try:
+            return query_vector(self.embedder, query)
+        except Exception as e:  # noqa: BLE001 — she talks without it
+            log.warning("memory search is unavailable (%s: %s). She answers without it",
+                        type(e).__name__, e)
+            return None
 
     async def arecall(self, query: str, k: int = 6, leave_out: tuple[str, ...] = (), *,
                       her_replies: bool = True) -> list[Memory]:
@@ -804,8 +856,8 @@ class FileMemoryStore:
         torch forward pass — so it alone goes to a worker; ranking stays here."""
         if not self._can_recall():
             return []
-        q = (await asyncio.to_thread(self.embedder.embed, [query]))[0]
-        return self._rank(q, k, leave_out, her_replies, query=query)
+        q = await asyncio.to_thread(self._query_vector, query)
+        return [] if q is None else self._rank(q, k, leave_out, her_replies, query=query)
 
     @staticmethod
     def _is_echo_risk(query: str, user_half: str) -> bool:

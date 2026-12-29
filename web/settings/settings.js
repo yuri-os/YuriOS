@@ -40,7 +40,9 @@ import { renderBlocks } from "./blocks.js";
 import { programSection } from "./program.js";
 import { dataFolderSection } from "./data-folder.js";
 import { modelLibrarySection } from "./model-library.js";
+import { mountActivity } from "../shared/activity.js";
 import { backgroundSection } from "./background.js";
+let stopActivity;
 import { supportSection } from "./support.js";
 import { api, el, icon } from "./ui.js";
 import { yuricoreSection } from "./yuricore.js";
@@ -214,6 +216,10 @@ function overviewPanel(form) {
       restartControl()));
   }
 
+  const privacy = el("section", { id: "privacy-activity" });
+  panel.append(privacy);
+  stopActivity?.();
+  stopActivity = mountActivity(privacy);
   panel.append(backgroundSection(state.house, dirtyCount, () => {
     nodes.restarting.querySelector(".restarting-spin").hidden = true;
     nodes.restarting.querySelector("strong").textContent = "Quit requested";
@@ -566,6 +572,18 @@ async function save() {
   const said = [];
   try {
     if (Object.keys(diff).length) {
+      if (["CHAT_MODEL", "UTILITY_MODEL"].some(key => key in diff)) {
+        const { characters: rows } = await api("/api/house/activity");
+        const affected = rows.filter(r => ("CHAT_MODEL" in diff && r.inherited) ||
+          ("UTILITY_MODEL" in diff && r.inherits_utility));
+        const names = list => list.map(r => r.name).join(", ") || "none";
+        if (!window.confirm("Change the house model after restart?\nInheriting a change · " +
+          names(affected) + "\nKeeping overrides · " + names(rows.filter(r => !affected.includes(r))) +
+          "\nReview new provider permissions in Privacy and background activity.")) {
+          refreshDirty();
+          return;
+        }
+      }
       const res = await S.saveEnv(diff);
       const n = (res.written || []).length;
       if (res.restart_required) state.restartSaid = `Saved ${n} house setting${n === 1 ? "" : "s"} — restart YuriOS to apply`;

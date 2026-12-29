@@ -414,6 +414,20 @@ tags (§9).
 
 ### §2.4 — Identity, models, and the reasoning switch
 
+The host applies §44.6 before these loading, indexing and generation rules.
+An unapproved model or service **MUST NOT** be probed or fetched automatically.
+When embedding is off, the transcript and local journal remain available. The
+host **MUST NOT** rebuild the index or substitute another embedding backend.
+What the journal gains while nothing can index it (embedding off, on hold, or its
+server away) **MUST** be marked in the index and indexed once something can,
+without being asked and without a rebuild. A memory server that does not answer
+**MUST NOT** cost her a reply, her start or the index. A rebuild **MUST** make
+every vector before it removes a row. Until it can, the old rows are kept and
+neither searched nor added to.
+Approved cold loading and a rebuild for a changed embedding model **MUST NOT**
+hold up house startup. Both run off the event loop. Missing GGUFs require an
+explicit download, except for an interrupted approved transfer (§11.3.4).
+
 Her identity is the SOUL (§2.1); `VAULT_DIR` **MUST** allow pointing at an existing Vault to
 continue that companion — copy the folder to move her.
 
@@ -1566,7 +1580,8 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   single-server case. Her own server **MUST** be mounted first and tool names **MUST** stay
   unprefixed, so a third-party server cannot shadow one of her hands — the collision is dropped and
   logged. A configured server that fails to start **MUST** be skipped rather than costing her the
-  others. Tools discovered from a mounted server **MUST** be admitted to the §7.3 allowlist at that
+  others. A third-party server **MUST NOT** be started before the owner allows her
+  tools (§44.6), and **MUST** then be mounted without a restart. Tools discovered from a mounted server **MUST** be admitted to the §7.3 allowlist at that
   server's rate (or `TOOL_RATE_EXTERNAL`); tools from her own server **MUST NOT** be admitted this
   way, because their configured rates encode decisions discovery cannot see.
 - §7.3 **Guardrails.** Every call **MUST** pass `yurios/world/tools/guard.py`: an **allowlist**
@@ -1788,6 +1803,10 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   the cancelled timer (`meta.timer_id`) **MUST** be abandoned rather than left owed by a
   countdown that no longer exists — directly from her hand, as a `goal_decision` from the
   room's — and a promise REFLECT files after its timer was cancelled is filed abandoned.
+  With no mind running (`MIND_ENABLED=false`, Chat only, or background work paused, §44.6) the
+  host **MUST** keep the promise itself: a plain chat line in the house's words, from no model,
+  late or not, under the same delivery id, held through the house's Quiet and then acknowledged.
+  A timer her mind had noticed but not announced when it was paused is told the same way.
   Deliverable is a voice injector **or** a chat viewer (a text room or the
   terminal, which do not open `/ws/voice` while muted). With no injector the
   announcement **MUST** land as a proactive chat line on the EventHub rather
@@ -2880,7 +2899,15 @@ what is saved but waiting for a restart.
   uses, so the two cannot drift; the choice is checked against the connection it will use — the
   typed address and key over the house as saved, never the boot's values — before anything is
   written, and a blank key keeps the saved one. `POST /api/onboarding/models` lists what a typed
-  address serves without writing. Once saved, the panel waits out a GGUF download and then takes
+  address serves without writing. A fresh house **MUST** offer the §44.6
+  choices and **Set up later** before any selection. Changing provider fields
+  **MUST NOT** itself issue a listing. The owner explicitly requests a list or
+  submits the connection. An unapproved online reply route **MUST NOT** be
+  checked by the setup submission. If a profile changes the model, server or
+  credential for chat or utility work, setup **MUST** show the effective choices
+  and ask for fresh permissions before probing either connection. Confirmation
+  **MUST** cover both the submitted and effective connections. A change to either
+  invalidates it. Once saved, the panel waits out a GGUF download and then takes
   the §11.3.1 restart itself, reloading on a new `boot_id`; a page reopened mid-way resumes that
   wait. A failure, including one returned by the initial save, **MUST NOT** trigger a restart.
   A reopened page shows that failure and its recovery options, and they stay while another
@@ -4910,6 +4937,12 @@ the one rule every call she makes obeys (§26.1). The omission that remains is t
 a shell — which is a different capability with a different threat model, and the one that genuinely
 needs a sandbox.
 
+The host also applies the per-purpose permissions of §44.6 at admission
+and at dispatch. Enabling an activity **MUST NOT** override a disabled hand.
+A denied hand **MUST NOT** appear among offered or temporarily held tools.
+The nightly research job needs both `web_search` and `read_page` to start.
+Its direct requests **MUST** respect the same live switches and allowlist.
+
 - §26.1 **One rule for every call she makes, and off means invisible** (normative). A hand is
   usable — in a reply, a greeting, a murmur, a reach-out, a goal step or a night's job alike —
   exactly when three things hold: the house switch `MIND_TOOLS_ENABLED` (**true**) is on, her own
@@ -5370,7 +5403,7 @@ Vaults remain isolated.
   and no utility-model refinement runs before review. Saving her profile once (§30.4) or approving
   explicitly is the human act that accepts the review and starts her. The switchboard **MUST**
   show a character under review as needing attention. Approval **MUST** say that it also lets her
-  use tools, and **MUST** offer the narrower yes beside it: *chat only*
+  use tools subject to §44.6, and **MUST** offer *Approve without tools*
   (`POST …/approve {"hands": false}`) turns `LoopSwitches.hands` off (§26.1) before her first tick.
   Both switches in that series default to on, so without the offer reading a card and trusting its
   author with this machine's tools were one click.
@@ -6072,7 +6105,8 @@ kept, and the corpus learns which one that was.
   stands, generating nothing. The fold copies the standing reply onto the row, so the next
   prompt, the page and a rating all read that one and no other. Her memory follows the reply
   that stands: the exchange's journal line is rewritten where it is, keeping its time, and its
-  index row re-embedded under the same id (`FileMemoryStore.refile`). USER.md and the summary are
+  index row re-embedded under the same id (`FileMemoryStore.refile`). An exchange with no row
+  (memory search was off, §44.6) is found in the journal by what the person said. USER.md and the summary are
   not re-run — your line has not changed, and the turn was counted once. Each new reply is its
   own corpus record at the same `turn_index`, tagged `again`, and is shared with the mind as
   `turn_committed` like any reply; what the mind already took from a reply that was replaced
@@ -7047,6 +7081,64 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   job aside and returns the snapshot with it removed (`409` when it is no longer waiting).
   All three are owner-or-loopback. The switchboard
   shows the strip only when something is running, waiting or held.
+
+- §44.6 **Privacy and background activity.** The house owns the permission record
+  in `DATA_DIR/activity.json`. Changes require the owner boundary (§32.4), the current
+  boot and revision and, for a companion, the reviewed identity and effective
+  connection. The host **MUST** persist each decision before enabling it. The
+  record and change event **MUST NOT** include keys, URLs, prompts or messages.
+  A different character generation, changed model, endpoint or credential
+  **MUST NOT** inherit a grant. Each grant rests on the parts of her setup it was given
+  for: replies, tools and notifications on the chat model with its server and
+  credential; summaries on the utility model; autonomy on both; memory and
+  embeddings on the embedding model; research on the search service; pictures on
+  the camera and on the chat model that writes their prompts; voice on the speech
+  engines. A change **MUST** void the grants that rest on the changed part and
+  **MUST NOT** void another. A changed chat model also returns her to Chat only.
+  Choosing the approved setup again restores what was approved for it.
+  The host records adoption in `DATA_DIR/activity.initialized`. If the permission
+  record goes missing after adoption, the host **MUST** start paused with every
+  companion in Chat only and no grants. The one-time upgrade **MUST NOT** run again.
+  Existing local installs keep their switches. An upgraded online install keeps
+  answering: the key its owner configured already authorized the replies they ask
+  for. Work it would do unasked (autonomous calls, summaries, remote embeddings,
+  paid pictures) **MUST** wait for review.
+  A changed permission **MUST** reach a running companion at once. Revoking voice
+  closes open companion voice sockets even when idle and stops ambient speech.
+  Only a memory
+  model that was off when she started, or that was changed, needs a restart.
+  An approved server on another computer is probed, watched and pinned like one
+  on this computer. An unapproved one is not contacted, including by a local
+  camera checking which models share the graphics card.
+  - **Chat only** is the initial mode. Save conversations and reply when
+    asked. No generated greetings, autonomous ticks, indexing or summaries.
+  - **Chat and remember** also permits local summaries. Indexing requires
+    the memory choice. A hosted utility or embedding model additionally
+    requires permission for the corresponding use. Summaries and what she learns
+    about the user **MUST NOT** depend on memory search. A completed memory load
+    consumes the approval to download missing weights. A later cache miss
+    requires another explicit save with memory enabled.
+  - **Independent companion** also permits greetings, goals, unsolicited
+    messages and DREAM under the existing switches. Hosted autonomous calls,
+    tools during replies, independent tools, notifications, web research, image work and voice
+    **MUST** respect separate permissions. An online reply permission alone
+    **MUST NOT** authorize an unattended call. Recheck at each provider
+    attempt, including retries. An unreadable record **MUST** fail closed.
+  - **Pause background work** holds the lane, stops the mind and blocks new
+    memory and background calls for everyone until resumed, including after
+    restart. Requested replies stay available, with the searches and pictures asked
+    for in them and what memory search already holds. The journal is still written.
+    Indexing, summaries and learning about the user **MUST** be held, not dropped,
+    and done on resume. Summaries and learning still queued when she stops are
+    lost (§2.6). **Quiet until morning** silences
+    interruptions until the next 08:00 on the host without suspending approved
+    work. It holds landed timers, including ones waiting for a conversation to end,
+    and messages she owes, and she tells them when
+    it ends. Neither action guarantees cancellation of a request already sent.
+    Quit uses the existing local shutdown route (§11.3).
+  - The switchboard and House settings show controls. The latter shows
+    effective destinations and per-process admission counts. The lane stream
+    also carries `activity_settings` so other tabs can refresh without polling.
 
 ## §45 — The program and her data
 

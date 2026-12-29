@@ -24,7 +24,7 @@ from .context import (PROMPT_OVERHEAD_CHARS, REPORT_REASONING_ALLOWANCE,
                       JobReport)
 from .builtins import fill
 from .filedsl import FileJob, JobFile, _as_effort, _as_int, _shorter_effort
-from ..hands import Hands, bounded, parse_intent
+from ..hands import Hands, autonomous_permits, bounded, parse_intent
 
 log = logging.getLogger("mind.dreamjobs")
 
@@ -312,11 +312,11 @@ class ResearchJob(FileJob):
     def enabled(self, cfg) -> bool:
         """The §26.1 two-switch rule, applied to the night (`SelfieJob`'s rule).
 
-        A job file may say "not tonight"; it may not switch on a night of
-        reading in a house whose `SEARCH_BACKEND` is off.
+        The direct search and reader are both needed for a research night.
+        The runner also checks the live per-character switch.
         """
-        return (self._enabled
-                and getattr(cfg, "search_backend", "off") != "off")
+        return self._enabled and all(autonomous_permits(cfg, tool, granted=True)
+                                     for tool in ("web_search", "read_page"))
 
     def cost(self, ctx: DreamContext, day: str) -> int:
         """The whole loop, priced before any of it runs (§21.2's MUST).
@@ -388,6 +388,10 @@ class ResearchJob(FileJob):
                  if others else "")
         try:
             for move in range(steps):
+                if not self.enabled(ctx.cfg) or not getattr(ctx.hands, "granted", True):
+                    # No more prompts offering a blocked search. Leave this
+                    # day pending so a later grant can finish the job.
+                    return JobReport(name=self.name, result="research on hold")
                 system = RESEARCH_LOOP_SYSTEM.format(char=ctx.char_name,
                                                      brief=brief)
                 reply = await ctx.ask(

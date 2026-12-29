@@ -80,6 +80,8 @@ def test_appending_nothing_is_not_a_change(tmp_path):
 
 class _Store:
     class index:
+        stale = False
+
         @staticmethod
         def upsert(**kw): pass
 

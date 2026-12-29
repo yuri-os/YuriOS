@@ -307,7 +307,7 @@ def test_the_all_clear_says_which_voice_actually_landed(cfg):
                 pass
 
 
-def test_a_house_full_of_characters_warms_no_voices(tmp_path, monkeypatch):
+def test_a_house_full_of_characters_warms_no_voices(tmp_path, monkeypatch, allow_voice):
     """The bug this exists for: `start_all` brings up every autostart character
     at boot (world/host.py), and each one used to warm its own Kokoro on the way
     up. Two characters, both running, zero voice stacks resident."""
@@ -331,6 +331,7 @@ def test_a_house_full_of_characters_warms_no_voices(tmp_path, monkeypatch):
     app = create_host_app(base, registry)
 
     with TestClient(app) as client:
+        allow_voice(client)
         host = app.state.host
         assert set(host.apps) == {"yuri", "mika"}          # both really running
         for character_id in ("yuri", "mika"):
@@ -343,7 +344,7 @@ def test_a_house_full_of_characters_warms_no_voices(tmp_path, monkeypatch):
         # …and one of them getting a visitor warms only hers
         with client.websocket_connect("/ws/characters/yuri/voice") as ws:
             ws.send_json({"type": "hello", "session_id": None})
-            while ws.receive_json()["type"] != "done":
+            while ws.receive_json()["type"] != "ready":
                 pass
             assert host.runtime("yuri").voice.loaded is True
             assert host.runtime("mika").voice.loaded is False

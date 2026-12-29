@@ -337,6 +337,7 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:
             try:
                 if mode == "replace" and current is not None:
                     archived = await archive_character(app, host, current)
+                await host.reset_activity(staged.record)
                 await asyncio.to_thread(staged.install, registry)
             except BaseException:
                 await asyncio.to_thread(staged.discard, library)

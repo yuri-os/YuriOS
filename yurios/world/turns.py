@@ -34,6 +34,8 @@ before a new one starts; text turns simply queue behind each other.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import datetime
 import logging
@@ -268,6 +270,8 @@ class TextTurns:
         The flap case marks her greeted here, as the same branch does under the
         lock: knowing there is nothing to say is all that branch needs, and the
         gate is not what makes it true."""
+        if not activity.allowed(self.rt.cfg, "autonomy") or activity.quiet(self.rt.cfg):
+            return True
         if (self.rt.autonomous and self.rt.brain.state.store.style.policy(
                 self.rt.clock.now())["interruptions"] == "quiet"):
             return True
@@ -446,7 +450,8 @@ class TextTurns:
                 messages[-1]["content"] += ("\n" + instructions(values) + "\n"
                                              + reply_length_note(values["reply_length"]))
                 raw = "".join([token async for token in state.chat.stream(
-                    messages, temperature=rt.cfg.temperature, max_tokens=rt.cfg.max_reply_tokens)])
+                    messages, temperature=rt.cfg.temperature, max_tokens=rt.cfg.max_reply_tokens,
+                    **({"activity_purpose": "reply"} if getattr(rt.cfg, "_activity", None) else {}))])
                 draft = together.contribute(item, text, raw, rt.cfg.companion_name, sources)
                 saved = await asyncio.to_thread(rt.activities.save, draft, retry)
                 ids = {r["id"] for r in style["items"] if r["scope"] == "reply"}

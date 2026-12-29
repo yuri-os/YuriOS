@@ -33,6 +33,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
+from yurios.app.memory.index import query_vector
 from yurios.kernel.clock import Clock
 
 from .util import iso_of, jsonl_read, new_id, read_json, write_json, write_jsonl
@@ -164,6 +165,12 @@ class KnowledgeStore:
         self._ensure_shelf()
 
     @property
+    def can_read(self) -> bool:
+        """False while memory search is off or on hold: a passage with no vector
+        cannot be found again, so nothing is read until there is one."""
+        return not getattr(self.embedder, "disabled", False)
+
+    @property
     def busy(self) -> bool:
         """True while a read holds the shelf lock — SENSE must not queue."""
         return self._busy.locked()
@@ -247,7 +254,7 @@ class KnowledgeStore:
         """
         if self._busy.locked():
             return []
-        if not getattr(self.embedder, "ready", True):
+        if not self.can_read or not getattr(self.embedder, "ready", True):
             # Still loading (SPEC §2.4): leave every file pending for the next
             # tick rather than claiming a doc we cannot embed yet.
             return []
@@ -459,6 +466,10 @@ class KnowledgeStore:
         """
         if is_source(name):
             return IngestResult(doc=await self.archive_source(name, text), chunks=0)
+        if not self.can_read:
+            # On the shelf and unread. Every passage would be paid for and then
+            # thrown away for want of a vector (SPEC §44.6).
+            return IngestResult(doc=self._place(name, text), chunks=0)
         if not getattr(self.embedder, "ready", True):
             ensure = getattr(self.embedder, "ensure_ready", None)
             if ensure is not None:
@@ -772,7 +783,7 @@ class KnowledgeStore:
         loop awaits `asearch` instead."""
         if not getattr(self.embedder, "ready", True) or not self._rows():
             return []
-        return self._score(query, self.embedder.embed([query])[0], k)
+        return self._score(query, query_vector(self.embedder, query), k)
 
     async def asearch(self, query: str, k: int = 3) -> list[Chunk]:
         """`search` for the event loop (SPEC §2.4): the query's vector comes
@@ -780,7 +791,7 @@ class KnowledgeStore:
         reads (`_rows`), which are cached without a lock."""
         if not getattr(self.embedder, "ready", True) or not self._rows():
             return []
-        qv = (await asyncio.to_thread(self.embedder.embed, [query]))[0]
+        qv = await asyncio.to_thread(query_vector, self.embedder, query)
         return self._score(query, qv, k)
 
     def _score(self, query: str, qv, k: int) -> list[Chunk]:

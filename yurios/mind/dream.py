@@ -30,10 +30,12 @@ import logging
 import re
 from typing import Awaitable, Callable
 
+from yurios import activity
 from yurios.kernel.clock import Clock
 from yurios.app import vaultgit
 from yurios.app.core.untrusted import clip
 from yurios.app.memory import policy as gov
+from yurios.app.memory.index import embed_rows
 from yurios.app.providers.admission import InferenceBusy
 from yurios.app.providers.gguf import ModelNotReady
 
@@ -208,7 +210,10 @@ class DreamConsolidator:
             if facts:
                 # Model and embedding may yield to a correction. Recheck before
                 # filing, under the same lock as the owner (SPEC §42).
-                vecs = await asyncio.to_thread(self.store.embedder.embed, facts)
+                # The facts are kept either way. Without vectors (memory search
+                # off, its server away) they are indexed once there are some.
+                vecs = await asyncio.to_thread(
+                    embed_rows, self.store.index, self.store.embedder, facts, day)
                 count = await asyncio.to_thread(self._file, day, text, facts, vecs)
                 if count is None:
                     break  # revisit this day with fresh evidence on the next pass
@@ -239,15 +244,16 @@ class DreamConsolidator:
             path = "memory/semantic/facts.md"
             existing = self.vault.read(path).lower()
             added = 0
-            for fact, vec in zip(facts, vecs, strict=True):
+            for fact, vec in zip(facts, vecs or [None] * len(facts), strict=True):
                 if not policy.may_learn(fact) or fact.lower() in existing:
                     continue
                 self.vault.append(path, f"- ({day}) {fact}\n")
                 existing += fact.lower() + "\n"
-                self.store.index.upsert(
-                    id=gov.key("fact", fact), kind="fact", text=fact, source_path=path,
-                    source_span="", salience=2.0, created_at=utc_iso_of(self.clock.now()),
-                    embedding=vec)
+                if vec is not None:
+                    self.store.index.upsert(
+                        id=gov.key("fact", fact), kind="fact", text=fact, source_path=path,
+                        source_span="", salience=2.0, created_at=utc_iso_of(self.clock.now()),
+                        embedding=vec)
                 added += 1
             if added and (notify := getattr(self.store, "on_change", None)):
                 notify()
@@ -298,10 +304,10 @@ class DreamConsolidator:
                 {"role": "user", "content": f"Journal for {day}:\n{material}"}])
             facts = [l.strip("-• ").strip() for l in raw.splitlines() if l.strip()]
             return [f for f in facts if keep_fact(f)][:5]
-        except (InferenceBusy, ModelNotReady):
+        except (InferenceBusy, ModelNotReady, activity.Denied):
             # Raised, not swallowed: an empty answer here marks the day
-            # consolidated, and a model still loading (§2.4) would cost that
-            # day's facts for good.
+            # consolidated, and a model still loading (§2.4), or a pause that
+            # landed partway (§44.6), would cost that day's facts for good.
             raise
         except Exception:  # noqa: BLE001 — a failed night leaves the backlog intact
             log.exception("DREAM summarise failed for %s", day)

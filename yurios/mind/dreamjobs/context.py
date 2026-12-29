@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
 
+from yurios import activity
 from yurios.app.core.untrusted import clip
 from yurios.app.memory import policy as gov
 from yurios.kernel import correlate
@@ -27,7 +28,7 @@ from ..journal import canonical_day, is_canonical_day
 from ..util import StateFile, day_of, iso_of
 from ..vaultio import MindVault
 from ..goals import OWN_JUDGEMENT, Goal, GoalStore, echoes, night_owned
-from ..hands import TELL, Hands
+from ..hands import TELL, Hands, autonomous_permits
 from ..workspace import SkillStore, Workspace
 
 log = logging.getLogger("mind.dreamjobs")
@@ -431,8 +432,9 @@ class DreamContext:
         if drives:
             parts.append("DURABLE DRIVES (values, not tasks)\n" + "\n".join(
                 f"- {str(drive)[:300]}" for drive in drives))
-        enabled = bool(getattr(self.cfg, "mind_tools_enabled", False))
-        names = Hands(cfg=self.cfg, clock=self.clock).allowlist \
+        enabled = (getattr(self.cfg, "mind_tools_enabled", False)
+                   and getattr(self.hands, "granted", True))
+        names = Hands(cfg=self.cfg, clock=self.clock).permitted_names \
             if self.cfg is not None else ()
         # `tell_them` is not a hand, so the allowlist never names it — but
         # every goal step is offered it (§18.2b), and a stock-take that
@@ -671,11 +673,15 @@ class DreamContext:
         Returns the provider's rows untouched (`{"title", "url", "snippet"}`);
         trimming them for a prompt is the job's business, not this seam's.
         """
+        if not autonomous_permits(self.cfg, "web_search",
+                                  granted=getattr(self.hands, "granted", True)):
+            return []
         provider = getattr(self.research, "search", None)
         if provider is None:
             self._hand("web_search", {"query": query}, "", failed="no search backend")
             return []
         try:
+            activity.check(self.cfg, "research")
             rows = await provider.search(query, k)
         except Exception as e:  # noqa: BLE001 — one dead search is not a dead night
             log.warning("DREAM job %s: search %r failed", self.job, query,
@@ -695,11 +701,15 @@ class DreamContext:
         `Researcher.archive_source`, which writes the page without embedding
         it; the compiled report is indexed after writing.
         """
+        if not autonomous_permits(self.cfg, "read_page",
+                                  granted=getattr(self.hands, "granted", True)):
+            return {}
         fetcher = getattr(self.research, "fetcher", None)
         if fetcher is None:
             self._hand("read_page", {"url": url}, "", failed="no fetch backend")
             return {}
         try:
+            activity.check(self.cfg, "research")
             page = await fetcher.fetch(url)
         except Exception as e:  # noqa: BLE001 — §7.7: a page that won't open is skipped
             log.info("DREAM job %s: %s wouldn't open", self.job, url)

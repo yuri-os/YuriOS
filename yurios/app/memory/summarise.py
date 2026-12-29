@@ -16,7 +16,7 @@ from pathlib import Path
 from yurios.app import vaultgit
 from yurios.app.core.untrusted import reading_rules
 from yurios.app.memory import policy as gov
-from yurios.app.memory.index import ChunkIndex
+from yurios.app.memory.index import ChunkIndex, embed_rows
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def write_summary(vault: Path, text: str, index: ChunkIndex, embedder, *,
     if not text.strip():
         log.info("rolling summary skipped: nothing left after memory decisions")
         return
-    vector = embedder.embed([text])[0]
+    vectors = embed_rows(index, embedder, [text], datetime.date.today().isoformat())
     with vaultgit.file_lock(Path(vault) / "soul/USER.md"):
         policy = gov.Policy(vault)
         # A decision landed while the model read or the embedder ran: the
@@ -63,13 +63,15 @@ def write_summary(vault: Path, text: str, index: ChunkIndex, embedder, *,
             log.info("rolling summary skipped: a memory decision landed while it was written")
             return
         vaultgit.atomic_write(path, text.rstrip() + "\n")
+        if vectors is None:
+            return                           # memory search is off: the file is enough
         index.upsert(
             id=f"summary-{uuid.uuid4()}",
             kind="summary",
             source_path="memory/summary.md",
             source_span="1-",
             text=text,
-            embedding=vector,
+            embedding=vectors[0],
             created_at=datetime.datetime.now(datetime.UTC).isoformat(),
             salience=2.0,
         )

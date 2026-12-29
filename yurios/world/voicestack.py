@@ -35,6 +35,8 @@ single-companion install that would rather spend the memory than the wait.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import gc
 import logging
@@ -208,7 +210,7 @@ class VoiceStack:
         self._unload_task: asyncio.Task | None = None
         self._closed = False
         self._declare()
-        if cfg.voice_preload:
+        if cfg.voice_preload and activity.allowed(cfg, "voice"):
             threading.Thread(target=self.load, daemon=True,
                              name="voice-warmup").start()
 
@@ -227,7 +229,7 @@ class VoiceStack:
         They still move loading → ready when a listener does arrive — the panel
         is live, so a page opened during a warm shows it.
         """
-        state, detail = ((PENDING, "") if self.cfg.voice_preload
+        state, detail = ((PENDING, "") if self.cfg.voice_preload and activity.allowed(self.cfg, "voice")
                          else (SKIPPED, "on demand"))
         self.boot.declare("tts", "voice · speech synthesis", state=state, detail=detail)
         self.boot.declare("stt", "voice · speech recognition", state=state, detail=detail)
@@ -261,6 +263,8 @@ class VoiceStack:
             self.boot.progress(key, text or backend)
 
         try:
+            if not activity.allowed(self.cfg, "voice"):
+                raise activity.Denied("Voice disabled in House settings.")
             with telling(heard):
                 obj, name = build()
         except Exception as e:                 # a failed stage marks its own
@@ -275,6 +279,7 @@ class VoiceStack:
         """Warm every stage. Blocking — cold torch models take ~20 s+ on a CPU,
         which is why this runs on a thread and the socket says so meanwhile."""
         with self._lock:
+            activity.check(self.cfg, "voice")
             if self._loaded or self._closed:
                 return
             t0 = time.perf_counter()
@@ -293,6 +298,8 @@ class VoiceStack:
                 self.vad, self.vad_name = self._stage(
                     "vad", "VAD", self.cfg.vad_backend,
                     lambda: self._acquire_shared(vad_k, lambda: build_vad(self.cfg)))
+                if not activity.allowed(self.cfg, "voice"):
+                    raise activity.Denied()
                 if self.cfg.mask_latency:
                     log.info("voice: priming filler phrases (MASK_LATENCY)…")
                     self.boot.start("fillers")
@@ -305,6 +312,8 @@ class VoiceStack:
                     except Exception:
                         log.exception("filler prime failed; masking disabled this run")
                         self.boot.done("fillers", state=FAILED, detail="prime failed")
+                if not activity.allowed(self.cfg, "voice"):
+                    raise activity.Denied()
                 landed = True
             finally:
                 # an earlier stage that raised leaves the later ones un-run; don't

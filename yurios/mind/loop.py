@@ -30,6 +30,8 @@ mind at two cadences; the loop owns everything between turns.
 """
 from __future__ import annotations
 
+from yurios import activity
+
 import asyncio
 import json
 import logging
@@ -601,6 +603,13 @@ class MindLoop:
 
     async def tick(self) -> dict:
         """One full pass. Returns the trace record (the tests assert over these)."""
+        if not activity.allowed(self.cfg, "autonomy"):
+            # Nothing SENSEs the bus now, so nothing else would clear this: a
+            # signal already waiting would turn `run` into a spin that never
+            # yields, and freeze the house with it.
+            self.bus.wake.clear()
+            return {"paused": True}
+        ticket = activity.autonomous.set(True)
         self._tick_id = new_id("t")
         self._tick_task = asyncio.current_task()
         # Everything this tick reaches for — a model call, a tool, a prompt —
@@ -611,6 +620,7 @@ class MindLoop:
             with correlate.scope(kind=correlate.TICK, tick_id=self._tick_id):
                 return await self._tick()
         finally:
+            activity.autonomous.reset(ticket)
             self._tick_task = None
 
     async def _tick(self) -> dict:
@@ -831,7 +841,10 @@ class MindLoop:
         # ---- APPRAISE (cheap by construction: heuristics, no model) ----------
         appraisals: list[Appraisal] = [
             appraise_signal(s, surprise=surprise) for s in actionable]
-        if self._pending_announce and not self._engaged_now():
+        # The house's own Quiet holds everything she would say unasked, a landed
+        # timer included: kept, and told when it ends (§44.6).
+        house_quiet = activity.quiet(self.cfg)
+        if self._pending_announce and not self._engaged_now() and not house_quiet:
             appraisals.append(Appraisal(
                 "announce", "impulse", 0.9,
                 acts.announce_why(self._pending_announce[0])))
@@ -849,7 +862,7 @@ class MindLoop:
             pressure=self.budget.pressure(),
             user_present=bool(self.world.snapshot().get("user_present")))
         policy = self.store.style.policy(now)
-        quiet = policy["interruptions"] == "quiet"
+        quiet = policy["interruptions"] == "quiet" or house_quiet
         paused = policy["background"] == "pause"
         for g in self.goals.open_goals():
             if g.state == "waiting":
@@ -866,7 +879,7 @@ class MindLoop:
             last = self.considered.get(g.id)
             if last and (now - last) < self.cfg.mind_consider_cooldown_s:
                 continue                       # don't re-chew one goal every tick
-            if (g.kind == "reach_out" and quiet and not solicited(g)
+            if (g.kind == "reach_out" and quiet and (house_quiet or not solicited(g))
                     and not (goalwork.needs_preparing(self, g) and (bool(offer) or g.dated))):
                 # Quiet holds her own initiative (§43.2). Getting a message
                 # ready is still permitted work; sending it waits.
@@ -900,7 +913,8 @@ class MindLoop:
             # trace, not to compete. With the house switch off there is no
             # reason string at all — off means invisible (principle 9).
             appraisals.append(Appraisal("tool_step", "impulse", 0.0, offer.reason, blocked=True))
-        if self.knowledge.pending_docs() and not self.knowledge.busy:
+        if (self.knowledge.can_read and self.knowledge.pending_docs()
+                and not self.knowledge.busy):
             appraisals.append(Appraisal("ingest", "impulse", 0.55,
                                         "new document on the shelf"))
         # Blocks that are due (§41.2) — ledger and stats, no model.
@@ -1172,7 +1186,8 @@ class MindLoop:
         if self.lane is None or not self._uses_lane(chosen):
             return await self._act(chosen, offer)
         def can_run() -> bool:
-            return not (stands_down_while_talking(self.cfg) and self.chat_has_model())
+            return activity.allowed(self.cfg, "autonomy") and not (
+                stands_down_while_talking(self.cfg) and self.chat_has_model())
         if not can_run():
             raise prompts.YieldedToChat()
         async with self.lane.slot(
@@ -1329,12 +1344,16 @@ class MindLoop:
             raise DreamInProgress("a night is already being run by hand for her")
         if self.dreams.utility is not None and self.budget.spent():
             raise prompts.BudgetSpent
+        if not activity.allowed(self.cfg, "autonomy"):
+            raise DreamInProgress("Background work is off. Review House settings.")
+        ticket = activity.autonomous.set(True)
         self._dreaming_by_hand = True
         try:
             with self.by_hand(), correlate.scope(kind=correlate.DREAM,
                                                  tick_id=self._tick_id):
                 report = await self.dreams.run(**kw)
         finally:
+            activity.autonomous.reset(ticket)
             self._dreaming_by_hand = False
         if report.dry_run:
             return report          # a rehearsal leaves no journal and no commit
@@ -1567,7 +1586,7 @@ class MindLoop:
         if settled is None or settled.is_set():
             return
         if not (getattr(self.cfg, "mind_tools_enabled", False)
-                and self.hands.granted and self.hands.allowlist):
+                and self.hands.granted and self.hands.permitted_names):
             return
         await self.clock.sleep(HANDS_BOOT_WAIT_S, wake=settled)
         if not settled.is_set():
@@ -1588,6 +1607,14 @@ class MindLoop:
         """
         self.cfg.mind_goal_filing_enabled = bool(enabled)
 
+    def hand_back(self) -> list[dict]:
+        """The landed timers she has not announced yet, let go of: her mind is
+        being paused, and a promise is not (SPEC §7.5)."""
+        timers = [t for t in self._pending_announce
+                  if t.get("kind") != "research" and t.get("due") is not None]
+        self._pending_announce = [t for t in self._pending_announce if t not in timers]
+        return timers
+
     def cadence(self) -> float:
         """REGULATE's other half: how long until the next heartbeat — the
         activity state's cadence, shortened if a goal comes due sooner or a
@@ -1596,9 +1623,15 @@ class MindLoop:
             return 5.0                         # drain one intention at a time
         delay = self.activity.cadence()
         now = self.clock.now()
+        quiet_left = activity.quiet_left(self.cfg)
+        if quiet_left:                         # what it held is told when it ends
+            delay = max(1.0, min(delay, quiet_left))
         for g in self.goals.open_goals():
             if g.due and g.state == "pending":
-                delay = max(1.0, min(delay, ts_of_iso(g.due) - now))
+                left = ts_of_iso(g.due) - now
+                if quiet_left and left <= 0 and g.kind == "reach_out":
+                    continue                   # held until then, and nothing sooner
+                delay = max(1.0, min(delay, left))
         # …and a wake she scheduled for herself (§16). Without this a follow-up
         # set for twenty minutes' time waits out a DORMANT cadence of fifteen
         # minutes and lands whenever the heartbeat happens to fall.

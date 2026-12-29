@@ -2926,8 +2926,10 @@ what is saved but waiting for a restart.
   reuse requires no extra download space. A separate copy needs the full amount.
   Use local information on a worker thread. Recheck before saving and leave
   settings unchanged on a known shortfall. Keep the transfer check itself.
-  Both published quants (`Q8_0`, `Q4_K_M`) **MUST** be offered, the recommended one first and
-  marked, with the reason in words. All of these take the one answer `models.yuricore_choices`
+  Both published quants (`Q8_0`, `Q4_K_M`) **MUST** be offered, the recommended one first on
+  initial display and marked, with the reason in words. When a GPU check finishes, update
+  the recommendation without reordering the choices or their separate download buttons.
+  All of these take the one answer `models.yuricore_choices`
   gives: `Q8_0` when its whole-GPU need at a 32k context — the file less its host-resident
   embeddings, plus context cache, recurrent state, compute buffer and CUDA context, from each
   file's real size and header (`gguf_fit.need`) — fits the card with 1 GiB left for the rest of
@@ -7202,7 +7204,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     and never promised to help. Trying it **MUST NOT** fail those pages, whatever a driver prints,
     and they wait for it only briefly (`TROUBLE_WAIT_S`), then say it is still being checked. The
     answer to such a page carries `checking: true`, and the page **MUST** ask again until it
-    doesn't. A process keeps the build it chose, so one that chose the CPU before the driver
+    doesn't, including after a temporary connection or server failure. Account for a model
+    load that chose a build while the page waited for its check. A process keeps the build
+    it chose, so one that chose the CPU before the driver
     answered **MUST** say that a restart brings the card in, not promise it. torch stays the CPU
     build: voice and embeddings run on the CPU, and a CUDA torch would add gigabytes. An AMD GPU gets the CPU build and the LM Studio recommendation,
     as from `install.sh`.

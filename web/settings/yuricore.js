@@ -145,9 +145,38 @@ export function yuricoreSection(ctx) {
     }
   }
 
-  async function show() {
-    const offer = await api("/api/models/yuricore");
-    if (busy) return;                               // a pick will redraw the page
+  let polling = false;
+  let timer, revision = 0;
+
+  function schedule() {
+    timer = setTimeout(() => { if (card.isConnected) refresh(); }, POLL_MS);
+  }
+
+  async function refresh() {
+    // A library change can request a refresh while a poll is still in flight.
+    clearTimeout(timer);
+    const request = ++revision;
+    let offer;
+    try {
+      offer = await api("/api/models/yuricore");
+      if (request !== revision) return;
+      if (busy) return schedule();                  // keep the saving button in place
+      if (!Array.isArray(offer?.choices)) throw new Error("Missing model choices.");
+      draw(offer);
+    } catch (error) {
+      if (request !== revision) return;
+      const temporary = !error.status || error.status >= 500 || [408, 429].includes(error.status);
+      if (polling && offer === undefined && temporary) {
+        schedule();
+        return;
+      }
+      polling = false;
+      line.textContent = "";
+      note.say(`YuriCore's choices are unavailable: ${error.message}`, "error");
+    }
+  }
+
+  function draw(offer) {
     line.textContent = gpuLine(offer.gpu, offer.apple_silicon);
     now.textContent = nowLine(offer);
     const current = { chat: offer.chat_model, utility: offer.utility_model };
@@ -155,23 +184,24 @@ export function yuricoreSection(ctx) {
     const shown = [...tiles.children].map((t) => t.dataset.quant);
     const place = (c) => { const at = shown.indexOf(c.quant); return at < 0 ? shown.length : at; };
     const choices = [...offer.choices].sort((a, b) => place(a) - place(b));
-    const held = tiles.contains(document.activeElement) && document.activeElement.dataset.quant;
+    const focused = [tiles, separate].find(group => group.contains(document.activeElement));
+    const held = focused && document.activeElement.dataset.quant;
     tiles.replaceChildren(...choices.map((c) => choiceTile(c, { current, onPick: pick, space: offer.space })));
-    const found = offer.choices.filter(c => c.reuse);
+    const found = choices.filter(c => c.reuse);
     separate.hidden = !found.length;
-    separate.replaceChildren(...found.map(c => button([`Download a separate copy of ${c.label} (${c.size})`,
-      spaceNote(offer.space, c.id)].filter(Boolean).join(" · "),
-      () => pick({ ...c, reuse: null }, tiles.querySelector(`[data-quant="${c.quant}"]`)))));
-    if (held) tiles.querySelector(`[data-quant="${held}"]`)?.focus();
+    separate.replaceChildren(...found.map(c => {
+      const copy = button([`Download a separate copy of ${c.label} (${c.size})`,
+        spaceNote(offer.space, c.id)].filter(Boolean).join(" · "),
+        () => pick({ ...c, reuse: null }, tiles.querySelector(`[data-quant="${c.quant}"]`)));
+      copy.dataset.quant = c.quant;
+      return copy;
+    }));
+    if (held) focused.querySelector(`[data-quant="${held}"]`)?.focus();
     // a transfer moves, and a card still being tried gets its answer
-    if (offer.checking || offer.choices.some((c) => c.download))
-      setTimeout(() => { if (card.isConnected) show().catch(() => {}); }, POLL_MS);
+    polling = offer.checking || choices.some(c => c.download);
+    if (polling) schedule();
   }
 
-  const refresh = () => show().catch((error) => {
-    line.textContent = "";
-    note.say(`YuriCore's choices are unavailable: ${error.message}`, "error");
-  });
   card.addEventListener("refresh", refresh);
   refresh();
   return card;

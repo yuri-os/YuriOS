@@ -58,7 +58,7 @@ export async function api(path, { method = "GET", body, form } = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = typeof data.detail === "string" ? data.detail : `HTTP ${response.status}`;
-    throw new Error(detail);
+    throw Object.assign(new Error(detail), { status: response.status });
   }
   return data;
 }

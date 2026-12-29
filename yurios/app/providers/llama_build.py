@@ -221,7 +221,13 @@ def trouble(card, *, wait: float = TROUBLE_WAIT_S) -> str:
         if _trial is None:
             _trial = _Trial(card)
         trial = _trial
-    if not trial.done.wait(wait):
+    finished = trial.done.wait(wait)
+    # A concurrent model load can commit this process to a build while the
+    # page waits. Its decision takes precedence over the independent trial.
+    choice = _choice
+    if choice is not None and (choice.failed or choice.build != "cpu"):
+        return choice.failed
+    if not finished:
         return CHECKING
     return trial.failed or (RESTART if choice is not None else "")
 

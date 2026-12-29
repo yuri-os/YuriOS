@@ -198,6 +198,21 @@ def test_a_card_seen_only_after_the_cpu_was_chosen_waits_for_a_restart(tmp_path,
     assert "driver" not in first["hardware"]
 
 
+@pytest.mark.parametrize("selected, expected", [
+    (llama_build.Choice("cpu", "no NVIDIA card"), llama_build.RESTART),
+    (llama_build.Choice("cpu", "probe failed", failed="old driver"), "old driver"),
+    (llama_build.Choice("gpu", "Vulkan"), ""),
+])
+def test_model_load_decides_while_the_page_is_trying_the_card(monkeypatch, selected, expected):
+    def trial(folder, card):
+        # The page started its trial before a model load settled the process's choice.
+        monkeypatch.setattr(llama_build, "_choice", selected)
+        return llama_build.Choice("gpu", "Vulkan")
+
+    monkeypatch.setattr(llama_build, "decide", trial)
+    assert llama_build.trouble(CARD) == expected
+
+
 def test_a_process_on_the_gpu_build_has_no_trouble(tmp_path, monkeypatch):
     monkeypatch.setattr(llama_build, "_choice", llama_build.Choice("gpu", llama_build.INHERITED))
     assert llama_build.trouble(CARD) == ""

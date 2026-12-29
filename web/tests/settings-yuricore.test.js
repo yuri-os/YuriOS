@@ -138,6 +138,67 @@ it('asks again while the card is being tried, and a tile stays where it is', asy
   }
 });
 
+it('keeps checking after a temporary failure and stops when the card answers', async () => {
+  const key = 'GET /api/models/yuricore';
+  const table = { [key]: [200, { ...OFFER, checking: true }] };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    serve(table);
+    const node = await card({ unsaved: () => 0, saved: vi.fn() });
+    table[key] = [503, { detail: 'busy' }];
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(calls).toHaveLength(2);
+    table[key] = [200, { ...OFFER, checking: false,
+      choices: [choice(Q8, { recommended: true }), choice(Q4)] }];
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(calls).toHaveLength(3);
+    expect(tile(node, 'Q8_0').textContent).toContain('Recommended for this machine');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('stops polling when access to the card is denied', async () => {
+  const key = 'GET /api/models/yuricore';
+  const table = { [key]: [200, { ...OFFER, checking: true }] };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    serve(table);
+    const node = await card({ unsaved: () => 0, saved: vi.fn() });
+    table[key] = [403, { detail: 'Access denied' }];
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(calls).toHaveLength(2);
+    expect(node.querySelector('.sec-status').textContent).toContain('Access denied');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps separate downloads in place and focused when the recommendation changes', async () => {
+  const key = 'GET /api/models/yuricore';
+  const local = (id, recommended) => choice(id, { recommended, reuse: { id, source: 'Git' } });
+  const table = {
+    [key]: [200, { ...OFFER, checking: true, choices: [local(Q4, true), local(Q8, false)] }],
+    'POST /api/models/yuricore': [200, { model: Q4 }],
+  };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    serve(table);
+    const node = await card({ unsaved: () => 0, saved: vi.fn() });
+    const buttons = () => [...node.querySelectorAll('.model-actions button')];
+    const labels = buttons().map(b => b.textContent);
+    buttons()[0].focus();
+    table[key] = [200, { ...OFFER, checking: false, choices: [local(Q8, true), local(Q4, false)] }];
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(buttons().map(b => b.textContent)).toEqual(labels);
+    expect(document.activeElement).toBe(buttons()[0]);
+    buttons()[0].click();
+    expect(calls.at(-1)).toEqual({ key: 'POST /api/models/yuricore', body: { quant: 'Q4_K_M' } });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('only the quant both her models are on is drawn as chosen, and pressing it does nothing', async () => {
   serve({ 'GET /api/models/yuricore': [200, { ...OFFER, chat_model: Q8, utility_model: Q8,
     choices: [choice(Q4, { recommended: true }), choice(Q8, { downloaded: true })] }] });

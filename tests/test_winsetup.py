@@ -233,6 +233,8 @@ def test_setup_offers_sign_in_start_unticked_and_never_undoes_a_later_choice():
     assert "UsePreviousTasks=no" in setup
     assert line["autostart"].endswith("Flags: unchecked; Check: LoginEntryIs('off')")
     assert line["keepautostart"].endswith("\"; Check: LoginEntryIs('on')")
+    on = next(row for row in setup.splitlines() if "yurios autostart on" in row and "Filename" in row)
+    assert on.endswith("Tasks: autostart; Check: LoginEntryIs('off')")
     off = next(row for row in setup.splitlines() if "yurios autostart off" in row and "Filename" in row)
     assert off.endswith("Tasks: not keepautostart; Check: LoginEntryIs('on')")
     # Setup reads the entry by the program's own rule.

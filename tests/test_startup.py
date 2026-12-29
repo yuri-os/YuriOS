@@ -205,7 +205,25 @@ def test_a_broken_view_falls_back_to_notifications(tmp_path, monkeypatch, panels
 def test_an_open_with_no_desktop_never_starts_a_window(tmp_path, monkeypatch, panels):
     monkeypatch.setattr(startup, "available", lambda: False)
     assert startup.run(tmp_path, lambda: 3) == 3
-    assert not panels and not list(tmp_path.iterdir())
+    assert not panels
+
+
+def test_windows_without_webview2_shares_launch_and_reports_one_error(tmp_path, monkeypatch):
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setattr(startup, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(startup.winsetup, "webview2", lambda: False)
+    monkeypatch.setattr(startup, "Panel", lambda root: pytest.fail("no window engine"))
+    notices = []
+    monkeypatch.setattr(launcher, "notify", lambda *args: notices.append(args))
+
+    def launch():
+        assert startup.run(tmp_path, lambda: pytest.fail("duplicate launch")) == 0
+        startup.failed("Failed", "Try again")
+        return 1
+
+    assert startup.run(tmp_path, launch) == 1
+    assert notices == [("Failed", "Try again")]
+    assert startup.run(tmp_path, lambda: 3) == 3  # a later click can retry
 
 
 def test_start_and_other_commands_skip_the_panel(tmp_path, monkeypatch, panels):

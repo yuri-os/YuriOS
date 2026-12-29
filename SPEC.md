@@ -7239,8 +7239,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     replacement or act on a port alone. The failure window can preview and
     save a local support report (§36.7) using fixed actions only.
     Login startup and `start` stay quiet.
-    While this window is starting or open, concurrent clicks for the same installation
-    **SHOULD** raise it and share the launch. A click that finds the launcher
+    Concurrent clicks for the same installation **MUST** share the launch even
+    when no window is available. If a window exists, a second click
+    **SHOULD** raise it. A click that finds the launcher
     lock held **MUST NOT** start a second launch if raising the window fails.
     The short-lived lock on
     `.yurios/open.lock` coordinates launchers only. The supervisor's held lock

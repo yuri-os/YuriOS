@@ -23,7 +23,8 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Fast launches open the switchboard directly. After 1.5 seconds, a small
   window shows progress and elapsed time. You can hide it while YuriOS opens.
   Errors appear immediately and offer **Try again**. Repeated
-  clicks share one launch. Closing an error window dismisses the message.
+  clicks share one launch even on Windows without WebView2. Closing an error
+  window dismisses the message.
 - Switching models during a download clears the old startup step as soon
   as that character stops using the file. Other characters can keep downloading.
 - After setup, choose **Talk to Yuri** or **Text only**. Conversation starters

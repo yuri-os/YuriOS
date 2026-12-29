@@ -156,8 +156,6 @@ def failed(title: str, advice: str, detail: str = "", *,
 
 def run(root: Path, start: Callable[[], int]) -> int:
     """Coalesce concurrent clicks. The separate daemon lock still owns runtime state."""
-    if not available():
-        return start()
     lock = root / _LOCK
     try:
         root.mkdir(exist_ok=True, parents=True, mode=paths.PRIVATE_DIR_MODE)
@@ -181,6 +179,10 @@ def run(root: Path, start: Callable[[], int]) -> int:
             except (OSError, NotImplementedError):
                 pass
             return 0
+        # The browser handoff and any fallback notification share the lock
+        # even when there is no engine to draw a progress window.
+        if not available():
+            return start()
         while True:
             try:
                 panel = Panel(root)

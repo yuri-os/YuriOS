@@ -98,7 +98,7 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 ; `current` first, for everything outside Setup that goes through it. [Run]
 ; comes before ssPostInstall, so the link is made here rather than there.
 Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios --version"; Flags: runhidden waituntilterminated; BeforeInstall: LinkCurrent
-Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart on"; Flags: runhidden waituntilterminated; Tasks: autostart or keepautostart
+Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart on"; Flags: runhidden waituntilterminated; Tasks: autostart; Check: LoginEntryIs('off')
 Filename: "{#SetupPython}"; Parameters: "-X utf8 -m yurios autostart off"; Flags: runhidden waituntilterminated; Tasks: not keepautostart; Check: LoginEntryIs('on')
 ; Through Explorer and her Start menu entry, not as Setup's child: what Setup
 ; starts inherits its RedirectionGuard, and her house runs on for days.

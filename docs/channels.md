@@ -142,9 +142,14 @@ says that nothing will ring until the house is back on.
 
 `auto` draws through the Electron desktop shell when one is running — those notifications are
 clickable and open her room — and falls back to `notify-send` otherwise (on a Mac, to macOS's own
-notifications), which is the case that matters for a headless always-on install. On Debian/Ubuntu that is the `libnotify-bin` package.
+notifications; on Windows, to her tray icon's), which is the case that matters for a headless always-on install. On Debian/Ubuntu that is the `libnotify-bin` package.
 With neither available she is not silenced, only quieter: everything is still in her inbox, and
 the switchboard marks her tile.
+
+**On Windows** (the installer's YuriOS) `auto` needs nothing installed either, but it does need her
+tray icon: Windows shows a notification for an icon, so `yurios tray off` silences these too. If
+none appear, allow YuriOS in Settings → System → Notifications, and check that Focus assist (**Do
+not disturb** on Windows 11) is off.
 
 **On a Mac** `auto` needs nothing installed. macOS files these notifications under **Script
 Editor**, so they carry its icon, and clicking one doesn't open her room. If none appear, allow

@@ -23,13 +23,18 @@ The registry is reached through `Registry`, so the rules are testable anywhere;
 """
 from __future__ import annotations
 
+import logging
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import Protocol
 
 from yurios import paths
+
+log = logging.getLogger("yurios.winsetup")
 
 TARGET = "windows-x86_64"
 #: The login entry: a value under the user's Run key, named for the program.
@@ -299,6 +304,73 @@ def _make_link(target: Path, link: Path) -> None:
         _winapi.CreateJunction(str(target), str(link))
     else:
         os.symlink(target, link, target_is_directory=True)
+
+
+#: The one place a link is made, and the one place it may point into. Both are
+#: folders the package fills, so nothing of anyone's own is ever in the way.
+ENGINE_LINKS = "engine/node_modules/"
+ENGINE = "engine/"
+#: A path as the build file writes one: plain names joined by "/". So no drive,
+#: no share, no backslash, no "..", and no name ending in a dot, which Windows
+#: reads as another name.
+_PLAIN_PATH = re.compile(r"(?:[\w@.-]*[\w@-]/)*[\w@.-]*[\w@-]", re.ASCII)
+
+
+def _link_and_folder(program: Path, name: object, folder: object) -> tuple[Path, Path] | None:
+    """Where a listed link and its folder are, or None for a pair that isn't an
+    engine package inside *program*. What stands in a link's place gets deleted,
+    so this decides what may be."""
+    if not (isinstance(name, str) and _PLAIN_PATH.fullmatch(name)
+            and isinstance(folder, str) and _PLAIN_PATH.fullmatch(folder)
+            and name.startswith(ENGINE_LINKS)
+            and folder.startswith(ENGINE) and not folder.startswith(ENGINE_LINKS)):
+        return None
+    link, target = program / name, program / folder
+    # A link on the way there would carry either one out of the program.
+    if any(Path(os.path.realpath(p)) != p for p in (link.parent, target)):
+        return None
+    return link, target
+
+
+def link_program(program: Path | None = None, build: dict | None = None) -> int:
+    """Make the links inside the program folder that its package couldn't carry:
+    `links` in the build file, `{link: folder}`, both relative to the program.
+    Answers how many it made. A checkout, and a package that lists none, has
+    nothing to do.
+
+    npm links the engine's own packages into `node_modules`, and Node runs their
+    TypeScript only where they really live. Neither the installer nor the update
+    archive can hold a junction: both unpacked a copy of each package under
+    `node_modules`, and no World could start. So the package leaves the links
+    out, and the house makes them when it starts. That covers an install, an
+    update and a rollback alike. A copy found where a link belongs is replaced.
+    This is the one write into a packaged program's folder (SPEC §45.1), so it is
+    kept to `ENGINE_LINKS`."""
+    build = paths.build_info() if build is None else build
+    links = (build or {}).get("links")
+    if not isinstance(links, dict):
+        return 0
+    program = Path(os.path.realpath(program or paths.PROGRAM_DIR))
+    made = 0
+    for name, folder in links.items():
+        pair = _link_and_folder(program, name, folder)
+        if pair is None:
+            log.warning("not linking %r to %r: only the engine's own packages are", name, folder)
+            continue
+        link, target = pair
+        if not target.is_dir():
+            log.warning("%s belongs in this program and isn't there", target)
+            continue
+        if same(link, target):
+            continue
+        if _is_link(link):
+            _remove_link(link)
+        elif link.is_dir():
+            shutil.rmtree(link)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        _make_link(target, link)
+        made += 1
+    return made
 
 
 def current(base: Path) -> Path | None:

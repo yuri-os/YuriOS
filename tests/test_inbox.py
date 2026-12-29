@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -272,6 +273,44 @@ async def test_the_shell_wins_when_one_is_attached(cfg):
         assert payload["kind"] == "message"
     finally:
         await channel.stop()
+
+
+async def test_on_windows_her_tray_icon_rings(cfg, monkeypatch):
+    """Windows has no `notify-send`: with no page open, nothing said she had
+    reached out (SPEC §18.4.4)."""
+    from yurios.world import tray_windows
+    from yurios.world.channels import notify
+
+    monkeypatch.setattr(notify.sys, "platform", "win32")
+    said = []
+    monkeypatch.setattr(tray_windows, "shown", lambda: SimpleNamespace(
+        notify=lambda title, body: said.append((title, body))))
+    rt = create_app(cfg, brain=FakeBrain()).state.rt
+    channel = NotifyChannel()
+    assert await channel.start(rt) == "auto · Windows"
+    try:
+        await channel._deliver_event({"type": "message", "role": "assistant",
+                                      "text": "still awake?", "unheard": True})
+    finally:
+        await channel.stop()
+    assert said == [(rt.cfg.companion_name, "still awake?")]
+
+
+async def test_on_windows_with_no_icon_the_log_says_how_to_get_one(cfg, monkeypatch, caplog):
+    from yurios.world import tray_windows
+    from yurios.world.channels import notify
+
+    monkeypatch.setattr(notify.sys, "platform", "win32")
+    monkeypatch.setattr(tray_windows, "shown", lambda: None)
+    rt = create_app(cfg.model_copy(update={"tray_enabled": False}), brain=FakeBrain()).state.rt
+    channel = NotifyChannel()
+    assert "her tray icon is off" in await channel.start(rt)
+    try:
+        await channel._deliver_event({"type": "message", "role": "assistant",
+                                      "text": "still awake?", "unheard": True})
+    finally:
+        await channel.stop()
+    assert "yurios tray on" in caplog.text and "libnotify" not in caplog.text
 
 
 async def test_off_rings_nothing(cfg):

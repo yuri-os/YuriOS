@@ -293,11 +293,18 @@ def test_first_run_endpoint_exposes_recommendation_and_saves_none(cfg, tmp_path,
     with TestClient(app, base_url="http://127.0.0.1:8768",
                     client=("127.0.0.1", 5555)) as client:
         shown = client.get("/api/onboarding").json()
+        with monkeypatch.context() as slow:
+            slow.setattr(onboarding.llama_build, "trouble",
+                         lambda card: onboarding.llama_build.CHECKING)
+            waiting = client.get("/api/onboarding").json()
         saved = client.post("/api/onboarding", json={"model": "NONE"}).json()
 
     assert not shown["configured"]
     # YuriCore, sized to the card: both quants, Q8_0 first on a 16 GB card
     assert shown["recommendations"] == yuricore_choices(card)
+    # still trying the card: nothing promised yet, and the panel is told to ask again
+    assert shown["checking"] is False and waiting["checking"] is True
+    assert waiting["recommendations"][0]["quant"] == "Q4_K_M"
     assert [r["quant"] for r in shown["recommendations"]] == ["Q8_0", "Q4_K_M"]
     assert shown["gpu"] == {"name": "RTX 5070 Ti", "total_gb": 15.9}
     assert saved["ok"] and saved["restart_required"]
@@ -556,17 +563,43 @@ def test_interactive_configure_selects_the_chat_model_then_selfie_route(tmp_path
     assert "SELFIE_MODEL=bytedance-seed/seedream-4.5" in saved
 
 
+def test_configure_waits_for_the_card_since_it_asks_only_once(tmp_path, monkeypatch, capsys):
+    from argparse import Namespace
+
+    from yurios import cli
+    from yurios.app.providers import gguf_fit, llama_build
+
+    waits = []
+
+    def trouble(card, *, wait=llama_build.TROUBLE_WAIT_S):
+        waits.append(wait)
+        return llama_build.CHECKING if len(waits) == 1 else ""
+
+    monkeypatch.setattr(cli, "_root", lambda: tmp_path)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: GPU("RTX 4090", 24 << 30, 0))
+    monkeypatch.setattr(llama_build, "trouble", trouble)
+    monkeypatch.setattr(cli, "download_gguf", lambda cfg, model: tmp_path / "model.gguf")
+    assert cli.command_configure(Namespace(model=None, provider=None, base_url=None,
+                                           api_key=None)) == 0
+    said = capsys.readouterr().out
+    assert waits == [llama_build.TROUBLE_WAIT_S, llama_build.PROBE_TIMEOUT_S]
+    assert "Checking whether YuriOS can use your RTX 4090" in said
+    assert "1. YuriCore 9B · Q8_0" in said and "still checking" not in said
+
+
 def test_configure_default_is_the_recommended_yuricore(tmp_path, monkeypatch, capsys):
     """Enter at the menu takes YuriCore, in the quant the card should run."""
     from argparse import Namespace
 
-    from yurios import cli, models
+    from yurios import cli
+    from yurios.app.providers import gguf_fit
 
     monkeypatch.setattr(cli, "_root", lambda: tmp_path)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt: "" if "Selection" in prompt else "")
-    monkeypatch.setattr(cli, "yuricore_choices",
-                        lambda: models.yuricore_choices(GPU("RTX 4060", 8188 << 20, 0)))
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: GPU("RTX 4060", 8188 << 20, 0))
     monkeypatch.setattr(cli, "gguf_connection_defaults", lambda: {
         "GGUF_CONTEXT_LENGTH": "32768", "GGUF_N_GPU_LAYERS": "20",
         "GGUF_FLASH_ATTN": "true"})

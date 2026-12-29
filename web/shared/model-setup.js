@@ -143,24 +143,30 @@ export function mountModelSetup(setup, { root = document.body,
   // YuriCore, the model made for YuriOS: both quants, the one this machine's
   // card should run first and marked (the server sizes it: models.yuricore_choices)
   const local = setup.local_models || [];
+  const redraw = new Map();                          // model id → what the card's answer changes
   const recommendations = el('div', { className: 'model-recommendations' },
     ...(setup.recommendations || []).flatMap((item) => {
       const found = local.find(file => file.model === item.id);
       const space = spaceNote(setup.space, item.id);
       const cached = setup.space?.required_bytes?.[item.id] === 0;
       const name = { Q4_K_M: 'YuriCore Standard', Q8_0: 'YuriCore Higher Precision' }[item.quant];
-      const button = el('button', { type: 'button',
-        className: `model-recommendation${item.recommended ? ' is-recommended' : ''}` },
-        el('b', { textContent: name || item.label },
-          item.recommended ? el('span', { className: 'model-recommendation-badge',
-            textContent: 'Recommended' }) : ''),
+      const head = el('b');
+      const why = el('small');
+      const button = el('button', { type: 'button', className: 'model-recommendation' }, head,
         el('span', { textContent: found
           ? `Use existing ${item.size} file from ${found.source}`
           : cached ? `Use cached ${item.size} file` : `Download ${item.size}` }),
         found ? el('small', { textContent: 'No extra download space needed.' })
           : space ? el('small', { className: 'model-space', textContent: space }) : '',
-        el('small', { textContent: item.hardware }),
-        el('small', { textContent: name ? item.label : item.note || '' }));
+        why, el('small', { textContent: name ? item.label : item.note || '' }));
+      const draw = ({ recommended, hardware }) => {
+        button.classList.toggle('is-recommended', !!recommended);
+        head.replaceChildren(name || item.label, recommended ? el('span', {
+          className: 'model-recommendation-badge', textContent: 'Recommended' }) : '');
+        why.textContent = hardware || '';
+      };
+      draw(item);
+      redraw.set(item.id, draw);
       button.addEventListener('click', () => choose(found
         ? { model: item.id, reuse_id: found.id } : { model: item.id }));
       if (!found || found.local) return [button];
@@ -416,6 +422,23 @@ export function mountModelSetup(setup, { root = document.body,
     }
   }
 
+  /** The server answers before a slow card has been tried, and says so. Ask
+   *  until it knows. The words change where they stand: a tile that moved or was
+   *  replaced could take a click meant for the other one. */
+  async function awaitCard() {
+    for (let checking = setup.checking; checking;) {
+      await pause(POLL_MS);
+      if (!panel.isConnected) return;
+      try {
+        const latest = await call(apiPath('/api/onboarding'));
+        for (const item of latest.recommendations || []) redraw.get(item.id)?.(item);
+        checking = latest.checking;
+      } catch (error) {
+        if ([401, 403].includes(error.status)) return;
+      }
+    }
+  }
+
   select.addEventListener('change', showProvider);
   baseUrl.addEventListener('change', () => { if (lists()) listModels(); });
   listButton.addEventListener('click', listModels);
@@ -427,6 +450,7 @@ export function mountModelSetup(setup, { root = document.body,
   root.append(panel);
   showProvider();
   openSetup(panel, title, status);
+  awaitCard();
   // A reopened panel can find the transfer still running, ready or interrupted.
   const download = setup.download || {};
   if (['downloading', 'ready', 'failed'].includes(download.state)) {

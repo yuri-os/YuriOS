@@ -828,7 +828,11 @@ NOT** be retried until a restart or a different pick: the same file under the sa
 the same way, and each try is minutes of sacrificial loads. Its failure **MUST** carry llama.cpp's
 own reason (not only the wrapper's "Failed to load model"), once rather than once per option tried,
 and **SHOULD** name an outdated llama-cpp-python when the reason is an unknown architecture or a
-missing tensor. The line names the file by its repository name, never by its cache blob. On 1 Dec
+missing tensor. When the reason is a processor without the instructions llama.cpp was compiled for,
+it **MUST** say that. The house itself asks llama.cpp only once whether it can use a GPU: on such a
+processor that call crashes with llama.cpp's start-up lock held, and a second one never returns.
+After such a failure the house **MUST NOT** load a model itself, even one whose preflight an
+earlier run recorded. The line names the file by its repository name, never by its cache blob. On 1 Dec
 2026 a restart onto `gguf/Yuri-OS/YuriCore-9B-GGUF:Q4_K_M` said she was ready, then pulled 5.8 GB
 inside her first mind tick with nothing on any page and nothing in the log; the same day the fetch
 that replaced it downloaded the file in view and then failed every preflight as `bbd8f4db…`, because
@@ -3744,9 +3748,11 @@ arrives.
   Gate 2 did that already, and the journal still carries the value. `NOTIFY_BACKEND` picks the
   renderer — `shell` (the Electron desktop shell), `libnotify` (`notify-send`, the headless
   always-on case this exists for), or `auto`, which prefers an attached shell and degrades to
-  `notify-send`, or on macOS to `osascript`. Her words **MUST** reach either as arguments, never as
-  part of a script or an option. macOS reports success for a notification it hides, so the log
-  **MUST** say once where to allow them; advice about a missing renderer **MUST** be for the system
+  `notify-send`, or on macOS to `osascript`, or on Windows to her tray icon's own notification
+  (`tray_windows.shown`; Windows shows one for an icon, so with the tray off there is none, and the
+  log says how to turn it on). Her words **MUST** reach any of them as arguments, never as
+  part of a script or an option. macOS and Windows report success for a notification they hide, so
+  the log **MUST** say once where to allow them; advice about a missing renderer **MUST** be for the system
   it is running on.
 - §18.4.5 **The shell MUST NOT read `/api/events`.** Attaching there posts `user_present`, and a
   shell in the tray is attached for as long as it is running — she would read a tray icon as
@@ -3817,7 +3823,7 @@ arrives.
   `TRAY_ENABLED=false`, while never being asked **MUST NOT** — those are different answers.
   `yurios tray {status,on,off,remove}` is the reverse: `off` touches only `.env`, `remove` undoes
   the desktop change and confirms first, and `status` distinguishes the four reasons an icon can be
-  missing, which are indistinguishable from the outside.
+  missing, which are indistinguishable from the outside. On Windows it asks for the taskbar.
 - §18.4.8 **A message goes out once.** The chat line of a reach-out or a timer announcement carries
   a `delivery_id` made from the goal or the countdown, and the line is on file before anything is
   told it was sent, so the transcript is the durable record that it went. Posting a `delivery_id`
@@ -7047,7 +7053,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   *installation* is the folder holding `.env`, `.yurios/`, `data/`, the legacy `vault/`, `models/`
   and the records beside them. A checkout is both. A packaged program **MUST** be
   treated as read-only. Nothing at runtime **MAY** write under the program folder unless the
-  program folder is also the installation. A shipped file **MUST** be found from the package's
+  program folder is also the installation. The one exception is the engine's links in a Windows
+  package, which can't carry them (§45.9). A shipped file **MUST** be found from the package's
   own location (`yurios.paths.PROGRAM_DIR`), never through the working directory.
   When seeding a Vault or creating a World, copies of shipped files and directories **MUST**
   take the installation's creation permissions so they stay editable even when the program
@@ -7182,13 +7189,22 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     own that the build file's `llama_gpu` names. The Vulkan build cannot simply replace the CPU
     one: without a Vulkan loader it fails to import. So each process chooses before its first
     `import llama_cpp` (`providers/llama_build.py`): the GPU build when the machine has an NVIDIA
-    card (the GPU the Vulkan wheel is reviewed on) and that build, in a child process, imports
+    card (the GPU the Vulkan wheel is reviewed on; `gguf_fit.nvidia_smi` also finds the tool where
+    an older Windows driver keeps it, off `PATH`) and that build, in a child process, imports
     and reports GPU offload; otherwise the CPU build. The probe runs in a child so a Vulkan driver
     that crashes on start takes down only the probe. The choice goes into `YURIOS_LLAMA_BUILD`,
-    so the processes the house spawns take it without probing again. When a card is there and
-    the GPU build didn't start, the model readout **MUST** say why beside "CPU" (§2.4's "a GPU
-    sitting unused"). torch stays the CPU build: voice and embeddings run on the CPU, and a CUDA
-    torch would add gigabytes. An AMD GPU gets the CPU build and the LM Studio recommendation,
+    so the processes the house spawns take it without probing again. The supervisor **MUST NOT**
+    hand that on to the server: `yurios start` may have chosen for its own checks, and a server
+    that takes the answer has no reason to show and never notices a new driver. When a card is
+    there and the GPU build didn't start, the model readout **MUST** say why beside "CPU" (§2.4's "a GPU
+    sitting unused"). The pages that offer YuriCore (§11.3.4) try it too, before a model is chosen
+    (`llama_build.trouble`): a card she can't run on **MUST** be named as that, never as missing,
+    and never promised to help. Trying it **MUST NOT** fail those pages, whatever a driver prints,
+    and they wait for it only briefly (`TROUBLE_WAIT_S`), then say it is still being checked. The
+    answer to such a page carries `checking: true`, and the page **MUST** ask again until it
+    doesn't. A process keeps the build it chose, so one that chose the CPU before the driver
+    answered **MUST** say that a restart brings the card in, not promise it. torch stays the CPU
+    build: voice and embeddings run on the CPU, and a CUDA torch would add gigabytes. An AMD GPU gets the CPU build and the LM Studio recommendation,
     as from `install.sh`.
   - **Its licenses.** The build writes `THIRD_PARTY_LICENSES.md` beside the program
     (`scripts/notices.py`) and a copy beside the AppImage for the release. It lists every Python
@@ -7446,10 +7462,16 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     the AppImage (§45.6): the CPU wheel in the interpreter, and the same version's Windows
     Vulkan wheel in `llama-vulkan\` beside it, checked against a hash `build.py` carries
     (`LLAMA_VULKAN_WIN_SHA256`; a pin moves only with it, as with `install.sh`'s), which the
-    build file's `llama_gpu` names. Each start chooses the same way, with `nvidia-smi` for the
+    build file's `llama_gpu` names. The CPU build **MUST** run on any processor with AVX2. The
+    published Windows CPU wheel doesn't: its `ggml-cpu.dll` is compiled for AVX-512, so the build
+    puts the Vulkan wheel's in its place (`build.portable_cpu`), and the smoke test **MUST** call
+    llama.cpp, not only import it, and read which instructions it was compiled for. Each start
+    chooses the same way, with `nvidia-smi` for the
     card. The Vulkan build needs only `vulkan-1.dll`, which every GPU driver installs; where it
     is missing the probe **MUST** say so by name, since Windows names only the DLL it was
-    opening. The wheel's own copies of the DLLs for C programs, its headers and its link
+    opening. Windows holds a crashed process for its error reporting, for minutes if a window
+    waits for a click, so the supervisor and the probe **MUST** switch that off for themselves
+    and what they start (`proc.quiet_crashes`): a crash ends at once and is called a crash. The wheel's own copies of the DLLs for C programs, its headers and its link
     libraries are left out. The window is pywebview over Microsoft's WebView2 runtime, with
     no Qt. Windows 11 ships that runtime; a Windows 10 computer may not have it, and the
     installer neither carries nor installs it. Each time a window is wanted, YuriOS **MUST**
@@ -7462,6 +7484,17 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     (`prune_build_only`): the interpreter's `include\` and `libs\`, torch's C++ headers, and
     every other C/C++ header and link library (`.lib`, `.a`). Nothing YuriOS runs reads them, and
     they are about 10,000 files Windows Defender would scan on every install and update.
+  - **The engine's links.** npm links the engine's own packages into `engine\node_modules`, and
+    Node runs their TypeScript only where they really live, never from a real folder in
+    `node_modules`. Setup and the update archive can't hold a junction: each packs a copy of what
+    it points at. So the package **MUST NOT** contain a link. The build removes them and lists them
+    in the build file's `links`, `{link: folder}`, both relative to the program folder
+    (`build.take_links`). The house makes them again when it starts (`winsetup.link_program`),
+    replacing a copy found in a link's place. It **MUST** make them only in `engine\node_modules`,
+    only to folders of the engine beside it, and **MUST** refuse any other entry, a Windows drive
+    or share path included: what stands in a link's place is deleted. An install, an update and a rollback need no step of
+    their own. The build's smoke test **MUST** start a World on links made that way
+    (`smoke_world.py`), and the build **MUST** stop if any link is left to pack.
   - **The installer** (`packaging/windows/yurios.iss`, Inno Setup) is per user and needs no
     administrator. It installs under `%LOCALAPPDATA%\Programs\YuriOS`: the version's folder,
     `current` (a junction to the version in use), `bin\yurios.cmd` (put on the user's `PATH`),
@@ -7497,7 +7530,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   - **The tray** is the same `TrayModel` in the notification area (`tray_windows.py`, through
     pystray). The icon runs its own message loop on a thread of its own. Each click is handed
     to the house's event loop, where every tray action runs, and a click on the icon opens the
-    switchboard. Its notifications are the icon's own.
+    switchboard. Its notifications are the icon's own, and her reach-outs use them too (§18.4.4).
+    pystray raises on text longer than Windows holds, so a title and a text are cut to fit.
   - **Updates** (§45.8) download `YuriOS-<version>-windows-x64.zip`, which holds one folder,
     `app-<version>`. A running program's folder can't be moved on Windows, so nothing moves
     (`update.FolderApply`). The zip is unpacked beside the old version (whole, through a part

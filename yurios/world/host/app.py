@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.staticfiles import StaticFiles
 
+from yurios import winsetup
 from yurios.characters import CharacterRecord, CharacterRegistry
 from yurios.characters.backup import DEFAULT_LIMITS as backup_limits
 from yurios.sim import WorldRegistry, WorldSupervisor
@@ -53,6 +54,11 @@ def create_host_app(base: Config, registry: CharacterRegistry | None = None, *,
         registry = CharacterRegistry(base.data_dir)
     host = CharacterHost(base, registry, embedder=embedder)
     if worlds is None:
+        try:
+            winsetup.link_program()          # a Windows package's engine links (SPEC §45.9)
+        except OSError:
+            log.warning("the engine's links could not be made; Worlds won't start",
+                        exc_info=True)
         worlds = WorldSupervisor(
             WorldRegistry(base.data_dir),
             engine_dir=ENGINE_DIR,

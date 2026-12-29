@@ -17,7 +17,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from yurios.app.providers.catalog import PROVIDERS, provider_models
-from yurios.app.providers import gguf, gguf_fit, gguf_library
+from yurios.app.providers import gguf, gguf_fit, gguf_library, llama_build
 from yurios.desktop.routes.settings import (ENV_PATH, _as_saved, _config,
                                             _require_local, check_yuricore_space, reuse_choice)
 from yurios.security import is_direct_local, json_object
@@ -124,7 +124,9 @@ async def onboarding(request: Request):
     # YuriCore, sized to this machine's card — asked only while the panel is
     # going to be shown (every page asks this route as it loads), and off the
     # loop: nvidia-smi is a subprocess.
+    # So is trying a packaged GPU build beside it, which is done once.
     card = await asyncio.to_thread(_card) if not configured else None
+    trouble = await asyncio.to_thread(llama_build.trouble, card)
     local = []
     space = None
     if not configured and _download(request)["state"] in ("idle", "failed"):
@@ -139,7 +141,10 @@ async def onboarding(request: Request):
         "boot_id": getattr(request.app.state, "house_boot_id", None),
         "model": request.app.state.rt.cfg.chat_model,
         "gpu": gpu_summary(card) if card else None,
-        "recommendations": yuricore_choices(card) if not configured else [],
+        "recommendations": (yuricore_choices(card, trouble=trouble)
+                            if not configured else []),
+        # the card is still being tried: the panel asks again for the answer
+        "checking": trouble == llama_build.CHECKING,
         "local_models": local,
         "space": space,
         "providers": _providers(_house(request)),

@@ -464,12 +464,13 @@ async def yuricore_offer(request: Request):
     should run, whether each is on disk yet, and which one she is on now —
     the Models page's one-click card."""
     _require_local(request)
-    from yurios.app.providers import gguf, gguf_fit, gguf_library
+    from yurios.app.providers import gguf, gguf_fit, gguf_library, llama_build
     from yurios.models import gpu_summary, on_apple_silicon, yuricore_choices
 
     cfg = _config(request)
     card = await asyncio.to_thread(gguf_fit.gpu)
-    choices = yuricore_choices(card)
+    trouble = await asyncio.to_thread(llama_build.trouble, card)
+    choices = yuricore_choices(card, trouble=trouble)
     local = (await asyncio.to_thread(gguf_library.offers, ENV_PATH.parent, cfg)
              if is_direct_local(request) else [])
     fetching = {f.model: f.snapshot() for f in gguf.fetches() if f.active}
@@ -482,6 +483,7 @@ async def yuricore_offer(request: Request):
     chat = saved.get("CHAT_MODEL") or cfg.chat_model
     utility = saved.get("UTILITY_MODEL") or cfg.utility_model
     return {"gpu": gpu_summary(card), "choices": choices,
+            "checking": trouble == llama_build.CHECKING,
             "space": await asyncio.to_thread(gguf_library.yuricore_space, cfg),
             "apple_silicon": on_apple_silicon(),
             "chat_model": chat, "utility_model": utility,

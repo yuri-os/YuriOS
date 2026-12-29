@@ -228,6 +228,36 @@ it('uses the recommendation reason from the server without guessing about the GP
   expect(document.body.textContent).not.toContain('No NVIDIA');
 });
 
+it('asks again while the card is being tried, and changes the words where they stand', async () => {
+  const [small, big] = SETUP.recommendations;
+  const waiting = { ...SETUP, checking: true, recommendations: [
+    { ...small, hardware: 'YuriOS is still checking whether it can use your RTX 4090.' },
+    { ...big, hardware: 'Replies may be slow if it can’t.' }] };
+  let answer = waiting;
+  serve({ 'GET /api/onboarding': () => answer });
+  await mount(waiting);
+  const tiles = [...document.querySelectorAll('.model-recommendation')];
+  tiles[0].focus();
+  await vi.advanceTimersByTimeAsync(1600);
+  expect(calls).toHaveLength(1);
+
+  answer = [503, { error: 'busy' }];                        // one dropped answer is not the end
+  await vi.advanceTimersByTimeAsync(1600);
+  answer = { ...SETUP, checking: false, recommendations: [
+    { ...big, recommended: true, hardware: 'Fits in the memory of your RTX 4090.' },
+    { ...small, recommended: false, hardware: 'Also fits.' }] };
+  await vi.advanceTimersByTimeAsync(1600);
+
+  expect([...document.querySelectorAll('.model-recommendation')]).toEqual(tiles);   // none moved
+  expect(tiles.map((t) => t.classList.contains('is-recommended'))).toEqual([false, true]);
+  expect(tiles.map((t) => Boolean(t.querySelector('.model-recommendation-badge')))).toEqual([false, true]);
+  expect(tiles[1].textContent).toContain('Fits in the memory of your RTX 4090.');
+  expect(document.body.textContent).not.toContain('still checking');
+  expect(document.activeElement).toBe(tiles[0]);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(calls).toHaveLength(3);                            // answered: nothing more to ask
+});
+
 const failed = {
   state: 'failed', retryable: true, retry_after: 2, done_bytes: 88000000, attempt_id: 'original',
   model: SETUP.recommendations[0].id, filename: 'YuriCore.gguf', error: 'Connection lost',

@@ -12,7 +12,7 @@ a section are folded into it.
 | Section | Implemented in | Also cited by |
 |---|---|---|
 | **§1** — Goal and properties | `yurios/world/channels/telegram.py`<br>`yurios/desktop/config.py`<br>`yurios/world/main.py` | — |
-| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+93 more* | `tests/test_events.py`<br>`tests/test_gguf_placement.py`<br>`tests/test_situation.py`<br>*+50 more* |
+| **§2** — The brain, the voice, and the seam | `web/js/chat.js`<br>`yurios/app/providers/gguf.py`<br>`yurios/app/providers/openrouter.py`<br>`yurios/world/main.py`<br>*+93 more* | `tests/test_events.py`<br>`tests/test_gguf_fallback.py`<br>`tests/test_gguf_placement.py`<br>*+50 more* |
 | **§3** — The body: the VRM stage | `web/js/stage/EmoteController.js`<br>`web/js/stage/Blink.js`<br>`web/live2d/avatar.js`<br>`web/js/stage/GazeController.js`<br>*+5 more* | `tests/test_palette_map.py` |
 | **§4** — The control channel (`avatar` events on the bus) | `yurios/world/avatar/controller.py`<br>`web/js/bridge.js`<br>`yurios/kernel/hub.py`<br>`yurios/world/routes/events.py`<br>*+3 more* | `tests/test_avatar_controller.py`<br>`tests/test_events.py` |
 | **§5** — Visemes: real lip-sync | `web/js/stage/VrmStage.js`<br>`web/js/voice.js`<br>`web/js/main.js`<br>`web/js/viseme.js`<br>*+2 more* | — |
@@ -21,7 +21,7 @@ a section are folded into it.
 | **§8** — Ambient life is the mind's, not a scripted machine | `yurios/app/core/assemble.py`<br>`web/js/stage/GazeController.js`<br>`yurios/world/brain.py`<br>`yurios/world/main.py`<br>*+1 more* | `tests/test_mind_loop.py` |
 | **§9** — The voice loop | `yurios/desktop/voice/emotion.py`<br>`yurios/desktop/voice/protocols.py`<br>`web/js/voice.js`<br>`yurios/world/routes/voice_ws.py`<br>*+30 more* | `tests/test_events.py`<br>`tests/test_voice_ws_fork.py`<br>`tests/test_channels.py`<br>*+11 more* |
 | **§10** — Topology: one event bus + one audio socket | `yurios/world/main.py`<br>`yurios/world/channels/telegram.py`<br>`web/js/voice.js`<br>`web/tests/chat-reply-unbusy.test.js`<br>*+24 more* | `tests/test_channels.py`<br>`tests/test_draft_cadence.py`<br>`tests/test_events.py`<br>*+5 more* |
-| **§11** — Config | `yurios/security.py`<br>`web/shared/settings.js`<br>`yurios/cli.py`<br>`yurios/desktop/routes/settings.py`<br>*+65 more* | `tests/test_house_settings.py`<br>`tests/test_pairing.py`<br>`tests/test_envfile.py`<br>*+12 more* |
+| **§11** — Config | `yurios/security.py`<br>`web/shared/settings.js`<br>`yurios/cli.py`<br>`yurios/desktop/routes/settings.py`<br>*+65 more* | `tests/test_house_settings.py`<br>`tests/test_pairing.py`<br>`tests/test_envfile.py`<br>*+13 more* |
 | **§12** — Omissions → superseded by §26 | — | — |
 | **§13** — Tests → superseded by §27 | — | — |
 | **§14** — Extends to → superseded by §28 | — | — |
@@ -55,6 +55,6 @@ a section are folded into it.
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
 | **§44** — The house's background lane | `yurios/mind/loop.py`<br>`web/dashboard/background.js`<br>`web/tests/dashboard-background.test.js`<br>`yurios/mind/lane.py`<br>*+3 more* | `tests/test_background_lane.py` |
-| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+40 more* | `tests/test_winsetup.py`<br>`tests/test_launcher.py`<br>`tests/test_macsetup.py`<br>*+15 more* |
+| **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+41 more* | `tests/test_winsetup.py`<br>`tests/test_llama_build.py`<br>`tests/test_launcher.py`<br>*+16 more* |
 
-*2166 citation sites over 207 sections.*
+*2190 citation sites over 207 sections.*

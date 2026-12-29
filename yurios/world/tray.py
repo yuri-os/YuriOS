@@ -1008,7 +1008,7 @@ class Tray:
                            on_stop=self._stop_house,
                            draw=lambda size, lit: _icon(size, lit=lit))
         if not await asyncio.to_thread(icon.start):
-            return "off · the notification area refused the icon"
+            return "off · the notification area didn't take the icon"
         self._win = icon
         self._registered = True
         self._task = asyncio.create_task(self._run(), name="tray-poll")
@@ -1108,6 +1108,8 @@ class Tray:
         """
         if self._closed:
             return {"state": "off", "detail": "closed from its menu — back at the next start"}
+        if self._win is not None and not self._win.up:
+            return {"state": "off", "detail": "the icon stopped — back at the next start"}
         if self._win is not None:
             return {"state": "on",
                     "detail": f"{len(self.model.characters)} character(s), "

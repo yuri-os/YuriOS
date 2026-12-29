@@ -56,6 +56,11 @@ RESTART_EXIT = 75
 # a server started any other way (`--foreground`, a bare `python -m`) has nobody
 # to bring it back, and its Restart button says so instead of ending it.
 SUPERVISED_ENV = "YURIOS_SUPERVISED"
+#: `llama_build.BUILD_ENV`, spelled here because the supervisor imports no
+#: provider. The command that started this one may have left its answer in it,
+#: without the reason, and the server chooses at each start (SPEC §45.6): a
+#: restart is how a new graphics driver gets noticed.
+LLAMA_BUILD_ENV = "YURIOS_LLAMA_BUILD"
 # How a Windows process ends when uvicorn, having shut down on a stop, raises
 # SIGTERM again with no handler left (proc.py): the C runtime exits with 3.
 WINDOWS_SIGTERM_EXIT = 3
@@ -404,11 +409,13 @@ class Supervisor:
         log = log_path(self.root)
         log.parent.mkdir(parents=True, exist_ok=True)
         handle = log.open("a", encoding="utf-8")
+        env = {**os.environ, SUPERVISED_ENV: "1"}
+        env.pop(LLAMA_BUILD_ENV, None)
         try:
             return subprocess.Popen(
                 [sys.executable, "-m", "yurios.world", *self.argv], cwd=self.root,
                 stdin=subprocess.DEVNULL, stdout=handle, stderr=subprocess.STDOUT,
-                env={**os.environ, SUPERVISED_ENV: "1"}), handle
+                env=env), handle
         except OSError:
             handle.close()
             raise
@@ -448,6 +455,7 @@ class Supervisor:
             print(f"YuriOS is already running{f' (pid {pid})' if pid else ''}.",
                   file=sys.stderr)
             return 1
+        proc.quiet_crashes()                   # hers too: a restart waits for her to end
         signal.signal(signal.SIGTERM, self._handle_stop)
         signal.signal(signal.SIGINT, self._handle_stop)
         proc.listen_for_stop()               # `yurios stop` on Windows (proc.py)

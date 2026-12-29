@@ -72,7 +72,8 @@ def on_apple_silicon() -> bool:
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
-def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict[str, Any]]:
+def yuricore_choices(card: Any = ..., *, apple: bool | None = None,
+                     trouble: str = "") -> list[dict[str, Any]]:
     """Both YuriCore quants for this machine, the recommended one first.
 
     Q8_0 is recommended when it fits wholly on the card with the house beside
@@ -80,16 +81,17 @@ def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict
     where Q8_0 would not fit. *card* is a `gguf_fit.GPU`, None for no GPU;
     left out, the machine is asked. *apple* is whether this is an Apple
     silicon Mac, where llama.cpp runs on the GPU through Metal; left out, the
-    machine is asked."""
-    from yurios.app.providers import gguf_fit
+    machine is asked. *trouble* is `llama_build.trouble(card)`: with a reason in
+    it the card is there but she can't run on it, so nothing is promised of it."""
+    from yurios.app.providers import gguf_fit, llama_build
     if card is ...:
         card = gguf_fit.gpu()
     if apple is None:
         apple = on_apple_silicon()
     need = {q.quant: gguf_fit.need(yuricore_shape(q.quant), q.size, YURICORE_CONTEXT)
             for q in YURICORE_QUANTS}
-    room = (card.total - _HOUSE_ON_CARD) if card else 0
-    pick = "Q8_0" if card and need["Q8_0"] <= room else "Q4_K_M"
+    room = (card.total - _HOUSE_ON_CARD) if card and not trouble else 0
+    pick = "Q8_0" if need["Q8_0"] <= room else "Q4_K_M"
     where = f"{card.name} ({card.total / (1 << 30):.0f} GB)" if card else ""
 
     def why(quant: str) -> str:
@@ -102,6 +104,17 @@ def yuricore_choices(card: Any = ..., *, apple: bool | None = None) -> list[dict
             return ("No NVIDIA graphics card detected. This smaller model is faster on the processor."
                     if quant == "Q4_K_M" else
                     "No NVIDIA graphics card detected. Replies may be slow on the processor.")
+        if trouble == llama_build.CHECKING:
+            return (f"YuriOS is still checking whether it can use your {card.name}. "
+                    + ("This smaller model runs well either way." if quant == "Q4_K_M" else
+                       "Replies may be slow if it can't."))
+        if trouble:
+            return ((f"YuriOS started without your {card.name}. Restart YuriOS to use it. "
+                     if trouble == llama_build.RESTART else
+                     f"YuriOS can't use your {card.name} yet. Updating its driver may fix that. ")
+                    + ("Until then, this smaller model is faster on the processor."
+                       if quant == "Q4_K_M" else
+                       "Until then, replies may be slow on the processor."))
         if need[quant] <= room:
             return f"Fits in the memory of your {where} graphics card."
         if quant == pick:

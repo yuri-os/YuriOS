@@ -19,7 +19,7 @@ inbox until you happen to open her room is the failure this channel exists to
 end. `NOTIFY_ENABLED=false` mutes the whole node; each character's own switch on
 the switchboard mutes just her.
 
-**One effector, three renderers.** The policy — is it on, is this line hers to
+**One effector, four renderers.** The policy — is it on, is this line hers to
 deliver — lives here, once. What varies is only how a notification is drawn:
 
   - `shell` — the Electron desktop shell (`desktop-shell/main.js`), which draws a
@@ -43,9 +43,14 @@ deliver — lives here, once. What varies is only how a notification is drawn:
     as far as macOS is concerned: its icon, its entry in System Settings, and a
     click that doesn't lead to her room. Doing better takes a signed app.
 
+  - Windows — her tray icon's own notification (`tray_windows.py`). Windows shows
+    a notification for an icon, so with the tray off there is nothing to raise
+    it, and the log says so.
+
 `auto` (the default when enabled) prefers the shell when one is attached and
-falls back to `osascript` on a Mac and `notify-send` elsewhere, so plugging in the desktop app upgrades the
-notification and unplugging it degrades gracefully instead of going quiet.
+falls back to `osascript` on a Mac, the tray icon on Windows and `notify-send`
+elsewhere, so plugging in the desktop app upgrades the notification and
+unplugging it degrades gracefully instead of going quiet.
 """
 from __future__ import annotations
 
@@ -55,6 +60,7 @@ import logging
 import shutil
 import sys
 
+from .. import tray_windows
 from .base import Channel
 
 log = logging.getLogger("world.notify")
@@ -153,12 +159,19 @@ class NotifyChannel(Channel):
             return "shell"
         if self._mac():
             return "macOS" if shutil.which("osascript") else "nothing available"
+        if self._windows():
+            # By the setting, not the icon: the tray comes up after the characters.
+            on = getattr(getattr(self.rt, "cfg", None), "tray_enabled", True)
+            return "Windows" if on else "nothing available (her tray icon is off)"
         if self.backend in ("auto", "libnotify") and shutil.which("notify-send"):
             return "notify-send"
         return "shell (waiting)" if self.backend == "shell" else "nothing available"
 
     def _mac(self) -> bool:
         return self.backend == "auto" and sys.platform == "darwin"
+
+    def _windows(self) -> bool:
+        return self.backend == "auto" and sys.platform == "win32"
 
     async def _deliver(self) -> None:
         while True:
@@ -223,7 +236,29 @@ class NotifyChannel(Channel):
         if self._mac():
             await self._notify_mac(title, body)
             return
+        if self._windows():
+            await self._notify_windows(title, body)
+            return
         await self._notify_send(title, body)
+
+    async def _notify_windows(self, title: str, body: str) -> None:
+        """Her tray icon's notification (SPEC §45.9), which Windows shows under
+        YuriOS's name. Windows accepts one it then hides, as macOS does."""
+        icon = tray_windows.shown()
+        if icon is None:
+            self._warn_undelivered("her tray icon, which shows notifications on Windows, "
+                                   "is off. Turn it on with `yurios tray on` and restart")
+            return
+        try:
+            await asyncio.to_thread(icon.notify, title, body)
+        except Exception as exc:  # noqa: BLE001 — pystray's own errors, whatever they are
+            self._warn_undelivered(f"Windows refused the notification ({exc})")
+            return
+        if not self._told_where:
+            self._told_where = True
+            log.info("notify: sent to Windows. If nothing showed, allow YuriOS in "
+                     "Settings > System > Notifications, and check that Focus assist "
+                     "(Do not disturb) is off")
 
     async def _notify_mac(self, title: str, body: str) -> None:
         """Notification Center, through the `osascript` every Mac has.

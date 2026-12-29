@@ -105,8 +105,10 @@ Everything since 0.2.0. It becomes the next release's notes.
   Linux. The uninstaller asks before it deletes her data, and the answer
   defaults to no. Like the AppImage, it uses an NVIDIA card through Vulkan when
   one is there, and the CPU otherwise; LM Studio can run her model on any other
-  GPU. The installer is not signed, so Windows SmartScreen warns the first time
-  it runs.
+  GPU. When a card is there but its driver is too old, setup says so instead of
+  reporting no card. If she reaches out while no page is open, a Windows
+  notification from her tray icon shows it. The installer is not signed, so
+  Windows SmartScreen warns the first time it runs.
 - **A macOS app.** `YuriOS-<version>-macos-arm64.dmg` holds `YuriOS.app`, for
   Apple silicon Macs on macOS 14 or newer: drag it to Applications, and it needs
   no Python, Node, git or Xcode tools on the Mac. Her model runs on the Mac's GPU

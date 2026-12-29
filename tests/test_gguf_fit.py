@@ -370,3 +370,31 @@ def test_on_an_apple_silicon_mac_yuricore_runs_on_its_gpu_and_the_smaller_file_l
     assert choices[0]["quant"] == "Q4_K_M" and choices[0]["recommended"]
     assert all("NVIDIA" not in c["hardware"] for c in choices)
     assert "Mac's GPU" in choices[0]["hardware"]
+
+
+def test_an_older_windows_driver_keeps_nvidia_smi_off_the_path(tmp_path, monkeypatch):
+    """A 2017 driver answers from a folder of its own; her setup page said there
+    was no NVIDIA card in a machine that had one."""
+    tool = tmp_path / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe"
+    tool.parent.mkdir(parents=True)
+    tool.write_bytes(b"")
+    monkeypatch.setattr(gguf_fit.shutil, "which", lambda name: None)
+    monkeypatch.delenv("ProgramW6432", raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.setattr(gguf_fit.sys, "platform", "linux")
+    assert gguf_fit.nvidia_smi() is None
+    monkeypatch.setattr(gguf_fit.sys, "platform", "win32")
+    assert gguf_fit.nvidia_smi() == str(tool)
+
+
+def test_a_card_she_cannot_run_on_is_promised_nothing():
+    """The setup page reads this before a model is chosen (SPEC §11.3.4)."""
+    from yurios.models import yuricore_choices
+
+    card = GPU("NVIDIA GeForce RTX 3090", 24 * 1024 * MIB, 23 * 1024 * MIB)
+    assert yuricore_choices(card, apple=False)[0]["quant"] == "Q8_0"
+    first, second = yuricore_choices(card, apple=False, trouble="it found no GPU through Vulkan")
+    assert first["quant"] == "Q4_K_M" and first["recommended"] and not second["recommended"]
+    for choice in (first, second):
+        assert "can't use your NVIDIA GeForce RTX 3090 yet" in choice["hardware"]
+        assert "driver" in choice["hardware"] and "processor" in choice["hardware"]

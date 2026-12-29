@@ -21,8 +21,10 @@ the asking process.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,15 +53,32 @@ class GPU:
     free: int
 
 
+def nvidia_smi() -> str | None:
+    """The NVIDIA driver's own tool. Windows drivers of recent years put it on
+    PATH; an older one keeps it in a folder of its own, and a card behind such
+    a driver isn't "no card"."""
+    found = shutil.which("nvidia-smi")
+    if found or sys.platform != "win32":
+        return found
+    for variable in ("ProgramW6432", "ProgramFiles"):
+        base = os.environ.get(variable)
+        if base:
+            tool = Path(base) / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe"
+            if tool.is_file():
+                return str(tool)
+    return None
+
+
 def gpu() -> GPU | None:
     """The first CUDA card and its memory now — None when there is none."""
-    smi = shutil.which("nvidia-smi")
+    smi = nvidia_smi()
     if smi:
         try:
             out = subprocess.run(
                 [smi, "--query-gpu=name,memory.total,memory.free",
                  "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=5, check=True).stdout
+                capture_output=True, text=True, errors="replace", timeout=5,
+                check=True).stdout
             name, total, free = [part.strip() for part in out.splitlines()[0].split(",")]
             return GPU(name, int(total) * MIB, int(free) * MIB)
         except Exception:  # noqa: BLE001 — a driver that won't answer is no card

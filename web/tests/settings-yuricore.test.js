@@ -118,6 +118,26 @@ it('the whole tile is the button, and "recommended" is not drawn as chosen', asy
   expect(node.querySelector('.is-selected, [aria-pressed="true"]')).toBeNull();
 });
 
+it('asks again while the card is being tried, and a tile stays where it is', async () => {
+  const table = { 'GET /api/models/yuricore': [200, { ...OFFER, checking: true }] };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    serve(table);
+    const node = await card({ unsaved: () => 0, saved: vi.fn() });
+    table['GET /api/models/yuricore'] = [200, { ...OFFER, checking: false,
+      choices: [choice(Q8, { recommended: true }), choice(Q4)] }];
+    await vi.advanceTimersByTimeAsync(2100);
+    expect([...node.querySelectorAll('.yuricore-choice')].map((t) => t.dataset.quant))
+      .toEqual(['Q4_K_M', 'Q8_0']);
+    expect(tile(node, 'Q8_0').textContent).toContain('Recommended for this machine');
+    expect(tile(node, 'Q4_K_M').textContent).not.toContain('Recommended for this machine');
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(calls).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('only the quant both her models are on is drawn as chosen, and pressing it does nothing', async () => {
   serve({ 'GET /api/models/yuricore': [200, { ...OFFER, chat_model: Q8, utility_model: Q8,
     choices: [choice(Q4, { recommended: true }), choice(Q8, { downloaded: true })] }] });

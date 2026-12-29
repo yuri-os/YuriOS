@@ -421,9 +421,23 @@ def _install_growing_detokenizer(llama) -> None:
     llama.tokenizer_ = wrapper
 
 
+#: An illegal instruction: Windows' status code for it, as an exit code and as
+#: ctypes words it when llama.cpp raised it inside a call.
+_ILLEGAL_INSTRUCTION = 0xC000001D
+_CANT_RUN = ("this processor can't run the llama.cpp installed here (it needs AVX2). "
+             "Choose a model on another computer or an online service")
+
+
+def _illegal_instruction(output: str, returncode: int = 0) -> bool:
+    return (returncode == -signal.SIGILL or returncode & 0xFFFFFFFF == _ILLEGAL_INSTRUCTION
+            or f"{_ILLEGAL_INSTRUCTION:#x}" in output.lower())
+
+
 def _process_detail(output: str | bytes | None, returncode: int) -> str:
     if isinstance(output, bytes):
         output = output.decode("utf-8", errors="replace")
+    if _illegal_instruction(output or "", returncode):
+        return _CANT_RUN
     lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
     detail = lines[-1][:300] if lines else "no llama.cpp diagnostic"
     if returncode < 0:
@@ -1199,13 +1213,39 @@ def _requested(path: Path, key: tuple) -> _Options:
                     flash_attn=key[4])
 
 
+#: llama.cpp's answer, asked for once in a process (`_gpu_offload`).
+_offload: bool | None = None
+#: Why that first call failed, or "". After a failure nothing in this process
+#: may call llama.cpp again, which is not the same as having no GPU.
+_llama_failed = ""
+_offload_lock = threading.Lock()
+
+
 def _gpu_offload() -> bool:
-    try:
-        llama_build.select()
-        import llama_cpp
-        return bool(llama_cpp.llama_supports_gpu_offload())
-    except Exception:  # noqa: BLE001 — no llama.cpp yet: the load says why
-        return False
+    """Whether the llama.cpp here can use a GPU at all.
+
+    Asked once. This is the first call into llama.cpp outside the sacrificial
+    process. A build this processor can't run fails inside it, on Windows as an
+    `OSError`, with llama.cpp's own start-up lock still held. A second call then
+    waits on that lock for good: her model said "checking it loads" and never
+    finished. With the answer kept, the preflight runs next and says why. A model
+    whose preflight is on record skips that, so the load asks `_llama_failed`."""
+    global _offload, _llama_failed
+    with _offload_lock:
+        if _offload is None:
+            try:
+                llama_build.select()
+                import llama_cpp
+            except Exception:  # noqa: BLE001 — no llama.cpp yet: the load says why
+                return False
+            try:
+                _offload = bool(llama_cpp.llama_supports_gpu_offload())
+            except Exception as exc:  # noqa: BLE001 — kept: the load says why
+                log.warning("GGUF: llama.cpp failed its first call", exc_info=True)
+                _offload = False
+                _llama_failed = (_CANT_RUN if _illegal_instruction(str(exc))
+                                 else f"llama.cpp failed to start: {exc}")
+        return _offload
 
 
 def get_model(model: str, cfg) -> _LoadedModel:
@@ -1301,6 +1341,12 @@ def _load_model_locked(model: str, cfg) -> tuple[_LoadedModel, tuple[tuple, _Opt
                     log.warning("GGUF %s: preflight settled on %s — recorded, "
                                 "and future starts use it directly",
                                 path.name, _describe_options(options))
+        # The preflight on record may be another llama.cpp's: an update brings a
+        # new one. So this process's first call is made here, where failing is
+        # an answer, and never inside the load, where the next one would hang.
+        _gpu_offload()
+        if _llama_failed:
+            raise RuntimeError(_llama_failed)
         try:
             loaded = _LoadedModel(path, context_length=options.context_length,
                                   gpu_layers=options.gpu_layers, threads=options.threads,

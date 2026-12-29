@@ -241,6 +241,20 @@ def spawn_detached(argv: list[str], **kwargs: Any) -> subprocess.Popen:
         return subprocess.Popen(argv, **kwargs, creationflags=flags)
 
 
+def quiet_crashes() -> None:
+    """End a crash here, and in every process started from here, at once.
+
+    Windows holds a crashed process while its error reporting looks at it, which
+    can be a window waiting for a click: a GPU check that called `abort()` was
+    still there a minute later (29 Dec 2026), and 0.3 s with this set. Whoever
+    waits on the process sees a slow start, not a crash. Nothing on POSIX."""
+    if sys.platform == "win32":
+        import ctypes
+
+        # SEM_NOOPENFILEERRORBOX | SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS
+        ctypes.windll.kernel32.SetErrorMode(0x8003)
+
+
 def windowless() -> dict[str, Any]:
     """`Popen` arguments that keep a console program from opening a window when
     the process starting it has no console (a Start-menu launch). Empty on POSIX."""

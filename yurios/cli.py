@@ -399,7 +399,13 @@ def command_configure(args) -> int:
         if not interactive:
             print("No model selected. Use `yurios configure --model <model-id>`.", file=sys.stderr)
             return 2
-        choices = yuricore_choices()
+        from yurios.app.providers import gguf_fit, llama_build
+        card = gguf_fit.gpu()
+        trouble = llama_build.trouble(card)
+        if trouble == llama_build.CHECKING:      # a page asks again; this asks once
+            print(f"Checking whether YuriOS can use your {card.name}…")
+            trouble = llama_build.trouble(card, wait=llama_build.PROBE_TIMEOUT_S)
+        choices = yuricore_choices(card, trouble=trouble)
         choice = _interactive_choice(choices)
         if choice.isdigit() and 1 <= int(choice) <= len(choices):
             model = choices[int(choice) - 1]["id"]
@@ -1080,7 +1086,11 @@ def command_tray(args) -> int:
 
 
 def _tray_host_present() -> bool:
-    """Whether anything on the session bus is hosting a tray right now."""
+    """Whether this session has somewhere to draw a tray icon right now: the
+    taskbar on Windows, a tray host on the session bus on Linux."""
+    if sys.platform == "win32":
+        from yurios.world.tray_windows import area_present
+        return area_present()
     if not shutil.which("busctl"):
         return False
     try:

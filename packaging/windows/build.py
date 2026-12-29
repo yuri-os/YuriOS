@@ -326,6 +326,18 @@ def install_gpu_llama(uv: str, python: Path, app: Path, cache: Path) -> Path:
     return folder
 
 
+def portable_cpu(python_dir: Path, gpu: Path) -> None:
+    """Give the CPU build the GPU wheel's `ggml-cpu.dll`: the same version of the
+    same code, compiled for any processor with AVX2.
+
+    The CPU wheel's own is compiled for the machine that built it, AVX-512 and
+    all. Most home processors have none, and llama.cpp's first call there is an
+    illegal instruction (0.3.38, reviewed 29 Dec 2026 by disassembly: 8,538 uses
+    of a 512-bit register against none). `smoke` checks the result by asking."""
+    name = Path("llama_cpp", "lib", "ggml-cpu.dll")
+    shutil.copyfile(gpu / name, python_dir / "Lib" / "site-packages" / name)
+
+
 # ---- the program -----------------------------------------------------------
 
 def stage_program(app: Path) -> Path:
@@ -360,9 +372,56 @@ def build_frontends(program: Path, node_home: Path, notices: Path) -> None:
     shutil.rmtree(web / "node_modules")          # the built bundle is web/dist
 
 
-def write_build_file(program: Path, version: str, commit: str, built: str) -> dict:
+#: The one folder npm may leave links in: `winsetup.link_program` makes them
+#: nowhere else (SPEC §45.9).
+ENGINE_LINKS = "engine/node_modules/"
+
+
+def _is_link(path: Path) -> bool:
+    isjunction = getattr(os.path, "isjunction", None)          # Python 3.12+
+    return os.path.islink(path) or bool(isjunction and isjunction(path))
+
+
+def links_in(folder: Path) -> list[Path]:
+    """Every link under *folder*, none of them followed."""
+    found: list[Path] = []
+    waiting = [folder]
+    while waiting:
+        for path in sorted(waiting.pop().iterdir()):
+            if _is_link(path):
+                found.append(path)
+            elif path.is_dir():
+                waiting.append(path)
+    return sorted(found)
+
+
+def take_links(program: Path) -> dict[str, str]:
+    """Remove the links npm made in the program folder and answer what they were,
+    `{link: folder}`, both relative to it: the build file's `links`, which
+    `winsetup.link_program` makes again on the person's computer (SPEC §45.9).
+    Setup and the update archive follow a junction and pack a copy of what it
+    points at, and Node runs no TypeScript from a real folder in `node_modules`."""
+    root = program.resolve()
+    links: dict[str, str] = {}
+    for link in links_in(root):
+        target = Path(os.path.realpath(link))
+        if not target.is_dir() or not target.is_relative_to(root):
+            raise SystemExit(f"{link} points at {target}, which the program doesn't carry")
+        name = link.relative_to(root).as_posix()
+        if not name.startswith(ENGINE_LINKS):
+            raise SystemExit(f"{link} is a link outside {ENGINE_LINKS}, which no house makes again")
+        links[name] = target.relative_to(root).as_posix()
+        if os.path.islink(link):
+            link.unlink()
+        else:
+            os.rmdir(link)                    # a junction: the link, not its folder
+    return links
+
+
+def write_build_file(program: Path, version: str, commit: str, built: str,
+                     links: dict[str, str]) -> dict:
     build = {"version": version, "commit": commit, "built": built, "target": TARGET,
-             "path": BUILD_PATH, "env": BUILD_ENV, "llama_gpu": LLAMA_GPU}
+             "path": BUILD_PATH, "env": BUILD_ENV, "llama_gpu": LLAMA_GPU, "links": links}
     (program / "yurios" / "_build.json").write_text(json.dumps(build, indent=2) + "\n",
                                                     encoding="utf-8")
     return build
@@ -483,6 +542,12 @@ def smoke(python: Path, app: Path) -> None:
              "print('gpu build', folder, '-', b.probe(folder) or 'starts here'); "
              "print('chose', b.select()); import llama_cpp; print('loaded', llama_cpp.__file__)"],
             cwd=scratch, env=env)
+        # Importing llama.cpp runs none of it. The instructions it was compiled
+        # for are its own answer, so a build machine that has AVX-512 finds out too.
+        run([python, "-c", "import llama_cpp as l; l.llama_supports_gpu_offload(); "
+             "said = l.llama_print_system_info().decode(); print('cpu build', said); "
+             "assert 'AVX2 = 1' in said and 'AVX512' not in said, "
+             "'compiled for processors most people do not have'"], cwd=scratch, env=env)
         run([python, "-c", "import sys; assert sys.flags.isolated and sys.flags.safe_path, "
              "sys.flags; print('isolated')"], cwd=scratch, env=env)
         run([python, "-c", "import spacy; assert spacy.util.is_package('en_core_web_sm'); "
@@ -491,6 +556,7 @@ def smoke(python: Path, app: Path) -> None:
              "g2p = en.G2P(trf=False, british=False, "
              "fallback=espeak.EspeakFallback(british=False)); "
              "print('phonemes', g2p('hello there')[0])"], cwd=scratch, env=env)
+        run([python, HERE / "smoke_world.py"], cwd=scratch, env=env)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -521,8 +587,9 @@ def write_zip(app: Path, target: Path) -> None:
 
 
 def write_sha256(path: Path) -> None:
+    # "\n" on Windows too: `shasum -c` reads a carriage return as part of the name.
     path.with_name(path.name + ".sha256").write_text(f"{sha256(path)}  {path.name}\n",
-                                                     encoding="ascii")
+                                                     encoding="ascii", newline="\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -558,6 +625,7 @@ def main(argv: list[str] | None = None) -> int:
     install_dependencies(uv, python, cache)
     log("the GPU llama.cpp")
     gpu = install_gpu_llama(uv, python, app, cache)
+    portable_cpu(python.parent, gpu)
     gone, size = prune_build_only(python.parent)
     gpu_gone, gpu_size = prune_build_only(gpu, GPU_UNUSED_DIRS)
     log(f"left out {gone + gpu_gone} build-only files ({(size + gpu_size) // 2**20} MB)")
@@ -578,8 +646,11 @@ def main(argv: list[str] | None = None) -> int:
     notices = work / "notices"
     log("frontends")
     build_frontends(program, node_home, notices)
-    build = write_build_file(program, version, args.commit, args.built)
-    log(json.dumps(build))
+    links = take_links(program)
+    if not links:
+        raise SystemExit("npm linked none of the engine's packages, so no World would start")
+    build = write_build_file(program, version, args.commit, args.built, links)
+    log(json.dumps({**build, "links": len(links)}))
     write_pth(python.parent)
     log("licenses")
     write_licenses(python, program, notices, vc_dlls, node_home, app / "git")
@@ -590,6 +661,10 @@ def main(argv: list[str] | None = None) -> int:
     compile_bytecode(python, app)
     log("smoke test")
     smoke(python, app)
+    # The smoke test's house made the links again, as an installed one does.
+    take_links(program)
+    if left := links_in(app):
+        raise SystemExit(f"links a package can't hold: {', '.join(map(str, left))}")
     if args.no_installer:
         return 0
 

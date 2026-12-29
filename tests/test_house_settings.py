@@ -908,6 +908,21 @@ def test_the_yuricore_card_offers_the_quant_this_gpu_holds(board, monkeypatch):
     assert all(c["download"] is None for c in offer["choices"])
 
 
+def test_the_yuricore_card_says_when_the_graphics_card_is_still_being_tried(board, monkeypatch):
+    from yurios.app.providers import gguf_fit, llama_build
+
+    card = gguf_fit.GPU("RTX 4090", 24 << 30, 23 << 30)
+    monkeypatch.setattr(gguf_fit, "gpu", lambda: card)
+    said = {"now": llama_build.CHECKING}
+    monkeypatch.setattr(llama_build, "trouble", lambda card: said["now"])
+
+    offer = board.client.get("/api/models/yuricore").json()
+    assert offer["checking"] is True and offer["choices"][0]["quant"] == "Q4_K_M"
+    said["now"] = ""
+    offer = board.client.get("/api/models/yuricore").json()
+    assert offer["checking"] is False and offer["choices"][0]["quant"] == "Q8_0"
+
+
 def test_the_yuricore_card_shows_a_download_under_way_and_a_restart_still_to_come(
         board, monkeypatch):
     from yurios.app.providers import gguf

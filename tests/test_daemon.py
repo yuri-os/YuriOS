@@ -351,6 +351,40 @@ def test_the_supervised_child_knows_it_is_supervised(tmp_path, monkeypatch):
     assert seen[daemon.SUPERVISED_ENV] == "1"
 
 
+def test_a_crash_ends_at_once_for_the_supervisor_and_what_it_starts(tmp_path, monkeypatch,
+                                                                    restore_signals):
+    """Windows held a crashed process for over a minute, and a restart waited on
+    it (SPEC §45.9)."""
+    order = []
+    monkeypatch.setattr(daemon.proc, "quiet_crashes", lambda: order.append("quiet"))
+    supervisor = daemon.Supervisor(tmp_path)
+    spawned = _fake_children(supervisor, [FakeChild(
+        500, 0, on_wait=lambda child: supervisor._handle_stop(signal.SIGTERM, None))])
+    spawn = supervisor._spawn
+    supervisor._spawn = lambda: order.append("spawn") or spawn()
+    supervisor.run()
+    assert order == ["quiet", "spawn"] and len(spawned) == 1
+
+
+def test_the_server_chooses_its_own_llama_cpp_at_each_start(tmp_path, monkeypatch):
+    """`yurios start` had chosen for its own checks, and the server took "cpu"
+    from it: the readout lost why the card sat unused (SPEC §45.6)."""
+    from yurios.app.providers import llama_build
+
+    assert daemon.LLAMA_BUILD_ENV == llama_build.BUILD_ENV
+    monkeypatch.setenv(llama_build.BUILD_ENV, "cpu")
+    seen = {}
+
+    def popen(argv, **kwargs):
+        seen.update(kwargs["env"])
+        raise OSError("not really spawning")
+
+    monkeypatch.setattr(daemon.subprocess, "Popen", popen)
+    with pytest.raises(OSError):
+        daemon.Supervisor(tmp_path)._spawn()
+    assert llama_build.BUILD_ENV not in seen
+
+
 def test_a_run_that_stayed_up_refills_the_crash_budget(tmp_path, monkeypatch, restore_signals):
     monkeypatch.setattr(daemon, "BACKOFF_SECONDS", (0.0,) * 6)
     monkeypatch.setattr(daemon, "MAX_FAST_FAILURES", 1)

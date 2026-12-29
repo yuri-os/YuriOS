@@ -40,17 +40,32 @@ BUILD_ENV = "YURIOS_LLAMA_BUILD"
 #: The longest a probe may take: a first Vulkan start compiles nothing, but a
 #: slow driver can take seconds to enumerate its devices.
 PROBE_TIMEOUT_S = 60.0
+#: The longest a page waits for that probe. Setup has to open on a slow disk too.
+TROUBLE_WAIT_S = 8.0
+#: `trouble`'s answer until the probe has one.
+CHECKING = "still being checked"
+#: `trouble`'s answer when the card works but this process already took the CPU
+#: build: the driver didn't answer when it chose, or the choice was handed to it.
+RESTART = "in use after a restart"
 
 #: Run in a child with the GPU folder first on sys.path. Exit 0: that build
 #: loaded and can offload; 3: loaded but no GPU; 4: another llama_cpp answered.
+#: The error mode is `proc.quiet_crashes`, for a probe no supervisor is above.
 _PROBE = """\
 import sys
+if sys.platform == "win32":
+    import ctypes
+    ctypes.windll.kernel32.SetErrorMode(0x8003)
 sys.path.insert(0, sys.argv[1])
 import llama_cpp
 if not llama_cpp.__file__.startswith(sys.argv[1]):
     sys.exit(4)
 sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 3)
 """
+
+
+#: The reason of a choice this process was handed. The real one stayed behind.
+INHERITED = "chosen by the process that started this one"
 
 
 @dataclass(frozen=True)
@@ -62,6 +77,26 @@ class Choice:
 
 _lock = threading.Lock()
 _choice: Choice | None = None
+
+
+class _Trial:
+    """The GPU build tried once for `trouble`, on a thread of its own."""
+
+    def __init__(self, card) -> None:
+        self.failed = "the GPU build could not be tried"
+        self.done = threading.Event()
+        threading.Thread(target=self._run, args=(card,), name="llama-trial",
+                         daemon=True).start()
+
+    def _run(self, card) -> None:
+        try:
+            self.failed = decide(gpu_dir(), card=card).failed
+        finally:
+            self.done.set()
+
+
+_trial: _Trial | None = None
+_trial_lock = threading.Lock()
 
 
 def gpu_dir(info: dict | None = None, program: Path | None = None) -> Path | None:
@@ -80,7 +115,8 @@ def probe(folder: Path, *, timeout: float = PROBE_TIMEOUT_S) -> str:
     """"" when the build in *folder* loads and offloads here, else why not."""
     try:
         done = subprocess.run([sys.executable, "-c", _PROBE, str(folder)],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, errors="replace",
+                              timeout=timeout)
     except subprocess.TimeoutExpired:
         return f"its Vulkan start took longer than {timeout:.0f} s"
     except OSError as exc:
@@ -95,11 +131,13 @@ def probe(folder: Path, *, timeout: float = PROBE_TIMEOUT_S) -> str:
     last = tail[-1].strip() if tail else ""
     if "libvulkan" in (done.stderr or ""):
         return "this system has no Vulkan loader (libvulkan1)"
+    if done.returncode < 0:
+        return f"its Vulkan start crashed (signal {-done.returncode})"
+    if done.returncode >= 0xC0000000:            # how Windows ends a crashed process
+        return f"its Vulkan start crashed ({done.returncode:#x})"
     if sys.platform == "win32" and not vulkan_loader():
         # Windows names only the DLL it was opening, not the dependency it missed.
         return "this system has no Vulkan loader (vulkan-1.dll, from the graphics driver)"
-    if done.returncode < 0:
-        return f"its Vulkan start crashed (signal {-done.returncode})"
     return f"it failed to load ({last or f'exit {done.returncode}'})"
 
 
@@ -116,9 +154,9 @@ def decide(folder: Path | None, *, inherited: str | None = None, card=...,
     if folder is None:
         return Choice("installed", "")
     if inherited == "gpu":
-        return Choice("gpu", "chosen by the process that started this one")
+        return Choice("gpu", INHERITED)
     if inherited == "cpu":
-        return Choice("cpu", "chosen by the process that started this one")
+        return Choice("cpu", INHERITED)
     if card is ...:
         try:
             card = gguf_fit.gpu()
@@ -126,7 +164,10 @@ def decide(folder: Path | None, *, inherited: str | None = None, card=...,
             card = None
     if card is None:
         return Choice("cpu", "no NVIDIA card")
-    why = tried(folder)
+    try:
+        why = tried(folder)
+    except Exception as exc:  # noqa: BLE001 — a build that can't be tried isn't used
+        why = f"it could not be tried ({exc})"
     if why:
         return Choice("cpu", f"the GPU build didn't start: {why}",
                       failed=f"the GPU build didn't start ({why})")
@@ -162,6 +203,29 @@ def chosen() -> Choice | None:
     return _choice
 
 
+def trouble(card, *, wait: float = TROUBLE_WAIT_S) -> str:
+    """Why this package's GPU build can't use *card*, or "" when it can, when
+    there is no card, or when there is no such build. For the pages that offer a
+    model before one is chosen. So it makes no choice for this process and leaves
+    nothing in the environment for the ones it starts; it tries the build once.
+    A build that takes longer than *wait* answers `CHECKING`, and is still tried:
+    a later call has the answer. A process loads one llama.cpp for its life, so
+    one that chose the CPU before the card was seen answers `RESTART`."""
+    global _trial
+    if card is None:
+        return ""
+    choice = _choice
+    if choice is not None and (choice.failed or choice.build != "cpu"):
+        return choice.failed
+    with _trial_lock:
+        if _trial is None:
+            _trial = _Trial(card)
+        trial = _trial
+    if not trial.done.wait(wait):
+        return CHECKING
+    return trial.failed or (RESTART if choice is not None else "")
+
+
 def _reset_for_tests() -> None:
-    global _choice
-    _choice = None
+    global _choice, _trial
+    _choice = _trial = None

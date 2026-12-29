@@ -728,6 +728,43 @@ def test_a_recorded_answer_that_no_longer_loads_is_forgotten_and_reprobed(tmp_pa
     assert len(probes) == 2
 
 
+def test_a_recorded_preflight_never_loads_on_a_llama_cpp_that_cannot_run(tmp_path, monkeypatch):
+    """The record was another llama.cpp's: an update brought one this processor
+    can't run. Loaded directly, its first call failed inside the load and the
+    next one never returned (SPEC §2.4)."""
+    path = _gguf_file(tmp_path / "model.gguf")
+    monkeypatch.setattr(gguf, "resolve_model_file", lambda *_args: path)
+    monkeypatch.setattr(gguf, "_probe_model", lambda _p, requested: requested)
+    monkeypatch.setattr(gguf, "_llama_failed", "")
+    cfg = Config(_env_file=None, chat_model="gguf/example/model-GGUF",
+                 gguf_cache_dir=str(tmp_path), gguf_n_gpu_layers=0)
+    loads = []
+
+    def start():
+        monkeypatch.setattr(gguf, "_models", {})
+        monkeypatch.setattr(gguf, "_probed", {})
+        monkeypatch.setattr(gguf, "_load_llama", lambda _p, _o: loads.append(1) or _Llama())
+        return gguf.get_model(cfg.chat_model, cfg)
+
+    start()                                              # proven and recorded
+    assert loads == [1]
+
+    def first_call():
+        gguf._llama_failed = gguf._CANT_RUN
+        return False
+
+    monkeypatch.setattr(gguf, "_gpu_offload", first_call)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="AVX2"):
+            start()
+    assert loads == [1]                                  # never the load itself
+
+    monkeypatch.setattr(gguf, "_gpu_offload", lambda: False)
+    monkeypatch.setattr(gguf, "_llama_failed", "")
+    start()                                              # a llama.cpp that runs: still proven
+    assert loads == [1, 1]
+
+
 def test_a_freshly_probed_answer_that_fails_to_load_is_not_a_record_to_forget(
         tmp_path, monkeypatch):
     path = _gguf_file(tmp_path / "model.gguf")

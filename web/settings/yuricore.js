@@ -151,15 +151,20 @@ export function yuricoreSection(ctx) {
     line.textContent = gpuLine(offer.gpu, offer.apple_silicon);
     now.textContent = nowLine(offer);
     const current = { chat: offer.chat_model, utility: offer.utility_model };
+    // A click saves at once, so a tile stays where it is when the badge moves.
+    const shown = [...tiles.children].map((t) => t.dataset.quant);
+    const place = (c) => { const at = shown.indexOf(c.quant); return at < 0 ? shown.length : at; };
+    const choices = [...offer.choices].sort((a, b) => place(a) - place(b));
     const held = tiles.contains(document.activeElement) && document.activeElement.dataset.quant;
-    tiles.replaceChildren(...offer.choices.map((c) => choiceTile(c, { current, onPick: pick, space: offer.space })));
+    tiles.replaceChildren(...choices.map((c) => choiceTile(c, { current, onPick: pick, space: offer.space })));
     const found = offer.choices.filter(c => c.reuse);
     separate.hidden = !found.length;
     separate.replaceChildren(...found.map(c => button([`Download a separate copy of ${c.label} (${c.size})`,
       spaceNote(offer.space, c.id)].filter(Boolean).join(" · "),
       () => pick({ ...c, reuse: null }, tiles.querySelector(`[data-quant="${c.quant}"]`)))));
     if (held) tiles.querySelector(`[data-quant="${held}"]`)?.focus();
-    if (offer.choices.some((c) => c.download))
+    // a transfer moves, and a card still being tried gets its answer
+    if (offer.checking || offer.choices.some((c) => c.download))
       setTimeout(() => { if (card.isConnected) show().catch(() => {}); }, POLL_MS);
   }
 

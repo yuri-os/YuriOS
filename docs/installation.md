@@ -587,7 +587,8 @@ weekend", "the machine sleeps").
 
 `YuriOS-<version>-windows-x64-setup.exe` is the whole program: Python, every library she needs,
 the web build, the world engine, her desktop window, Node and git. It needs Windows 10 (version
-2004 or later) or Windows 11, 64-bit, and about 3 GB free plus the model you choose. It installs
+2004 or later) or Windows 11, 64-bit, and about 3 GB free plus the model you choose. Running her
+model inside YuriOS needs a processor with AVX2, which most made since 2015 have. It installs
 for your account alone, so no administrator is asked, and there is no WSL and nothing to install
 first.
 
@@ -619,7 +620,8 @@ If she can't start, a message says why.
   Vulkan, as in the [AppImage](#the-linux-appimage): the installer carries both builds of
   llama.cpp and checks at each start which one works here, so there is nothing else to install.
   Without an NVIDIA card, or if the GPU build doesn't start, she runs on the processor, and her
-  model readout (and `yurios status`) says why. LM Studio runs her model on any GPU, AMD
+  model readout (and `yurios status`) says why. A card with an old driver is the usual reason the
+  GPU build doesn't start. The setup page says so, and updating the driver may fix it. LM Studio runs her model on any GPU, AMD
   included, and the first page you open offers it. Her voice and memory run on the processor
   either way.
 - **Updates:** House settings → Overview → Program → **Check for updates**, or `yurios update`, as

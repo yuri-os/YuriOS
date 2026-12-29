@@ -229,7 +229,7 @@ it('uses the recommendation reason from the server without guessing about the GP
 });
 
 const failed = {
-  state: 'failed', retryable: true, retry_after: 2, done_bytes: 88000000,
+  state: 'failed', retryable: true, retry_after: 2, done_bytes: 88000000, attempt_id: 'original',
   model: SETUP.recommendations[0].id, filename: 'YuriCore.gguf', error: 'Connection lost',
 };
 
@@ -261,7 +261,7 @@ it('never restarts on immediate failure and retries only the download after the 
   await vi.advanceTimersByTimeAsync(2000);
   expect(calls.filter((c) => c.key.startsWith('POST'))).toEqual([
     { key: 'POST /api/onboarding', body: { model: failed.model } },
-    { key: 'POST /api/models/gguf/download', body: { model: failed.model } },
+    { key: 'POST /api/models/gguf/download', body: { model: failed.model, attempt_id: 'original' } },
     { key: 'POST /api/house/restart', body: undefined },
   ]);
   expect(reload).toHaveBeenCalledOnce();
@@ -512,6 +512,8 @@ it('shows another tab’s newer failure instead of sending what this page last k
 
 it.each([
   ['a discarded copy', { discarded: true, refused: false }, 'Download again', 'You discarded the copy'],
+  ['an unreadable copy', { unreadable: true, refused: true },
+    'Check for a new copy', 'Check access to the model folder'],
   ['a copy in a folder YuriOS doesn’t manage', { discarded: false, refused: true },
     'Check for a new copy', 'a folder YuriOS doesn’t manage'],
 ])('offers another download of %s, without a warning about deleting', async (_, state, label, text) => {

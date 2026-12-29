@@ -618,6 +618,7 @@ def test_saving_a_gguf_starts_its_download_and_the_board_can_watch_it(board, mon
 
     class Fetch:
         active = True
+        discarded = False
 
         def __init__(self, model):
             self.model = model

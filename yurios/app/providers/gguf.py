@@ -250,6 +250,13 @@ class BadGGUF(RuntimeError):
         self.discard_id = ""
 
 
+class UnreadableRefusal(BadGGUF):
+    """An earlier refusal stands, but we cannot verify the file for removal."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path, "Cannot recheck the refused file. Check access to the model folder.")
+
+
 def _validate_gguf_file(path: Path) -> None:
     """Reject a bad cache entry before llama.cpp gets a chance to abort on it —
     or to render a poisoned chat template into her prompt (SPEC §2.4)."""
@@ -829,6 +836,17 @@ def _recorded(store: Path | None, group: str, key: str) -> Path | None:
     if not isinstance(raw, str) or not raw:
         return None
     path = Path(raw)
+    if group == "refused":
+        # Only a missing file permits a new lookup. is_file() can also be
+        # false for an inaccessible path on some platforms.
+        try:
+            if not stat.S_ISREG(path.stat().st_mode):
+                raise UnreadableRefusal(path)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise UnreadableRefusal(path) from exc
+        return path
     return path if path.is_file() else None
 
 
@@ -951,6 +969,8 @@ def resolve_model_file(model: str, cfg, *, on_download=None, again: bool = False
             # A second network lookup can mask the refusal as an outage.
             raise
         except RuntimeError as e:
+            if group == "refused":
+                raise UnreadableRefusal(cached) from e
             log.warning("recorded GGUF %s failed validation (%s) — resolving "
                         "again from Hugging Face", cached.name, e)
             continue
@@ -1407,6 +1427,7 @@ class Fetch:
         self.first_load = False              # the one-time preflight runs on this load
         self.retryable = True                # False once it failed loading, not fetching
         self.refused = False                 # the file arrived and was not fit to open
+        self.unreadable = False              # a previous refusal couldn't be checked again
         self.discard_id = ""
         self.discarded = False               # …and the owner has deleted that copy
         self.again = False                   # someone asked for a fresh look at the hub
@@ -1472,7 +1493,8 @@ class Fetch:
                     "filename": self.filename, "state": self.state,
                     "done_bytes": self.done_bytes, "total_bytes": self.total_bytes,
                     "retryable": retryable, "retry_after": after,
-                    "refused": self.refused, "dismissed": self.dismissed,
+                    "refused": self.refused, "unreadable": self.unreadable,
+                    "dismissed": self.dismissed,
                     "discard_id": self.discard_id, "discarded": self.discarded,
                     "ask_again": self.ask_again,
                     "attempt_id": self.attempt_id,
@@ -1701,8 +1723,21 @@ def _remote_size(repo: str, filename: str) -> int:
         return 0
 
 
+class StaleDownload(ValueError):
+    """A download control no longer names the attempt it would replace."""
+
+
+def choose_download(model: str, cfg) -> Fetch | None:
+    """An explicit picker choice can bring back a model after a discard."""
+    prior = fetch_for(model, cfg)
+    if prior is not None and prior.discarded:
+        return ensure_downloaded(model, cfg, warm=False, recovered=prior)
+    return ensure_downloaded(model, cfg, warm=False)
+
+
 def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
-                      recovered: Fetch | None = None, again: bool = False) -> Fetch | None:
+                      recovered: Fetch | None = None, again: bool = False,
+                      request_id: str | None = None) -> Fetch | None:
     """Start fetching this model in the background unless it is under way.
 
     Returns the fetch to watch, or None when the file is already on disk and
@@ -1713,10 +1748,9 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
     A confirmed discard or verified replacement may supersede the exact
     failed attempt in `recovered` without waiting for a normal retry.
 
-    `warm` off is a person's click, on a picker or a download control. It
-    brings back a model whose refused copy they discarded, which a turn, a tick
-    or a live switch never does. `again` is their click on a copy that was
-    refused and is not ours to delete: ask the hub whether there is a new one.
+    The download endpoint passes the attempt ID from the control, or "" for
+    a first request. Internal callers (boot, model selection, turns and ticks)
+    use None. Check the ID under the lock that starts the replacement.
     """
     if not model.startswith("gguf/"):
         return None
@@ -1728,7 +1762,12 @@ def ensure_downloaded(model: str, cfg, *, listener=None, warm: bool = True,
                   and fetch.finished is not None
                   and time.monotonic() - fetch.finished >= _RETRY_SECONDS)
         replaced = recovered is not None and recovered is fetch and fetch.state == FAILED
-        replaced = replaced or (fetch is not None and fetch.discarded and not warm)
+        if request_id is not None:
+            if request_id and (fetch is None or fetch.attempt_id != request_id
+                               or fetch.state != FAILED or fetch.model != model):
+                raise StaleDownload
+            if (rested and not request_id) or (fetch is not None and fetch.discarded and not replaced):
+                raise StaleDownload
         # Read under this lock, where `_run_fetch` settles it: a listener that
         # arrives as a download ends is never told "ready" for an unloaded file.
         cold = warm and fetch is not None and fetch.cold
@@ -1777,16 +1816,18 @@ def reused(model: str, cfg) -> None:
     ensure_downloaded(model, cfg, warm=False, recovered=fetch)
 
 
-def discarded(fetch: Fetch) -> Fetch:
+def discarded(model: str, repo: str, quant: str, previous: Fetch | None = None) -> Fetch:
     """What stands in for a refused fetch once its copy is deleted, while a
     character or the saved settings still name the model. Without it the next
     message found no fetch and no file, and downloaded gigabytes inside the turn.
     Called with `_fetches_lock` held; tell its boards after releasing that."""
-    gone = Fetch(fetch.model, fetch.repo, fetch.quant)
-    gone.filename, gone.discarded, gone.retryable = fetch.filename, True, False
+    gone = Fetch(model, repo, quant)
+    gone.discarded, gone.retryable = True, False
     gone.state, gone.finished = FAILED, time.monotonic()
     gone.error = "its refused copy was discarded"
-    gone.boot_listeners.extend(fetch.waiting())
+    if previous is not None:
+        gone.filename = previous.filename
+        gone.boot_listeners.extend(previous.waiting())
     return gone
 
 
@@ -1832,6 +1873,7 @@ def _run_fetch(fetch: Fetch, model: str, cfg) -> None:
         log.exception("GGUF fetch of %s failed", model)
         if isinstance(e, BadGGUF):           # the cached file would only be refused again
             fetch.retryable, fetch.refused = False, True
+            fetch.unreadable = isinstance(e, UnreadableRefusal)
             fetch.discard_id = e.discard_id
         fetch.move(FAILED, error=(e.reason if isinstance(e, BadGGUF) else str(e))[:300])
 

@@ -18,6 +18,10 @@ export function technicalDetails(reason) {
 
 export function failureMessage(snap) {
   const name = snap.filename || snap.model;
+  if (snap.unreadable) {
+    return `YuriOS couldn’t recheck ${name} after it failed its safety check. `
+      + "Check access to the model folder and restart YuriOS, or check for a new copy.";
+  }
   if (snap.discarded) {
     return `You discarded the copy of ${name} that didn’t pass its safety check. `
       + "Download it again or choose another model. YuriOS will check the new file before use.";
@@ -100,7 +104,7 @@ async function post(path, body, send, fallback) {
 export const retryTransfer = ({ model, attempt_id, discard_id, ask_again },
                               path = "/api/models/gguf/download", send = fetch) =>
   post(path, discard_id ? { model, attempt_id, discard_id }
-    : ask_again ? { model, attempt_id, again: true } : { model }, send, "Couldn’t retry the download.");
+    : ask_again ? { model, attempt_id, again: true } : { model, attempt_id }, send, "Couldn’t retry the download.");
 
 /** Puts a failure away. The model stays as it was: this only clears the notice. */
 export const dismissTransfer = ({ model, attempt_id }, send = fetch) =>

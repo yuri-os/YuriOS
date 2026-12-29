@@ -67,7 +67,9 @@ On this computer, **Discard and download again** asks for confirmation, then
 checks a fresh copy. If it fails again, choose another model. You can also
 review failed files under **House settings → Models → Downloaded models**. If you
 discard one there that a character still uses, choose **Download again** when you
-want it back.
+want it back. If YuriOS can’t read a previously refused file, check access to
+the model folder and restart YuriOS. **Check for a new copy** asks the provider
+for a replacement and may download the full model.
 If you have another compatible copy, **Use existing** checks it and clears
 the old download error without waiting for the countdown.
 If loading the model takes several minutes, **Keep waiting** checks again without

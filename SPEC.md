@@ -772,6 +772,8 @@ distribution's virtual disk, since Linux reports only the virtual disk's ceiling
 the two answers. A failed download says why, rests 60 s, and the next caller starts it again.
 The switchboard and first-run panel **MUST** keep an interrupted download visible and offer
 **Retry download** after that rest. A fetch reports `retryable` and `retry_after` in seconds.
+Retry controls **MUST** send the current `attempt_id`. The download endpoint **MUST**
+reject a missing or stale ID before starting a retry. An initial request needs only the model.
 Retrying uses the same cache and the existing download route, leaves the saved connection alone
 and carries forward boot boards still waiting for a load. A retry from a download control
 **MUST NOT** load a model just because a stopped or retuned character once needed it.
@@ -779,7 +781,9 @@ Check for a live consumer again before preflight. When a live model change (§31
 leaves neither chat nor utility using a download, that character's boot
 board **MUST** mark the step skipped immediately, even if the transfer has stalled or
 had already failed. Later progress or failure **MUST NOT** reopen the obsolete step. Other
-characters still using the same file continue to follow it. A model she moves onto **MUST**
+characters still using the same file continue to follow it. A utility-only failure **MUST NOT**
+be reported as a chat failure, including after a switch away from a shared model.
+A model she moves onto **MUST**
 get a boot line, a fetch and the preflight like one chosen before the start, joining a
 download already under way. A fetch that ended without the preflight, because nobody live
 needed the model then, **MUST NOT** answer ready to a later caller that does: it is taken up
@@ -799,7 +803,9 @@ A file refused by the check below (`refused`) **MUST** be reported as a file tha
 didn't pass its check and wasn't opened, with the reason. A normal retry **MUST NOT** reopen
 that copy. The refusal **MUST** be recorded in the cache's own record, in a custom cache too,
 and outlive a restart: while that file is there the choice is refused from the disk, without
-asking the Hub, so neither a start, a turn nor a tick downloads another copy unasked. If the
+asking the Hub, so neither a start, a turn nor a tick downloads another copy unasked.
+If the refused file cannot be read, explain the access problem and keep the refusal.
+Only an explicit check for a new copy may contact the Hub in that case. If the
 same file passes a later version's check, it is used as it is. For a refused download in the managed cache, setup and the switchboard **MUST**
 offer a separate confirmed discard and fresh download. This requires a direct local request,
 the current failed attempt and the exact file selection (§45.2). Check the replacement
@@ -807,7 +813,10 @@ before registering or loading it, even if it fails again. A refused copy in any 
 not YuriOS's to delete: the same places **MUST** offer to check the Hub for a new copy instead,
 in a request naming the current failed attempt (`again`). Discarding a refused copy without
 replacing it (§45.2) **MUST** leave a failed attempt marked `discarded` while any saved
-settings or live character still name the model, or when the settings can't be read. A turn or
+settings or live character still name the model, or when the settings can't be read.
+This includes offline characters and LM Studio fallbacks with no download in this process.
+Downloading a discarded file from a retry control requires `again` and the current attempt ID.
+Choosing the model explicitly in setup or settings also permits the download. A turn or
 a tick then fails saying so, and only a person's download or model choice fetches it again. After a
 restart a selected model that isn't on disk is downloaded in view, like any other. The switchboard **MUST** let a failure
 be dismissed (`POST /api/models/gguf/download/dismiss`), since her model may have changed since;

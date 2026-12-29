@@ -68,7 +68,7 @@ it('offers a discarded model again, and only by a click that names that attempt'
 
 it('keeps a failed download visible and offers retry only for an interrupted transfer', async () => {
   const banner = document.createElement('div');
-  const failed = { state: 'failed', model: 'gguf/example/file', retryable: true, retry_after: 0 };
+  const failed = { state: 'failed', model: 'gguf/example/file', retryable: true, retry_after: 0, attempt_id: 'first' };
   const requests = [];
   startDownloadBanner(banner, {
     fetchImpl: async (url, options) => {
@@ -89,7 +89,7 @@ it('keeps a failed download visible and offers retry only for an interrupted tra
   button.click();
   button.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(requests).toEqual([{ url: '/api/models/gguf/download', body: { model: failed.model } }]);
+  expect(requests).toEqual([{ url: '/api/models/gguf/download', body: { model: failed.model, attempt_id: 'first' } }]);
   expect(banner.textContent).toContain('Resuming');
 });
 

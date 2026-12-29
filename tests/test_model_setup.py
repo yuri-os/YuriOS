@@ -1285,7 +1285,9 @@ def test_first_run_follows_a_retry_without_resaving_the_connection(cfg, tmp_path
         assert client.get("/api/models/gguf/downloads").json()["downloads"] == []
         assert client.get("/api/onboarding").json()["download"]["state"] == "failed"
         gguf.fetches()[0].finished -= gguf._RETRY_SECONDS
-        assert client.post(url, json={"model": model}).status_code == 200
+        assert client.post(url, json={"model": model}).status_code == 409
+        assert client.post(url, json={"model": model, "attempt_id": "previous"}).status_code == 409
+        assert client.post(url, json=notice).status_code == 200
         assert finished.wait(5)
         assert client.get("/api/onboarding").json()["download"]["state"] == "ready"
         assert client.get("/api/models/gguf/downloads").json()["downloads"] == []

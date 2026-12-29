@@ -222,7 +222,7 @@ async def _choose(request: Request, payload: dict):
     elif not model.startswith("gguf/"):
         state.update(state="ready", detail=check.detail, model=model)
     elif download_gguf is _DEFAULT_DOWNLOAD_GGUF:
-        fetch = gguf.ensure_downloaded(model, cfg, warm=False)
+        fetch = gguf.choose_download(model, cfg)
         state.update(state="ready", detail=f"Ready: {model}", model=model, fetch=fetch)
     else:
         state.update(state="downloading", detail=f"Downloading {model}…", model=model)

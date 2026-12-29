@@ -301,10 +301,14 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
     from yurios.app.providers import gguf
     cfg = rt.cfg
     rt._gguf_ours = {"chat": chat, "utility": utility}      # a live switch asks again
-    wanted = [m for m, ours in ((cfg.chat_model, chat), (cfg.utility_model, utility))
-              if ours and (m or "").startswith("gguf/")]
-    # `models` is the chat model's line wherever she has one: the room reads it so.
-    by_key = dict(zip(("models", "models-1"), dict.fromkeys(wanted)))
+    # The room interprets a failure on `models` as a chat failure. Keep the
+    # utility slot even when chat is hosted. A shared file needs just one line.
+    by_key = {}
+    if chat and (cfg.chat_model or "").startswith("gguf/"):
+        by_key["models"] = cfg.chat_model
+    if (utility and (cfg.utility_model or "").startswith("gguf/")
+            and cfg.utility_model != by_key.get("models")):
+        by_key["models-1"] = cfg.utility_model
     lines: dict = {}
     for key, line in getattr(rt, "_gguf_boot", {}).items():
         if by_key.get(key) == line[0]:
@@ -315,8 +319,8 @@ def fetch_gguf(rt, *, chat: bool, utility: bool) -> None:
     for key, model in by_key.items():
         if key in lines:
             continue
-        label = "mind · language model" if len(set(wanted)) == 1 else (
-            "mind · chat model" if model == cfg.chat_model else "mind · utility model")
+        label = "mind · utility model" if key == "models-1" else (
+            "mind · language model" if model == cfg.utility_model else "mind · chat model")
         rt.boot.declare(key, label)
 
         def heard(fetch, key=key, model=model) -> None:

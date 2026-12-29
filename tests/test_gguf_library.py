@@ -449,6 +449,34 @@ def test_a_refused_copy_stays_refused_after_a_restart_without_asking_the_hub(
     assert asked == [] and data["resolved"] == {KEY: str(path)} and data["refused"] == {}
 
 
+@pytest.mark.parametrize("operation", ["stat", "open"])
+def test_unreadable_refusal_never_falls_through_to_a_download(
+        separate, cfg, monkeypatch, operation):
+    from tests.test_gguf_fetch import _until
+
+    root, _ = separate
+    path, asked = refused_then_replaced(root, monkeypatch)
+    with pytest.raises(gguf.BadGGUF):
+        gguf.resolve_model_file(MODEL, cfg)
+    original = getattr(Path, operation)
+
+    def denied(self, *a, **kw):
+        if self == path:
+            raise PermissionError("temporarily locked")
+        return original(self, *a, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, operation, denied)
+        fetch = gguf.ensure_downloaded(MODEL, cfg, warm=False)
+        _until(lambda: not fetch.active)
+        assert not asked
+        assert fetch.refused and not fetch.retryable and not fetch.discard_id
+        assert fetch.snapshot()["unreadable"] and "access" in fetch.error
+    with pytest.raises(gguf.BadGGUF) as checked:
+        gguf.resolve_model_file(MODEL, cfg)
+    assert checked.value.discard_id and not asked
+
+
 def test_a_refused_copy_in_a_custom_folder_is_replaced_only_when_asked(
         separate, cfg, tmp_path, monkeypatch):
     """YuriOS may not delete from a folder it was pointed at, so there was no
@@ -514,10 +542,47 @@ def test_discarding_a_selected_model_waits_for_a_click_to_download_it(
             gguf.get_model(MODEL, live)
         assert asked == [] and loads == []
 
+        for stale in ({}, {"attempt_id": gone.attempt_id}, {"attempt_id": "old", "again": True}):
+            response = client.post("/api/models/gguf/download", json={"model": MODEL, **stale})
+            assert response.status_code == 409
+        assert gguf.fetch_for(MODEL, live) is gone and not asked
         body = {"model": MODEL, "attempt_id": gone.attempt_id, "again": True}
         client.post("/api/models/gguf/download", json=body).raise_for_status()
         _until(lambda: line()["state"] == "ready")
     assert "download" in asked and loads == [MODEL]
+
+
+@pytest.mark.parametrize("choice", [MODEL, "lm_studio/test/demo", "unreadable"])
+def test_discard_after_restart_protects_saved_choices_without_a_fetch(
+        separate, cfg, monkeypatch, choice):
+    from tests.test_gguf_fetch import _until
+
+    root, _ = separate
+    _, asked = refused_then_replaced(root, monkeypatch)
+    cfg = cfg.model_copy(update={"chat_model": choice, "gguf_quant": "Q4_K_M",
+                                 "gguf_fallback": True, "gguf_repo": "test/demo"})
+    with pytest.raises(gguf.BadGGUF):
+        gguf.resolve_model_file(MODEL, cfg)
+    assert not gguf.fetches()
+
+    def configurations():
+        if choice == "unreadable":
+            raise OSError("unreadable settings")
+        return [("Offline", cfg)]
+
+    row, = library.inventory(root, cfg, [])["files"]
+    library.remove(root, cfg, row["id"], configurations)
+    gone = gguf.fetch_for(MODEL, cfg)
+    assert gone and gone.discarded and gone.model == MODEL
+    with pytest.raises(gguf.ModelNotReady, match="discarded"):
+        gguf.get_model(choice if choice != "unreadable" else MODEL, cfg)
+    assert not asked
+    # The model picker is an intentional selection, independent of retry controls.
+    client, _ = _first_run_client(cfg, root, monkeypatch)
+    with client:
+        client.post("/api/onboarding", json={"model": MODEL}).raise_for_status()
+        _until(lambda: gguf.fetch_for(MODEL, cfg).state == gguf.READY)
+    assert asked == ["list", "download"]
 
 
 @pytest.mark.parametrize("broken", [False, True])

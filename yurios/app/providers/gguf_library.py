@@ -383,9 +383,10 @@ def _hub_lock(item: Entry, layout: Layout):
         yield
 
 
-def _selected(item: Entry, configurations) -> list[str]:
-    """Who names this model in their settings, whether or not it is loaded."""
+def _selected(item: Entry, configurations) -> tuple[list[str], set[tuple[str, str]]]:
+    """Who names this model and which repo/quant pairs they actually request."""
     uses = []
+    choices = set()
     for name, cfg in configurations:
         for role, model in (("chat", cfg.chat_model), ("utility", cfg.utility_model)):
             if model.startswith("gguf/"):
@@ -395,9 +396,11 @@ def _selected(item: Entry, configurations) -> list[str]:
                 role += " fallback"
             else:
                 continue
-            if item.matches(repo, gguf._quant_for(model, cfg)):
+            quant = gguf._quant_for(model, cfg)
+            if item.matches(repo, quant):
                 uses.append(f"{name} · {role}")
-    return list(dict.fromkeys(uses))
+                choices.add((repo, quant))
+    return list(dict.fromkeys(uses)), choices
 
 
 def _busy(item: Entry) -> list[str]:
@@ -440,7 +443,8 @@ def inventory(root: Path, cfg, configurations) -> dict:
     for item in _entries(cache, data) + _entries(cache, data, refused=True):
         # Being chosen protects a usable file. A refused one is no use to whoever
         # chose it, and discarding it is how they get a better copy.
-        selected, busy = _selected(item, configurations), _busy(item)
+        selected, _ = _selected(item, configurations)
+        busy = _busy(item)
         files.append({"id": item.id, "model": item.model, "bytes": item.size,
                       "uses": selected + busy, "shared": item.shared, "refused": item.refused,
                       "blocked": _blocked(item, owned, data,
@@ -478,11 +482,12 @@ def remove(root: Path, cfg, token: str, configurations, *, retry: gguf.Fetch | N
                 or _layout(item) != layout):
             raise Changed("The file changed. Refresh and try again.")
         try:
-            selected = _selected(item, configurations())
+            selected, choices = _selected(item, configurations())
         except (OSError, ValueError, RuntimeError):
             if not item.refused:
                 raise
             selected = ["Unknown"]           # never a silent download, whoever it was for
+            choices = {(item.repo, item.quant)}
         reason = _blocked(item, True, data, _busy(item) + ([] if item.refused else selected))
         if reason:
             raise Changed(reason)
@@ -514,16 +519,25 @@ def remove(root: Path, cfg, token: str, configurations, *, retry: gguf.Fetch | N
     # the model, what takes its place says so and waits for a click (SPEC §2.4).
     if retry is None:
         told = []
+        directory = str(gguf.cache_directory(cfg))
         with gguf._fetches_lock:
             for key, fetch in list(gguf._fetches.items()):
-                if (key[2] == str(gguf.cache_directory(cfg)) and not fetch.active
+                if (key[2] == directory and not fetch.active
                         and item.matches(fetch.repo, fetch.quant)
                         and (not item.refused or fetch.refused)):
                     if item.refused and (selected or fetch.waiting()):
-                        gguf._fetches[key] = gguf.discarded(fetch)
-                        told.append(gguf._fetches[key])
+                        gone = gguf.discarded(fetch.model, fetch.repo, fetch.quant, fetch)
+                        gguf._fetches[key] = gone
+                        told.append(gone)
                     else:
                         del gguf._fetches[key]
+            # Offline characters and LM Studio fallbacks may never have
+            # created a fetch in this process. Guard their actual lookup keys.
+            if item.refused:
+                for repo, quant in choices:
+                    key = (repo, quant, directory)
+                    if key not in gguf._fetches:
+                        gguf._fetches[key] = gguf.discarded(gguf.join_model(repo, quant), repo, quant)
         for fetch in told:
             for board in fetch.waiting():
                 fetch.listen(board)

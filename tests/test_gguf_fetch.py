@@ -256,8 +256,28 @@ async def test_moving_off_a_model_that_failed_clears_its_line(cfg, tmp_path, mon
     await rt.retune({"chat_model": "gguf/some/other:Q4_K_M"})
     _until(lambda: states() == {"models": "failed", "models-1": "failed"})
     assert "some/other" in rt.boot.snapshot()["services"][0]["detail"]
+    await rt.retune({"chat_model": "ollama/second"})
+    assert states() == {"models": "skipped", "models-1": "failed"}
+    assert "utility" in rt.boot.snapshot()["services"][1]["label"]
     await rt.retune({"chat_model": "ollama/second", "utility_model": "ollama/second"})
     assert states() == {"models": "skipped", "models-1": "skipped"}
+
+
+def test_shared_failure_follows_utility_only_after_chat_switches_away(cfg, monkeypatch):
+    from yurios.world import runtime
+
+    cfg.chat_model = cfg.utility_model = MODEL
+    failed = gguf.Fetch(MODEL, *gguf._fetch_key(MODEL, cfg)[:2])
+    failed.move(gguf.FAILED, error="offline")
+    gguf._fetches[gguf._fetch_key(MODEL, cfg)] = failed
+    rt = SimpleNamespace(cfg=cfg, boot=BootBoard())
+    runtime.fetch_gguf(rt, chat=True, utility=True)
+    cfg.chat_model = "ollama/working"
+    runtime.fetch_gguf(rt, chat=True, utility=True)
+    chat, utility = rt.boot.snapshot()["services"]
+    assert chat["key"] == "models" and chat["state"] == "skipped"
+    assert utility["key"] == "models-1" and utility["state"] == "failed"
+    assert "utility" in utility["label"] and len(failed.waiting()) == 1
 
 
 def test_a_download_nobody_needed_is_loaded_when_someone_does(tmp_path, monkeypatch):

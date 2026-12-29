@@ -67,6 +67,11 @@ Everything since 0.2.0. It becomes the next release's notes.
   `GGUF_CACHE_DIR` folder, **Check for a new copy** looks for a corrected one.
 - Switching a character to a model that is still downloading shows its progress
   and checks that it loads. Switching away from a failed model clears its warning.
+  A utility model failure no longer triggers a warning about the chat model.
+- An old browser tab can’t retry a newer failed download. Discarding a refused
+  model also protects offline characters and LM Studio fallbacks from an
+  unexpected download. If YuriOS can’t read a refused file, it explains how
+  to check access before trying again.
 - The free space shown before a download counts what an interrupted one left
   behind, which YuriOS removes first.
 - A download cut off by a crash no longer leaves gigabytes behind: the next

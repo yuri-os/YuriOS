@@ -342,7 +342,7 @@ def _start_gguf_downloads(cfg, payload: dict, written: list[str]) -> list[dict]:
         if key not in written or not model.startswith("gguf/"):
             continue
         try:
-            fetch = gguf.ensure_downloaded(model, cfg, warm=False)
+            fetch = gguf.choose_download(model, cfg)
         except ValueError:
             continue
         if fetch is not None and fetch.snapshot() not in out:
@@ -385,6 +385,11 @@ async def gguf_download_start(request: Request):
     if not model.startswith("gguf/"):
         raise HTTPException(400, "a gguf/<owner/name>[:quant] model is required")
     cfg = _config(request)
+    request_id = body.get("attempt_id", "")
+    if not isinstance(request_id, str):
+        raise HTTPException(400, "Invalid download attempt.")
+    failed = None
+    again = body.get("again") is True
     if "discard_id" in body:
         from yurios.app.providers import gguf_library
         from yurios.security import require_json
@@ -394,7 +399,7 @@ async def gguf_download_start(request: Request):
             raise HTTPException(403, "Replace files on the computer running YuriOS.")
         failed = gguf.fetch_for(model, cfg)
         if (failed is None or failed.state != gguf.FAILED or not failed.refused
-                or not failed.discard_id or body.get("attempt_id") != failed.attempt_id
+                or not failed.discard_id or request_id != failed.attempt_id
                 or body["discard_id"] != failed.discard_id or failed.model != model):
             raise HTTPException(409, "The download changed. Check the latest message.")
         try:
@@ -405,20 +410,16 @@ async def gguf_download_start(request: Request):
         except (ImportError, OSError, RuntimeError, ValueError) as exc:
             raise HTTPException(409, "Could not discard this file. Check the model folder "
                                      "and wait for other downloads to finish.") from exc
-        replacement = gguf.ensure_downloaded(model, cfg, warm=False, recovered=failed)
-        if replacement is None:
-            raise HTTPException(409, "The download changed. Refresh the page.")
-        return replacement.snapshot()
-    if body.get("again") is True:
+    elif again:
         failed = gguf.fetch_for(model, cfg)
         if (failed is None or not failed.ask_again or failed.model != model
-                or body.get("attempt_id") != failed.attempt_id):
+                or request_id != failed.attempt_id):
             raise HTTPException(409, "The download changed. Check the latest message.")
-        asked = gguf.ensure_downloaded(model, cfg, warm=False, recovered=failed, again=True)
-        assert asked is not None                      # it replaces a failed attempt
-        return asked.snapshot()
     try:
-        fetch = gguf.ensure_downloaded(model, cfg, warm=False)
+        fetch = gguf.ensure_downloaded(model, cfg, warm=False, recovered=failed,
+                                       again=again, request_id=request_id)
+    except gguf.StaleDownload as exc:
+        raise HTTPException(409, "The download changed. Check the latest message.") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return fetch.snapshot() if fetch is not None else {

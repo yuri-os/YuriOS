@@ -1555,3 +1555,15 @@ it installs a Windows binary), in PowerShell:
 Then \`python -m yurios.world --window\` finds it. Details: desktop-shell/README.md
 EOF
 fi
+
+# Last, so it is what stays on screen: a checkout is also where her data lives
+# (SPEC §45.1), and nothing else about a cloned folder says so.
+cat <<EOF
+
+IMPORTANT: she lives in this folder, not only the code:
+  $ROOT_DIR
+Her memories, your conversations, your settings and downloaded models are kept
+here. Deleting this folder deletes her. \`git pull\` is safe; \`git clean -x\` is not.
+To remove the program and keep her, run \`yurios uninstall\` and leave the folder.
+To back everything up, run \`yurios stop\` and copy the whole folder.
+EOF

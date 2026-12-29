@@ -127,6 +127,13 @@ AMD GPU (a Radeon, or a Ryzen AI Max / Strix Halo). Ollama, OpenRouter and any O
 server are the alternatives; [Which way to run her model](docs/installation.md#which-way-to-run-her-model)
 says which suits your machine.
 
+> **She lives in the cloned folder.** Her memories, your conversations, your settings and downloaded
+> models are kept there, beside the code (on Windows, in `~/YuriOS` inside Ubuntu). **Deleting that
+> folder deletes her**, and so does removing Ubuntu from WSL. `git pull` leaves her alone, but
+> `git clean -x` deletes files Git ignores, and hers are among them. To remove the program and keep
+> her, run `yurios uninstall` and leave the folder where it is. To back everything up, run
+> `yurios stop` and copy the whole folder.
+
 Open the dashboard from the tray to sign in automatically. Without a tray, run
 `yurios pair --url http://localhost:8768` in a private terminal (Ubuntu on Windows) and open the
 link. Keep the link and QR code private. [Local access](docs/security.md#local-access) explains

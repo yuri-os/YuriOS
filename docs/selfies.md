@@ -47,8 +47,8 @@ With `SELFIE_BACKEND=off` neither tool is advertised to the model: no hand, rath
 missing checkpoint (say, on a drive that isn't mounted), or no access to a gated repo. Boot logs
 one loud WARNING and `/api/health` reports the truth (`"diffusers (unavailable — its checkpoint
 isn't there (…))"`). Each shot she takes meanwhile fails with a quiet note in the chat saying why,
-rather than arriving as a placeholder card. The camera asks again before every shot, so fixing
-the cause — mounting the drive, setting the key — brings it back without a restart. `mock` only
+rather than arriving as a placeholder card. The camera asks again before every shot, so mounting
+the drive brings it back without a restart. A key [takes a restart](#openrouter). `mock` only
 renders when `SELFIE_BACKEND=mock` asks for it.
 
 ## OpenRouter
@@ -66,7 +66,9 @@ headers, so the spend is billed to your key and filed under no app.
 
 Her camera uses `OPENROUTER_API_KEY` and no other key. One in `$OPENROUTER_TOKEN` or
 `~/.config/openrouter/key` is ignored, so pictures are never billed to an account you didn't
-choose for her.
+choose for her. After adding or changing the key, restart YuriOS, then allow her pictures again
+under House settings → **Privacy and background activity**: permission given for one account
+doesn't carry over to another.
 
 ## Choosing a checkpoint
 

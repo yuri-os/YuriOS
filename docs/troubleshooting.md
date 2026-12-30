@@ -226,8 +226,9 @@ way to tell the two apart.
 An unavailable camera is never swapped for `mock`. `/api/health`'s `selfies` field names the
 backend and why it can't run; each shot she takes meanwhile fails with a quiet note in the chat
 saying so, and never a placeholder card. Boot logs one WARNING with the fix. The camera asks
-again before every shot, so setting the key or mounting the drive brings it back without a
-restart.
+again before every shot, so mounting the drive brings it back without a restart. After adding
+an OpenRouter key, restart, then allow her pictures again under House settings → **Privacy and
+background activity**.
 
 | Value | Cause |
 |---|---|

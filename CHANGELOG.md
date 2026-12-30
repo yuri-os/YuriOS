@@ -229,7 +229,9 @@ Everything since 0.2.0. It becomes the next release's notes.
 - Pictures through OpenRouter need `OPENROUTER_API_KEY` in `.env` or House
   settings. A key in `$OPENROUTER_TOKEN` or `~/.config/openrouter/key` is no
   longer used, so they are billed only to the account you chose. If pictures
-  stopped working after the update, add your key there.
+  stopped working after the update, add your key there, restart, then allow
+  her pictures again under **Privacy and background activity**. Without a key,
+  she now says this in the chat.
 - Each character floats in her own desktop window, in a VRM body of her own.
 - A body library with previews in the studio.
 - Pictures → Checkpoints: her camera's checkpoints from Civitai, with safe

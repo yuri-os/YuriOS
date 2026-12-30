@@ -1923,9 +1923,10 @@ to every new subscriber before its first live event. Malformed JSON is logged an
   as its status, and **MUST NOT** be replaced by `mock`: a placeholder delivered as her photo is a
   picture she did not take. `mock` renders only when `SELFIE_BACKEND` names it. The lab **MUST**
   ask the backend whether it can run before every shot, and before any park, so a drive mounted
-  or a key set after boot brings the camera back without a restart; a shot it cannot take fails
-  like any other render. A failed render **MUST** become a quiet chat message, never a crash and
-  never silence — one refused for an unavailable camera names why.
+  after boot brings the camera back without a restart; a shot it cannot take fails
+  like any other render. A key is read at start. A failed render **MUST** become a quiet chat
+  message, never a crash and never silence — one refused for an unavailable camera names why, and
+  one refused for a missing key says how to add it.
 
   **Visual identity.** Import and first start **MUST** derive a compact likeness from visual
   traits, excluding outfits and lore to the extent identifiable. A SOUL-only character's
@@ -7132,7 +7133,8 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   Only a memory
   model that was off when she started, or that was changed, needs a restart.
   An online camera uses the key the host hands it and **MUST NOT** look for another
-  in the environment or a file. Without one, the error names only that setting.
+  in the environment or a file. Without one, the note in the chat names that setting
+  and the steps after it: a restart, and approval for the new account.
   An approved server on another computer is probed, watched and pinned like one
   on this computer. An unapproved one is not contacted, including by a local
   camera checking which models share the graphics card.

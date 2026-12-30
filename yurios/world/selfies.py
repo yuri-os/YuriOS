@@ -102,7 +102,11 @@ def why_unavailable(backend) -> str:
     tell: the deps, the setting, or the file. A backend with nothing more to say
     gets a plain "it can't run"."""
     if getattr(backend, "name", "") == "openrouter":
-        return "no OpenRouter key"
+        # All three steps: `.env` is read at start, and pictures approved for one
+        # account are not approved for another (SPEC §44.6).
+        return ("no OpenRouter key. Add OPENROUTER_API_KEY in House settings or .env and "
+                "restart YuriOS, then allow her pictures again under Privacy and "
+                "background activity")
     deps = getattr(backend, "deps_available", None)
     if callable(deps) and not deps():
         return f"the {backend.name} dependencies aren't installed"
@@ -576,9 +580,9 @@ class SelfieLab:
     def _ready(self) -> None:
         """Refuse the shot when the configured camera can't run (SPEC §7.6).
 
-        Asked per shot rather than once at boot, so a drive mounted or a key
-        set after she started brings the camera back without a restart — and a
-        camera that can't run fails the shot instead of rendering a placeholder.
+        Asked per shot rather than once at boot, so a drive mounted after she
+        started brings the camera back without a restart — and a camera that
+        can't run fails the shot instead of rendering a placeholder.
         """
         backend = getattr(self.forge, "backend", None)
         health = getattr(backend, "health", None)

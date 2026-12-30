@@ -586,18 +586,34 @@ def test_no_key_keeps_openrouter_and_says_so_loudly(cfg, tmp_path, monkeypatch, 
     assert forge.backend.name == "openrouter"
 
 
-def test_a_companions_camera_names_the_one_place_its_key_is_read(monkeypatch):
-    """Hers never borrows an account from the shell or a file, so the error must
-    not send anyone there (§44.6). A bare backend still looks in all three."""
+async def test_a_shot_with_no_key_says_in_the_chat_how_to_add_one(cfg, clock, monkeypatch):
+    """Hers never borrows an account from the shell or a file (§44.6), so the note
+    names the setting that counts, and what else it takes: the key is read at
+    start, and a new account has no approval to spend from yet."""
+    from yurios import activity
+
+    monkeypatch.setenv("OPENROUTER_TOKEN", "sk-or-from-the-shell")
+    cfg = cfg.model_copy(update={"selfie_backend": "openrouter", "openrouter_api_key": ""})
+    cfg._activity = activity.Binding(activity.Policy(cfg.selfie_dir.parent), "test")
+    forge, status = build_forge(cfg)
+    assert status == "openrouter (unavailable — no key)"
+    rec = Recorder()
+    lab = SelfieLab(forge, clock=clock, post=rec.post, speak=rec.speak, parker=SpyParker())
+    lab.start({"id": "k1", "status": "started"})
+    await settle(lab)
+
+    (post,) = rec.posts
+    for step in ("OPENROUTER_API_KEY in House settings or .env", "restart YuriOS",
+                 "allow her pictures again"):
+        assert step in post["text"]
+    assert "OPENROUTER_TOKEN" not in post["text"]
+
+
+def test_a_bare_backend_still_finds_a_key_in_the_shell(monkeypatch):
     from yurios.forge.backends.openrouter import OpenRouterBackend
 
     monkeypatch.setenv("OPENROUTER_TOKEN", "sk-or-from-the-shell")
-    camera = OpenRouterBackend()
-    assert camera._key() == "sk-or-from-the-shell"
-    camera.activity_cfg = object()
-    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY in .env") as refused:
-        camera._key()
-    assert "OPENROUTER_TOKEN" not in str(refused.value) and ".config" not in str(refused.value)
+    assert OpenRouterBackend()._key() == "sk-or-from-the-shell"
 
 
 async def test_a_camera_that_cant_run_fails_the_shot_instead_of_faking_it(

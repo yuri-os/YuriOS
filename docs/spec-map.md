@@ -54,7 +54,7 @@ a section are folded into it.
 | **§41** — Blocks: authored change over time | `scripts/live_check.py`<br>`yurios/blocks/spec.py`<br>`yurios/blocks/store.py`<br>`yurios/mind/selfedit.py`<br>*+28 more* | `tests/test_asks.py`<br>`tests/test_blocks.py`<br>`tests/test_blocks_library.py`<br>*+3 more* |
 | **§42** — Owner review of memory and room navigation | `web/js/memory.js`<br>`web/js/mind.js`<br>`yurios/app/memory/governance.py`<br>`yurios/app/memory/manage.py`<br>*+3 more* | `tests/test_memory_control.py` |
 | **§43** — Conversation and continuity | `scripts/live_check.py`<br>`web/shared/together.js`<br>`web/shared/conversation.js`<br>`yurios/app/conversation_style.py`<br>*+6 more* | `tests/test_continuity.py`<br>`tests/test_together.py` |
-| **§44** — The house's background lane | `yurios/mind/loop.py`<br>`yurios/activity.py`<br>`yurios/app/main.py`<br>`yurios/app/routes/chat.py`<br>*+16 more* | `tests/test_activity.py`<br>`tests/test_activity_effects.py`<br>`tests/test_background_lane.py` |
+| **§44** — The house's background lane | `yurios/mind/loop.py`<br>`yurios/activity.py`<br>`yurios/app/main.py`<br>`yurios/app/routes/chat.py`<br>*+17 more* | `tests/test_activity.py`<br>`tests/test_activity_effects.py`<br>`tests/test_background_lane.py` |
 | **§45** — The program and her data | `yurios/cli.py`<br>`yurios/launcher.py`<br>`yurios/update.py`<br>`yurios/world/tray.py`<br>*+41 more* | `tests/test_winsetup.py`<br>`tests/test_llama_build.py`<br>`tests/test_launcher.py`<br>*+16 more* |
 
-*2220 citation sites over 208 sections.*
+*2221 citation sites over 208 sections.*

@@ -3704,8 +3704,9 @@ them is precisely the always-interrupting-assistant failure.
   per-character override. Scheduled check-ins and voluntary updates share this allowance,
   including messages from her own tasks. Only a new user message resets it. At the limit the
   scheduler **MUST** hold further unsolicited reach-outs across day boundaries while leaving
-  private work eligible. Direct requests, promises and their reports, timers, clarification
-  questions and held pictures **MUST NOT** consume or be blocked by this allowance.
+  private work eligible. Interim messages on a promise she made herself count toward the
+  allowance. Direct requests and their updates, promised messages and final results,
+  timers, clarification questions and held pictures **MUST NOT** consume or be blocked by it.
   A check-in is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
   they are talking, while they have asked for quiet (§43.2), or once the day's tokens are spent
   (§17.3). At most one is open, and their next message lets an unsent one go. The owner set the
@@ -4424,7 +4425,9 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   done. **A `task` she finishes on her own promise MUST file the news half** (`followup:<goal>`,
   `open-minded`) rather than closing silently, or the split loses the half you were waiting for —
   and so **MUST** one she took on of her own judgement (`strategy:`, `muse:`), §22.8.
-  Quoted examples of first-person promises **MUST NOT** become candidates. Semantic review
+  Quoted examples of first-person promises **MUST NOT** become candidates. The reviewer
+  **MUST** be instructed to leave physical gestures in a fictional scene out of the
+  task list while retaining separate commitments to deliver something. Semantic review
   **MUST** receive the tool outcomes from the completed turn and **MUST NOT** accept narration as
   proof of an action: `list_notes` proves an index, `read_note` proves only its returned path and
   range, and a quantified claim requires outcomes covering its scope. Errors and denials prove no
@@ -4638,6 +4641,10 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   was shown), the goals
   she finished or let go of, what is still on her list, her desk, skills, shelf, durable facts, and
   what she concluded in her last free time — and asked, in her own voice, what is worth doing next.
+  If today's and yesterday's reflections are absent, the mind **MUST** check the date
+  of the preceding sitting even after a longer pause. It shows at most 1,500 characters
+  of that reflection, subject to forgetting, as a dated thought. The prompt **SHOULD**
+  invite comparison of a previous idea with a concrete detail and allow uncertainty.
   Its one consequential answer is a goal: `create_goal` is always offered while
   `MIND_GOAL_FILING_ENABLED` is on, and is filed by the mind itself (not the tool server, so it works
   with her hands off) with provenance `muse:<day>`, `open-minded`, a three-day due date and the
@@ -6859,9 +6866,14 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   records its own verified user quotes. When reading the current nonempty state, the
   next review **MAY** see the basis of the latest matching move, filtered for forgetting
   and clearly separate from the evidence eligible to change the field.
-  The optional `practice` library block uses this guard for one reversible conversational
-  habit. It writes only its own state and notes and injects only a nonempty trial. The quote
-  check verifies attribution. It makes no claim about agreement or improvement.
+  When multiple text fields share this guard, one set of quotes may change at most one
+  of them per run. The answer **MUST** select the field by name with `_revise` or use
+  `_hold` to keep them all. A missing or unrecognised selector holds all guarded fields.
+  Other fields retain their ordinary rules.
+  The optional `practice` library block keeps one reversible conversational habit and
+  the status of a temporary exception separately. It writes only its own state and notes
+  and injects only the nonempty text. The quote check verifies attribution. It makes no
+  claim about agreement or improvement.
 - §41.4 **Overlays, not rewrites, and the prompt reads state.** An enabled block's current value
   selects its overlay, and `SoulLoader` merges it over the base files on every load: frontmatter
   keys replace keys, a `## Heading` replaces that section of the target file (`## FILE.md#Heading`

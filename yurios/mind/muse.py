@@ -171,7 +171,8 @@ def desk_of(loop) -> str:
         limit=20, labels=loop.goals.desk_labels(loop.GOAL_DESK)))
 
 
-def context(loop, now: float, *, listing: str | None = None) -> str:
+def context(loop, now: float, *, listing: str | None = None,
+            previous: float | None = None) -> str:
     """What she looks back over. Bounded throughout: a glance, not the archive."""
     parts: list[str] = []
     try:
@@ -212,12 +213,20 @@ def context(loop, now: float, *, listing: str | None = None) -> str:
     facts = gov.clean(loop.vault.vault, loop.vault.read("memory/semantic/facts.md"))[-1200:].strip()
     if facts:
         parts.append("WHAT YOU KNOW ABOUT THEM\n\n" + facts)
-    earlier = (_desk(loop, day_of(now)) or _desk(loop, day_of(now - 86400)))
-    if earlier.strip():
-        parts.append("WHAT YOU THOUGHT IN YOUR LAST FREE TIME\n\n"
-                     + earlier.strip()[-1500:]
-                     + "\n\nDon't settle on the same thing again unless it "
-                       "still matters more than anything else.")
+    # A project or a long sleep may have occupied several days since the
+    # last sitting. Use its own date without scanning the desk for a file.
+    last = loop.last_mused if previous is None else previous
+    dates = [day_of(now), day_of(now - 86400)]
+    if 0 < last < now:
+        dates.append(day_of(last))
+    for day in dict.fromkeys(dates):
+        earlier = gov.clean(loop.vault.vault, _desk(loop, day)).strip()
+        if earlier:
+            parts.append(f"WHAT YOU THOUGHT IN YOUR LAST FREE TIME ({day})\n\n"
+                         + mend(earlier[-1500:])
+                         + "\n\nThis was a thought. Check what actually changed "
+                           "before building on it.")
+            break
     return "\n\n".join(parts)
 
 
@@ -236,6 +245,10 @@ def system(loop, tools: tuple[str, ...]) -> str:
         "what you'd do differently, or start something that is simply yours.",
         "",
         "Think it through as yourself, not as an assistant filling a slot.",
+        "If a question still interests you, compare one specific detail with "
+        "your earlier idea. What did you expect and what would change your "
+        "mind? Keep an open question in your final thought if it still "
+        "matters. A hunch can stay a hunch. Never invent an observation.",
         "",
     ]
     if FILE_GOAL in tools:
@@ -277,6 +290,7 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     now = loop.clock.now()
     # Stamped before the call, not after: a sitting that fails must not be
     # retried on the very next tick — the cooldown is the rate, either way.
+    previous = loop.last_mused
     loop.last_mused = now
     loop._muse_filed = ""
     with correlate.scope(kind=correlate.MUSE):
@@ -292,7 +306,7 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
 
     desk = desk_of(loop)
     messages = [{"role": "system", "content": system(loop, tools)},
-                {"role": "user", "content": context(loop, now, listing=desk)}]
+                {"role": "user", "content": context(loop, now, listing=desk, previous=previous)}]
     focus = await asyncio.to_thread(loop.interests.choose, private=True)
     if focus:
         messages[-1]["content"] += "\n\n" + suggestion(focus)

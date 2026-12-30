@@ -32,7 +32,10 @@ vault/blocks/slow-burn/
   On a text field, `require_user_quote: true` holds any change until the answer quotes
   at least eight characters from a single user line in the journal the block read. This
   checks attribution. The model sees the latest eight user excerpts separately and is asked
-  to quote the feedback before deciding. A person can disagree with the interpretation or edit the field.
+  to quote the feedback before deciding. Where several fields require user evidence,
+  the answer selects one of them in `_revise` or chooses `_hold`. The same evidence
+  cannot rewrite all of them at once. A person can disagree with the interpretation
+  or edit the field.
 - **What lets her in** — `gates:`, one per stage, in a small language that is parsed, never
   evaluated as code: `stats.days_together >= 14 and trust >= 65 and count(needs) >= 3`.
   The statistics (turns, days together, streak, gaps…) are counted from the journal, not guessed.
@@ -150,7 +153,7 @@ rewrite a block somebody else wrote.
 | `stock-arc` | the partner model's early → mid → late arc as a block you can see and steer; moves only the phase line, and late waits for your OK |
 | `mood-weather` | how the last few conversations felt, as one word — light, easy, heavy or raw — and a line of why; no overlays |
 | `self-review` | nightly: is anything in her persona no longer true? She proposes the change; you decide |
-| `practice` | nightly review of one optional conversational habit, carried into chat until revised or cleared on feedback |
+| `practice` | nightly review of one optional conversational habit, with the status of a temporary exception kept separately so it can close without replacing the usual rule |
 | `skill-from-friction` | nightly: a moment that went badly, written up as a skill for next time — desk only |
 | `small-rituals` | notices a small thing the two of you keep doing, and may call it yours only after it has happened on four separate days |
 | `days-together` | marks ten, thirty, a hundred, two hundred and a year of days you actually talked, counted from the journal, and says so once |

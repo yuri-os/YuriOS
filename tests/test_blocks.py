@@ -682,7 +682,8 @@ def test_the_answer_format_names_what_this_block_may_say():
         assert ("tell" in props) == ("tell" in spec.writes)
         assert ("proposal" in props) == ("soul_proposals" in spec.writes)
         if row["name"] == "practice":
-            assert schema["required"] == ["evidence", "trial"]
+            assert schema["required"] == ["evidence", "_revise", "trial", "exception"]
+            assert props["_revise"]["enum"] == ["_hold", "trial", "exception"]
             assert next(iter(props)) == "evidence"
         else:
             assert "required" not in schema

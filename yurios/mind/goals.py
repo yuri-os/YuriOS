@@ -916,8 +916,10 @@ one concrete, standalone objective grounded in their subject and object. Never c
 another task or invent work. A preference about future conversation is a way
 to respond next time, never a standalone errand. For promises to refrain from
 something or change conversational style, return null unless there is separate
-concrete work to perform. If so, file only that work. If every candidate is
-framing, return null.
+concrete work to perform. If so, file only that work. Physical gestures and
+offers inside a scene belong to the conversation. Never turn pretend actions
+into real errands. A separate promise to write, draw or send something later
+can still be work. If every candidate is framing, return null.
 
 The final state at the END of the assistant reply controls. If the reply later gives
 the result, confirmation, answer, artifact, or explicitly says the work is complete,

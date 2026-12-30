@@ -540,6 +540,10 @@ class BlockEngine:
                                           extras=extras)
         guarded = [name for name, var in spec.state.items() if var.require_user_quote]
         if guarded and "state" in spec.writes:
+            if len(guarded) > 1:
+                contract += ("\nAfter evidence, set _revise to the one field that new "
+                             "feedback changes (" + " or ".join(guarded) + ") or _hold "
+                             "for no change. Other guarded values stay as they were.")
             contract += ("\nReturn evidence first, then " + ", ".join(guarded)
                          + " even if unchanged. For a change, copy one short exact "
                          "quote from THEIR WORDS ONLY. With no relevant feedback, "

@@ -209,8 +209,13 @@ def answer_format(spec: BlockSpec) -> dict:
                               "properties": props}
     guarded = [name for name, var in spec.state.items() if var.require_user_quote]
     if guarded and "state" in spec.writes:
-        schema["properties"] = {"evidence": props["evidence"], **props}
-        schema["required"] = ["evidence", *guarded]
+        first = {"evidence": props["evidence"]}
+        if len(guarded) > 1:
+            # State names start with a letter, so neither reserved word
+            # can alias a field. One set of quotes supports one decision.
+            first["_revise"] = {"type": "string", "enum": ["_hold", *guarded]}
+        schema["properties"] = {**first, **props}
+        schema["required"] = [*first, *guarded]
     return {"type": "json_schema", "json_schema": {
         "name": "block_run", "strict": False, "schema": schema}}
 
@@ -340,6 +345,7 @@ def judge(spec: BlockSpec, values: dict, patch: dict, *, stats: dict,
             f"{len(verified)} of {len(quotes)} quote(s) found in what was read"))
 
     writes_state = "state" in spec.writes
+    select_one = sum(v.require_user_quote for v in spec.state.values()) > 1
     stage_vars = []
     for name, var in spec.state.items():
         if name not in patch:
@@ -358,6 +364,10 @@ def judge(spec: BlockSpec, values: dict, patch: dict, *, stats: dict,
             stage_vars.append((name, var, value))
             continue
         if var.require_user_quote and value != current[name]:
+            if select_one and patch.get("_revise") != name:
+                j.verdicts.append(Verdict("evidence", False,
+                                          f"{name}: not selected for revision, held"))
+                continue
             support = [q for q in verified
                        if any(verify_evidence([q], line) for line in user_lines)]
             supported = bool(support)
@@ -379,6 +389,8 @@ def judge(spec: BlockSpec, values: dict, patch: dict, *, stats: dict,
         _apply_stage(j, spec, name, var, current[name], value, verified, stats)
 
     for key in patch:
+        if key == "_revise" and select_one:
+            continue
         if key not in spec.state and key not in ("evidence", "note", "tell", "goal",
                                                  "skill", "proposal"):
             j.verdicts.append(Verdict("schema", False, f"{key}: not a variable "

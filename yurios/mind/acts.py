@@ -1262,6 +1262,12 @@ def optional_contact(loop, goal: Goal) -> bool:
     if goal.provenance.startswith(("told:", "followup:")):
         parent = loop.goals.get(goal.provenance.partition(":")[2])
         if parent is not None and solicited(parent):
+            # A promise to do something does not invite a stream of
+            # progress messages. Preserve the promised result itself.
+            if (parent.provenance.startswith("promise:")
+                    and goal.provenance.startswith("told:")):
+                telling = parent.meta.get("telling") or {}
+                return telling.get("goal") == goal.id and not telling.get("completes")
             return False
     return True
 
@@ -1504,6 +1510,8 @@ def delivery_of(goal: Goal) -> str:
 async def _delivered(loop, goal: Goal, shot: dict) -> list[str]:
     """The books on a message that has gone: spent, closed, and settled with
     the goal it spoke for."""
+    # Settling clears the parent's marker distinguishing progress from delivery.
+    initiative = optional_contact(loop, goal)
     loop.interrupts["count"] += 1
     loop.goals.set_state(goal.id, "done")
     if shot:
@@ -1511,7 +1519,7 @@ async def _delivered(loop, goal: Goal, shot: dict) -> list[str]:
         # again (§18.2a).
         loop.goals.picture_shown(shot["image_url"])
     notes = settle_telling(loop, goal, delivered=True)
-    await asyncio.to_thread(loop.world.note_contact_out, initiative=optional_contact(loop, goal))
+    await asyncio.to_thread(loop.world.note_contact_out, initiative=initiative)
     return notes
 
 

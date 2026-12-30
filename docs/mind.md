@@ -216,8 +216,10 @@ how often she writes, not how she sounds: that is her card, and the *How she sho
 because you are gone. Set `MIND_CHECK_IN_LIMIT=1` for at most one unsolicited reach-out until
 you reply, even across midnight. A scheduled message and updates about her own projects share
 this allowance. Zero leaves it unlimited. You can override it per character and change the
-frequency preset independently. Requests, promises and their reports, reminders, questions
-needed to continue work and held pictures keep their own rules. She is prompted to share something fresh and gets no prior scheduled reports
+frequency preset independently. Progress updates on a promise she volunteered count
+against the limit. Direct requests and their updates, promised messages and final results,
+reminders, questions needed to continue work and held pictures keep their own rules.
+She is prompted to share something fresh and gets no prior scheduled reports
 in the memories retrieved to compose a reach-out. It arrives as a chat line. One waits for quiet hours to end, stays under the daily cap, and stops
 when the day's tokens are spent or you ask her to be quiet. Each is one call to her chat model, so
 the frequent presets cost real money on a hosted one.

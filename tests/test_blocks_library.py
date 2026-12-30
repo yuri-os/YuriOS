@@ -296,20 +296,43 @@ async def test_practice_changes_only_on_their_words_and_can_be_retired(cfg, seed
     assert not blocks.injects(seeded_vault)
     for quote in ("*nods* okay.", "an invented reaction", preference):
         talk(seeded_vault, rig.clock, [preference])
-        model.patch = {"trial": trial, "evidence": [quote]}
+        model.patch = {"_revise": "trial", "trial": trial, "evidence": [quote]}
         run = await rig.mind.blocks.run(block, lane="manual")
         assert not run.failed, run.failed
         assert run.after["trial"] == (trial if quote == preference else "")
     assert blocks.injects(seeded_vault) == [("A TENTATIVE CONVERSATION PRACTICE", trial)]
     rig.clock.advance(3600)
-    model.patch = {"trial": "", "evidence": []}
+    model.patch = {"_revise": "trial", "trial": "", "evidence": []}
     run = await rig.mind.blocks.run(block, lane="manual")
     assert run.after["trial"] == trial
     reversal = "Please go back to detailed explanations"
     talk(seeded_vault, rig.clock, [reversal])
-    model.patch = {"trial": "", "evidence": [reversal]}
+    model.patch = {"_revise": "trial", "trial": "", "evidence": [reversal]}
     run = await rig.mind.blocks.run(block, lane="manual")
     assert run.after["trial"] == "" and not blocks.injects(seeded_vault)
+
+
+def test_temporary_feedback_cannot_replace_the_usual_rule_in_the_same_review():
+    spec = blocks.parse_block(blocks.library_files("practice")["BLOCK.md"], "practice")
+    trial = "Leave diagrams out unless they ask."
+    current = {"trial": trial, "exception": ""}
+    quote = "For this repair only, show me the diagram."
+    patch = {"trial": "Always show a diagram.", "exception": "Diagram for this repair only.",
+             "evidence": [quote]}
+
+    def apply(values, answer, line):
+        return judge(spec, values, answer, stats={}, material=line, user_lines=(line,))
+
+    for selector in ({}, {"_revise": "_hold"}, {"_revise": "both"}, {"_revise": []}):
+        assert apply(current, {**patch, **selector}, quote).values == current
+    opened = apply(current, {**patch, "_revise": "exception"}, quote)
+    assert opened.values == {"trial": trial, "exception": patch["exception"]}
+    assert [m["var"] for m in opened.moves] == ["exception"]
+    assert render(spec.inject.template, spec, opened.values) == trial + " " + patch["exception"]
+    closed = "Done with the repair. Back to normal now."
+    settled = apply(opened.values, {**patch, "_revise": "exception", "exception": "",
+                                    "evidence": [closed]}, closed)
+    assert settled.values == current
 
 
 async def test_block_does_not_file_an_open_task_again(cfg, seeded_vault):
@@ -336,11 +359,11 @@ async def test_guarded_review_separates_recent_user_evidence_from_self_reports(c
     class Model(FakeUtility):
         async def complete(self, messages, **params):
             schema = params["response_format"]["json_schema"]["schema"]
-            assert schema["required"] == ["evidence", "trial"]
+            assert schema["required"] == ["evidence", "_revise", "trial", "exception"]
             excerpts = messages[-1]["content"].split("THEIR WORDS ONLY")[-1]
             assert "preference number 8" in excerpts
             assert "preference number 0" not in excerpts and "nods" not in excerpts
-            return '{"trial": "Keep it short.", "evidence": ["nods okay"]}'
+            return '{"_revise": "trial", "trial": "Keep it short.", "evidence": ["nods okay"]}'
 
     rig = make_mind(cfg, seeded_vault, utility=Model())
     blocks.install(seeded_vault, "practice", blocks.library_files("practice"),
@@ -359,7 +382,8 @@ async def test_an_earlier_basis_can_be_reviewed_but_cannot_justify_a_new_habit(
         trial = "I can start with one paragraph."
 
         async def complete(self, messages, **params):
-            return json.dumps({"trial": self.trial, "evidence": ["nods okay", quote]})
+            return json.dumps({"_revise": "trial", "trial": self.trial,
+                               "evidence": ["nods okay", quote]})
 
     model = Model()
     rig = make_mind(cfg, seeded_vault, utility=model)

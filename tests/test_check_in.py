@@ -287,3 +287,26 @@ def test_origin_of_task_controls_whether_its_message_spends_a_slot(cfg, seeded_v
         for kind in ("told", "followup"):
             msg = Goal("child", "news", kind="reach_out", provenance=f"{kind}:{parent.id}")
             assert optional_contact(rig.mind, msg) is expected
+
+
+@pytest.mark.parametrize("complete", [False, True])
+async def test_promised_result_still_arrives_after_the_last_optional_slot(
+        cfg, seeded_vault, complete):
+    from yurios.mind import acts
+
+    rig = _rig(cfg, seeded_vault, mind_check_in_limit=1)
+    loop = rig.mind
+    await run_mind(rig, hours=1)
+    parent = loop.goals.add("finish the draft", kind="task", provenance="promise:her-own-words")
+    _, _, child = acts.queue_telling(loop, {"text": "Here is the draft."}, goal_id=parent.id)
+    loop.goals.update(parent.id, state="waiting",
+                      meta={"telling": {"goal": child, "completes": complete}})
+    loop.world.note_contact_out(initiative=True)
+    await run_mind(rig, hours=1)
+    if not complete:
+        assert _sent(rig) == 0 and loop.goals.get(child).state == "pending"
+        _said(rig, "hello")
+        await run_mind(rig, hours=1)
+    assert _sent(rig) == 1
+    assert loop.world.snapshot()["unanswered_initiatives"] == 1
+    assert loop.goals.get(parent.id).state == ("done" if complete else "active")

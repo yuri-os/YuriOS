@@ -89,6 +89,19 @@ async def test_a_thought_alone_is_kept(cfg, seeded_vault):
     assert "same three notes" in muse.context(rig.mind, rig.clock.now())
 
 
+async def test_a_later_sitting_recovers_the_question_after_a_long_gap(cfg, seeded_vault):
+    utility = ScriptedUtility(muse=("think Why did the tide turn early?", "think Still open."))
+    rig = make_mind(cfg, seeded_vault, utility=utility)
+    quiet(rig)
+    await muse.muse(rig.mind, None)
+    rig.clock.advance(5 * 86400)
+    await muse.muse(rig.mind, None)
+    text = utility.calls[-1][-1]["content"]
+    assert "WHAT YOU THOUGHT IN YOUR LAST FREE TIME (2026-07-06)" in text
+    assert "Why did the tide turn early?" in text
+    assert rig.mind.last_mused == rig.clock.now()
+
+
 async def test_one_goal_per_sitting(cfg, seeded_vault):
     second = 'use create_goal {"text": "tidy the recipes folder by cuisine"}'
     rig = make_mind(cfg, seeded_vault, utility=ScriptedUtility(

@@ -3642,7 +3642,8 @@ them is precisely the always-interrupting-assistant failure.
   work — with its consider cooldown restarted from the delivery, because what she said is often a
   question and the answer needs time to arrive (live, "which framing do you want?" was followed
   nineteen seconds later by her shooting her own guess) — and a message the user lets go returns
-  it to work as well. Neither end **MUST** be stranded by the other closing some other way, checked
+  it to work as well. In both cases a parent already at its step limit **MUST** instead
+  park without a new allowance, unless delivery completed it. Neither end **MUST** be stranded by the other closing some other way, checked
   every tick in SENSE before ACT: a message whose goal is closed, or no longer waiting on it,
   **MUST NOT** be sent — it is let go, and a picture riding with it is handed on as an ordinary
   errand (§18.2a) — and a goal waiting on a message that is no longer open returns to work. A
@@ -3696,11 +3697,16 @@ them is precisely the always-interrupting-assistant failure.
   The cue **MUST** invite a fresh detail without reciting the gap. Retrieval for composing
   reach-outs **MUST** omit scheduled check-in reports while preserving the underlying history.
   The compose prompt's goal list **MUST** also omit the check-in clock itself.
+  In the prompt's list of open tasks, pending tasks without steps **MUST** be labelled
+  as plans and recorded writes distinguished from completion or verified contents.
   `MIND_CHECK_IN_LIMIT` (nonnegative integer, default 0 for unlimited) **MAY** bound sent
-  check-ins per silence independently of the frequency preset, including a live per-character
-  override. Only a new user message resets the allowance. At the limit the scheduler **MUST**
-  hold further check-ins, including unsent ones, across day boundaries. This limit **MUST NOT**
-  apply to other kinds of delivery. It is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
+  unrequested reach-outs per silence independently of the frequency preset, including a live
+  per-character override. Scheduled check-ins and voluntary updates share this allowance,
+  including messages from her own tasks. Only a new user message resets it. At the limit the
+  scheduler **MUST** hold further unsolicited reach-outs across day boundaries while leaving
+  private work eligible. Direct requests, promises and their reports, timers, clarification
+  questions and held pictures **MUST NOT** consume or be blocked by this allowance.
+  A check-in is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
   they are talking, while they have asked for quiet (§43.2), or once the day's tokens are spent
   (§17.3). At most one is open, and their next message lets an unsent one go. The owner set the
   interval, so the score does not rule on it (as for §18.2b); the hard gates and the gap do. The
@@ -4331,7 +4337,8 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   the conversational `create_goal` hand when they explicitly ask to set or add a goal); **her own promises**
   (`promise:her-own-words`) — REFLECT scans every committed reply for first-person commitments
   ("I'll look into that") and files each one, because a companion who forgets her own promises is
-  worse than one who forgets yours; maintenance (DREAM backlog, shelf drops); and **her own
+  worse than one who forgets yours. The review prompt **MUST** distinguish a preference
+  for future conversation from separate, actionable work. Other sources include maintenance (DREAM backlog, shelf drops); and **her own
   judgement** (`strategy:<day>`) — the night's stock-take (§21.2) already asks her for the one thing
   worth doing next, and MAY file it — a goal step's (`goal:<id>`, §22.1c), and her free time's
   (`muse:<day>`, §22.7). A companion whose every intention traces back to something the
@@ -6845,6 +6852,13 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   A `text` variable **MAY** declare `require_user_quote: true` (default false). A model change,
   including clearing the text, then requires verified evidence in a single THEM half of a
   journal exchange read by this run. Her own lines, notes and tool results cannot qualify.
+  For a guarded state field the response schema **MUST** request evidence first and an
+  explicit value even when unchanged. The block receives a bounded excerpt of recent
+  eligible user lines to distinguish them from its own reports. Absent evidence never
+  authorizes a change, including on a provider that ignores the schema. A guarded move
+  records its own verified user quotes. When reading the current nonempty state, the
+  next review **MAY** see the basis of the latest matching move, filtered for forgetting
+  and clearly separate from the evidence eligible to change the field.
   The optional `practice` library block uses this guard for one reversible conversational
   habit. It writes only its own state and notes and injects only a nonempty trial. The quote
   check verifies attribution. It makes no claim about agreement or improvement.

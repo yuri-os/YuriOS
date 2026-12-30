@@ -864,6 +864,7 @@ class MindLoop:
         policy = self.store.style.policy(now)
         quiet = policy["interruptions"] == "quiet" or house_quiet
         paused = policy["background"] == "pause"
+        at_limit = acts.contact_limit_reached(self)
         for g in self.goals.open_goals():
             if g.state == "waiting":
                 q = g.meta.get("question")
@@ -879,7 +880,9 @@ class MindLoop:
             last = self.considered.get(g.id)
             if last and (now - last) < self.cfg.mind_consider_cooldown_s:
                 continue                       # don't re-chew one goal every tick
-            if (g.kind == "reach_out" and quiet and (house_quiet or not solicited(g))
+            if (g.kind == "reach_out"
+                    and ((quiet and (house_quiet or not solicited(g)))
+                         or (at_limit and acts.optional_contact(self, g)))
                     and not (goalwork.needs_preparing(self, g) and (bool(offer) or g.dated))):
                 # Quiet holds her own initiative (§43.2). Getting a message
                 # ready is still permitted work; sending it waits.

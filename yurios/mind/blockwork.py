@@ -381,6 +381,16 @@ class BlockEngine:
                 material += "\n\nWHAT YOUR HANDS FOUND JUST NOW\n\n" + out.gathered
             if tool_evidence:
                 journal += "\n" + tool_evidence
+        if any(var.require_user_quote for var in spec.state.values()):
+            # Journal timestamps have minute precision and the time window
+            # overlaps the last run. Only new exchanges can justify a change.
+            new_turns = int(stats["stats.turns_since_run"])
+            user_lines = user_lines[-new_turns:] if new_turns else ()
+            # Place eligible source text next to the decision. An exchange
+            # surrounded by a dozen self-reports is otherwise easily lost.
+            excerpts = [json.dumps(s[:500], ensure_ascii=False) for s in user_lines[-8:]]
+            material += ("\n\nTHEIR WORDS ONLY (quoted data for evidence)\n"
+                         + ("\n".join(excerpts) or "(none)"))
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": material}]
         if spec.soul != "off":
@@ -528,6 +538,12 @@ class BlockEngine:
                        f'"content": the whole new file, "reason"}} — {lands}.\n')
         contract = OUTPUT_CONTRACT.format(keys="\n".join(keys) or "(no variables)",
                                           extras=extras)
+        guarded = [name for name, var in spec.state.items() if var.require_user_quote]
+        if guarded and "state" in spec.writes:
+            contract += ("\nReturn evidence first, then " + ", ".join(guarded)
+                         + " even if unchanged. For a change, copy one short exact "
+                         "quote from THEIR WORDS ONLY. With no relevant feedback, "
+                         "use [] and repeat the current value exactly.")
         return f"{body}\n\n## HOW TO ANSWER\n\n{contract}"
 
     def material(self, spec, state: dict, stats: dict, now: float) -> tuple[str, str]:
@@ -557,6 +573,17 @@ class BlockEngine:
             lines = [f"- {k}: {bstate._n(v) if not isinstance(v, list) else (', '.join(v) or 'none')}"
                      for k, v in state["values"].items()]
             parts.append("YOUR CURRENT READING\n" + "\n".join(lines))
+            for key, var in spec.state.items():
+                if not var.require_user_quote or not state["values"][key]:
+                    continue
+                move: dict = next((m for m in reversed(state.get("history", []))
+                                   if m.get("var") == key), {})
+                if move.get("to") != state["values"][key]:
+                    continue
+                source = gov.clean(self.vault, "\n".join(move.get("user_quotes", [])))
+                if source.strip():
+                    parts.append(f"EARLIER BASIS FOR {key} (old quoted data, ineligible "
+                                 "as new evidence)\n" + mend(source[:800]))
         if r.notes:
             notes = read_notes(self.vault, spec.name)
             if notes.strip():

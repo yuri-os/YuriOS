@@ -1074,7 +1074,7 @@ PAGES: list[dict] = [
              ("MIND_REACH_OUT_GAP_S", "Minimum gap between reach-outs (s)"),
              ("MIND_QUIET_START_HOUR", "Quiet hours start (hour)"),
              ("MIND_QUIET_END_HOUR", "Quiet hours end (hour)"),
-             ("MIND_CHECK_IN_LIMIT", "Maximum check-ins before a reply (0 = unlimited)"),
+             ("MIND_CHECK_IN_LIMIT", "Maximum unsolicited reach-outs before a reply (0 = unlimited)"),
              ("MIND_CHECK_IN_S", "Write first after this much silence (s)"),
              ("MIND_WORDS_KEEP_H", "Hours before refreshing a held draft"),
              ("MIND_ACT_THRESHOLD", "Act threshold"),

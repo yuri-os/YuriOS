@@ -252,6 +252,7 @@ class WorldModelStore:
             # after you put the phone down. Pages already posted
             # `user_present` when a chat room attached.
             st["last_user_message"] = now_iso
+            st["unanswered_initiatives"] = 0
             text = signal.payload.get("text", "")
             if text:
                 self._belief("user", f"said: {text[:120]}", 1.0)
@@ -436,10 +437,12 @@ class WorldModelStore:
                                   "since": iso_of(self.clock.now())})
             self._save(st)
 
-    def note_contact_out(self) -> None:
+    def note_contact_out(self, *, initiative: bool = False) -> None:
         with self._lock:
             st = self._state()
             st["last_contact_out"] = iso_of(self.clock.now())
+            if initiative:
+                st["unanswered_initiatives"] = int(st.get("unanswered_initiatives", 0)) + 1
             self._save(st)
 
     def snapshot(self) -> dict:

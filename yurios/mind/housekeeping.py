@@ -21,7 +21,7 @@ import logging
 
 from yurios.app.memory import partner
 
-from . import goalwork
+from . import acts, goalwork
 from .goals import CHECK_IN
 from .policy import awake, quiet_hour, quiet_window
 from .selfedit import SoulShapeError
@@ -274,7 +274,7 @@ def check_in_at(loop) -> float | None:
     if every <= 0 or not theirs:
         return None
     limit = getattr(loop.cfg, "mind_check_in_limit", 0)
-    if limit and _unanswered(loop, theirs) >= limit:
+    if limit and (acts.contact_limit_reached(loop) or _unanswered(loop, theirs) >= limit):
         return None
     return last + every
 

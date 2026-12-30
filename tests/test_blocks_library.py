@@ -294,8 +294,8 @@ async def test_practice_changes_only_on_their_words_and_can_be_retired(cfg, seed
                    author="house", now=0)
     block = blocks.get(seeded_vault, "practice")
     assert not blocks.injects(seeded_vault)
-    talk(seeded_vault, rig.clock, [preference])
     for quote in ("*nods* okay.", "an invented reaction", preference):
+        talk(seeded_vault, rig.clock, [preference])
         model.patch = {"trial": trial, "evidence": [quote]}
         run = await rig.mind.blocks.run(block, lane="manual")
         assert not run.failed, run.failed
@@ -330,3 +330,51 @@ async def test_block_does_not_file_an_open_task_again(cfg, seeded_vault):
     assert not out.failed and out.journal
     goal, = rig.mind.goals.open_goals()
     assert goal.priority == 0.68 and not goal.dated
+
+
+async def test_guarded_review_separates_recent_user_evidence_from_self_reports(cfg, seeded_vault):
+    class Model(FakeUtility):
+        async def complete(self, messages, **params):
+            schema = params["response_format"]["json_schema"]["schema"]
+            assert schema["required"] == ["evidence", "trial"]
+            excerpts = messages[-1]["content"].split("THEIR WORDS ONLY")[-1]
+            assert "preference number 8" in excerpts
+            assert "preference number 0" not in excerpts and "nods" not in excerpts
+            return '{"trial": "Keep it short.", "evidence": ["nods okay"]}'
+
+    rig = make_mind(cfg, seeded_vault, utility=Model())
+    blocks.install(seeded_vault, "practice", blocks.library_files("practice"),
+                   author="house", now=0)
+    talk(seeded_vault, rig.clock, [f"preference number {n}" for n in range(9)])
+    run = await rig.mind.blocks.run(blocks.get(seeded_vault, "practice"), lane="manual")
+    assert not run.failed and run.after["trial"] == ""
+    assert "quote from THEM missing" in run.result
+
+
+async def test_an_earlier_basis_can_be_reviewed_but_cannot_justify_a_new_habit(
+        cfg, seeded_vault):
+    quote = "Keep explanations to one paragraph"
+
+    class Model(FakeUtility):
+        trial = "I can start with one paragraph."
+
+        async def complete(self, messages, **params):
+            return json.dumps({"trial": self.trial, "evidence": ["nods okay", quote]})
+
+    model = Model()
+    rig = make_mind(cfg, seeded_vault, utility=model)
+    blocks.install(seeded_vault, "practice", blocks.library_files("practice"),
+                   author="house", now=0)
+    block = blocks.get(seeded_vault, "practice")
+    talk(seeded_vault, rig.clock, [quote])
+    first = await rig.mind.blocks.run(block, lane="manual")
+    assert first.after["trial"] == model.trial
+    model.trial = "I can start with a joke."
+    rig.clock.advance(7200)
+    await rig.mind.blocks.run(block, lane="manual")
+    rig.clock.advance(7200)
+    talk(seeded_vault, rig.clock, ["What's on your mind?"])
+    last = await rig.mind.blocks.run(block, lane="manual")
+    basis = last.user.split("EARLIER BASIS FOR trial", 1)[1].split("\n\n")[0]
+    assert quote in basis and "nods" not in basis
+    assert last.after["trial"] == first.after["trial"]

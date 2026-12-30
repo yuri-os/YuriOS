@@ -88,7 +88,7 @@ OVERRIDE_SCHEMA: tuple[dict[str, Any], ...] = (
     {"key": "context_length", "store": "options", "type": "number",
      "help": "the window her model is loaded with — 0 = the provider's default"},
     {"key": "mind_check_in_limit", "store": "options", "type": "number",
-     "help": "maximum scheduled check-ins before a reply, 0 = unlimited"},
+     "help": "maximum unsolicited reach-outs before a reply, 0 = unlimited"},
     {"key": "reach_out", "store": "reach_out", "type": "select",
      "options": ["", *(p["id"] for p in REACH_OUT_PRESETS)],
      "option_detail": {p["id"]: {"help": p["help"]} for p in REACH_OUT_PRESETS},

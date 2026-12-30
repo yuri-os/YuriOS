@@ -546,3 +546,29 @@ async def test_her_expression_tags_still_come_out_of_a_decided_message(
     await acts.reach_out(rig.mind, rig.mind.goals.get(told))
     [line] = rig.post.proactive()
     assert line["text"] == "<think> opens the pass. That's all."
+
+
+@pytest.mark.parametrize("delivered,complete,expected", [
+    (True, False, "waiting"), (False, False, "waiting"), (True, True, "done")])
+def test_message_cannot_extend_a_spent_task_forever(cfg, seeded_vault, delivered,
+                                                 complete, expected):
+    rig = make_mind(_cfg(cfg), seeded_vault)
+    parent = rig.mind.goals.add("report progress", kind="task", priority=0.8,
+                                meta={"steps": cfg.mind_goal_max_steps,
+                                      "telling": {"goal": "child", "completes": complete}})
+    rig.mind.wakeups[parent.id] = rig.clock.now() - 1
+    acts.resume_after_telling(rig.mind, parent, delivered=delivered)
+    stored = rig.mind.goals.get(parent.id)
+    assert stored.state == expected and not stored.meta.get("telling")
+    if expected == "waiting":
+        assert parent.id not in rig.mind.wakeups
+
+
+def test_answered_choice_keeps_its_new_allowance_after_a_message(cfg, seeded_vault):
+    rig = make_mind(_cfg(cfg), seeded_vault)
+    parent = rig.mind.goals.add("plan the evening", kind="task", priority=0.8,
+                                meta={"steps": cfg.mind_goal_max_steps,
+                                      "answer": {"step": cfg.mind_goal_max_steps},
+                                      "telling": {"goal": "child", "completes": False}})
+    acts.resume_after_telling(rig.mind, parent, delivered=True)
+    assert rig.mind.goals.get(parent.id).state == "active"

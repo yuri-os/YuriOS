@@ -207,6 +207,10 @@ class BrainAdapter:
             # thing she has not started and a thing she is blocked on, and only
             # one of those is worth asking them about.
             mark = "" if goal.state == "pending" else f" ({goal.state})"
+            if goal.kind == "task" and goal.state == "pending" and not goal.steps:
+                mark = " (planned, no work step yet)"
+            if goal.kind == "task" and goal.made:
+                mark += " (recorded writes: " + ", ".join(goal.made[-3:]) + ")"
             if (q := goal.meta.get("question")) and q.get("sent"):
                 mark += f" (asked once: {q['text']} — accept their choice, never ask again or duplicate this task)"
             lines.append(f"[{goal.id}] {goal.text}{mark}{self._due_mark(goal)}"

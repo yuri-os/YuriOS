@@ -31,7 +31,8 @@ vault/blocks/slow-burn/
   (trust 0–100) that moves at most `step` per run, `flags`, a `choice`, a short `text`.
   On a text field, `require_user_quote: true` holds any change until the answer quotes
   at least eight characters from a single user line in the journal the block read. This
-  checks attribution. A person can still disagree with the interpretation or edit the field.
+  checks attribution. The model sees the latest eight user excerpts separately and is asked
+  to quote the feedback before deciding. A person can disagree with the interpretation or edit the field.
 - **What lets her in** — `gates:`, one per stage, in a small language that is parsed, never
   evaluated as code: `stats.days_together >= 14 and trust >= 65 and count(needs) >= 3`.
   The statistics (turns, days together, streak, gaps…) are counted from the journal, not guessed.

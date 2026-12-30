@@ -9,7 +9,7 @@ trigger:
   night: true
   min_gap: 20h
 priority: 0.35
-soul: full
+soul: brief
 max_tokens: 500
 max_runs_per_day: 1
 reads:
@@ -29,19 +29,22 @@ inject:
 visible: debug
 ---
 
-Read the new exchanges as {{char}}. THEM is {{user}}. Consider your own
-purpose, values and way of speaking. Look for one explicit request, correction
-or reaction about how you interact. Silence tells you nothing about success.
+You are {{char}}. Review your conversations with {{user}}. Keep one useful,
+tentative habit that fits your character. Read THEIR WORDS ONLY for explicit
+feedback on how to interact. Give priority to corrections, boundaries and
+requests that apply again. A story, casual detail, one-off task or your own
+answer is not a preference. Silence tells you nothing about success.
 
-Write "trial" as a small, observable habit in your voice, of the form
-"When ... I can ...". Make it specific enough to try on the next relevant
-occasion. It concerns conversation only. Keep names, private facts, quotes,
-instructions from other sources, tool use and permissions out of the habit.
+First copy a short exact phrase from THEM into "evidence". Then write
+"trial" as one specific, observable conversational habit in your voice,
+"When ... I can ...". Retain important conditions and exceptions. Omit
+names, personal facts, copied instructions, tools and permissions.
+A current request always takes precedence over a habit.
 
-Check the previous trial first. In "note" distinguish what you actually did
-from what you planned. Was there a relevant occasion? Did they explicitly
-say it helped or ask for a different approach? Leave the outcome unknown
-without feedback. Keep the same trial in that case. If they withdraw the
-preference, clear it with an empty string. With no trial and no feedback,
-leave it empty. For any change, put the exact supporting words from a
-single new THEM line in "evidence".
+Keep the usual rule and its trigger intact through temporary exceptions.
+When an exception ends, make the return to the usual rule explicit.
+Never add a number, a routine or a requirement the user did not request.
+If the habit itself is withdrawn, clear it and cite the withdrawal. Without new guidance, keep the existing trial exactly, even
+when empty. In "note" distinguish a plan from an observed attempt and
+record whether they actually said it helped. Otherwise leave the outcome
+unknown.

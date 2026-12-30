@@ -179,9 +179,9 @@ def env(spec: BlockSpec, values: dict, stats: dict) -> dict:
 def answer_format(spec: BlockSpec) -> dict:
     """The run's answer as a JSON Schema, for a route that can hold a model to
     one. Her local engine can, and then the shape is not hers to fumble: no
-    bracket left off, no bulleted list where the object was due. Nothing is
-    required, because leaving a variable out is how she keeps it as it is, and
-    the quotes are few, because two prove what ten do."""
+    bracket left off, no bulleted list where the object was due. A field
+    requiring the user's words asks for an explicit decision, evidence
+    first. Other variables keep the ordinary optional patch contract."""
     props: dict[str, Any] = {}
     for name, var in spec.state.items():
         if var.type in ("stage", "choice"):
@@ -205,10 +205,14 @@ def answer_format(spec: BlockSpec) -> dict:
             props[key] = {"type": "object", "additionalProperties": False,
                           "required": list(fields),
                           "properties": {f: text for f in fields}}
+    schema: dict[str, Any] = {"type": "object", "additionalProperties": False,
+                              "properties": props}
+    guarded = [name for name, var in spec.state.items() if var.require_user_quote]
+    if guarded and "state" in spec.writes:
+        schema["properties"] = {"evidence": props["evidence"], **props}
+        schema["required"] = ["evidence", *guarded]
     return {"type": "json_schema", "json_schema": {
-        "name": "block_run", "strict": False,
-        "schema": {"type": "object", "additionalProperties": False,
-                   "properties": props}}}
+        "name": "block_run", "strict": False, "schema": schema}}
 
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
@@ -354,12 +358,20 @@ def judge(spec: BlockSpec, values: dict, patch: dict, *, stats: dict,
             stage_vars.append((name, var, value))
             continue
         if var.require_user_quote and value != current[name]:
-            supported = any(verify_evidence(verified, line) for line in user_lines)
+            support = [q for q in verified
+                       if any(verify_evidence([q], line) for line in user_lines)]
+            supported = bool(support)
             j.verdicts.append(Verdict("evidence", supported,
                                       f"{name}: quote from THEM " +
                                       ("verified" if supported else "missing, held")))
             if not supported:
                 continue
+            # Keep field-specific provenance. A mixed block can have valid
+            # quotes of her own for an unrelated stage in this same patch.
+            j.moves.append({"var": name, "from": current[name], "to": value,
+                            "user_quotes": support[:3]})
+            j.values[name] = value
+            continue
         _apply_simple(j, name, var, current[name], value, verified)
 
     stage_vars.sort(key=lambda item: item[0] != spec.gate_var)

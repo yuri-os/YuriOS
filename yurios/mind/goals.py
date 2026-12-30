@@ -119,6 +119,14 @@ class Goal:
         except (TypeError, ValueError):
             return 0
 
+    def step_limit(self, maximum: int) -> int:
+        """An answered choice starts a new allowance from its recorded step."""
+        try:
+            base = int((self.meta.get("answer") or {}).get("step", 0))
+        except (TypeError, ValueError):
+            base = 0
+        return base + max(1, int(maximum))
+
     @property
     def dispatched(self) -> dict:
         """The tool call this goal is waiting on, or `{}` (SPEC §22, §7.3).
@@ -905,7 +913,11 @@ Conversational framing, principles, feelings, capabilities, hypotheticals, and w
 already completed in the same reply are not goals. Merge clauses that are steps of
 one intention. Judge only the supplied candidates and user request. Return at most
 one concrete, standalone objective grounded in their subject and object. Never copy
-another task or invent work. If every candidate is framing, return null.
+another task or invent work. A preference about future conversation is a way
+to respond next time, never a standalone errand. For promises to refrain from
+something or change conversational style, return null unless there is separate
+concrete work to perform. If so, file only that work. If every candidate is
+framing, return null.
 
 The final state at the END of the assistant reply controls. If the reply later gives
 the result, confirmation, answer, artifact, or explicitly says the work is complete,

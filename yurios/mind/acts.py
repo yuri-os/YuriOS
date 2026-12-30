@@ -226,8 +226,9 @@ CHECK_IN_CUE = (
     "((A scheduled chance to say one short thing in your own voice. A quiet "
     "stretch is ordinary. Skip the clock, absence, reminders and requests for "
     "a reply. Offer a fresh observation, an opinion or a detail that matters "
-    "to you, respecting what they last asked for. A plan is no proof you did "
-    f"something. {OWN_VOICE}))")
+    "to you, respecting what they last asked for. Never claim to have done "
+    "an open task or checked a file here. You can offer an idea without "
+    f"claiming you made anything. {OWN_VOICE}))")
 
 REACH_OUT_CUE = (
     "((You decided, on your own, to reach out first about this: {goal}. Say "
@@ -1005,6 +1006,13 @@ def resume_after_telling(loop, parent: Goal, *, delivered: bool) -> list[str]:
         loop.goals.update(parent.id, state="done",
                           meta={"telling": {}, "heard": iso_of(loop.clock.now())})
         return [f"finished: {parent.text} — {user} has it now"]
+    # A final-step message used to buy the goal another step, and the
+    # next message another, long after its ordinary work would have parked.
+    if parent.steps >= parent.step_limit(loop.cfg.mind_goal_max_steps):
+        loop.goals.update(parent.id, state="waiting", meta={"telling": {}})
+        loop.considered.pop(parent.id, None)
+        loop.wakeups.pop(parent.id, None)
+        return [f"parked: {parent.text} — out of steps after the message"]
     # Back to work — but not on the next tick. What she said is often a
     # question, and the answer needs time to come: found live, "which framing
     # do you want?" was followed nineteen seconds later by her shooting her own
@@ -1246,8 +1254,27 @@ def _past_saying(loop, goal: Goal, say: str, shot: dict) -> tuple[Goal, str, str
     return goal, say, "", None
 
 
+def optional_contact(loop, goal: Goal) -> bool:
+    """Is this reach-out her own initiative, including a task's message?"""
+    if (goal.kind != "reach_out" or solicited(goal) or goal.meta.get("timer_id")
+            or goal.meta.get("question") or goal.held_picture):
+        return False
+    if goal.provenance.startswith(("told:", "followup:")):
+        parent = loop.goals.get(goal.provenance.partition(":")[2])
+        if parent is not None and solicited(parent):
+            return False
+    return True
+
+
+def contact_limit_reached(loop) -> bool:
+    limit = getattr(loop.cfg, "mind_check_in_limit", 0)
+    return bool(limit and loop.world.snapshot().get("unanswered_initiatives", 0) >= limit)
+
+
 async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     q = goal.meta.get("question")
+    if contact_limit_reached(loop) and optional_contact(loop, goal):
+        return ({"what": None, "result": "waiting for a reply"}, {}, [])
     if ((q or not solicited(goal))
             and loop.store.style.policy(loop.clock.now())["interruptions"] == "quiet"):
         # Held, not refused (§43.2): the consider cooldown the loop just set
@@ -1484,7 +1511,7 @@ async def _delivered(loop, goal: Goal, shot: dict) -> list[str]:
         # again (§18.2a).
         loop.goals.picture_shown(shot["image_url"])
     notes = settle_telling(loop, goal, delivered=True)
-    await asyncio.to_thread(loop.world.note_contact_out)
+    await asyncio.to_thread(loop.world.note_contact_out, initiative=optional_contact(loop, goal))
     return notes
 
 

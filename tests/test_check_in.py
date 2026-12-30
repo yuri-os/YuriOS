@@ -246,3 +246,44 @@ def test_composing_omits_the_clock_but_keeps_other_work(cfg, seeded_vault):
     with correlate.scope(kind=correlate.COMPOSE):
         lines, complete = rig.mind.brain._open_goals()
         assert complete and len(lines) == 1 and "finish the index" in lines[0]
+
+
+def test_open_task_labels_distinguish_plans_and_writes(cfg, seeded_vault):
+    rig = _rig(cfg, seeded_vault)
+    task = rig.mind.goals.add("draft an index", kind="task")
+    assert "planned, no work step yet" in rig.mind.brain._open_goals()[0][0]
+    rig.mind.goals.update(task.id, state="active", meta={"steps": 1, "made": ["notes/index.md"]})
+    line = rig.mind.brain._open_goals()[0][0]
+    assert "(active)" in line and "recorded writes: notes/index.md" in line
+    assert "planned" not in line
+
+
+async def test_one_allowance_for_scheduled_messages_and_optional_updates(cfg, seeded_vault):
+    rig = _rig(cfg, seeded_vault, mind_check_in_s=HOUR, mind_check_in_limit=1)
+    await run_mind(rig, hours=1.5)
+    assert _sent(rig) == 1
+    own = rig.mind.goals.add("say hello from the garden", priority=1.0, kind="reach_out",
+                             provenance="muse:today", meta={"decided": True, "say": "New bud!"})
+    await run_mind(rig, hours=2)
+    assert _sent(rig) == 1 and rig.mind.goals.get(own.id).state == "pending"
+    requested = rig.mind.goals.add("share requested index", priority=1.0, kind="reach_out",
+                                   provenance="user:chat", meta={"decided": True, "say": "Index!"})
+    await run_mind(rig, hours=0.5)
+    assert _sent(rig) == 2 and rig.mind.goals.get(requested.id).state == "done"
+    assert rig.mind.world.snapshot()["unanswered_initiatives"] == 1
+    _said(rig, "back now")
+    await run_mind(rig, hours=2)
+    assert _sent(rig) == 3 and rig.mind.goals.get(own.id).state == "done"
+
+
+def test_origin_of_task_controls_whether_its_message_spends_a_slot(cfg, seeded_vault):
+    from yurios.mind.acts import optional_contact
+    from yurios.mind.goals import Goal
+
+    rig = _rig(cfg, seeded_vault, mind_check_in_limit=1)
+    for origin, expected in [("muse:today", True), ("strategy:yesterday", True),
+                             ("user:chat", False), ("promise:her-own-words", False)]:
+        parent = rig.mind.goals.add(f"project {origin}", provenance=origin)
+        for kind in ("told", "followup"):
+            msg = Goal("child", "news", kind="reach_out", provenance=f"{kind}:{parent.id}")
+            assert optional_contact(rig.mind, msg) is expected

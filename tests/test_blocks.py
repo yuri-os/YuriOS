@@ -681,7 +681,11 @@ def test_the_answer_format_names_what_this_block_may_say():
         assert set(spec.state) | {"evidence"} <= set(props)
         assert ("tell" in props) == ("tell" in spec.writes)
         assert ("proposal" in props) == ("soul_proposals" in spec.writes)
-        assert "required" not in schema
+        if row["name"] == "practice":
+            assert schema["required"] == ["evidence", "trial"]
+            assert next(iter(props)) == "evidence"
+        else:
+            assert "required" not in schema
 
 
 def _refused(text):

@@ -33,7 +33,7 @@ from yurios.app.memory.store import check_in_report
 from yurios.kernel import correlate
 
 from . import acts, handwork, together
-from .goals import GOAL_TEXT_MAX, MUSE_GOAL, trim
+from .goals import CHECK_IN, GOAL_TEXT_MAX, MUSE_GOAL, trim
 from .goalwork import takeaway
 from .hands import FILE_GOAL, Hands, Offer
 from .interests import suggestion
@@ -184,7 +184,8 @@ def context(loop, now: float, *, listing: str | None = None) -> str:
     journal = _journal(loop, now)
     if journal:
         parts.append("YOUR JOURNAL, YESTERDAY AND TODAY (newest last)\n\n" + journal)
-    closed = [g for g in loop.goals.all() if g.state in ("done", "abandoned")][-8:]
+    closed = [g for g in loop.goals.all()
+              if g.state in ("done", "abandoned") and g.provenance != CHECK_IN][-8:]
     if closed:
         parts.append("GOALS YOU FINISHED OR LET GO OF LATELY (newest last)\n\n"
                      + "\n".join(f"- [{g.state}] {g.text}" for g in closed))

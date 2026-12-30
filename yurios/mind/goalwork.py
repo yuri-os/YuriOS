@@ -675,11 +675,7 @@ def takeaway(note: str) -> str:
 def step_limit(loop, goal: Goal) -> int:
     """The step a goal's horizon falls on (§22). A task that stopped on a
     choice (§43.3) starts a fresh horizon from the step it was answered at."""
-    try:
-        base = int((goal.meta.get("answer") or {}).get("step", 0))
-    except (TypeError, ValueError):
-        base = 0
-    return base + max(1, int(loop.cfg.mind_goal_max_steps))
+    return goal.step_limit(loop.cfg.mind_goal_max_steps)
 
 
 def step_offer(offer, goal: Goal | None = None) -> Offer:
@@ -720,7 +716,10 @@ def work_system(loop, goal: Goal, offer, last: bool) -> str:
         f"When the point is for {user} to hear something from you, `{TELL}` "
         "is how you say it: your words reach them as a message from you, "
         "sent at the first moment that isn't quiet hours. Writing on your "
-        "desk that you told them is not telling them — only this is.",
+        "desk that you told them is not telling them — only this is. "
+        "Check what you already sent. Keep an unchanged update private. "
+        "If you have promised work, finish the work and check the result "
+        "before claiming success. A draft or a plan is not a delivery.",
         "",
     ]
     offer = step_offer(offer, goal)

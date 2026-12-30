@@ -197,3 +197,52 @@ async def test_a_running_mind_follows_the_new_level(cfg, seeded_vault):
     rig.mind.bus.wake.set()
     await run_mind(rig, hours=0.2)
     assert _sent(rig) == 1
+
+
+async def test_limit_survives_rollover_and_only_a_user_reply_resets_it(cfg, seeded_vault):
+    rig = _rig(cfg, seeded_vault, mind_check_in_s=HOUR, mind_check_in_limit=1)
+    await run_mind(rig, hours=25)
+    assert _sent(rig) == 1
+    _said(rig, "back for a moment")
+    await run_mind(rig, hours=3)
+    assert _sent(rig) == 2
+    assert _check_ins(rig)[-1].meta["unanswered"] == 0
+
+
+async def test_lowered_limit_releases_queued_check_in_without_losing_count(cfg, seeded_vault):
+    from yurios.mind.housekeeping import check_in, check_in_at
+
+    rig = _rig(cfg, seeded_vault, mind_check_in_s=HOUR)
+    await run_mind(rig, hours=1.5)
+    assert _sent(rig) == 1
+    rig.clock.advance(HOUR)
+    check_in(rig.mind, rig.clock.now())
+    assert _check_ins(rig)[-1].state == "pending"
+    rig.mind.cfg.mind_check_in_limit = 1
+    check_in(rig.mind, rig.clock.now())
+    assert _check_ins(rig)[-1].state == "abandoned"
+    assert check_in_at(rig.mind) is None
+
+
+def test_limit_is_per_character_and_independent_of_preset(house):
+    client, registry = house
+    path = "/api/characters/yuri/brain"
+    for bad in (-1, 1.5):
+        assert client.patch(path, json={"mind_check_in_limit": bad}).status_code == 400
+    assert client.patch(path, json={"mind_check_in_limit": "2"}).status_code == 200
+    assert client.patch(path, json={"reach_out": "clingy"}).status_code == 200
+    assert registry.require("yuri").models.options["mind_check_in_limit"] == 2
+    assert client.app.state.host.runtime("yuri").cfg.mind_check_in_limit == 2
+    assert client.app.state.host.runtime("mia").cfg.mind_check_in_limit == 0
+
+
+def test_composing_omits_the_clock_but_keeps_other_work(cfg, seeded_vault):
+    from yurios.kernel import correlate
+
+    rig = _rig(cfg, seeded_vault)
+    rig.mind.goals.add("finish the index")
+    rig.mind.goals.add("missing Sam", kind="reach_out", provenance=CHECK_IN)
+    assert len(rig.mind.brain._open_goals()[0]) == 2
+    with correlate.scope(kind=correlate.COMPOSE):
+        lines, complete = rig.mind.brain._open_goals()
+        assert complete and len(lines) == 1 and "finish the index" in lines[0]

@@ -29,6 +29,7 @@ import logging
 
 from yurios.app.core.untrusted import mend
 from yurios.app.memory import policy as gov
+from yurios.app.memory.store import check_in_report
 from yurios.kernel import correlate
 
 from . import acts, handwork, together
@@ -132,6 +133,8 @@ def _journal(loop, now: float, limit: int = 24) -> str:
     seen: set[str] = set()
     kept: list[str] = []
     for when, line in reversed(rows):
+        if check_in_report(line):
+            line = "A scheduled check-in went out."
         if line[:120] not in seen:
             seen.add(line[:120])
             kept.append(f"{when} {line}")
@@ -244,8 +247,10 @@ def system(loop, tools: tuple[str, ...]) -> str:
             "It gets worked on its own turns, with all your hands (search, "
             "reading, notes, the camera). If the point is for "
             f"{user} to hear something from you, make its kind \"reach_out\". "
-            "Most free time should end with something on your list; ending "
-            "on a thought alone is fine now and then, not every time.",
+            "Choose something that serves what you care about. What changed "
+            "since last time? Skip unchanged reads and rewordings of open work. "
+            "A thought alone is enough when there is no useful next step. "
+            "Distinguish plans from what you actually did.",
             "",
         ]
     lines += [
@@ -293,7 +298,8 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     with correlate.scope(kind=correlate.MUSE):
         worked = await handwork.work(
             loop, messages, offer=Offer(tools=tools), ask=ask, cap=MAX_CALLS,
-            file_goal=lambda args: acts.file_from_muse(loop, args), desk=desk)
+            file_goal=lambda args: acts.file_from_muse(loop, args), desk=desk,
+            stop_on_duplicate=True)
 
     filed = None
     for reach in worked.reaches:

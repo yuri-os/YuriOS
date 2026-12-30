@@ -19,7 +19,7 @@ from .conftest import FakeUtility, make_mind
 from .test_blocks_mind import talk
 
 PRESETS = ["affection-style", "days-together", "mood-weather", "periodic-check",
-           "self-review", "skill-from-friction", "slow-burn", "small-rituals", "stock-arc"]
+           "practice", "self-review", "skill-from-friction", "slow-burn", "small-rituals", "stock-arc"]
 
 
 def test_every_preset_loads():
@@ -276,3 +276,57 @@ def test_affection_style_layers_onto_slow_burn_keeping_manner_and_examples(tmp_p
     assert "affectionate in words and small gestures" in restored.backbone
     assert "the coat by the door" not in restored.backbone
     assert "Her whole face eases" in restored.examples
+
+
+async def test_practice_changes_only_on_their_words_and_can_be_retired(cfg, seeded_vault):
+    preference = "Please keep the explanations brief"
+    trial = "When explaining a new idea, I can start with one sentence."
+
+    class Review(FakeUtility):
+        patch = {}
+
+        async def complete(self, messages, **params):
+            return json.dumps(self.patch)
+
+    model = Review()
+    rig = make_mind(cfg, seeded_vault, utility=model)
+    blocks.install(seeded_vault, "practice", blocks.library_files("practice"),
+                   author="house", now=0)
+    block = blocks.get(seeded_vault, "practice")
+    assert not blocks.injects(seeded_vault)
+    talk(seeded_vault, rig.clock, [preference])
+    for quote in ("*nods* okay.", "an invented reaction", preference):
+        model.patch = {"trial": trial, "evidence": [quote]}
+        run = await rig.mind.blocks.run(block, lane="manual")
+        assert not run.failed, run.failed
+        assert run.after["trial"] == (trial if quote == preference else "")
+    assert blocks.injects(seeded_vault) == [("A TENTATIVE CONVERSATION PRACTICE", trial)]
+    rig.clock.advance(3600)
+    model.patch = {"trial": "", "evidence": []}
+    run = await rig.mind.blocks.run(block, lane="manual")
+    assert run.after["trial"] == trial
+    reversal = "Please go back to detailed explanations"
+    talk(seeded_vault, rig.clock, [reversal])
+    model.patch = {"trial": "", "evidence": [reversal]}
+    run = await rig.mind.blocks.run(block, lane="manual")
+    assert run.after["trial"] == "" and not blocks.injects(seeded_vault)
+
+
+async def test_block_does_not_file_an_open_task_again(cfg, seeded_vault):
+    class Planner(FakeUtility):
+        async def complete(self, messages, **params):
+            return json.dumps({"goal": "Collect lighthouse keepers' stories for a summer map"})
+
+    rig = make_mind(cfg, seeded_vault, utility=Planner())
+    existing = rig.mind.goals.add("Annotate a map using the stories of lighthouse keepers")
+    name = "skill-from-friction"
+    blocks.install(seeded_vault, name, blocks.library_files(name), author="house", now=0)
+    block = blocks.get(seeded_vault, name)
+    out = await rig.mind.blocks.run(block, lane="manual")
+    assert not out.failed and existing.id in out.result
+    assert not out.journal and len(rig.mind.goals.open_goals()) == 1
+    rig.mind.goals.set_state(existing.id, "done")
+    out = await rig.mind.blocks.run(block, lane="manual")
+    assert not out.failed and out.journal
+    goal, = rig.mind.goals.open_goals()
+    assert goal.priority == 0.68 and not goal.dated

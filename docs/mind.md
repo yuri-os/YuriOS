@@ -213,8 +213,11 @@ how often she writes, not how she sounds: that is her card, and the *How she sho
 [block](blocks.md), which has a possessive style.
 
 **Writing into a silence.** `MIND_CHECK_IN_S` is how long you can be quiet before she writes just
-because you are gone. She knows how long it has been and how many of these you have left unanswered.
-It arrives as a chat line. One waits for quiet hours to end, stays under the daily cap, and stops
+because you are gone. Set `MIND_CHECK_IN_LIMIT=1` for one such message until you reply, even
+across midnight. Zero leaves the interval unrestricted. You can override the limit per character
+and change the frequency preset independently. Reminders and messages about actual work keep
+their own rules. She is prompted to share something fresh and gets no prior scheduled reports
+in the memories retrieved to compose a reach-out. It arrives as a chat line. One waits for quiet hours to end, stays under the daily cap, and stops
 when the day's tokens are spent or you ask her to be quiet. Each is one call to her chat model, so
 the frequent presets cost real money on a hosted one.
 
@@ -862,6 +865,7 @@ MIND_MAX_INTERRUPTS_PER_DAY=3     # the hard daily cap
 MIND_REACH_OUT_GAP_S=300          # min gap (s) between unsolicited reach-outs (0 = none)
 MIND_QUIET_START_HOUR=22          # quiet hours, local; the same hour twice = none
 MIND_QUIET_END_HOUR=9
+MIND_CHECK_IN_LIMIT=0             # scheduled check-ins per silence, 0 = unlimited
 MIND_CHECK_IN_S=0                 # after this long with no word from you she writes first (0 = never)
 MIND_WORDS_KEEP_H=72              # hours before a held draft is re-worded for now (0 = never)
 MIND_CONSIDER_COOLDOWN_S=3600     # minimum gap between re-chewing one goal

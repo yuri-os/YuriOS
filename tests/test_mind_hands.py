@@ -2036,3 +2036,23 @@ async def test_the_shelf_is_no_way_round_her_switches(cfg, seeded_vault):
     rig.mind.hands.granted = False
     again = await dispatch(rig.mind, "read_page", {"url": README})
     assert again.verdict == "denied" and "switched off" in again.result
+
+
+async def test_a_failed_write_cannot_be_wished_complete(cfg, seeded_vault):
+    rig = rig_with_hands(cfg, seeded_vault,
+                         'use write_note {"path": "notes/shed.md", "text": "measure"}',
+                         "think done — goal complete", tools=_SlowRunner())
+    goal = rig.mind.goals.add("plan the shed", kind="task", priority=0.95)
+    await work(rig)
+    current = rig.mind.goals.get(goal.id)
+    assert current.state == "active" and not current.made
+    assert "unsuccessful write" in rig.mind.vault.read(f"workspace/goals/{goal.id}.md")
+
+
+def test_successful_retry_clears_only_its_own_failure():
+    from yurios.mind.goalwork import failed_writes
+    from yurios.mind.handwork import Reach
+
+    calls = [Reach("write_note", {"path": path}, verdict, "") for path, verdict in
+             [("one", "error"), ("two", "denied"), ("one", "ok")]]
+    assert failed_writes(calls) == ["write_note two"]

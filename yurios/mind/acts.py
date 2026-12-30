@@ -35,6 +35,7 @@ from yurios.world.vram import PATIENT_WAIT_S
 
 
 from .goals import (CHECK_IN, HANDED_GOAL, MUSE_GOAL, OWN_JUDGEMENT, STEP_GOAL, Goal,
+                    STEP_GOAL_PRIORITY,
                     about_picture, awaits_picture, echoes, same_words,
                     goal_shape_refused, night_owned, trim,
                     PROMISE_REVIEW_RESPONSE_FORMAT, PromiseCandidate,
@@ -220,6 +221,13 @@ SELF_TALK_CUES = (
     "((A lull. One short line to yourself about a small physical detail where you are — "
     "something you have only just noticed." + _MURMUR_VOICE + "))",
 )
+
+CHECK_IN_CUE = (
+    "((A scheduled chance to say one short thing in your own voice. A quiet "
+    "stretch is ordinary. Skip the clock, absence, reminders and requests for "
+    "a reply. Offer a fresh observation, an opinion or a detail that matters "
+    "to you, respecting what they last asked for. A plan is no proof you did "
+    f"something. {OWN_VOICE}))")
 
 REACH_OUT_CUE = (
     "((You decided, on your own, to reach out first about this: {goal}. Say "
@@ -1013,7 +1021,6 @@ def resume_after_telling(loop, parent: Goal, *, delivered: bool) -> list[str]:
 #: (`dreamjobs.context.DreamContext.file_goal`): 0.68 clears the act gate and
 #: sits under a promise, and open-minded with a due date is what lets
 #: `reconsider()` retire one she never comes back to.
-STEP_GOAL_PRIORITY = 0.68
 STEP_GOAL_TTL_DAYS = 3.0
 
 
@@ -1073,7 +1080,7 @@ def file_from_step(loop, contract: str, *, goal_id: str) -> str:
     # the goal, and the rewording test would fold it back into its parent —
     # the trap `already_carrying` describes for follow-ups.
     echo = echoes(text, [g for g in loop.goals.open_goals() if g.id != parent.id],
-                  (loop.cfg.user_name, loop.cfg.companion_name))
+                  (loop.cfg.user_name, loop.cfg.companion_name), kind=kind)
     if echo is not None:
         return json.dumps({"status": "existing", "id": echo.id, "text": echo.text,
                            "kind": echo.kind, "state": echo.state,
@@ -1151,7 +1158,7 @@ def _file_decided(loop, args: dict, *, provenance: str, own: bool,
     if night_owned(text):
         return said("denied", "the night already does that; it isn't a goal")
     open_goals = list(loop.goals.open_goals())
-    echo = echoes(text, open_goals, (loop.cfg.user_name, loop.cfg.companion_name))
+    echo = echoes(text, open_goals, (loop.cfg.user_name, loop.cfg.companion_name), kind=kind)
     if echo is not None:
         return said("ok", json.dumps(
             {"status": "existing", "id": echo.id, "text": echo.text,
@@ -1320,6 +1327,8 @@ async def reach_out(loop, goal: Goal) -> tuple[dict, dict, list[str]]:
     shot = _shot(goal)
     cue = (REACH_OUT_WITH_SHOT_CUE if shot else REACH_OUT_CUE).format(
         goal=goal.text)
+    if goal.provenance == CHECK_IN and not shot:
+        cue = CHECK_IN_CUE
     found = "" if shot else _what_came_of(loop, goal)
     if found:
         cue = cue[:-2] + REACH_OUT_FOUND.format(found=found) + "))"

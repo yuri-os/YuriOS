@@ -604,6 +604,21 @@ def note_made(loop, goal: Goal, reaches) -> list[str]:
     return made[-8:]
 
 
+def failed_writes(reaches) -> list[str]:
+    """An unsuccessful write stays unresolved until a retry to that path succeeds."""
+    pending: dict[str, str] = {}
+    for reach in reaches:
+        if reach.tool not in (*WRITES, "write_skill"):
+            continue
+        target = str(reach.args.get("path") or reach.args.get("name") or "").strip()
+        key = ("skill:" if reach.tool == "write_skill" else "note:") + target
+        if reach.verdict == "ok":
+            pending.pop(key, None)
+        else:
+            pending[key] = f"{reach.tool} {target}".strip()
+    return list(pending.values())
+
+
 def finished(loop, note: str) -> bool:
     return loop.DONE_MARK in (note or "").lower()
 
@@ -1104,7 +1119,8 @@ async def goal_work(loop, goal: Goal,
     unrun = worked.not_run
     marked = (finished(loop, intent.text)
               or any(finished(loop, r.why) for r in worked.reaches))
-    narrated = bool(unrun) and marked
+    failed = failed_writes(worked.reaches)
+    narrated = bool(unrun or failed) and marked
     note = unrun_said((intent.text or "").strip(), unrun, offered,
                       why=not narrated)
     if note or not worked.reaches:
@@ -1121,7 +1137,11 @@ async def goal_work(loop, goal: Goal,
     # dispatched, and "goal complete — skill written, verified" closed a goal
     # on a skill that did not exist. It stays open, and the desk says why, so
     # the next step does the work instead of believing it.
-    if narrated:
+    if narrated and failed:
+        correction = f"not finished: unsuccessful write ({', '.join(failed)})"
+        note = f"{note}\n\n({correction})".strip()
+        notes.append(f"not done yet: {goal.text} — {correction}")
+    if narrated and unrun:
         hands = ", ".join(unrun)
         note = (f"{note}\n\n" if note else "") + (
             f"(not finished: the {hands} I wrote out never ran — nothing it "

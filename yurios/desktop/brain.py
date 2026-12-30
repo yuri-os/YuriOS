@@ -32,6 +32,7 @@ from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import conversation_style, vaultgit
 from yurios import blocks
+from yurios.mind.goals import CHECK_IN
 from yurios.mind.util import dt_of, estimate_tokens, ts_of_iso
 from yurios.kernel import correlate
 
@@ -195,6 +196,11 @@ class BrainAdapter:
             log.warning("goal list failed; assembling without it", exc_info=True)
             return [], True
         lines: list[str] = []
+        origin = correlate.current()
+        if origin and origin.kind == correlate.COMPOSE:
+            # The current timer would put its elapsed time straight back
+            # into the cue through the list of open goals.
+            open_goals = [g for g in open_goals if g.provenance != CHECK_IN]
         selected = open_goals[-limit:]
         for goal in selected:
             # The state is worth a word: "waiting" is the difference between a

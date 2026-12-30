@@ -33,6 +33,9 @@ from yurios.envfile import REACH_OUT_FIELDS, REACH_OUT_PRESETS
 
 log = logging.getLogger("world.rewire")
 
+# A check-in cap is independent of the selected frequency preset.
+MIND_FIELDS = (*REACH_OUT_FIELDS, "mind_check_in_limit")
+
 # The knobs a character may take for herself and change without a restart, in the
 # order the settings screen shows them. Every one is a Config field name.
 BRAIN_FIELDS: tuple[str, ...] = (
@@ -41,7 +44,7 @@ BRAIN_FIELDS: tuple[str, ...] = (
     "openai_compatible_base_url", "openai_compatible_api_key",
     "connection_api_key", "chat_thinking", "chat_reasoning_effort", "utility_thinking", "utility_max_tokens",
     "temperature", "max_reply_tokens", "reply_length", "context_length",
-    *REACH_OUT_FIELDS,                 # how forward she is (§18.2e): read per tick
+    *MIND_FIELDS,                      # how forward she is (§18.2e): read per tick
 )
 
 # …of which these are baked into the provider objects at construction, so a change
@@ -84,6 +87,8 @@ OVERRIDE_SCHEMA: tuple[dict[str, Any], ...] = (
      "help": "how long her replies run — the room's shorter/longer buttons move it"},
     {"key": "context_length", "store": "options", "type": "number",
      "help": "the window her model is loaded with — 0 = the provider's default"},
+    {"key": "mind_check_in_limit", "store": "options", "type": "number",
+     "help": "maximum scheduled check-ins before a reply, 0 = unlimited"},
     {"key": "reach_out", "store": "reach_out", "type": "select",
      "options": ["", *(p["id"] for p in REACH_OUT_PRESETS)],
      "option_detail": {p["id"]: {"help": p["help"]} for p in REACH_OUT_PRESETS},
@@ -136,6 +141,8 @@ def coerce(cfg, field: str, value: Any) -> Any:
             raise ValueError(
                 f"reply_length must be one of {', '.join(REPLY_LENGTHS)}")
         return rung
+    if field == "mind_check_in_limit" and not str(value).strip().isdecimal():
+        raise ValueError("mind_check_in_limit must be a nonnegative integer")
     annotation = info.annotation
     if annotation is bool:
         if isinstance(value, bool):

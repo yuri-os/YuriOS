@@ -321,7 +321,7 @@ def verify_evidence(quotes: list[str], material: str) -> list[str]:
 
 
 def judge(spec: BlockSpec, values: dict, patch: dict, *, stats: dict,
-          material: str) -> Judgement:
+          material: str, user_lines: tuple[str, ...] = ()) -> Judgement:
     """Run the six guards over a patch. Never raises on a bad patch: what does
     not pass is a verdict, not an exception."""
     current = normalise(spec, values)
@@ -353,6 +353,13 @@ def judge(spec: BlockSpec, values: dict, patch: dict, *, stats: dict,
         if var.type == "stage":
             stage_vars.append((name, var, value))
             continue
+        if var.require_user_quote and value != current[name]:
+            supported = any(verify_evidence(verified, line) for line in user_lines)
+            j.verdicts.append(Verdict("evidence", supported,
+                                      f"{name}: quote from THEM " +
+                                      ("verified" if supported else "missing, held")))
+            if not supported:
+                continue
         _apply_simple(j, name, var, current[name], value, verified)
 
     stage_vars.sort(key=lambda item: item[0] != spec.gate_var)

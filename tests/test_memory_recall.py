@@ -324,3 +324,20 @@ def test_dedup_plus_blended_pruning_preserves_fresh_memories_under_repeats(tmp_p
     got = _said(store, query, k=2)
     assert any("Taiwanese oolong" in t for t in got), got
     assert got.count("Sam: tea please") <= 1
+
+
+def test_scheduled_reports_stay_in_history_but_do_not_feed_composition(tmp_path):
+    from yurios.kernel import correlate
+
+    store = _store(tmp_path)
+    report = "reached out to Ada about missing Ada: nothing from them for 2 hours: “hi”"
+    for key, line in [("scheduled", report), ("other", "reached out to Ada about the tide")]:
+        store.index.upsert(id=key, kind="event", text=line, source_path="journal",
+                           source_span="", created_at=datetime.datetime.now(datetime.UTC).isoformat(),
+                           salience=1.0, embedding=store.embedder.embed([line])[0])
+    store.retrieval_min_sim = -1
+    assert len(store.recall(report, her_replies=False)) == 2
+    with correlate.scope(kind=correlate.COMPOSE):
+        assert len(store.recall(report)) == 2
+        assert [r.text for r in store.recall(report, her_replies=False)] == [
+            "reached out to Ada about the tide"]

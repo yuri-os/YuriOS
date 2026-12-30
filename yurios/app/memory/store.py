@@ -34,6 +34,7 @@ from yurios import blocks
 from yurios.app import vaultgit
 from yurios.app.conversation_style import Style
 from yurios.app.memory import governance, partner, policy as gov
+from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 from yurios.app.memory.index import Chunk, ChunkIndex, embed_rows, query_vector
 from yurios.app.providers.admission import GaveWay
@@ -41,6 +42,11 @@ from yurios.app.providers.admission import GaveWay
 log = logging.getLogger("mvw.memory")
 
 MMR_LAMBDA = 0.5  # §6.4 — relevance vs. diversity trade-off
+
+
+def check_in_report(text: str) -> bool:
+    """Recognise the scheduler's journal format, including older Vaults."""
+    return bool(re.match(r"^reached out to (.+?) about missing \1: nothing from them for ", text))
 
 
 # --- contract types (§6.1) ----------------------------------------------------
@@ -916,6 +922,9 @@ class FileMemoryStore:
         policy = gov.Policy(self.vault)
         rows = [r for r in rows if not policy.blocked(r.text)]
         if not her_replies:                # after the policy, which reads both halves
+            origin = correlate.current()
+            if origin and origin.kind == correlate.COMPOSE:
+                rows = [r for r in rows if r.kind != "event" or not check_in_report(r.text)]
             rows = [self._as_memory_note(r, query) for r in rows]
         # blended rank, not raw similarity (§6.4) — and the same blend decides
         # the selection below, which is the part that used to be dropped.

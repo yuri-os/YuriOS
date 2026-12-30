@@ -256,11 +256,27 @@ def _heard(loop) -> tuple[float, float]:
     return theirs, max(theirs, at("last_contact_out"))
 
 
+def _unanswered(loop, theirs: float) -> int:
+    # Each new goal replaces the previous one. Keep its count even when a
+    # queued successor was abandoned (e.g. after a live change of the cap).
+    mine = [g for g in loop.goals.all() if g.provenance == CHECK_IN
+            and ts_of_iso(g.created) > theirs]
+    if not mine:
+        return 0
+    last = mine[-1]
+    return int(last.meta.get("unanswered", 0)) + int(last.state == "done")
+
+
 def check_in_at(loop) -> float | None:
     """When the silence is long enough to write into (SPEC §18.2d), or None."""
     every = float(getattr(loop.cfg, "mind_check_in_s", 0) or 0)
     theirs, last = _heard(loop)
-    return last + every if every > 0 and theirs else None
+    if every <= 0 or not theirs:
+        return None
+    limit = getattr(loop.cfg, "mind_check_in_limit", 0)
+    if limit and _unanswered(loop, theirs) >= limit:
+        return None
+    return last + every
 
 
 def _span(seconds: float) -> str:
@@ -300,8 +316,7 @@ def check_in(loop, now: float) -> None:
     spent = loop.interrupts.get("count", 0) if loop.interrupts.get("date") == day_of(now) else 0
     if spent >= loop.cfg.mind_max_interrupts_per_day:
         return
-    sent = [g for g in mine if g.state == "done" and ts_of_iso(g.created) > theirs]
-    unanswered = 1 + int(sent[-1].meta.get("unanswered", 0)) if sent else 0
+    unanswered = _unanswered(loop, theirs)
     user = loop.cfg.user_name
     text = f"missing {user}: nothing from them for {_span(now - theirs)}"
     if unanswered:

@@ -27,7 +27,7 @@ from yurios.kernel.clock import Clock
 from ..journal import canonical_day, is_canonical_day
 from ..util import StateFile, day_of, iso_of
 from ..vaultio import MindVault
-from ..goals import OWN_JUDGEMENT, Goal, GoalStore, echoes, night_owned
+from ..goals import OWN_JUDGEMENT, STEP_GOAL_PRIORITY, Goal, GoalStore, echoes, night_owned
 from ..hands import TELL, Hands, autonomous_permits
 from ..workspace import SkillStore, Workspace
 
@@ -620,7 +620,7 @@ class DreamContext:
             # 0.45 scores 0.27 and never gets worked at all — it would sit until
             # its own expiry. 0.68 clears the gate at 0.408 and still sits below
             # a promise-derived task's 0.42.
-            priority=0.68,
+            priority=STEP_GOAL_PRIORITY,
             due=iso_of(self.clock.now() + SELF_GOAL_TTL_DAYS * 86400),
             # Open-minded is what makes it disposable: `reconsider()` abandons
             # exactly the stale open-minded goals, so one she never advances

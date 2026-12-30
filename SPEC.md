@@ -3462,7 +3462,9 @@ them is precisely the always-interrupting-assistant failure.
   new document, DREAM backlog, the murmur). Pure heuristics: a base score per signal type — nothing
   outranks the person speaking — plus a surprise bonus from violated expectations (§19.3); goals
   score on priority, due-ness, and commitment. Below `MIND_ACT_THRESHOLD` the tick RESTs, and most
-  do.
+  do. Tasks filed by blocks use the same priority as other self-filed work (0.68).
+  An existing block task at the former default of 0.5 **MUST** be scored at 0.68 as well.
+  Block task expiry dates are shelf lives. They confer no deadline bonus.
 - §18.2 **Gate 2 — salience-to-interrupt** is scored only when a `reach_out` goal has already
   crossed gate 1, from named factors the trace records verbatim: relevance, time-sensitivity, hours
   since she last reached out (contact license), inferred availability by hour, and a welcome term
@@ -3690,8 +3692,15 @@ them is precisely the always-interrupting-assistant failure.
   to say, so with an empty list no gate, however loose, had anything to let through. With
   `MIND_CHECK_IN_S` above 0 (default 0, off), a silence that long with no word either way **MUST**
   file one `check-in` reach-out in SENSE, from the clock and counters alone (§15.1). It carries how
-  long they have been silent and how many check-ins since then went unanswered, so the words can
-  build. It is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
+  long they have been silent and how many check-ins since then went unanswered for the scheduler.
+  The cue **MUST** invite a fresh detail without reciting the gap. Retrieval for composing
+  reach-outs **MUST** omit scheduled check-in reports while preserving the underlying history.
+  The compose prompt's goal list **MUST** also omit the check-in clock itself.
+  `MIND_CHECK_IN_LIMIT` (nonnegative integer, default 0 for unlimited) **MAY** bound sent
+  check-ins per silence independently of the frequency preset, including a live per-character
+  override. Only a new user message resets the allowance. At the limit the scheduler **MUST**
+  hold further check-ins, including unsent ones, across day boundaries. This limit **MUST NOT**
+  apply to other kinds of delivery. It is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
   they are talking, while they have asked for quiet (§43.2), or once the day's tokens are spent
   (§17.3). At most one is open, and their next message lets an unsent one go. The owner set the
   interval, so the score does not rule on it (as for §18.2b); the hard gates and the gap do. The
@@ -4368,6 +4377,10 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   open goal, whatever filed it, because where the first copy came from does not change that she has
   it. The rewording test (`echoes`) compares words that tell one goal from another, so their names
   and the words most goals are made of ("write", "feel", "tonight") **MUST NOT** count.
+  When filing a task, an automatic report (`followup:` or `told:` reach-out) **MUST NOT**
+  absorb work merely because it shares a topic. Exact duplicates still merge.
+  A block proposing a task **MUST** apply the same rewording test and record a duplicate
+  in its verdict without announcing new work.
   Left unenforced this is not a rare edge: four consecutive nights against a real vault spent
   all three slots on one idea reworded four ways, which `goals.md`'s exact-text merge cannot see.
   She **MUST NOT** file DREAM's own work as a daytime desk task. Consolidation writes
@@ -4467,6 +4480,9 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   why: held back (the offer's own reason — the room is not empty, the budget is past its line),
   past the step's cap, or not offered at all. Live, 5 Dec: a research goal's only "worked on:" line
   was a `use web_search {…}` held for an occupied room, which read as a search she had made. The
+  step **MUST NOT** accept a completion mark beside a failed or denied note write, edit,
+  append or skill write unless a later write to that target succeeded in the step. The desk
+  **MUST** record an unresolved failure. The
   words she wrote before the call stay; the call and its arguments go. A call that did not run
   **MUST** be carried through the whole step, whichever round wrote it — including one written above
   a call that did run in the same answer — and a done-mark anywhere in that step is then a finish
@@ -4626,6 +4642,9 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   nothing else, because anything that changes the world is a goal's step (§26.2). A sitting that
   ends on a thought alone is kept, on `workspace/free-time/<day>.md` and in the journal. The
   cooldown is stamped when the sitting starts, so a failed one is not retried next tick.
+  Repeated scheduled reports in the journal are represented by one neutral entry. The prompt
+  **MUST** allow a thought alone. An existing goal returned by `create_goal` ends that sitting
+  immediately, preserving the reason and avoiding more attempts at the same work.
 - §22.8 **Finished work reaches the user.** Live, 10 Nov: a `strategy:` goal read two notes at
   02:17, wrote `notes/yurios-readme.md`, and closed on "drop-in ready for the repo or to show
   anyone who asks. Goal complete." Nobody was told and nothing showed it: the follow-up was
@@ -6823,6 +6842,12 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   while it thought (a person's edit) **MUST NOT** apply — the edit wins — and nor may one whose
   block changed: switched off, removed, or rewritten (its `writes` narrowed, its stages renamed).
   Its answer was given under a definition that no longer stands. A failed run leaves no trace.
+  A `text` variable **MAY** declare `require_user_quote: true` (default false). A model change,
+  including clearing the text, then requires verified evidence in a single THEM half of a
+  journal exchange read by this run. Her own lines, notes and tool results cannot qualify.
+  The optional `practice` library block uses this guard for one reversible conversational
+  habit. It writes only its own state and notes and injects only a nonempty trial. The quote
+  check verifies attribution. It makes no claim about agreement or improvement.
 - §41.4 **Overlays, not rewrites, and the prompt reads state.** An enabled block's current value
   selects its overlay, and `SoulLoader` merges it over the base files on every load: frontmatter
   keys replace keys, a `## Heading` replaces that section of the target file (`## FILE.md#Heading`

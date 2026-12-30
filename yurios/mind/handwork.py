@@ -471,7 +471,7 @@ async def work(loop, messages: list[dict], *, offer: Offer,
                cap: int | None = None,
                file_goal: Callable[[dict], tuple[str, str]] | None = None,
                anchor: str | None = None, preamble: str = "",
-               desk: str | None = None
+               desk: str | None = None, stop_on_duplicate: bool = False
                ) -> Worked:
     """Ask; while she answers with a `use` line, run it and ask again.
 
@@ -568,6 +568,12 @@ async def work(loop, messages: list[dict], *, offer: Offer,
             rewords += 1
         if on_reach is not None:
             on_reach(reach)
+        if stop_on_duplicate and reach.tool == FILE_GOAL and reach.verdict == "ok":
+            # The open goal already has a turn of its own. Asking again here
+            # tends to produce six paraphrases of the same decision.
+            if json.loads(reach.result).get("status") == "existing":
+                done.answer = Intent("think", text=reach.why)
+                return done
         if (reach.dispatched or reach.told) and stop_on_dispatch:
             # A message filed ends the step as a dispatch does: the goal now
             # waits on it being delivered, and anything she wrote after it would

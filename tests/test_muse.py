@@ -269,3 +269,39 @@ def test_she_looks_back_over_her_day_not_her_tool_log(cfg, seeded_vault):
     assert journal.count("still holding the picture") == 1
     assert journal.endswith("07:00 still holding the picture for: "
                             f"{goal} — it's quiet hours")
+
+
+async def test_existing_decision_ends_sitting_in_one_call(cfg, seeded_vault):
+    rig = make_mind(cfg, seeded_vault, utility=ScriptedUtility(muse=(FILE,) * 6))
+    rig.mind.goals.add("read up on the lighthouse keepers of the Hebrides", priority=0.1)
+    quiet(rig)
+    trace = await rig.mind.tick()
+    assert trace["acted"]["tools"] == [{"tool": "create_goal", "verdict": "ok"}]
+    assert len(rig.mind.goals.open_goals()) == 1
+
+
+def test_task_and_report_can_coexist_without_losing_duplicate_protection(cfg, seeded_vault):
+    from yurios.mind.goals import echoes
+
+    rig = make_mind(cfg, seeded_vault)
+    store = rig.mind.goals
+    text = "Catalogue harbour lighthouse keepers"
+    report = store.add("Announce " + text, kind="reach_out", provenance="followup:parent")
+    assert echoes(text, [report]) is None
+    assert echoes(text, [report], kind="reach_out") == report
+    assert echoes(report.text, [report]) == report
+    task = store.add(text, kind="task", provenance="muse:today")
+    assert task.id != report.id
+    assert echoes("Revise " + text, [report, task]) == task
+
+
+def test_block_task_can_start_without_a_deadline_bonus(cfg, seeded_vault):
+    from yurios.mind.policy import appraise_goal
+
+    rig = make_mind(cfg, seeded_vault)
+    task = rig.mind.goals.add("make an index", provenance="block:example")
+    assert appraise_goal(task, rig.clock).score >= cfg.mind_act_threshold
+    task.priority = 0.1
+    assert appraise_goal(task, rig.clock).score < cfg.mind_act_threshold
+    task.priority, task.kind = 0.5, "reach_out"
+    assert appraise_goal(task, rig.clock).score < cfg.mind_act_threshold

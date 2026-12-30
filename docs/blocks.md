@@ -29,6 +29,9 @@ vault/blocks/slow-burn/
   model back the moment you speak.
 - **What it keeps** — `state:` variables: a `stage` that moves one step at a time, a `meter`
   (trust 0–100) that moves at most `step` per run, `flags`, a `choice`, a short `text`.
+  On a text field, `require_user_quote: true` holds any change until the answer quotes
+  at least eight characters from a single user line in the journal the block read. This
+  checks attribution. A person can still disagree with the interpretation or edit the field.
 - **What lets her in** — `gates:`, one per stage, in a small language that is parsed, never
   evaluated as code: `stats.days_together >= 14 and trust >= 65 and count(needs) >= 3`.
   The statistics (turns, days together, streak, gaps…) are counted from the journal, not guessed.
@@ -146,6 +149,7 @@ rewrite a block somebody else wrote.
 | `stock-arc` | the partner model's early → mid → late arc as a block you can see and steer; moves only the phase line, and late waits for your OK |
 | `mood-weather` | how the last few conversations felt, as one word — light, easy, heavy or raw — and a line of why; no overlays |
 | `self-review` | nightly: is anything in her persona no longer true? She proposes the change; you decide |
+| `practice` | nightly review of one optional conversational habit, carried into chat until revised or cleared on feedback |
 | `skill-from-friction` | nightly: a moment that went badly, written up as a skill for next time — desk only |
 | `small-rituals` | notices a small thing the two of you keep doing, and may call it yours only after it has happened on four separate days |
 | `days-together` | marks ten, thirty, a hundred, two hundred and a year of days you actually talked, counted from the journal, and says so once |

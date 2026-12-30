@@ -184,6 +184,7 @@ class Var:
     max: float = 100.0
     remove: bool = False
     max_chars: int = 200
+    require_user_quote: bool = False
     lines: dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
@@ -199,6 +200,8 @@ class Var:
             out["remove"] = self.remove
         if self.type == "text":
             out["max_chars"] = self.max_chars
+            if self.require_user_quote:
+                out["require_user_quote"] = True
         out["start"] = self.start
         return out
 
@@ -345,7 +348,7 @@ def _parse_var(name: str, raw: Any) -> Var:
                "meter": ("type", "min", "max", "start", "step"),
                "flags": ("type", "values", "start", "remove"),
                "choice": ("type", "values", "start"),
-               "text": ("type", "start", "max_chars")}[kind]
+               "text": ("type", "start", "max_chars", "require_user_quote")}[kind]
     _unknown(raw, allowed, where)
     var = Var(name=name, type=kind)
     if kind in ("stage", "flags", "choice"):
@@ -405,6 +408,9 @@ def _parse_var(name: str, raw: Any) -> Var:
             raise BlockError(f"{where}.start: {var.start!r} is not one of its values")
     else:
         var.max_chars = _int(raw.get("max_chars", 200), f"{where}.max_chars", 1, 2000)
+        if not isinstance(raw.get("require_user_quote", False), bool):
+            raise BlockError(f"{where}.require_user_quote: expected true or false")
+        var.require_user_quote = raw.get("require_user_quote", False)
         var.start = str(raw.get("start", ""))[:var.max_chars]
     return var
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pydantic import Field
+
 from yurios.desktop.config import Config as VoiceConfig
 
 
@@ -236,6 +238,7 @@ class Config(VoiceConfig):
     # first, about the silence itself. 0 = never. Everything else that makes her
     # reach out needs something to say; this needs only that they are gone.
     mind_check_in_s: float = 0.0
+    mind_check_in_limit: int = Field(default=0, ge=0)
     mind_words_keep_h: float = 72.0             # hours before a decided draft is re-worded for now (0 = never)
     mind_consider_cooldown_s: float = 3600.0    # min gap between re-chewing one goal
     # How many working ticks one goal gets before it has to wait or be let go

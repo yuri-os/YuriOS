@@ -49,6 +49,7 @@ from yurios.kernel import correlate
 from . import handwork, prompts
 from .dreamjobs.builtins import DreamJob
 from .dreamjobs.context import Exchange, JobReport, relabel
+from .goals import STEP_GOAL_PRIORITY, echoes
 from .hands import READ_ONLY, Hands, Offer
 from .policy import Appraisal
 from .util import day_of, iso_of
@@ -369,6 +370,10 @@ class BlockEngine:
         stats = bstats.compute(self.vault, now, ledger=ledger,
                                installed_at=state["installed_at"])
         material, journal = self.material(spec, state, stats, now)
+        # Only the user half of a real exchange, before tool evidence joins
+        # the material. A note, a tool result or her own words cannot qualify.
+        user_lines = tuple(re.findall(
+            r"(?m)^\[\d{4}-\d\d-\d\d\] \d{1,2}:\d\d +THEM: (.*?) +⇄ +ME:", journal))
         system = self.system(spec, state)
         if spec.max_hands and not out.dry_run:
             out.gathered, tool_evidence = await self._gather(spec, material)
@@ -393,8 +398,15 @@ class BlockEngine:
             raise RuntimeError("the model answered nothing")
         patch = bstate.parse_output(text)
         j = bstate.judge(spec, state["values"], patch, stats=stats,
-                         material=journal)
+                         material=journal, user_lines=user_lines)
         self.check_proposal(j)
+        if j.extras.get("goal") and loop.goals is not None:
+            match = echoes(j.extras["goal"], loop.goals.open_goals(),
+                           (loop.cfg.user_name, loop.cfg.companion_name))
+            if match is not None:
+                del j.extras["goal"]
+                j.verdicts.append(bstate.Verdict(
+                    "schema", False, f"goal already on the list ({match.id})"))
         out.judgement = j.as_dict()
         out.result = self.summary(spec, j)
         if out.dry_run:
@@ -491,7 +503,8 @@ class BlockEngine:
                 keys.append(f'- "{name}": one of {", ".join(var.values)}')
             else:
                 keys.append(f'- "{name}": a short text, at most {var.max_chars} '
-                            "characters")
+                            "characters" + (" (a change needs a quote from THEM)"
+                                            if var.require_user_quote else ""))
         extras = ""
         if "notes" in spec.writes:
             extras += (f'- "note": {char}\'s own note on where things stand, in '
@@ -664,7 +677,7 @@ class BlockEngine:
                 m["var"] == spec.gate_var for m in j.moves):
             self.write_phase(spec, new)
         if j.extras.get("goal") and loop.goals is not None:
-            loop.goals.add(j.extras["goal"], kind="task", priority=0.5,
+            loop.goals.add(j.extras["goal"], kind="task", priority=STEP_GOAL_PRIORITY,
                            due=iso_of(now + 7 * 86400), commitment="open-minded",
                            provenance=f"block:{spec.name}")
             lines.append(f"{title}: put on my list — {j.extras['goal']}")

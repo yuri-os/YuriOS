@@ -1978,8 +1978,8 @@ class Runtime:
             runtime.fetch_gguf(self, **self._gguf_ours)
         # How forward she is (§18.2e) is the mind's, and no model server's business.
         # It is woken so a sleep planned on the old knobs is planned again.
-        model_moved = bool(set(applied) - set(rewire.REACH_OUT_FIELDS))
-        if self.mind is not None and set(applied) & set(rewire.REACH_OUT_FIELDS):
+        model_moved = bool(set(applied) - set(rewire.MIND_FIELDS))
+        if self.mind is not None and set(applied) & set(rewire.MIND_FIELDS):
             self.mind.bus.wake.set()
         if applied and self._owns_models:
             # The flag /api/onboarding and /api/health report is a snapshot

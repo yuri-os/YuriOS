@@ -18,6 +18,7 @@ from pathlib import Path
 
 from yurios.kernel.clock import Clock
 
+from .goals import STEP_GOAL_PRIORITY
 from .util import StateFile, dt_of, iso_of, jsonl_append, ts_of_iso
 
 ENGAGED, IDLE, DORMANT, DREAM = "ENGAGED", "IDLE", "DORMANT", "DREAM"
@@ -158,6 +159,12 @@ def appraise_signal(sig, *, surprise: float = 0.0) -> Appraisal:
 def appraise_goal(goal, clock: Clock) -> Appraisal:
     score = goal.priority * 0.6
     why = f"priority {goal.priority}"
+    # Block tasks historically carry 0.5, below the default action gate
+    # even with an empty desk. Give them the same chance as self-filed tasks.
+    if (goal.priority == 0.5 and goal.kind == "task"
+            and goal.provenance.startswith("block:")):
+        score = STEP_GOAL_PRIORITY * 0.6
+        why += ", block task at self-filed priority"
     if goal.dated and goal.is_due(clock):     # a shelf life is not due-ness (§18.2)
         score += 0.35
         why += ", due soon"

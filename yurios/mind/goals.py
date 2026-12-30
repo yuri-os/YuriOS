@@ -98,7 +98,9 @@ class Goal:
     @property
     def dated(self) -> bool:
         """Whether `due` is a real time, not a filer's shelf life (SPEC §18.2)."""
-        return self.due is not None and not self.provenance.startswith(SHELF_LIFE)
+        shelf = (self.provenance.startswith(SHELF_LIFE)
+                 or (self.kind == "task" and self.provenance.startswith("block:")))
+        return self.due is not None and not shelf
 
     def is_stale(self, clock: Clock) -> bool:
         """Past due — whether it is defended or dropped is the commitment's call."""
@@ -247,7 +249,12 @@ def night_owned(text: str) -> bool:
     return False
 
 
-def restated(text: str, existing: Iterable[Goal]) -> Goal | None:
+def _report_only(goal: Goal, kind: str) -> bool:
+    return (kind == "task" and getattr(goal, "kind", "") == "reach_out"
+            and getattr(goal, "provenance", "").startswith(("followup:", "told:")))
+
+
+def restated(text: str, existing: Iterable[Goal], *, kind: str = "") -> Goal | None:
     """The open goal that already says all of this, if one exists.
 
     The test for filing what somebody was promised. Merging two different
@@ -265,6 +272,8 @@ def restated(text: str, existing: Iterable[Goal]) -> Goal | None:
     for goal in existing:
         if " ".join(goal.text.lower().split()) == plain:
             return goal
+        if _report_only(goal, kind):
+            continue
         theirs = said(goal.text)
         if (len(words) >= 3 and words <= theirs
                 and len(words) / len(theirs) >= RESTATE_COVER
@@ -278,7 +287,8 @@ def _apart(text: str, names: Iterable[str]) -> set[str]:
     return _echo_words(text) - _ECHO_COMMON - _echo_words(" ".join(names))
 
 
-def echoes(text: str, existing: Iterable[Goal], names: Iterable[str] = ()) -> Goal | None:
+def echoes(text: str, existing: Iterable[Goal], names: Iterable[str] = (), *,
+           kind: str = "task") -> Goal | None:
     """The open goal that a goal *of her own* rewords, if one exists.
 
     Loose on purpose, and only for what she thought of herself (§22.1b): there a
@@ -296,6 +306,10 @@ def echoes(text: str, existing: Iterable[Goal], names: Iterable[str] = ()) -> Go
     if len(words) < 2:
         return None
     for goal in existing:
+        # Reporting on a subject and doing new work on it are distinct.
+        # Exact copies still match above, as do other tasks on the same topic.
+        if _report_only(goal, kind):
+            continue
         theirs = _apart(getattr(goal, "text", ""), names)
         if len(theirs) < 2:
             continue
@@ -362,12 +376,15 @@ CHECK_IN = "check-in"
 #: credit and held the reach-out under the threshold until its last six hours.
 SHELF_LIFE = (STEP_GOAL, HANDED_GOAL, *OWN_JUDGEMENT)
 
+#: A self-filed task clears the standard action gate but sits below a promise.
+STEP_GOAL_PRIORITY = 0.68
+
 #: Provenance prefixes that name a parent goal, deduplicated on the parent.
 PARENTED = ("followup:", "told:", STEP_GOAL)
 
 
 def already_carrying(text: str, provenance: str,
-                     existing: Iterable[Goal]) -> Goal | None:
+                     existing: Iterable[Goal], *, kind: str = "") -> Goal | None:
     """Is this a goal she is already carrying? Two questions, not one.
 
     A goal that names a parent — `followup:<id>`, the news half of a promise
@@ -402,7 +419,7 @@ def already_carrying(text: str, provenance: str,
     """
     if provenance.startswith(PARENTED):
         return next((g for g in existing if g.provenance == provenance), None)
-    return restated(text, existing)
+    return restated(text, existing, kind=kind)
 
 
 
@@ -536,7 +553,7 @@ class GoalStore:
         existing = already_carrying(
             text, provenance,
             [g for g in open_goals if not timer_id or
-             str(g.meta.get("timer_id") or timer_id) == timer_id])
+             str(g.meta.get("timer_id") or timer_id) == timer_id], kind=kind)
         if isinstance(existing, Goal):
             return existing
         filed = filed_by()

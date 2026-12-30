@@ -695,16 +695,23 @@ def test_start_terminates_daemon_when_health_check_times_out(tmp_path, monkeypat
         def poll(self):
             return self.returncode
 
+        def wait(self, timeout):
+            raise cli.subprocess.TimeoutExpired("fake supervisor", timeout)
+
         def terminate(self):
             self.terminated = True
 
     proc = Process()
+    # The fake PID may belong to a real process on the test machine.
+    stops = []
+    monkeypatch.setattr(cli.processes, "request_stop", stops.append)
     monkeypatch.setattr(cli, "_root", lambda: tmp_path)
     monkeypatch.setattr(cli.subprocess, "Popen", lambda *args, **kwargs: proc)
     monkeypatch.setattr(cli, "_wait_for_ready", lambda cfg, *, proc=None: "timed out after 120 seconds")
 
     assert cli.command_start(Namespace(foreground=False)) == 1
 
+    assert stops == [proc.pid]
     assert proc.terminated
     assert not (tmp_path / ".yurios" / "yurios.pid").exists()
     assert "failed to start: timed out after 120 seconds" in capsys.readouterr().err

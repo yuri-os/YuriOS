@@ -3906,6 +3906,8 @@ turn** — separate files, separate indexes, separate `inspect()`.
   journaled ("read and shelved …"). Re-ingest replaces a doc's chunks, never duplicates. A doc that
   fails to ingest (no embedder backend, a mangled file) is marked seen with one loud WARNING and
   retried only when the file changes — a broken shelf item **MUST NOT** become a retry loop.
+  A read cut short because the owner paused her or took a permission back (§44.6) has not failed:
+  the doc **MUST** stay pending, and is read when it is allowed again.
   The ingest impulse **MUST NOT** fire while a read holds the shelf lock. `scan()`
   already steps aside rather than queueing; scoring "new document on the shelf"
   and then ingesting nothing is the retry loop that check exists to prevent
@@ -7135,13 +7137,17 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
     tools during replies, independent tools, notifications, web research, image work and voice
     **MUST** respect separate permissions. An online reply permission alone
     **MUST NOT** authorize an unattended call. Recheck at each provider
-    attempt, including retries. An unreadable record **MUST** fail closed.
+    attempt, including retries. A 409, 429 or 5xx from an OpenAI or LM Studio
+    server is asked again at most twice, after a short wait or the one the
+    server names, and each attempt that may have been billed is charged
+    (§17.3). A timeout is not retried. An unreadable record **MUST** fail closed.
   - **Pause background work** holds the lane, stops the mind and blocks new
     memory and background calls for everyone until resumed, including after
     restart. Requested replies stay available, with the searches and pictures asked
     for in them and what memory search already holds. The journal is still written.
     Indexing, summaries and learning about the user **MUST** be held, not dropped,
-    and done on resume. Summaries and learning still queued when she stops are
+    and done on resume. A line already indexed **MUST NOT** be indexed again.
+    Summaries and learning still queued when she stops are
     lost (§2.6). **Quiet until morning** silences
     interruptions until the next 08:00 on the host without suspending approved
     work. It holds landed timers, including ones waiting for a conversation to end,

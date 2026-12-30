@@ -16,10 +16,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from yurios import activity
-from yurios.app.memory.reindex import _embedder_id, reindex
+from yurios.app.memory.reindex import _embedder_id, catch_up, reindex
+from yurios.app.memory.store import FileMemoryStore, Record
 from yurios.app.providers import gguf, reach, sentence_tf
 from yurios.characters import CharacterRegistry
 from yurios.kernel.clock import Clock, VirtualClock
+from yurios.mind.knowledge import KnowledgeStore
+from yurios.mind.vaultio import MindVault
 from yurios.models import ModelCheck
 from yurios.world.config import Config
 from yurios.world.host.hosting import CharacterHost
@@ -363,6 +366,69 @@ async def test_a_document_waits_unread_until_it_can_be_indexed(cfg, seeded_vault
     choose(cfg, "independent", EVERYTHING)
     assert len(await knowledge.scan()) == 2
     assert reads and not knowledge.pending_docs()
+
+
+@pytest.mark.parametrize("how", ["memory off", "paused"])
+async def test_a_document_the_owner_cut_short_is_read_once_it_is_allowed(cfg, tmp_path, how):
+    """A refusal partway through is not a broken file, which is marked read."""
+    _bind(cfg, tmp_path, "independent", EVERYTHING)
+
+    class CutShort(FakeEmbedder):
+        calls = 0
+
+        def embed(self, texts):
+            self.calls += 1
+            if self.calls == 2:
+                if how == "paused":
+                    action(cfg, "pause")
+                else:
+                    choose(cfg, "independent", [p for p in EVERYTHING if p != "memory"])
+            return super().embed(texts)
+
+    backend = CutShort()
+    knowledge = KnowledgeStore(MindVault(tmp_path / "vault"), activity.Memory(cfg, backend),
+                               VirtualClock(start=SIM_START.timestamp()), chunk_chars=200)
+    for name in ("moss.md", "tides.md"):
+        knowledge.shelve(name, "\n\n".join(f"{name} part {i} " + "x" * 150 for i in range(4)))
+    assert await knowledge.scan() == []
+    assert knowledge.pending_docs() == ["moss.md", "tides.md"] and not knowledge._rows()
+    asked = backend.calls
+    assert await knowledge.scan() == [] and backend.calls == asked     # and no retry loop
+
+    if how == "paused":
+        action(cfg, "resume")
+    else:
+        choose(cfg, "independent", EVERYTHING)
+    assert [(r.doc, r.chunks) for r in await knowledge.scan()] == [("moss.md", 4), ("tides.md", 4)]
+    assert not knowledge.pending_docs() and len(knowledge._rows()) == 8
+
+
+async def test_catching_up_leaves_what_another_resident_said_alone(seeded_vault):
+    """The journal tags a resident's line `[peer] `; the row made as it was said
+    has no tag, and is the same line."""
+    class Server(FakeEmbedder):
+        away = False
+
+        def embed(self, texts):
+            if self.away:
+                raise ConnectionError("closed")
+            return super().embed(texts)
+
+    server = Server()
+    store = FileMemoryStore(seeded_vault, server, None, char_name="Yuri", user_name="Sam",
+                            embed_dim=server.dim)
+    hana = {"id": "hana", "name": "Hana", "is_user": False}
+    said = [("I love roasted matcha", hana), ("My cat is called Biscuit", None),
+            ("The garden is lovely", hana)]
+    for i, (text, speaker) in enumerate(said):
+        server.away = i == 2
+        await store.remember(Record("s1", i, text, "Mm.", ts=SIM_START, speaker=speaker))
+    server.away = False
+    assert store.index.behind() and store.index.count() == 2
+    while catch_up(seeded_vault, server, store.index):
+        pass
+    texts = [chunk.text for chunk in store.index.all() if chunk.kind == "turn"]
+    assert [sum(text in row for row in texts) for text, _ in said] == [1, 1, 1]
 
 
 async def test_a_pause_partway_through_a_night_does_not_lose_the_day(cfg, seeded_vault, tmp_path):

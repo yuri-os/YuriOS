@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from yurios import activity
 
+import asyncio
 import logging
 import os
 import re
@@ -161,13 +162,75 @@ def _was_billed(exc: BaseException) -> bool:
     work. A timeout, a 5xx or a cancel can all come after the prompt was read,
     and the ledger would rather count a call that was free than miss one that
     was not. By class name for the connection: `Timeout` is a subclass of it.
+    On the OpenAI SDK's routes LiteLLM reports a refused connection as a 500,
+    and only what caused it says that nothing was ever sent.
     """
     if isinstance(exc, activity.Denied):
         return False
+    cause: BaseException | None = exc
+    while cause is not None:
+        if type(cause).__name__ == "ConnectError":
+            return False
+        cause = cause.__cause__ or cause.__context__
     status = getattr(exc, "status_code", None)
     if isinstance(status, int) and 400 <= status < 500 and status != 408:
         return False
     return type(exc).__name__ != "APIConnectionError"
+
+
+#: The routes LiteLLM serves with the OpenAI SDK. The SDK retried these itself,
+#: out of sight of the owner's choices, so a managed call turns that off and
+#: `_request` does it instead. The other routes never retried.
+_SDK_ROUTES = ("openai/", "lm_studio/")
+#: Seconds before the second attempt and the third, as the SDK waited.
+RETRY_WAITS = (0.5, 1.0)
+#: A server that asks for a longer wait than this is not having a moment.
+_LONGEST_WAIT = 60.0
+
+
+def _wait_after(exc: Exception, wait: float) -> float | None:
+    """How long to wait before asking again after this failure, or None when
+    asking again will not help. A timeout is None: it has already cost the
+    caller all the time they allowed."""
+    if isinstance(exc, litellm.Timeout):
+        return None
+    status = getattr(exc, "status_code", None)
+    if not isinstance(status, int) or not (status in (409, 429) or status >= 500):
+        return None
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    if headers.get("x-should-retry") == "false":       # OpenAI, out of credit
+        return None
+    try:
+        asked = float(headers.get("retry-after") or 0)
+    except ValueError:                                 # a date: use our own wait
+        asked = 0.0
+    return max(wait, asked) if asked <= _LONGEST_WAIT else None
+
+
+async def _request(call: dict, cfg, purpose: str, route: str, spend):
+    """One LiteLLM completion, asked again after a brief server error.
+
+    Every attempt is admitted on its own, so a permission taken back while it
+    waits stops the next one (SPEC §44.6), and one that failed after the server
+    may have done the work is still charged for (§17.3). The last failure is
+    the caller's to charge."""
+    managed = getattr(cfg, "_activity", None) is not None
+    if managed:
+        call = dict(call, num_retries=0)
+    waits = RETRY_WAITS if managed and call["model"].startswith(_SDK_ROUTES) else ()
+    for wait in (*waits, None):
+        activity.check(cfg, purpose, route)
+        try:
+            return await litellm.acompletion(**call)
+        except Exception as exc:
+            pause = None if wait is None else _wait_after(exc, wait)
+            if pause is None:
+                raise
+            log.info("%s: %s; asking again in %.1fs", call["model"],
+                     type(exc).__name__, pause)
+            if spend is not None and _was_billed(exc):
+                spend.note(call["messages"], local=model_is_local(call["model"]))
+        await asyncio.sleep(pause)
 
 
 def _format_refused(exc: Exception, call: dict) -> bool:
@@ -294,9 +357,7 @@ class LiteLLMChatModel:
             spend = SPEND.get()               # read here: a close runs elsewhere
             billed = True
             try:
-                activity.check(self.activity_cfg, params.get("activity_purpose", "autonomy"),
-                               self.activity_route)
-                response = await litellm.acompletion(
+                response = await _request(dict(
                     model=self.model,
                     messages=messages,
                     api_key=_litellm_api_key(self.model, self.api_key),
@@ -306,9 +367,9 @@ class LiteLLMChatModel:
                     stream=True,
                     **_headers(self.model),
                     **_ask_for_usage(self.model, self.meter),
-                    **({"num_retries": 0} if getattr(self.activity_cfg, "_activity", None) else {}),
                     **extra,
-                )
+                ), self.activity_cfg, params.get("activity_purpose", "autonomy"),
+                    self.activity_route, spend)
                 async for chunk in response:
                     # usage rides a final choice-less chunk when the server volunteers it
                     # at all; providers/usage.py holds both hazards and the reasoning
@@ -521,12 +582,10 @@ class LiteLLMUtilityModel:
         """One completion, unpacked. Its own method so a retry is the same call."""
         spend = SPEND.get()
         try:
-            activity.check(self.activity_cfg,
-                           "autonomy" if activity.autonomous.get() else "summaries",
-                           self.activity_route)
-            if getattr(self.activity_cfg, "_activity", None):
-                call = dict(call, num_retries=0)
-            response = await litellm.acompletion(**call)
+            response = await _request(
+                call, self.activity_cfg,
+                "autonomy" if activity.autonomous.get() else "summaries",
+                self.activity_route, spend)
         except BaseException as exc:          # a cancel among them (§17.4)
             if spend is not None and _was_billed(exc):
                 spend.note(call["messages"], local=model_is_local(call["model"]))

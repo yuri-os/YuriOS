@@ -33,6 +33,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
+from yurios import activity
 from yurios.app.memory.index import query_vector
 from yurios.kernel.clock import Clock
 
@@ -247,6 +248,9 @@ class KnowledgeStore:
         with one loud WARNING and retried only when the file changes — a
         broken shelf item must never become a retry loop in the tick.
 
+        A read the owner cut short is not a failure (SPEC §44.6): the doc stays
+        pending, and `can_read` keeps the tick off it until it is allowed.
+
         If something is already being read, this tick does nothing rather than
         queueing behind it. A long doc is minutes of model calls; the tick that
         waits for the lock is a tick that isn't sensing, and the shelf will
@@ -262,6 +266,9 @@ class KnowledgeStore:
         for name in self.pending_docs():
             try:
                 results.append(await self.ingest(name))
+            except activity.Denied as e:
+                log.info("stopped reading %s: %s", name, e)
+                break
             except Exception as e:  # noqa: BLE001
                 log.warning("ingest failed for %s: %s — leaving it on the "
                             "shelf; it retries when the file changes", name, e)

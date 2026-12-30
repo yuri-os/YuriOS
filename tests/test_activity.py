@@ -2,12 +2,14 @@
 import datetime as dt
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from yurios import activity
 from yurios.app.main import build_chat_model, build_utility_model
 from yurios.app.providers import gguf, openrouter
+from yurios.app.providers.usage import spending
 from yurios.characters import CharacterRegistry
 from yurios.kernel.clock import VirtualClock
 from yurios.models import ModelCheck
@@ -95,6 +97,111 @@ async def test_hosted_chat_only_and_revocation_at_retry(tmp_path, monkeypatch):
     with pytest.raises(activity.Denied):
         await anext(chat.stream([], activity_purpose="reply"))
     assert len(calls) == 2
+
+
+def failure(kind, **kw):
+    return getattr(openrouter.litellm, kind)(message=kind, model="m", llm_provider="openai", **kw)
+
+
+def answering(monkeypatch, *failures):
+    """A server that fails in these ways, one a request, and then answers."""
+    calls, left = [], list(failures)
+
+    async def completion(**kw):
+        calls.append(kw)
+        if left:
+            exc = left.pop(0)
+            raise exc() if callable(exc) else exc
+        if kw.get("stream"):
+            async def stream():
+                yield SimpleNamespace(choices=[SimpleNamespace(
+                    delta=SimpleNamespace(content="hi"), finish_reason="stop")])
+            return stream()
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content="hi"), finish_reason="stop")])
+
+    monkeypatch.setattr(openrouter.litellm, "acompletion", completion)
+    monkeypatch.setattr(openrouter, "RETRY_WAITS", (0, 0))
+    return calls
+
+
+async def ask(cfg, how):
+    """(what she got back, the requests somebody was charged for)"""
+    messages = [{"role": "user", "content": "hello there"}]
+    with spending(lambda n: None) as spend:
+        if how == "reply":
+            said = "".join([t async for t in build_chat_model(cfg).stream(
+                messages, activity_purpose="reply")])
+        else:
+            said = await build_utility_model(cfg).complete(messages)
+    return said, spend.calls
+
+
+@pytest.mark.parametrize("how, purpose", [("reply", "reply"), ("utility", "summaries")])
+@pytest.mark.parametrize("model", ["openai/m", "lm_studio/m"])
+async def test_a_brief_server_error_is_asked_again(tmp_path, monkeypatch, model, how, purpose):
+    cfg = managed(tmp_path, model)
+    choose(cfg, "remember", ["replies", "summaries"])
+    calls = answering(monkeypatch, failure("ServiceUnavailableError"), failure("RateLimitError"))
+    # a 503 may have cost something and a 429 was turned away (§17.3)
+    assert await ask(cfg, how) == ("hi", 2)
+    assert len(calls) == 3 and all(kw["num_retries"] == 0 for kw in calls)
+    assert cfg._activity.policy.counts["test", purpose] == 3      # each one was admitted
+
+    calls = answering(monkeypatch, *[failure("ServiceUnavailableError")] * 4)
+    with pytest.raises(openrouter.litellm.ServiceUnavailableError):
+        await ask(cfg, how)
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("how", ["reply", "utility"])
+async def test_a_permission_taken_back_between_attempts_stops_the_next(tmp_path, monkeypatch, how):
+    cfg = managed(tmp_path, "openai/m")
+    choose(cfg, "remember", ["replies", "summaries"])
+
+    def taken_back():
+        choose(cfg, "chat", ())
+        return failure("ServiceUnavailableError")
+
+    calls = answering(monkeypatch, taken_back)
+    with pytest.raises(activity.Denied):
+        await ask(cfg, how)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("model, kind", [
+    ("openai/m", "BadRequestError"), ("openai/m", "AuthenticationError"),
+    ("openai/m", "Timeout"),                 # it has already waited as long as it may
+    ("openrouter/m", "ServiceUnavailableError")])
+async def test_other_failures_are_not_asked_again(tmp_path, monkeypatch, model, kind):
+    cfg = managed(tmp_path, model)
+    choose(cfg, allow=["replies"])
+    calls = answering(monkeypatch, failure(kind))
+    with pytest.raises(getattr(openrouter.litellm, kind)):
+        await ask(cfg, "reply")
+    assert len(calls) == 1
+
+
+async def test_a_server_that_names_a_wait_is_given_it_within_reason(tmp_path, monkeypatch):
+    cfg = managed(tmp_path, "openai/m")
+    choose(cfg, allow=["replies"])
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    def busy(seconds):
+        return failure("RateLimitError", response=httpx.Response(
+            429, headers={"retry-after": seconds}, request=httpx.Request("POST", "http://x")))
+
+    calls = answering(monkeypatch, busy("7"))
+    monkeypatch.setattr(openrouter.asyncio, "sleep", sleep)
+    assert (await ask(cfg, "reply"))[0] == "hi"
+    assert waits == [7] and len(calls) == 2
+    calls = answering(monkeypatch, busy("3600"))
+    with pytest.raises(openrouter.litellm.RateLimitError):
+        await ask(cfg, "reply")
+    assert waits == [7] and len(calls) == 1
 
 
 def test_memory_and_background_permissions_are_independent(tmp_path):

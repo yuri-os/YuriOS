@@ -118,8 +118,9 @@ def reindex(vault: Path, embedder=None, embed_dim: int | None = None,
 
 
 def _said(text: str) -> str:
-    """A line as it is indexed when it is written: her own carry no `[she]` tag."""
-    return text.removeprefix("[she] ").strip()
+    """A line as it is indexed when it is written, without the tag the journal
+    puts on it: `[she] ` for her own, `[peer] ` for another resident's."""
+    return text.removeprefix("[she] ").removeprefix("[peer] ").strip()
 
 
 def catch_up(vault: Path, embedder, index, *, limit: int = 32) -> bool:

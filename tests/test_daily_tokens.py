@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from yurios.app.providers.openrouter import LiteLLMChatModel, LiteLLMUtilityModel
@@ -255,6 +256,10 @@ async def test_a_timeout_is_debited_and_a_refusal_is_not(monkeypatch):
     assert await spent_on(monkeypatch, [litellm.RateLimitError("no", **kw)]) == []
     away = litellm.APIConnectionError(message="refused", **kw)
     assert await spent_on(monkeypatch, [away]) == []
+    # the OpenAI SDK's routes call the same thing a 500
+    refused = litellm.InternalServerError(message="Connection error.", **kw)
+    refused.__cause__ = httpx.ConnectError("refused")
+    assert await spent_on(monkeypatch, [refused]) == []
 
 
 # ---- a model on this machine -------------------------------------------------

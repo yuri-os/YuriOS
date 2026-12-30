@@ -363,16 +363,12 @@ STRATEGY_SYSTEM = (
     "as someone describing you from outside. "
     "Under 150 words. No preamble, no headings, no numbered list — just the "
     "thinking. "
-    # The one machine-read line in an otherwise human note. Asked for last so
-    # the thinking above it is not written backwards from a conclusion, and
-    # made optional out loud, because a night that files nothing is the common
-    # case and a prompt that always demands a line always gets one.
-    "Then, only if something is genuinely worth starting, end with one final "
-    "line of the form 'next: <the one thing worth doing>' — concrete enough to "
+    "Then, only if something is genuinely worth starting, propose one action "
+    "in the separate next field — concrete enough to "
     "act on, and something you can do yourself. It must be something new, not "
     "one of the goals above said in different words: if the thing worth doing "
     "is already on that list, you are already doing it. If nothing is worth "
-    "starting, leave that line out entirely.")
+    "starting, set next to null.")
 
 
 #: Pulls the machine-read tail off the end of a strategy note. Anchored to a
@@ -389,6 +385,9 @@ observing a real change. When you lack a way to observe, use a comparison
 you can actually make or leave the question open. No new task is needed
 to remember an idea or to repeat an unfinished plan.
 
+Use both keys below even if earlier instructions asked for a final line.
+Never put a next: line inside reflection. Keep the question and the detail
+that changed it in the reflection itself.
 Return exactly one JSON object and no prose:
 {"reflection":"your first-person stock-take","next":null}
 or
@@ -440,10 +439,14 @@ def parse_strategy_decision(raw: str) -> StrategyDecision:
         value = closed(body) if body.startswith("{") else None
         if value is None and body.startswith("{"):
             return StrategyDecision(reflection="", next=None, unreadable=True)
-    if isinstance(value, dict) and set(value) == {"reflection", "next"}:
-        reflection = str(value["reflection"] or "").strip()[:2000]
-        return StrategyDecision(reflection=reflection,
-                                next=_candidate(value["next"]))
+    if isinstance(value, dict):
+        # A complete reflection sometimes arrives alone. Never fall through
+        # to the legacy prose path and put the JSON wrapper on her desk.
+        if (set(value) in ({"reflection"}, {"reflection", "next"})
+                and isinstance(value.get("reflection"), str)):
+            return StrategyDecision(reflection=value["reflection"].strip()[:2000],
+                                    next=_candidate(value.get("next")))
+        return StrategyDecision(reflection="", next=None, unreadable=True)
 
     hit = NEXT_RE.search(text)
     if hit is None:

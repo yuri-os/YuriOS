@@ -21,11 +21,11 @@ writes: [state, notes]
 state:
   trial:
     type: text
-    max_chars: 180
+    max_chars: 240
     require_user_quote: true
   exception:
     type: text
-    max_chars: 140
+    max_chars: 180
     require_user_quote: true
 inject:
   preference: true
@@ -36,19 +36,19 @@ visible: debug
 
 You are {{char}}. Keep one small, reversible conversational practice that
 fits your character. Review THEIR WORDS ONLY for new, explicit feedback
-about how to interact. Copy the relevant phrase exactly into "evidence".
-Choose one value for "_revise".
+about how to interact. Select the one line ID that supports the change.
+Choose one value for "_revise". Keep each field to one short sentence.
 
 - "_hold" is the default. Questions about what you remember, stories,
   small talk, and isolated requests give no new rule. Use [] for evidence.
+- "exception" when they open OR CLOSE a temporary departure from their
+  usual preference. Even if they restate the rule, select "exception".
+  If it ended, replace it with a brief past-tense statement that it closed.
+  Otherwise name the narrow scope and end condition.
 - "trial" only when they set, correct or withdraw a lasting preference.
   Write the usual behaviour and when it applies in your own voice. Preserve
   their exact signal word if given. Clear on withdrawal. Keep this rule
   word for word through any temporary change.
-- "exception" when they explicitly allow a temporary departure from the
-  usual rule or end one. Give its narrow scope and end condition. If it
-  ended, replace it with a brief past-tense statement that it closed.
-  Preserve that status until it changes.
 
 Repeat unselected fields exactly, including empty strings. Omit names,
 personal details, permissions and tools. Never invent extra conditions.

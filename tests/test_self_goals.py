@@ -442,6 +442,14 @@ async def test_strategy_context_labels_the_dream_maintenance_goal(tmp_path, cfg)
     assert "THE NIGHT ALREADY DOES THIS" in prompt
 
 
+async def test_a_reflection_alone_never_puts_raw_json_on_the_desk(tmp_path, cfg):
+    sentence = "I need a comparison before I decide."
+    runner, _clock, goals = _rig(tmp_path, cfg, answer=json.dumps({"reflection": sentence}))
+    await _stocktake(runner)
+    note = (tmp_path / "vault/workspace/strategy/2026-07-06.md").read_text()
+    assert sentence in note and "{" not in note and not goals.open_goals()
+
+
 # ------------------------------------------- prose, then `next:` and an object
 
 PLAN_ITEM = {"objective": "read back notes/me.md and fix what rings false",

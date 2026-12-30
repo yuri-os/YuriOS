@@ -4384,6 +4384,8 @@ optional due time, **provenance**, and a **commitment strategy**; lifecycle
   The stock-take's answer is read from the object it opens with, whatever follows it; one that
   opens as an object and still cannot be read **MUST** be reported as unreadable — never as a
   night that chose nothing — and its raw text **MUST NOT** become her strategy note. A reply that
+  contains only a complete `reflection` string in an object keeps that reflection and
+  files no goal. An object of unknown shape **MUST NOT** fall back to prose. A reply that
   writes the stock-take as prose and then `next:` with the plan object after it is read as that
   plan, and an object that is incomplete or cut short files nothing: a goal's text **MUST** be her
   objective, never raw JSON. A goal an older build filed that way is read back as its objective.
@@ -6892,6 +6894,10 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   into block 5a of the prompt (§2.1), after WHO YOU ARE TO HER, capped together by
   `BLOCKS_INJECT_CHARS`; `notes_to_on_your_mind` puts its newest note in ON YOUR MIND (§34.5). A
   block with only quote-guarded fields **MAY** set `inject.preference: true` (default false).
+  The review offers a choice of one source ID from the last eight eligible user lines,
+  or none. A selected ID resolves locally to the excerpt shown (up to 400 characters)
+  before verification. The quote guard still applies. A direct single quote from a
+  provider without schema support undergoes the same check.
   The chat prompt renders that text once in the closing tier after the honesty constraint,
   as a tentative preference subject to the current request. It spends the same shared cap
   in the same priority order. A preference that cannot fit is omitted whole so a

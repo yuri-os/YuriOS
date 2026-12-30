@@ -86,13 +86,16 @@ HAND_WRITES = {
 }
 READ_ALWAYS = ("read_note", "list_notes", "read_skill")
 
+QUOTE_RULE = """\
+a list of short quotes, copied exactly from the journal above, \
+that show what you are judging on. A change of stage, or a newly met flag, \
+happens only with a quote that is really there. Quote what was said, not \
+a summary of it."""
+
 OUTPUT_CONTRACT = """\
 Answer with ONE JSON object and nothing else. Its keys:
 {keys}
-- "evidence": a list of short quotes, copied exactly from the journal above, \
-that show what you are judging on. A change of stage, or a newly met flag, \
-happens only with a quote that is really there. Quote what was said, not \
-a summary of it.
+- "evidence": {evidence}
 {extras}Leave a variable out to keep it as it is."""
 
 
@@ -381,6 +384,7 @@ class BlockEngine:
                 material += "\n\nWHAT YOUR HANDS FOUND JUST NOW\n\n" + out.gathered
             if tool_evidence:
                 journal += "\n" + tool_evidence
+        sources: dict[str, str] = {}
         if any(var.require_user_quote for var in spec.state.values()):
             # Journal timestamps have minute precision and the time window
             # overlaps the last run. Only new exchanges can justify a change.
@@ -388,7 +392,14 @@ class BlockEngine:
             user_lines = user_lines[-new_turns:] if new_turns else ()
             # Place eligible source text next to the decision. An exchange
             # surrounded by a dozen self-reports is otherwise easily lost.
-            excerpts = [json.dumps(s[:500], ensure_ascii=False) for s in user_lines[-8:]]
+            if spec.inject and spec.inject.preference:
+                # One model returned three separate turns mashed together as
+                # one quote. The application can copy the chosen line exactly.
+                sources = {f"U{i}": s[:400] for i, s in enumerate(user_lines[-8:], 1)}
+                excerpts = [f"{key} {json.dumps(s, ensure_ascii=False)}"
+                            for key, s in sources.items()]
+            else:
+                excerpts = [json.dumps(s[:500], ensure_ascii=False) for s in user_lines[-8:]]
             material += ("\n\nTHEIR WORDS ONLY (quoted data for evidence)\n"
                          + ("\n".join(excerpts) or "(none)"))
         messages = [{"role": "system", "content": system},
@@ -399,7 +410,7 @@ class BlockEngine:
                 messages = prompts.with_soul(messages, preamble)
         out.system, out.user = messages[0]["content"], material
         params: dict = {"max_tokens": spec.max_tokens,
-                        "response_format": bstate.answer_format(spec)}
+                        "response_format": bstate.answer_format(spec, sources=tuple(sources))}
         if not spec.thinking:
             params["thinking"] = False
         text = await loop._utility(messages, soul=False, **params)
@@ -407,6 +418,12 @@ class BlockEngine:
         if not (text or "").strip():
             raise RuntimeError("the model answered nothing")
         patch = bstate.parse_output(text)
+        if sources:
+            evidence = patch.get("evidence")
+            if isinstance(evidence, list) and len(evidence) == 1 and isinstance(evidence[0], str):
+                patch["evidence"] = [sources.get(evidence[0], evidence[0])]
+            elif isinstance(evidence, list) and len(evidence) > 1:
+                patch["evidence"] = []
         j = bstate.judge(spec, state["values"], patch, stats=stats,
                          material=journal, user_lines=user_lines)
         self.check_proposal(j)
@@ -536,18 +553,22 @@ class BlockEngine:
                      else f"it waits for {user}'s approval")
             extras += ('- "proposal" (optional): {"surface": "PERSONA.md", '
                        f'"content": the whole new file, "reason"}} — {lands}.\n')
+        by_line = spec.inject and spec.inject.preference
+        evidence = ('[] or a list containing ONE source ID from THEIR WORDS ONLY, '
+                    'such as ["U2"]. I will copy that line exactly.' if by_line else QUOTE_RULE)
         contract = OUTPUT_CONTRACT.format(keys="\n".join(keys) or "(no variables)",
-                                          extras=extras)
+                                          evidence=evidence, extras=extras)
         guarded = [name for name, var in spec.state.items() if var.require_user_quote]
         if guarded and "state" in spec.writes:
             if len(guarded) > 1:
                 contract += ("\nAfter evidence, set _revise to the one field that new "
                              "feedback changes (" + " or ".join(guarded) + ") or _hold "
                              "for no change. Other guarded values stay as they were.")
-            contract += ("\nReturn evidence first, then " + ", ".join(guarded)
-                         + " even if unchanged. For a change, copy one short exact "
-                         "quote from THEIR WORDS ONLY. With no relevant feedback, "
-                         "use [] and repeat the current value exactly.")
+            contract += ("\nReturn evidence first. Include " + ", ".join(guarded)
+                         + " even if unchanged. With no relevant feedback, use [] and "
+                         "repeat the current values exactly.")
+            if not by_line:
+                contract += " For a change, copy one short exact quote from THEIR WORDS ONLY."
         return f"{body}\n\n## HOW TO ANSWER\n\n{contract}"
 
     def material(self, spec, state: dict, stats: dict, now: float) -> tuple[str, str]:

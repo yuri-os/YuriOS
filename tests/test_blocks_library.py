@@ -383,7 +383,7 @@ async def test_an_earlier_basis_can_be_reviewed_but_cannot_justify_a_new_habit(
 
         async def complete(self, messages, **params):
             return json.dumps({"_revise": "trial", "trial": self.trial,
-                               "evidence": ["nods okay", quote]})
+                               "evidence": [quote]})
 
     model = Model()
     rig = make_mind(cfg, seeded_vault, utility=model)
@@ -402,3 +402,28 @@ async def test_an_earlier_basis_can_be_reviewed_but_cannot_justify_a_new_habit(
     basis = last.user.split("EARLIER BASIS FOR trial", 1)[1].split("\n\n")[0]
     assert quote in basis and "nods" not in basis
     assert last.after["trial"] == first.after["trial"]
+
+
+@pytest.mark.parametrize("evidence", [["U2"], ["U3"], ["U1", "U2"], ["U1 U2"]])
+async def test_preference_selects_one_real_user_line(cfg, seeded_vault, evidence):
+    class Model(FakeUtility):
+        async def complete(self, messages, **params):
+            schema = params["response_format"]["json_schema"]["schema"]
+            proof = schema["properties"]["evidence"]
+            assert proof["items"]["enum"] == ["U1", "U2"] and proof["maxItems"] == 1
+            assert 'U2 "The long version is fine again"' in messages[-1]["content"]
+            return json.dumps({"_revise": "exception", "trial": "Change everything.",
+                               "exception": "The short phase ended.", "evidence": evidence})
+
+    rig = make_mind(cfg, seeded_vault, utility=Model())
+    blocks.install(seeded_vault, "practice", blocks.library_files("practice"),
+                   author="house", now=0)
+    words = "The long version is fine again"
+    talk(seeded_vault, rig.clock, ["Nice weather today", words])
+    out = await rig.mind.blocks.run(blocks.get(seeded_vault, "practice"), lane="manual")
+    assert not out.failed and out.after["trial"] == ""
+    if evidence == ["U2"]:
+        assert out.judgement["moves"][0]["user_quotes"] == [words]
+        assert out.after["exception"] == "The short phase ended."
+    else:
+        assert out.after["exception"] == ""

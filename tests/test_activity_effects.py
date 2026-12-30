@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -1059,3 +1061,251 @@ def test_ending_quiet_wakes_a_held_timer_without_a_poll(cfg, tmp_path, seeded_va
         client.portal.call(lambda: rt.permissions_changed(mind=False))
         _until(lambda: not rt._landed)
         assert sum("tea" in row["text"] for row in rt.transcript) == 1
+
+
+# ---- a resume, a rebuild, and what the owner sees while either goes on -------------------------
+
+def test_a_mind_that_will_not_start_on_resume_costs_only_itself(
+        cfg, seeded_vault, tmp_path, monkeypatch):
+    """Start-up has always survived this. A resume stopped there, with her memory
+    left behind, and answered the button with an error."""
+    _bind(cfg, tmp_path, "independent", EVERYTHING)
+    action(cfg, "pause")
+    app = create_app(cfg, chat_model=CannedChat("hi"), utility_model=FakeUtility(),
+                     embedder=FakeEmbedder())
+    with TestClient(app) as client:
+        rt = app.state.rt
+        index = rt.brain.state.store.index
+        _say(client, "My cat is called Biscuit")
+        _until(index.behind)
+
+        def broken():
+            raise RuntimeError("her goals file is unreadable")
+        monkeypatch.setattr(rt, "_build_mind", broken)
+        action(cfg, "resume")
+        client.portal.call(lambda: rt.permissions_changed(mind=True))
+        assert rt.mind_status == "failed: her goals file is unreadable"
+        line = next(s for s in rt.boot.snapshot()["services"] if s["key"] == "mind")
+        assert line["state"] == "failed"
+        _until(lambda: not index.behind())             # everything after her mind still ran
+
+        monkeypatch.undo()
+        client.portal.call(lambda: rt.permissions_changed(mind=True))
+        assert rt.mind_status == "running"
+
+
+class Gated(FakeEmbedder):
+    """An embedder that stops at one old line until it is let through."""
+
+    def __init__(self, word="jasmine"):
+        self.word, self.log = word, []
+        self.reached, self.gate = threading.Event(), threading.Event()
+
+    def embed(self, texts):
+        if any(self.word in text for text in texts):
+            self.reached.set()
+            assert self.gate.wait(20)
+            self.log.append("embedded")
+        return super().embed(texts)
+
+
+def _built_by_another(vault):
+    days = vault / "memory" / "episodic"
+    days.mkdir(parents=True, exist_ok=True)
+    (days / "2026-07-01.md").write_text(
+        "# 2026-07-01\n\n### 10:01 Sam: I like jasmine tea\n### 10:02 Sam: I play the cello\n")
+    reindex(vault, FakeEmbedder(), FakeEmbedder.dim, embedder_id="somebody:else")
+
+
+def test_a_memory_rebuild_does_not_hold_up_the_chat(cfg, seeded_vault, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _built_by_another(seeded_vault)
+    cfg.embed_backend = "lm_studio"
+    _bind(cfg, tmp_path)
+    embedder = Gated()
+    app = create_app(cfg, chat_model=CannedChat("[happy] Hi."), utility_model=FakeUtility(),
+                     embedder=embedder)
+    with TestClient(app) as client, ThreadPoolExecutor(1) as pool:
+        index = app.state.rt.brain.state.store.index
+        try:
+            assert embedder.reached.wait(5)
+            for text in ("My cat is called Biscuit", "And my dog is called Waffle"):
+                pool.submit(_say, client, text).result(timeout=5)
+            _until(lambda: "Waffle" in _journal(seeded_vault))
+            assert index.stale, "the rebuild was meant to be still going"
+        finally:
+            embedder.gate.set()
+        _until(lambda: not index.stale and not index.behind())
+        said = [chunk.text for chunk in index.all()]
+        for word in ("jasmine", "cello", "Biscuit", "Waffle"):
+            assert sum(word in text for text in said) == 1, word
+        assert index.get_embedder_id() == _embedder_id(cfg)
+
+
+def test_what_is_forgotten_during_a_rebuild_stays_forgotten(cfg, seeded_vault, tmp_path):
+    from yurios.app.main import refresh_memory
+
+    _built_by_another(seeded_vault)
+    embedder = Gated("cello")                      # the jasmine line has its vector by then
+    store = FileMemoryStore(seeded_vault, embedder, embed_dim=FakeEmbedder.dim)
+    store.index.stale = True
+    rebuild = threading.Thread(target=refresh_memory, args=(store, cfg))
+    rebuild.start()
+    try:
+        assert embedder.reached.wait(5)
+        assert store.forget("jasmine")
+    finally:
+        embedder.gate.set()
+        rebuild.join(5)
+    said = [chunk.text for chunk in store.index.all()]
+    assert not store.index.stale and any("cello" in text for text in said)
+    assert not any("jasmine" in text for text in said)
+    store.index.close()
+
+
+def test_stopping_her_during_a_rebuild_waits_for_it_and_keeps_the_old_index(
+        cfg, seeded_vault, tmp_path):
+    from yurios.app.memory.index import ChunkIndex
+
+    _built_by_another(seeded_vault)
+    cfg.embed_backend = "lm_studio"
+    _bind(cfg, tmp_path)
+    embedder = Gated()
+    app = create_app(cfg, chat_model=CannedChat("hi"), utility_model=FakeUtility(),
+                     embedder=embedder)
+    index = app.state.rt.brain.state.store.index
+    close = index.close
+    index.close = lambda: (embedder.log.append("closed"), close())
+    release = threading.Timer(0.5, embedder.gate.set)
+    with TestClient(app):
+        assert embedder.reached.wait(5)
+        release.start()
+    assert embedder.log == ["embedded", "closed"]
+    again = ChunkIndex(seeded_vault / "memory/index/chunks.db", dim=FakeEmbedder.dim)
+    assert again.stored_embedder_id == "somebody:else" and again.count() == 2
+    again.close()
+
+
+def test_one_companions_refused_download_is_not_anothers_answer(tmp_path, monkeypatch):
+    """Both ask at once and share one load. It runs on the permission of whoever
+    asked first, so her refusal says nothing about the one who was waiting."""
+    first = managed(tmp_path, LOCAL)
+    choose(first, "remember", ["memory"])
+    first._activity.policy.memory_ticket("test").unlink()
+    second = first.model_copy()
+    second._activity = activity.Binding(first._activity.policy, "second")
+    choose(second, "remember", ["memory"])
+    loading, gate, said = threading.Event(), threading.Event(), {}
+
+    class Weights:
+        def __init__(self, name, local_files_only=False, **kw):
+            if local_files_only:
+                loading.set()
+                assert gate.wait(5)
+                raise OSError("uncached")
+
+        def get_embedding_dimension(self):
+            return sentence_tf.DEFAULT_DIM
+
+    def ask(name, memory):
+        try:
+            memory.ensure_ready()
+            said[name] = "ready"
+        except activity.Denied:
+            said[name] = "refused"
+
+    _fake_sentence_transformers(monkeypatch, [])
+    monkeypatch.setattr(sys.modules["sentence_transformers"], "SentenceTransformer", Weights)
+    try:
+        minds = {name: activity.Memory(cfg, sentence_tf.SentenceTFEmbedder(wait=False))
+                 for name, cfg in (("first", first), ("second", second))}
+        threads = [threading.Thread(target=ask, args=item) for item in minds.items()]
+        threads[0].start()
+        assert loading.wait(5)
+        threads[1].start()
+        time.sleep(0.1)                            # …and is waiting on the first one's load
+        gate.set()
+        for thread in threads:
+            thread.join(5)
+        assert said == {"first": "refused", "second": "ready"}
+        assert not minds["second"].disabled
+    finally:
+        gate.set()
+        sentence_tf.reset_shared()
+
+
+@pytest.mark.parametrize("allow, quiet, rings", [
+    (EVERYTHING, False, ["Your timer is up: tea."]),
+    ([flag for flag in EVERYTHING if flag != "notify"], False, []),    # never approved
+    (EVERYTHING, True, []),                                            # Quiet until morning
+])
+def test_a_timer_you_set_rings_through_a_pause(cfg, seeded_vault, tmp_path, allow, quiet, rings):
+    from yurios.world.channels.notify import NotifyChannel
+
+    _bind(cfg, tmp_path, "independent", allow)
+    action(cfg, "pause")
+    if quiet:
+        action(cfg, "quiet")
+    app = create_app(cfg, chat_model=CannedChat("hi"), utility_model=FakeUtility(),
+                     embedder=FakeEmbedder())
+    rang = []
+
+    async def notifier(title, body, event):
+        rang.append(body)
+
+    with TestClient(app) as client:
+        rt = app.state.rt
+        channel = NotifyChannel(notifier=notifier)
+        client.portal.call(channel.start, rt)
+        # her own words wait for the resume, timer or no timer
+        client.portal.call(lambda: rt.post_message("assistant", "I miss you", proactive=True,
+                                                   unheard=True, delivery_id="goal:g1"))
+        client.portal.call(lambda: rt.timers.add(id="t1", label="tea", seconds=0.05))
+        _until(lambda: rt._landed if quiet else
+               [e for e in rt.transcript if "tea" in e["text"]])
+        time.sleep(0.1)
+        client.portal.call(channel.stop)
+    assert rang == rings
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_revoking_voice_mid_sentence_takes_the_half_line_down(cfg, tmp_path, seeded_vault, told):
+    """Her other rooms draw the reply as it grows. `told` is the switch in House
+    settings, which cancels the room; without it the turn finds out by itself."""
+    _bind(cfg, tmp_path, "chat", ("voice",))
+    cfg.voice_preload = False
+    cfg.stt_backend = cfg.tts_backend = cfg.vad_backend = "fake"
+    release = threading.Event()
+
+    class Held(CannedChat):
+        async def stream(self, messages, **params):
+            for token in ("[happy] ", "One ", "moment. "):
+                yield token
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            for token in ("Here ", "it ", "is."):
+                yield token
+
+    app = create_app(cfg, chat_model=Held(), utility_model=FakeUtility(), embedder=FakeEmbedder())
+    rt = app.state.rt
+    rt.turns.greet_is_moot = lambda session_id: True
+    drawn, publish = [], rt.hub.publish
+    rt.hub.publish = lambda kind, payload, **kw: (drawn.append(kind), publish(kind, payload, **kw))
+    try:
+        with TestClient(app) as client, client.websocket_connect("/ws/voice") as ws:
+            ws.send_json({"type": "hello", "session_id": None})
+            while ws.receive_json()["type"] != "ready":
+                pass
+            ws.send_json({"type": "text", "text": "Where is it?"})
+            _until(lambda: "draft" in drawn)
+            choose(cfg, "chat")
+            if told:
+                client.portal.call(lambda: rt.permissions_changed(mind=False))
+            else:
+                release.set()
+            _until(lambda: "draft_cancel" in drawn)
+            assert drawn.count("draft_cancel") == 1
+            assert not [e for e in rt.transcript if e["role"] == "assistant"]
+    finally:
+        release.set()

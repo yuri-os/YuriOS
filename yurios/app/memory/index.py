@@ -132,17 +132,20 @@ class ChunkIndex:
             self._db.commit()
             return bool(done) or not self.behind()
 
-    def upsert(self, *, id: str, kind: str, source_path: str, source_span: str,
-               text: str, embedding: list[float], created_at: str,
-               salience: float = 1.0) -> None:
+    def _blob(self, embedding: list[float]) -> bytes:
         vec = np.asarray(embedding, dtype=np.float32)
         assert vec.shape == (self.dim,), \
             f"embedding is {vec.shape[0]}-d, index is {self.dim}-d (EMBED_DIM, §3.1)"
+        return vec.tobytes()
+
+    def upsert(self, *, id: str, kind: str, source_path: str, source_span: str,
+               text: str, embedding: list[float], created_at: str,
+               salience: float = 1.0) -> None:
+        blob = self._blob(embedding)
         with self._lock:
             self._db.execute(
                 "INSERT OR REPLACE INTO chunk VALUES (?,?,?,?,?,?,?,?)",
-                (id, kind, source_path, source_span, text, vec.tobytes(),
-                 created_at, salience))
+                (id, kind, source_path, source_span, text, blob, created_at, salience))
             self._db.commit()
 
     def search(self, query_vec: list[float], limit: int) -> list[Chunk]:
@@ -201,11 +204,24 @@ class ChunkIndex:
         with self._lock:
             return self._db.execute("SELECT COUNT(*) FROM chunk").fetchone()[0]
 
-    def wipe(self) -> None:
-        """Drop every row — reindex.py rebuilds from the .md files (§4.3)."""
+    def replace(self, rows: list[tuple[dict, list[float]]], embedder_id: str | None) -> None:
+        """These rows and their vectors instead of all the others, stamped with
+        the embedder that made them: how reindex.py rebuilds from the .md files
+        (§4.3). One transaction, so a crash leaves the old index or the new one."""
         with self._lock:
-            self._db.execute("DELETE FROM chunk")
-            self._db.commit()
+            with self._db:
+                self._db.execute("DELETE FROM chunk")
+                self._db.executemany(
+                    "INSERT OR REPLACE INTO chunk VALUES (?,?,?,?,?,?,?,?)",
+                    [(row["id"], row["kind"], row["source_path"], row["source_span"],
+                      row["text"], self._blob(vector), row["created_at"], row["salience"])
+                     for row, vector in rows])
+                if embedder_id:
+                    self._db.execute("INSERT OR REPLACE INTO meta(key, value) "
+                                     "VALUES ('embedder_id', ?)", (embedder_id,))
+            if embedder_id:
+                self.stored_embedder_id = embedder_id
+            self.stale = False
 
     def close(self) -> None:
         with self._lock:

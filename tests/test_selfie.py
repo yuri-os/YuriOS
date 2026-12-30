@@ -586,6 +586,20 @@ def test_no_key_keeps_openrouter_and_says_so_loudly(cfg, tmp_path, monkeypatch, 
     assert forge.backend.name == "openrouter"
 
 
+def test_a_companions_camera_names_the_one_place_its_key_is_read(monkeypatch):
+    """Hers never borrows an account from the shell or a file, so the error must
+    not send anyone there (§44.6). A bare backend still looks in all three."""
+    from yurios.forge.backends.openrouter import OpenRouterBackend
+
+    monkeypatch.setenv("OPENROUTER_TOKEN", "sk-or-from-the-shell")
+    camera = OpenRouterBackend()
+    assert camera._key() == "sk-or-from-the-shell"
+    camera.activity_cfg = object()
+    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY in .env") as refused:
+        camera._key()
+    assert "OPENROUTER_TOKEN" not in str(refused.value) and ".config" not in str(refused.value)
+
+
 async def test_a_camera_that_cant_run_fails_the_shot_instead_of_faking_it(
         cfg, clock, forge, monkeypatch):
     """The fake dream selfie of 2026-09-19: her checkpoint's drive wasn't

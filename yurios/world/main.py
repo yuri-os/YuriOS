@@ -76,7 +76,7 @@ from .uploads import Uploads
 from .situation import render_visual_situation
 from .tools.client import MultiToolRunner, load_servers
 from .tools.guard import Guard
-from .tools.timers import TimerBoard
+from .tools.timers import TimerBoard, delivery_id
 from .voicestack import VoiceStack
 
 log = logging.getLogger("world.main")
@@ -528,7 +528,7 @@ class Runtime:
             self.post_message(
                 "assistant", acts.plain_telling(item, max(0.0, self.clock.now() - due)),
                 proactive=True, unheard=not self.hub.viewers,
-                delivery_id=f"timer:{item['id']}:{item['due']}")
+                delivery_id=delivery_id(item["id"], item["due"]))
             self._landed.pop(0)
             async with self.timers.off_loop():
                 if self.mind is not None:      # paused: her own list has it too
@@ -1649,9 +1649,7 @@ class Runtime:
                 # about now, not after her first heartbeat (§41.7)
                 await self._sync_asks()
             except Exception as e:  # noqa: BLE001 — she talks even mindless
-                log.exception("mind failed to start")
-                self.mind_status = f"failed: {e}"
-                self.boot.done("mind", state="failed", detail=str(e)[:80])
+                self._mind_not_started(e)
         elif self.cfg.mind_enabled:
             if self.autonomous:
                 self.mind_status = "paused"
@@ -1697,7 +1695,10 @@ class Runtime:
             while self.voice_rooms:
                 self.voice_rooms.pop().cancel()
         if self.autonomous:
-            await self.set_mind_enabled(mind and activity.allowed(self.cfg, "autonomy"))
+            try:
+                await self.set_mind_enabled(mind and activity.allowed(self.cfg, "autonomy"))
+            except Exception as e:  # noqa: BLE001 — as at start: the rest is not her mind's
+                self._mind_not_started(e)
             if self.mind is not None:
                 self.mind.bus.wake.set()       # Quiet may be over: look again now
         self._tell_landed()
@@ -1754,14 +1755,24 @@ class Runtime:
     async def _catch_up_memory(self, store) -> None:
         """Not among `_tasks`: a cancel would let go of the Vault lock with a
         worker still writing. It stops between rows instead, and `stop_async`
-        waits on that lock before it closes the index."""
-        from yurios.app.main import refresh_memory
+        waits for it before it closes the index.
+
+        A rebuild's vectors are made before the lock is taken. That is one model
+        call for every line she has ever kept, and a reply needs the same lock
+        to be written down."""
+        from yurios.app.main import rebuild_vectors, refresh_memory
         try:
             more = True
             while more and not self.stopping.is_set():
+                made = None
+                if store.index.stale:
+                    made = await asyncio.to_thread(
+                        rebuild_vectors, store, self.cfg, self.stopping.is_set)
+                    if made is None:
+                        return
                 async with self.brain.state.vault_lock:
                     more = not self.stopping.is_set() and await asyncio.to_thread(
-                        refresh_memory, store, self.cfg, self.stopping.is_set)
+                        refresh_memory, store, self.cfg, self.stopping.is_set, made)
         except Exception as e:  # noqa: BLE001 — the mark stands, so it is tried again
             log.warning("memory search is still behind (%s: %s)", type(e).__name__, e)
 
@@ -1908,6 +1919,9 @@ class Runtime:
         if state is not None:
             # Active writes finish before we discard queued work (§2.6).
             await drop_owed(state)
+        if self._catching is not None:
+            # A rebuild reads her files and calls the embedder under no lock.
+            await asyncio.gather(self._catching, return_exceptions=True)
         if self.autonomous:
             # A turn cancelled above may have been committing: its post-turn
             # writes are shielded and hold this lock until the last worker
@@ -2123,6 +2137,13 @@ class Runtime:
             self._world_driver_cb("schedule")
         if "mind" in self.boot:
             self.boot.done("mind", state="skipped", detail="paused")
+
+    def _mind_not_started(self, why: Exception) -> None:
+        """Say so, and leave her talking without one."""
+        log.error("mind failed to start", exc_info=why)
+        self.mind_status = f"failed: {why}"
+        if "mind" in self.boot:
+            self.boot.done("mind", state="failed", detail=str(why)[:80])
 
     def _start_mind_task(self) -> None:
         """Run her mind as a task, and notice if it ever ends on its own (§15)."""

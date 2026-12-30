@@ -114,6 +114,7 @@ def begin_load(model_name: str) -> threading.Event | None:
         if model_name in _shared or model_name in _done:
             return _done.get(model_name)
         done = threading.Event()
+        done.asked_by = activity.loading_memory.get()    # type: ignore[attr-defined]
         _done[model_name] = done
     threading.Thread(
         target=copy_context().run, args=(_load_in_background, model_name, done),
@@ -180,10 +181,13 @@ def wait_loaded(model_name: str):
     Starts the load if needed, then blocks until it finishes. Raises whatever
     the loader raised.
     """
-    done = begin_load(model_name)
-    if done is not None:
+    while (done := begin_load(model_name)) is not None:
         done.wait()
-        if (denied := getattr(done, "denied", None)) is not None:
+        if (denied := getattr(done, "denied", None)) is None:
+            break
+        # The load ran on the permission of whoever asked first. Another
+        # companion's refusal is no answer to this one: ask again as herself.
+        if done.asked_by is activity.loading_memory.get():  # type: ignore[attr-defined]
             raise denied
     with _shared_lock:
         error = _errors.get(model_name)

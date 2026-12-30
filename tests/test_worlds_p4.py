@@ -7,6 +7,7 @@ import base64
 import datetime
 import json
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -594,6 +595,41 @@ def test_multiplexed_world_audio_websocket_handles_mic_target_switch_and_spatial
                     break
             assert any(f.get("type") == "audio" and f.get("speaker") == "yuri" for f in peer_frames)
             assert audio_hub.tts_calls >= 1
+
+            # 4. Voice switched off mid-sentence: the half line leaves her other rooms.
+            released = threading.Event()
+
+            class HeldChat(CannedChat):
+                async def stream(self, messages, **params):
+                    for token in ("[happy] ", "One ", "moment. "):
+                        yield token
+                    while not released.is_set():
+                        await asyncio.sleep(0.01)
+                    for token in ("Here ", "it ", "is."):
+                        yield token
+
+            yuri_rt.brain.state.chat = HeldChat()
+            drawn, publish = [], yuri_rt.hub.publish
+            yuri_rt.hub.publish = lambda kind, payload, **kw: (
+                drawn.append(kind), publish(kind, payload, **kw))
+
+            def wait_until_drawn(kind):
+                deadline = time.monotonic() + 5
+                while kind not in drawn and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                assert kind in drawn
+
+            ws.send_json({"type": "text", "text": "Where is it?", "target": "yuri"})
+            wait_until_drawn("draft")
+            state = client.get("/api/house/activity").json()
+            row = next(r for r in state["characters"] if r["id"] == "yuri")
+            assert client.post("/api/house/activity", json={
+                "boot_id": state["boot_id"], "revision": state["revision"], "id": "yuri",
+                "token": row["token"], "mode": row["mode"],
+                "allow": [flag for flag in row["allow"] if flag != "voice"]}).status_code == 200
+            released.set()
+            wait_until_drawn("draft_cancel")
+            assert drawn.count("draft_cancel") == 1
 
 
 @pytest.mark.asyncio

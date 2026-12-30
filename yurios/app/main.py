@@ -40,9 +40,49 @@ WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
 log = logging.getLogger("mvw.main")
 
 
+def _index_settled(store, current: str) -> bool:
+    """Nothing to rebuild: the rows are this embedder's, or there are none and
+    the index only has to be stamped with it."""
+    if store.index.stored_embedder_id != current:
+        if store.index.count():
+            return False
+        store.index.set_embedder_id(current)
+        store.index.stored_embedder_id = current
+    store.index.stale = False
+    return True
+
+
+def _put_off(store, why: Exception, current: str) -> None:
+    store.index.stale = True
+    log.warning("re-indexing put off (%s: %s). Memory search is off until %s answers. "
+                "The old index and the .md files are untouched", type(why).__name__, why, current)
+
+
+def rebuild_vectors(store, cfg: Config, stop: Callable[[], bool] = lambda: False
+                    ) -> dict[str, list[float]] | None:
+    """The slow half of a rebuild, for `refresh_memory` to swap in: every vector,
+    made without touching a row. Blocking, and wants no lock held. Empty when
+    there is nothing to rebuild, None when it had to be put off."""
+    from yurios.app.memory.reindex import _embedder_id, make_vectors
+
+    current = _embedder_id(cfg)
+    if _index_settled(store, current):
+        return {}
+    log.warning(
+        "re-indexing memory: embedding model changed (%s → %s) — rebuilding the "
+        "recall cache from the Vault's .md files",
+        store.index.stored_embedder_id or "unknown", current)
+    try:
+        return make_vectors(store.vault, store.embedder, stop)
+    except Exception as e:  # noqa: BLE001 — she carries on without memory search
+        _put_off(store, e, current)
+        return None
+
+
 def _ensure_index_matches_embedder(store, cfg: Config,
                                    stop: Callable[[], bool] = lambda: False, *,
-                                   defer: bool = False) -> None:
+                                   defer: bool = False,
+                                   made: dict[str, list[float]] | None = None) -> None:
     """Keep the recall cache honest across an embedder change (§4.3).
 
     The index stores which embedder built its vectors. A same-dim model swap
@@ -54,47 +94,40 @@ def _ensure_index_matches_embedder(store, cfg: Config,
     An embedder that cannot do it now (a closed server, a paused house) costs her
     neither her start nor the old index: it is set aside as `stale`, and
     `refresh_memory` tries again when the embedder is back (§2.4)."""
-    from yurios.app.memory.reindex import reindex, _embedder_id
+    from yurios.app.memory.reindex import _embedder_id, swap_in
 
     current = _embedder_id(cfg)
-    if store.index.stored_embedder_id == current:
-        store.index.stale = False
-        return
-    if store.index.count() == 0:
-        store.index.set_embedder_id(current)  # nothing to rebuild, just record it
-        store.index.stored_embedder_id = current
-        store.index.stale = False
+    if _index_settled(store, current):
         return
     if defer:
         # A cold embedder and a full rebuild both belong behind house startup.
         # Exclude the old vectors from recall until the replacement is ready.
         store.index.stale = True
         return
-    log.warning(
-        "re-indexing memory: embedding model changed (%s → %s) — rebuilding the "
-        "recall cache from the Vault's .md files",
-        store.index.stored_embedder_id or "unknown", current)
+    if made is None and (made := rebuild_vectors(store, cfg, stop)) is None:
+        return
     try:
-        n = reindex(store.vault, embedder=store.embedder, embed_dim=cfg.embed_dim,
-                    embedder_id=current, index=store.index, stop=stop)
+        n = swap_in(store.vault, store.index, made, current)
     except Exception as e:  # noqa: BLE001 — she starts without memory search
-        store.index.stale = True
-        log.warning("re-indexing put off (%s: %s). Memory search is off until %s answers. "
-                    "The old index and the .md files are untouched", type(e).__name__, e, current)
+        _put_off(store, e, current)
         return
     log.warning("re-indexing done: %d chunks rebuilt with %s", n, current)
 
 
-def refresh_memory(store, cfg: Config, stop: Callable[[], bool] = lambda: False) -> bool:
+def refresh_memory(store, cfg: Config, stop: Callable[[], bool] = lambda: False,
+                   made: dict[str, list[float]] | None = None) -> bool:
     """One step of bringing her index up to date with her files: the rebuild a
     start had to put off, then what was written while search was off or its
-    server away (SPEC §44.6). Blocking. True while there is more to do."""
+    server away (SPEC §44.6). Blocking. True while there is more to do.
+
+    `made` is `rebuild_vectors`' answer, from a caller that holds a lock across
+    this one and would not hold it across a model call for every line."""
     from yurios.app.memory.reindex import catch_up
 
     if getattr(store.embedder, "disabled", False):
         return False
     if store.index.stale:
-        _ensure_index_matches_embedder(store, cfg, stop)
+        _ensure_index_matches_embedder(store, cfg, stop, made=made)
         if store.index.stale:
             return False
     return catch_up(store.vault, store.embedder, store.index)

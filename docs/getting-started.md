@@ -50,7 +50,8 @@ and background activity**. Closing the tab leaves YuriOS running.
 
 The switchboard can **Pause background work** for everyone until you resume,
 even across restarts. You can still chat, ask for a search or a picture, and
-get timers you set. New messages are saved, and memory search catches up when
+get timers you set. Timers send a desktop notification if you allowed her
+notifications. New messages are saved, and memory search catches up when
 you resume. **Quiet until morning** silences interruptions until
 8 am on the host. Timers and messages from that time arrive when it ends. Work can still use your battery or incur charges during
 quiet time. **Quit YuriOS** stops the supervised app on this computer.

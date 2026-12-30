@@ -63,6 +63,7 @@ import shutil
 import sys
 
 from .. import tray_windows
+from ..tools.timers import tells_a_timer
 from .base import Channel
 
 log = logging.getLogger("world.notify")
@@ -199,7 +200,10 @@ class NotifyChannel(Channel):
             return
         if event.get("type") != "message" or event.get("role") != "assistant":
             return
-        if not activity.allowed(getattr(self.rt, "cfg", None), "notify"):
+        cfg = getattr(self.rt, "cfg", None)
+        # A pause stops what she starts. A timer is something you asked for.
+        if not (activity.allowed(cfg, "notify")
+                or (tells_a_timer(event) and activity.held(cfg, "notify"))):
             return
         if not event.get("unheard"):
             return

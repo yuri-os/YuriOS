@@ -258,8 +258,10 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
         rt.turn_started(proactive=proactive)       # the mind (§15.3)
         spoken: list[str] = []                     # the draft
         committed_message: dict | None = None
+        drawn = False                              # half a line in every other room
         if commit_text:
             rt.hub.publish("draft", {"text": commit_text})
+            drawn = True
         try:
             turn_context = getattr(brain, "turn_context", None)
             context = turn_context(channel="voice", client_id=client_id,
@@ -281,6 +283,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                         spoken.append(ev.text)
                         if not commit_text:            # …unless the text is given
                             rt.hub.publish("draft", {"text": " ".join(spoken)})
+                            drawn = True
                     elif ev.kind == "done" and (spoken or commit_text
                                                 or ev.tool_outcomes):  # commit
                         # Wordless with outcomes: a hand ran and that was the
@@ -292,6 +295,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                                 session_id=session_id,
                                 origin=origin,
                                 reasoning=await rt.thoughts.save(view) if capture else None)
+                            drawn = False
                         if user_text:                  # the SignalBus tee
                             rt.signals.post("turn_committed",
                                             {"text": user_text,
@@ -300,6 +304,7 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
                                             source="voice")
                     elif ev.kind in ("cancelled", "error"):   # no trace
                         rt.hub.publish("draft_cancel", {})
+                        drawn = False
                     payload = encode_event(ev)
                     if ev.kind == "error":         # whose line got no answer
                         payload["client_id"] = client_id
@@ -317,9 +322,14 @@ async def _in_the_room(ws: WebSocket, rt, session_id: str, safe_send,
             log.exception("turn stream failed")
             report_turn(rt, "turn_failed", e)      # her server? (SPEC §31.5)
             rt.hub.publish("draft_cancel", {})
+            drawn = False
             await safe_send({"type": "error", "message": "turn failed",
                              "client_id": client_id})
         finally:
+            # Voice switched off, the client gone, the room cancelled: no event
+            # says those, and a draft left up locks the buttons under it.
+            if drawn:
+                rt.hub.publish("draft_cancel", {})
             rt.turn_ended()
             # "no trace" has to mean her memory too. `stream_reply`
             # writes the user's line into the session window before the first

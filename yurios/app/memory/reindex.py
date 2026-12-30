@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from yurios.app import vaultgit
 from yurios.app.memory import policy as gov
 from yurios.mind.journal import is_canonical_day
 
@@ -66,6 +67,44 @@ def rows(vault: Path, since: str = "") -> Iterator[dict]:
                    created_at=f"{latest}T23:59:00+00:00", salience=2.0)
 
 
+def make_vectors(vault: Path, embedder,
+                 stop: Callable[[], bool] = lambda: False) -> dict[str, list[float]]:
+    """A vector for every text the Vault's files call for: the slow half of a
+    rebuild, which writes nothing and so needs no lock. Blocking. `stop` is asked
+    between rows."""
+    made: dict[str, list[float]] = {}
+    for row in rows(vault):
+        if stop():
+            raise InterruptedError("stopped partway")
+        if row["text"] not in made:
+            made[row["text"]] = embedder.embed([row["text"]])[0]
+    return made
+
+
+def swap_in(vault: Path, index, made: dict[str, list[float]], embedder_id: str | None) -> int:
+    """Replace every row at once with the ones `made` has vectors for, and return
+    how many. The quick half: no model is asked.
+
+    The files are read again here, under the lock an owner's edits take, because
+    they may have changed since. What was forgotten meanwhile stays forgotten.
+    What was added has no vector, so the index is marked behind and `catch_up`
+    fills it in."""
+    with vaultgit.file_lock(vault / "soul" / "USER.md"):
+        mark = index.behind()                # read first: anything later marks again
+        have, missing = [], []
+        for row in rows(vault):
+            if (vector := made.get(row["text"])) is None:
+                missing.append(row["created_at"][:10])
+            else:
+                have.append((row, vector))
+        index.replace(have, embedder_id)
+        if missing:
+            index.mark_behind(min(missing))
+        elif mark:
+            index.caught_up(mark)
+    return len(have)
+
+
 def reindex(vault: Path, embedder=None, embed_dim: int | None = None,
             *, embedder_id: str | None = None, index=None,
             stop: Callable[[], bool] = lambda: False) -> int:
@@ -96,25 +135,10 @@ def reindex(vault: Path, embedder=None, embed_dim: int | None = None,
         index = ChunkIndex(vault / "memory" / "index" / "chunks.db",
                            dim=embed_dim or embedder.dim)
     try:
-        mark = index.behind()                # read first: anything later marks again
-        built = []
-        for row in rows(vault):
-            if stop():
-                raise InterruptedError("stopped partway")
-            built.append((row, embedder.embed([row["text"]])[0]))
-        index.wipe()
-        for row, vector in built:
-            index.upsert(**row, embedding=vector)
-        if embedder_id:
-            index.set_embedder_id(embedder_id)
-            index.stored_embedder_id = embedder_id
-        index.stale = False
-        if mark:
-            index.caught_up(mark)
+        return swap_in(vault, index, make_vectors(vault, embedder, stop), embedder_id)
     finally:
         if own_index:
             index.close()
-    return len(built)
 
 
 def _said(text: str) -> str:

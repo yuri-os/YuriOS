@@ -218,5 +218,8 @@ def register(app: FastAPI, host: CharacterHost, require) -> None:  # noqa: ARG00
                 if target and target != activity.key(record):
                     continue
                 if rt := host.runtime(record.id):
-                    await rt.permissions_changed(mind=record.loops.mind)
+                    try:
+                        await rt.permissions_changed(mind=record.loops.mind)
+                    except Exception:  # noqa: BLE001 — saved already, and the others are waiting
+                        log.exception("%s did not catch up with the activity settings", record.id)
             return snapshot(request)

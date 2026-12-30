@@ -30,6 +30,7 @@ from yurios.app.memory.partner import restates
 from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
 from yurios.app.providers.gguf import ModelNotReady
 from yurios.kernel import correlate
+from yurios.world.tools.timers import delivery_id
 from yurios.world.vram import PATIENT_WAIT_S
 
 
@@ -638,7 +639,7 @@ async def announce(loop) -> tuple[dict, dict, list[str]]:
         return await _tell_research(loop, t)
     # `due` as well: two countdowns can share an id (`TimerBoard.ack`).
     # Without one there is no telling them apart, so it goes out unnamed.
-    delivery = f"timer:{t.get('id')}:{t['due']}" if t.get("due") is not None else ""
+    delivery = delivery_id(t.get("id"), t["due"]) if t.get("due") is not None else ""
     if await _went_out(loop, delivery) is not None:
         loop._pending_announce.pop(0)
         complete_timer_promises(loop, t)

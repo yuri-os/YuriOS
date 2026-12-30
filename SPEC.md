@@ -425,7 +425,13 @@ without being asked and without a rebuild. A memory server that does not answer
 every vector before it removes a row. Until it can, the old rows are kept and
 neither searched nor added to.
 Approved cold loading and a rebuild for a changed embedding model **MUST NOT**
-hold up house startup. Both run off the event loop. Missing GGUFs require an
+hold up house startup or a reply. Both run off the event loop, and a running
+companion's rebuild makes its vectors without the lock her replies are written
+under. The swap **MUST** read the files again. What was forgotten during the
+rebuild **MUST NOT** come back with it, and what was said during it is indexed
+after. Stopping her waits for the rebuild before the index closes. Companions
+share one load of the embedding model. One's refused download **MUST NOT** be
+the answer to another who has approved it. Missing GGUFs require an
 explicit download, except for an interrupted approved transfer (§11.3.4).
 
 Her identity is the SOUL (§2.1); `VAULT_DIR` **MUST** allow pointing at an existing Vault to
@@ -7117,10 +7123,16 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   answering: the key its owner configured already authorized the replies they ask
   for. Work it would do unasked (autonomous calls, summaries, remote embeddings,
   paid pictures) **MUST** wait for review.
-  A changed permission **MUST** reach a running companion at once. Revoking voice
+  A changed permission **MUST** reach a running companion at once. One who cannot
+  act on it (a mind that will not start) is reported as failed in her health and
+  **MUST NOT** keep it from the others or fail the request. Revoking voice
   closes open companion voice sockets even when idle and stops ambient speech.
+  A voice turn that ends unfinished, by this or any other way, **MUST** withdraw its
+  draft from her other rooms.
   Only a memory
   model that was off when she started, or that was changed, needs a restart.
+  An online camera uses the key the host hands it and **MUST NOT** look for another
+  in the environment or a file. Without one, the error names only that setting.
   An approved server on another computer is probed, watched and pinned like one
   on this computer. An unapproved one is not contacted, including by a local
   camera checking which models share the graphics card.
@@ -7144,7 +7156,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   - **Pause background work** holds the lane, stops the mind and blocks new
     memory and background calls for everyone until resumed, including after
     restart. Requested replies stay available, with the searches and pictures asked
-    for in them and what memory search already holds. The journal is still written.
+    for in them and what memory search already holds. So do timers and reminders:
+    one that lands is told (§7.5), and rings (§18.4.4) if her notifications are
+    approved. Nothing she starts herself does. The journal is still written.
     Indexing, summaries and learning about the user **MUST** be held, not dropped,
     and done on resume. A line already indexed **MUST NOT** be indexed again.
     Summaries and learning still queued when she stops are

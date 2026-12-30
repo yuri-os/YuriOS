@@ -6,7 +6,8 @@ This is the live, on-demand sibling of ``artworks/generate.py``: same API
 set. Auth: an explicit ``api_key`` (VENDOR DEVIATION — Build #4's typed config
 reads ``OPENROUTER_API_KEY`` from `.env` without exporting it, so the host passes
 the key in), else ``$OPENROUTER_TOKEN`` / ``$OPENROUTER_API_KEY``, else
-``~/.config/openrouter/key`` — never store the key in this folder.
+``~/.config/openrouter/key`` — never store the key in this folder. A companion's
+camera uses the explicit key and nothing else (SPEC §44.6).
 
 Editing: models that accept an input image (e.g. a Gemini-image / "nano-banana"
 route, → ch. 26) can re-render *her* into a new scene. riverflow is generate-only,
@@ -65,8 +66,12 @@ class OpenRouterBackend(ImageBackend):
         self._api_key = api_key.strip()
 
     def _key(self) -> str:
-        # A managed camera cannot silently switch to another account.
-        key = self._api_key or ("" if self.activity_cfg is not None else _env_key())
+        if self._api_key:
+            return self._api_key
+        # A companion's camera cannot silently switch to another account.
+        if self.activity_cfg is not None:
+            raise RuntimeError("no API key: set OPENROUTER_API_KEY in .env")
+        key = _env_key()
         if not key:
             raise RuntimeError("no API key: set OPENROUTER_API_KEY in .env, "
                                "$OPENROUTER_TOKEN, or ~/.config/openrouter/key")

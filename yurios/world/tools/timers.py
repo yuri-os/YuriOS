@@ -153,6 +153,17 @@ def abandon_timer_goals(goals, timer_id: str) -> list:
     return closed
 
 
+def delivery_id(id: str | None, due: float) -> str:
+    """What the chat line that tells a landed countdown is filed under (§18.4.8)."""
+    return f"timer:{id}:{due}"
+
+
+def tells_a_timer(event: dict) -> bool:
+    """Whether a `message` event is such a line: something the owner asked for,
+    rather than something she wanted to say."""
+    return str(event.get("delivery_id") or "").startswith("timer:")
+
+
 @dataclass
 class Timer:
     id: str

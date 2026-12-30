@@ -20,8 +20,8 @@ Everything since 0.2.0. It becomes the next release's notes.
   update. Review her permissions to let her write summaries, take paid
   pictures or act on her own again.
 - **Pause background work** stops everyone's own activity until you resume.
-  Chatting, timers, and searches and pictures you ask for carry on. Memory
-  catches up when you resume.
+  Chatting, timers, and searches and pictures you ask for carry on. A timer
+  you set still sends a notification. Memory catches up when you resume.
 - If the server for memory search is closed, she still starts and answers.
   Messages from that time become searchable when the server is back.
 - Check model download space before choosing YuriCore. If the drive is
@@ -226,6 +226,10 @@ Everything since 0.2.0. It becomes the next release's notes.
 
 ### Bodies and pictures
 
+- Pictures through OpenRouter need `OPENROUTER_API_KEY` in `.env` or House
+  settings. A key in `$OPENROUTER_TOKEN` or `~/.config/openrouter/key` is no
+  longer used, so they are billed only to the account you chose. If pictures
+  stopped working after the update, add your key there.
 - Each character floats in her own desktop window, in a VRM body of her own.
 - A body library with previews in the studio.
 - Pictures → Checkpoints: her camera's checkpoints from Civitai, with safe

@@ -284,6 +284,32 @@ def test_house_api_stale_tabs_account_change_and_character_isolation(tmp_path):
     assert activity.Policy(tmp_path).paused
 
 
+def test_one_companion_that_cannot_resume_does_not_strand_the_others(tmp_path):
+    """The choice is saved before anyone is told, so an error here said "not done"
+    about something that was, and left whoever came after her paused."""
+    registry = CharacterRegistry(tmp_path)
+    for name in ("yuri", "mia"):
+        registry.add(record(tmp_path, name, enabled=False))
+    app = create_host_app(Config(data_dir=tmp_path, chat_model="gguf/a", utility_model="gguf/a"),
+                          registry)
+    told = []
+
+    def runtime(character_id):
+        async def permissions_changed(*, mind):
+            told.append(character_id)
+            if len(told) == 1:
+                raise RuntimeError("her goals file is unreadable")
+        return SimpleNamespace(permissions_changed=permissions_changed, mind=None,
+                               memory_needs_restart=False)
+    app.state.host.runtime = runtime
+    with TestClient(app) as client:
+        before = client.get(ROUTE).json()
+        result = client.post(ROUTE, json={"action": "pause", "revision": before["revision"],
+                                          "boot_id": before["boot_id"]})
+        assert result.status_code == 200 and result.json()["paused"]
+    assert sorted(told) == ["mia", "yuri"]
+
+
 def test_new_character_does_not_acquire_legacy_permissions_on_reboot(tmp_path):
     registry = CharacterRegistry(tmp_path)
     registry.add(record(tmp_path))

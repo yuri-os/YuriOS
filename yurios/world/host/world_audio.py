@@ -346,6 +346,7 @@ class WorldAudioHub:
             async def _pump() -> None:
                 spoken: list[str] = []
                 committed_msg: dict[str, Any] | None = None
+                drawn = False                      # half a line in her other rooms
                 await rt.model_ready()             # her model waking (§2.4)
                 await rt.camera_done()
                 if not activity.allowed(rt.cfg, "voice"):
@@ -364,6 +365,7 @@ class WorldAudioHub:
                             if ev.kind == "audio" and ev.text:
                                 spoken.append(ev.text)
                                 rt.hub.publish("draft", {"text": " ".join(spoken)})
+                                drawn = True
                             pcm_b64 = base64.b64encode(
                                 ev.audio.audio.astype(np.float32).tobytes()
                             ).decode("ascii")
@@ -384,6 +386,7 @@ class WorldAudioHub:
                                     channel="world_voice",
                                     session_id=session_id,
                                 )
+                                drawn = False
                             rt.signals.post(
                                 "turn_committed",
                                 {
@@ -402,6 +405,7 @@ class WorldAudioHub:
                             })
                         elif ev.kind in ("cancelled", "error"):
                             rt.hub.publish("draft_cancel", {})
+                            drawn = False
                             await safe_send({
                                 "type": ev.kind,
                                 "speaker": cid,
@@ -412,6 +416,7 @@ class WorldAudioHub:
                 except Exception:  # noqa: BLE001
                     log.exception("world %s audio turn failed for %s", wid, cid)
                     rt.hub.publish("draft_cancel", {})
+                    drawn = False
                     await safe_send({
                         "type": "error",
                         "speaker": cid,
@@ -419,6 +424,8 @@ class WorldAudioHub:
                         "client_id": client_msg_id,
                     })
                 finally:
+                    if drawn:                      # voice switched off, or cancelled
+                        rt.hub.publish("draft_cancel", {})
                     rt.turn_ended()
                     rt.brain.abandon(session_id)
 

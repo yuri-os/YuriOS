@@ -64,6 +64,10 @@ Any OpenRouter image route works — the backend asks for `["image"]` modalities
 with `["image","text"]`, so no per-vendor registry is needed. Requests carry no app-attribution
 headers, so the spend is billed to your key and filed under no app.
 
+Her camera uses `OPENROUTER_API_KEY` and no other key. One in `$OPENROUTER_TOKEN` or
+`~/.config/openrouter/key` is ignored, so pictures are never billed to an account you didn't
+choose for her.
+
 ## Choosing a checkpoint
 
 **House settings → Pictures → Checkpoints** does the finding and fetching for you, from Civitai and

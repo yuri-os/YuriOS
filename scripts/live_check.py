@@ -611,9 +611,18 @@ async def scenario_told(rig: Rig) -> str:
     aside, the real `post_message`, the parent closing only once it landed — is
     hers, and asserted from what is on disk.
     """
-    from yurios.mind.util import day_of
+    from yurios.mind.util import day_of, ts_of_iso
 
     said = "Sometimes I want you to reach for me first."
+    # A preceding scenario may have delivered a second ago. This scenario
+    # tests a decided message, so start beyond the normal spacing window.
+    # Otherwise it passes only when unrelated model calls take long enough.
+    last_out = rig.mind.world.snapshot().get("last_contact_out")
+    if last_out:
+        remaining = (ts_of_iso(last_out) + rig.mind.cfg.mind_reach_out_gap_s
+                     - rig.clock.now())
+        if remaining > 0:
+            await rig.conversation_over(hours=(remaining + 1) / 3600)
     old_threshold = rig.mind.cfg.mind_interrupt_threshold
     try:
         # A threshold nothing can clear: only a decided message gets through.

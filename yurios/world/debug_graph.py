@@ -563,6 +563,7 @@ def build(record, *, days: float | None = 7.0, char_name: str = "Her",
             "detail": {
                 "kind": kind, "origin": row.get("origin"), "model": model,
                 "tier": row.get("tier"), "tokens_in": row.get("tokens_in"),
+                "prompt_cache": debug.cache_counts(row),
                 "tokens_out": row.get("tokens_out"), "n_messages": row.get("n_messages"),
                 "truncated": bool(row.get("truncated")),
                 "asked": last_user_text(row.get("messages")),

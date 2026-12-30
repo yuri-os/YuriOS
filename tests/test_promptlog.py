@@ -9,6 +9,7 @@ which fails never takes the turn down with it.
 """
 from __future__ import annotations
 
+from yurios.app.providers.gguf_snapshots import PromptStats
 from yurios.mind.promptlog import PromptLog
 from yurios.mind.util import jsonl_tail
 from yurios.kernel import correlate
@@ -63,6 +64,18 @@ def test_capture_can_be_turned_off_entirely(tmp_path, clock):
     log = PromptLog(tmp_path, clock, enabled=False)
     assert log.record(kind=correlate.UTILITY, messages=[]) is None
     assert not log.path.exists()
+
+
+def test_cache_reuse_counts_net_savings_per_pass_even_on_a_reread(tmp_path, clock):
+    log = PromptLog(tmp_path, clock)
+    log.record(kind="chat_turn", passes=[
+        PromptStats(input_tokens=100, evaluated_tokens=120, restored_tokens=20),
+        PromptStats(input_tokens=200, evaluated_tokens=50)])
+    cache = rows(log)[0]["prompt_cache"]
+    assert cache["input_tokens"] == 300
+    assert cache["reused_tokens"] == 150
+    assert cache["evaluated_tokens"] == 170
+    assert cache["restored_tokens"] == 20
 
 
 def test_a_failing_sink_never_breaks_the_call_it_observes(tmp_path, clock, monkeypatch):
@@ -177,6 +190,52 @@ async def test_chat_and_ambient_tools_name_the_prompt_logged_after_execution(cfg
     assert ids == [row["id"] for row in rows(brain.prompt_log)]
 
 
+async def test_cache_counts_follow_the_turn_through_tool_passes_and_ambient(cfg, seeded_vault):
+    class MeasuredChat(ScriptedChat):
+        async def stream(self, messages, **params):
+            stats = params["prompt_stats"]
+            stats.input_tokens = (100, 150, 80)[len(self.calls)]
+            stats.evaluated_tokens = (100, 40, 5)[len(self.calls)]
+            if len(self.calls) == 1:
+                stats.restored_tokens = 110
+                stats.restore_seconds = 0.0125
+            async for token in super().stream(messages, **params):
+                yield token
+
+    marker = '[[read_note {"path": "notes/day.md"}]]'
+    chat = MeasuredChat([[marker], ["read"], ["hello"]])
+    rig = make_mind(cfg, seeded_vault, chat=chat, tools=FakeToolRunner())
+    brain = rig.mind.brain
+    brain.set_prompt_log(rig.mind.prompt_log)
+    brain.guard.allow("read_note", 10)
+    session = brain.resolve_session(None)
+    reply = "".join(await collect(brain.stream_reply(session, "read my note")))
+    # A different reply finishes before this one is committed.
+    await collect(brain.stream_ambient(session, "((say hello))"))
+    await brain.persist(session, "read my note", reply)
+    ambient, turn = rows(brain.prompt_log)
+    assert ambient["prompt_cache"]["reused_tokens"] == 75
+    assert ambient["prompt_cache"]["restored_tokens"] == 0
+    assert "by_pass" not in ambient["prompt_cache"]
+    cache = turn["prompt_cache"]
+    assert cache["passes"] == 2
+    assert [p["reused_tokens"] for p in cache["by_pass"]] == [0, 110]
+    assert turn["tokens_in"] == cache["input_tokens"] == 250
+    assert cache["restored_tokens"] == cache["reused_tokens"] == 110
+    assert cache["evaluated_tokens"] == 140
+    assert cache["restore_ms"] == 12.5
+    assert turn["messages"] is None
+
+
+async def test_no_telemetry_when_capture_is_disabled(cfg, seeded_vault):
+    chat = ScriptedChat([["hi"]])
+    brain = speaking_brain(cfg, seeded_vault, chat)
+    brain.prompt_log.enabled = False
+    await collect(brain.stream_ambient("s-1", "((hello))"))
+    assert "prompt_stats" not in chat.params[0]
+    assert not brain.prompt_log.path.exists()
+
+
 async def test_a_chat_turn_points_at_the_corpus_instead_of_duplicating_it(
         cfg, seeded_vault, clock, tmp_path):
     """The corpus is the training asset and ratings.jsonl joins to its id.
@@ -193,6 +252,7 @@ async def test_a_chat_turn_points_at_the_corpus_instead_of_duplicating_it(
 
     row = rows(brain.prompt_log)[-1]
     assert row["kind"] == "chat_turn"
+    assert "prompt_cache" not in row  # a provider that did not measure its input
     assert row["messages"] is None, "the body lives in the corpus, not here"
     assert row["messages_ref"]["file"] == "corpus/turns.jsonl"
     assert row["messages_ref"]["id"], "and the pointer names which line"

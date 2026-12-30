@@ -63,6 +63,17 @@ const open = async (selector = '.ov-now') => {
 };
 const send = (payload) => stream.on.message({ data: JSON.stringify(payload) });
 
+it('reports reuse only for measured calls in the selected range', async () => {
+  routes['/api/debug/day?hours=24'] = { ...DAY, spend: [
+    { kind: 'chat_turn', calls: 4, tokens: 500, prompt_cache: { input_tokens: 200, reused_tokens: 150, calls: 2 } },
+    { kind: 'utility', calls: 1, tokens: 60 },
+  ] };
+  await open();
+  const rows = body().querySelectorAll('.ov-spend');
+  expect(rows[0].textContent).toContain('75.0% reused (2 measured)');
+  expect(rows[1].textContent).not.toContain('reused');
+});
+
 it('says what she is doing, when she next will, and that nothing needs you', async () => {
   await open();
   const text = body().textContent;

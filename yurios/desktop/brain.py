@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import AsyncIterator
 
 # The brain (yurios/app, originally Build #1) — the exact code book ch. 31 walks through.
@@ -27,6 +27,7 @@ from yurios.app.corpus import CorpusLogger  # noqa: F401 (documents the reused s
 from yurios.app.main import AppState, create_app
 from yurios.app.memory.store import Record
 from yurios.app.providers.base import ReadsAhead
+from yurios.app.providers.gguf_snapshots import PromptStats
 from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import conversation_style, vaultgit
@@ -95,6 +96,7 @@ class _Pending:
     message_id: str = ""
     # The tool audit can precede persist, and overlapping sessions need distinct IDs.
     prompt_id: str | None = None
+    passes: list[PromptStats] = field(default_factory=list)
 
 
 class NothingToRedo(LookupError):
@@ -148,6 +150,17 @@ class BrainAdapter:
     def set_prompt_log(self, prompt_log) -> None:
         """Wire the sink that records what she was actually asked (SPEC §24.2)."""
         self.prompt_log = prompt_log
+
+    def _chat_stream(self, messages: list[dict], passes: list[PromptStats] | None,
+                     **params) -> AsyncIterator[str]:
+        """Give each pass its own counters, held by the reply that will log it."""
+        if passes is not None and self.prompt_log is not None and self.prompt_log.enabled:
+            stats = PromptStats()
+            passes.append(stats)
+            params["prompt_stats"] = stats
+        return self.state.chat.stream(
+            messages, temperature=self.cfg.temperature, max_tokens=self.cfg.max_reply_tokens,
+            **params, **spoken_params())
 
     def set_knowledge(self, store) -> None:
         """Wire the §20 shelf into the §7.1 assembly (the §20.2 knowledge slot).
@@ -501,10 +514,8 @@ class BrainAdapter:
             again=again, speaker=speaker)
         messages = asm.with_image(prompt.messages, image) if image \
             else prompt.messages
-        async for token in self.state.chat.stream(
-                messages, temperature=self.cfg.temperature,
-                max_tokens=self.cfg.max_reply_tokens,
-                cache_points=prompt.cache_points, **spoken_params()):
+        async for token in self._chat_stream(
+                messages, self._pending[session_id].passes, cache_points=prompt.cache_points):
             yield token
 
     def _redo_window(self, session_id: str) -> list[dict]:
@@ -681,7 +692,7 @@ class BrainAdapter:
             # she asked a model, in the same shape, joinable by the same id.
             self.prompt_log.record(
                 kind=correlate.CHAT_TURN, model=self.cfg.chat_model,
-                prompt_id=pend.prompt_id,
+                prompt_id=pend.prompt_id, passes=pend.passes,
                 template_version=pend.prompt.template_version,
                 messages_ref={"file": "corpus/turns.jsonl", "id": turn_id},
                 n_messages=len(pend.prompt.messages),
@@ -823,15 +834,13 @@ class BrainAdapter:
         return note + " "
 
     def _stream_unprompted(self, messages: list[dict], *,
+                           passes: list[PromptStats] | None = None,
                            cache_points: tuple[int, ...] = ()) -> AsyncIterator[str]:
         """The model call behind a line she says without being asked — a
         greeting here; self-talk, an announcement and a reach-out in the world
         brain. Plain streaming; `ToolBrain` gives it her hands (SPEC §7.4).
         `cache_points` are the assembled prompt's (§2.4)."""
-        return self.state.chat.stream(
-            messages, temperature=self.cfg.temperature,
-            max_tokens=self.cfg.max_reply_tokens, cache_points=cache_points,
-            **spoken_params())
+        return self._chat_stream(messages, passes, cache_points=cache_points)
 
     async def stream_greeting(self, session_id: str) -> AsyncIterator[str]:
         """Stream the continuity opener. The cue itself is NOT appended to the
@@ -867,9 +876,10 @@ class BrainAdapter:
         # what it was grounded in.
         with correlate.scope(kind=correlate.GREETING, session_id=session_id):
             said: list[str] = []
+            passes: list[PromptStats] = []
             try:
                 async for token in self._stream_unprompted(
-                        prompt.messages, cache_points=prompt.cache_points):
+                        prompt.messages, passes=passes, cache_points=prompt.cache_points):
                     said.append(token)
                     yield token
             finally:
@@ -877,6 +887,6 @@ class BrainAdapter:
                 # asked and how far it got
                 if self.prompt_log is not None:
                     self.prompt_log.record(
-                        kind=correlate.GREETING, messages=prompt.messages,
+                        kind=correlate.GREETING, messages=prompt.messages, passes=passes,
                         completion="".join(said), model=self.cfg.chat_model,
                         template_version=prompt.template_version)

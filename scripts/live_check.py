@@ -1638,7 +1638,7 @@ async def _turn(rig: Rig, text: str, *,
         sent.append([dict(m) for m in messages])
         if timing is not None:
             if isinstance(chat, GGUFChatModel):
-                stats = PromptStats()
+                stats = kw.get("prompt_stats") or PromptStats()
                 timing.passes.append(stats)
                 kw["prompt_stats"] = stats
             return timing.stream(real(messages, **kw))

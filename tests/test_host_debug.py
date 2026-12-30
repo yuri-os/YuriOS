@@ -541,6 +541,33 @@ def test_context_legacy_attribution_cannot_be_manufactured_by_filtering(client):
     assert [r["id"] for r in get(client, "/prompts", q="a.md", scope="reads")["items"]] == ["chat"]
 
 
+def test_prompt_cache_groups_only_measured_inputs_and_keeps_recent_turn_order(client):
+    def prompt(name, size, reused):
+        return {"id": name, "ts": "2026-08-01T09:00:00", "kind": "chat_turn",
+                "tokens_in": size, "messages": [{"role": "user", "content": "private"}],
+                "prompt_cache": {"input_tokens": size, "reused_tokens": reused,
+                                 "evaluated_tokens": size - reused,
+                                 "restored_tokens": 0, "passes": 1, "save_ms": 2}}
+
+    old = prompt("legacy", 5000, 0)
+    del old["prompt_cache"]
+    cold, warm = prompt("cold", 100, 0), prompt("warm", 900, 800)
+    write_jsonl(client.record.paths.traces / "prompts.jsonl", [
+        old, cold, {"kind": "utility", "ts": old["ts"]}, warm])
+    totals = {"input_tokens": 1000, "reused_tokens": 800, "evaluated_tokens": 200,
+              "restored_tokens": 0, "passes": 2, "calls": 2}
+    [day] = get(client, "/prompts/days")["items"]
+    assert day["prompt_cache"] == totals
+    cost = get(client, "/economics")
+    assert cost["by_kind"]["chat_turn"]["prompt_cache"] == totals
+    assert cost["by_kind"]["chat_turn"]["calls"] == 3
+    assert "prompt_cache" not in cost["by_kind"]["utility"]
+    assert [r["id"] for r in cost["recent_chat"]] == ["warm", "cold", "legacy"]
+    assert "private" not in str(cost["recent_chat"])
+    assert get(client, "/prompts", kind="chat_turn")["items"][0]["prompt_cache"] == warm["prompt_cache"]
+    assert get(client, "/prompts/warm")["prompt_cache"] == warm["prompt_cache"]
+
+
 def test_the_prompt_day_index_counts_by_kind(client):
     write_jsonl(client.record.paths.traces / "prompts.jsonl", [
         {"id": "pr-1", "ts": "2026-08-01T10:00:00", "kind": "ambient"},

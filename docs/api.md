@@ -566,13 +566,21 @@ Served at `/characters/{id}/mind` (`web/mind/`), over a read-only API on the **h
 | `GET …/debug/goals/{goal_id}` | one goal's whole record |
 | `GET …/debug/calls?page=&tool=&verdict=&corr_id=` | the tool audit, with the rendered photo joined on `corr_id` |
 | `GET …/debug/selfies?page=` | the render ledger |
-| `GET …/debug/prompts/days?page=` | days that have model calls, counted by kind |
+| `GET …/debug/prompts/days?page=` | days that have model calls, counted by kind, with measured `prompt_cache` totals when available |
 | `GET …/debug/prompts?day=&kind=&page=` | the index — `messages` stripped, `preview` kept |
 | `GET …/debug/prompts/{id}` | one whole context window; a `chat_turn` resolves its pointer into `corpus/turns.jsonl` |
 | `GET …/debug/vault/commits?page=&path=` · `…/vault/commits/{sha}` | the Vault's history, and one commit's patch |
 | `GET …/debug/vault/tree?path=` · `…/vault/file?path=&rev=` · `…/vault/history?path=` | browse it, read a file now or at a commit, and see every edit to it |
 | `GET …/debug/memory` · `…/debug/memory/chunks?page=&kind=&q=` · `…/memory/chunks/{id}` | her memory, and the recall index (never with embeddings in a list) |
-| `GET …/debug/economics` · `…/debug/utility?page=&kind=` | context pressure, the budget, and what the small model produced |
+| `GET …/debug/economics` · `…/debug/utility?page=&kind=` | context pressure, the budget, and what the small model produced. Economics includes `by_kind` counts and up to five `recent_chat` summaries from the latest 200 prompt records in the current log |
+
+Streamed GGUF prompt records can carry `prompt_cache` (§24.2). The object gives `passes`,
+`input_tokens`, `reused_tokens`, `evaluated_tokens`, `restored_tokens`, `saved` (snapshot count),
+`save_ms` and `restore_ms`. Multi-pass replies include `by_pass` counts. When measured,
+`tokens_in` is the sum of the formatted inputs across passes. Otherwise it remains an
+estimate. The graph carries just the token and pass counts. Day, Overview and Cost totals
+sum those counts and include `calls`, the number of measured records. Omitted or null
+`prompt_cache` means no measurement. A measured cold prompt has `reused_tokens: 0`.
 
 Two rules hold across all of it. Every route **reads files** — none needs her running, because a
 stopped or crashed character is exactly the one you need to inspect; the only live value

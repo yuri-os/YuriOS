@@ -4742,6 +4742,15 @@ The product half of autonomy: what converts an always-on process from creepy to 
   (with scores), decided (with runners-up), acted, and the full interrupt decision with its factors.
   The scenario tests (§27.2) are queries over this file; the "why did she…" answer is always in it.
   It is a record, written on the event loop, and is appended without fsync (§15.4).
+  When prompt capture is enabled, the private `traces/prompts.jsonl` record for a streamed
+  GGUF reply (§2.4) **MUST** include `prompt_cache` when every pass reached its first sample
+  on the instrumented path. Count the actual formatted input, evaluations before the first
+  sample (including retries), tokens restored from snapshots, snapshots saved and save and
+  restore times. Each pass reuses `max(0, input_tokens - evaluated_tokens)` tokens, including
+  a prefix continued directly in memory. A tool continuation is another pass. Sum the counts
+  across passes, retain their breakdown for a multi-pass reply, and use the measured total
+  for `tokens_in`. Missing or incomplete measurements **MUST** remain unknown. No estimates
+  enter reuse rates. The counters **MUST NOT** change the token budget or the training corpus.
 - §24.3 **The surface.** `GET /api/mind` (state, cadence, budget, goals, shelf, pending edits),
   `GET /api/mind/journal?days=` (her `[she]` lines by day), `GET /api/mind/trace?n=`,
   `POST /api/mind/edits/{id}` (`{"approve": bool, "content"?: str}` → a signal, §23.2). Each pending
@@ -4787,6 +4796,9 @@ The product half of autonomy: what converts an always-on process from creepy to 
   (`/characters/{id}/mind`, `web/mind/`) **MUST** attach the bus as
   `GET /api/events?presence=0`: it is inspection, not company, and **MUST NOT**
   post `user_present` / `user_absent` (§10).
+  **Context** and **Cost** **MUST** distinguish measured zero reuse from an unmeasured reply.
+  The day index, Cost, Overview and joined views use the same recorded counts. A grouped
+  reuse rate **MUST** divide total reused tokens by total measured input tokens in that group.
 - §24.4 **The joined views.** The debug page's Map, Timeline, Space, Stories, Goals and Ledger
   sections are six views of one graph, `GET /api/characters/{id}/debug/graph?days=`
   (`world/debug_graph.py`; `days` defaults to 7, and `0` is everything retained): every record about

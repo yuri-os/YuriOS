@@ -35,11 +35,12 @@ from typing import AsyncIterator, Callable, Optional
 from yurios.app.core import assemble as asm
 from yurios.app.core import asked
 from yurios.app.core.untrusted import UNTRUSTED_DATA_NOTE, frame_untrusted
+from yurios.app.providers.gguf_snapshots import PromptStats
 from yurios.app.providers.reasoning import PassHead
 from yurios.app.providers.thoughts import CURRENT
 from yurios.app.providers.usage import ACTED
 from yurios.characters.setting import read_place
-from yurios.desktop.brain import BrainAdapter, spoken_params
+from yurios.desktop.brain import BrainAdapter
 from yurios.desktop.config import Config
 from yurios.desktop.voice.emotion import EmotionParser
 from yurios.forge.planning import ChatSelfie
@@ -591,6 +592,7 @@ class ToolBrain(BrainAdapter):
                     and (speaker or {}).get("is_user", True) else None,
                     goal_about=text, user_turn=(speaker or {}).get("is_user", True),
                     prompt_id=self._pending[session_id].prompt_id,
+                    passes=self._pending[session_id].passes,
                     cache_points=prompt.cache_points):
                 yield token
         finally:
@@ -646,21 +648,23 @@ class ToolBrain(BrainAdapter):
             else correlate.AMBIENT
         prompt_id = self.prompt_log.reserve_id() if self.prompt_log is not None else None
         said: list[str] = []
+        passes: list[PromptStats] = []
         try:
             async for token in self._stream_unprompted(
                     prompt.messages, allow_tools=allow_tools, prompt_id=prompt_id,
-                    cache_points=prompt.cache_points):
+                    passes=passes, cache_points=prompt.cache_points):
                 said.append(token)
                 yield token
         finally:
             if self.prompt_log is not None:
                 self.prompt_log.record(
                     kind=kind, prompt_id=prompt_id, messages=prompt.messages, completion="".join(said),
-                    model=self.cfg.chat_model, cue=cue,
+                    model=self.cfg.chat_model, cue=cue, passes=passes,
                     template_version=prompt.template_version)
 
     async def _stream_unprompted(self, messages: list[dict], *,
                                  prompt_id: str | None = None,
+                                 passes: list[PromptStats] | None = None,
                                  allow_tools: bool = False,
                                  cache_points: tuple[int, ...] = ()) -> AsyncIterator[str]:
         """A greeting, a murmur, an announcement or a reach-out.
@@ -675,7 +679,7 @@ class ToolBrain(BrainAdapter):
             return
         if not allow_tools:
             async for token in super()._stream_unprompted(
-                    messages, cache_points=cache_points):
+                    messages, passes=passes, cache_points=cache_points):
                 yield token
             return
         directive = self.directive()
@@ -683,7 +687,7 @@ class ToolBrain(BrainAdapter):
             # a caller that did not put them in the prompt itself
             messages[0]["content"] += f"\n\n## TOOLS\n\n{directive}"
         async for token in self._stream_with_tools(
-                messages, [], prompt_id=prompt_id, cache_points=cache_points):
+                messages, [], prompt_id=prompt_id, passes=passes, cache_points=cache_points):
             yield token
 
     def _allow_native_markup(self) -> bool:
@@ -694,6 +698,7 @@ class ToolBrain(BrainAdapter):
     async def _stream_with_tools(self, messages: list[dict], raw: list[str],
                                   outcomes: list[dict] | None = None, *,
                                   prompt_id: str | None = None,
+                                  passes: list[PromptStats] | None = None,
                                   said: list[str] | None = None,
                                   blocked_tools: set[str] | None = None,
                                   pending_choice: bool = False,
@@ -746,10 +751,7 @@ class ToolBrain(BrainAdapter):
             # (§2.4): a continuation starts where the first pass's prompt did.
             purpose = "reply" if user_turn else "autonomy"
             extra = {"activity_purpose": purpose} if getattr(self.cfg, "_activity", None) else {}
-            stream = self.state.chat.stream(
-                messages, temperature=self.cfg.temperature, **extra,
-                max_tokens=self.cfg.max_reply_tokens,
-                cache_points=cache_points, **spoken_params())
+            stream = self._chat_stream(messages, passes, cache_points=cache_points, **extra)
             try:
                 async for token in stream:
                     raw.append(token)

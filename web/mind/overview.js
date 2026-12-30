@@ -18,6 +18,7 @@
 import { element, errorMessage } from "../shared/dom.js";
 import { compact, thinking } from "../shared/thinking.js";
 import { ApiError, budgetApi, debugApi, mindApi } from "./api.js";
+import { cacheRate } from "./prompt-cache.js";
 
 export const RANGES = Object.freeze([[24, "24 hours"], [72, "3 days"], [168, "7 days"]]);
 
@@ -462,7 +463,10 @@ function spendCard(day) {
       `${compact(total)} tokens over ${plural(day.totals.models, "model call")}, read and written.` }),
     ...day.spend.map((row) => element("div", { className: "ov-spend" },
       element("span", {}, document.createTextNode(SPEND[row.kind] || row.kind),
-        element("small", { text: ` ${plural(row.calls, "call")}` })),
+        element("small", { text: ` ${plural(row.calls, "call")}` }),
+        cacheRate(row.prompt_cache) ? element("small", {
+          text: ` · ${cacheRate(row.prompt_cache)} reused (${row.prompt_cache.calls} measured)`,
+        }) : null),
       element("span", { className: "num", text: compact(row.tokens) }), bar(row.tokens, top))))
     : element("p", { className: "ov-clear", text: "No model calls in this stretch." }), link("Cost", "#/economics"));
 }

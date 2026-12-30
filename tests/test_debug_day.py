@@ -134,6 +134,21 @@ def test_messages_with_no_answer_are_remarked_on(rec):
     assert day(rec)["attention"] == [], "an answer in between breaks the run"
 
 
+def test_graph_shares_only_cache_counts_with_the_overview(rec):
+    cache = {"input_tokens": 300, "reused_tokens": 260, "evaluated_tokens": 40,
+             "restored_tokens": 260, "passes": 2}
+    write_jsonl(rec.paths.traces / "prompts.jsonl", [
+        {"id": "old", "at": NOW - 200, "kind": "chat_turn", "tokens_in": 60},
+        {"id": "new", "at": NOW - 100, "kind": "chat_turn", "tokens_in": 300,
+         "prompt_cache": {**cache, "by_pass": [{}, {}], "save_ms": 1}}])
+    graph = debug_day.debug_graph.build(rec, days=1, now=NOW)
+    event = next(e for e in graph["events"] if e["id"] == "new")
+    assert event["detail"]["prompt_cache"] == cache
+    [row] = day(rec)["spend"]
+    assert row["calls"] == 2 and row["tokens"] == 360
+    assert row["prompt_cache"] == {**cache, "calls": 1}
+
+
 def test_yesterdays_ledgers_are_todays_zero(rec):
     today = dt.datetime.fromtimestamp(NOW).strftime("%Y-%m-%d")
     state(rec, "engine", {"interrupts": {"date": "2026-08-09", "count": 3},

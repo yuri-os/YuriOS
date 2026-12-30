@@ -833,6 +833,24 @@ stopped or crashed character is fully inspectable — the moment you most need i
 separate logs into one story, so "why did she take that photo" walks from the tick that decided it
 to the prompt that phrased it to the audit line that ran it.
 
+### Checking prompt cache reuse
+
+Open **Cost → Prompt cache** to compare the last five chat turns in the latest 200 model
+calls. Select a timestamp to see the measurements for that reply. For older replies, open
+**Context**, pick a day and filter by `chat_turn`. The same reuse rate appears in the
+graph inspector for a model call and by kind in **Overview**.
+
+**Reused** is how many input tokens the model skipped reading. **Restored** counts tokens
+loaded from a saved snapshot. A prompt can also continue directly from memory, so a reply
+can show reuse with zero restored tokens. **Evaluated** counts all input work, including
+any rereads. When a tool adds another model pass, the detail shows each pass and the total.
+The percentages use measured input tokens across all those passes.
+
+These figures are available on new replies from the direct GGUF stream with
+`MIND_PROMPT_CAPTURE` enabled. Older records and calls without complete measurements are
+excluded from the rate. A measured **0.0%** means the model saved no input work. Reuse
+doesn't reduce the size of the context window or change the mind's daily budget.
+
 ## The knobs
 
 ```ini

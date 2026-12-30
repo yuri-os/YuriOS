@@ -115,13 +115,41 @@ def token_pieces(llama) -> Callable[[int], bytes]:
 
 @dataclass
 class PromptStats:
-    """Optional measurements for one tokenized chat pass in the live rig."""
+    """One tokenized chat pass. Only the first sample confirms a full prefill."""
+    input_tokens: int = 0
     evaluated_tokens: int = 0
     restored_tokens: int = 0
     saved: int = 0
     save_seconds: float = 0.0
     restore_seconds: float = 0.0
     kept_bytes: int = 0
+
+    def counts(self) -> dict[str, int]:
+        # A context can continue a live prefix without loading any snapshot.
+        # A failed save can also force a reread. Count net work avoided, and
+        # keep actual loads and evaluations independent of it.
+        return {
+            "input_tokens": self.input_tokens,
+            "reused_tokens": max(0, self.input_tokens - self.evaluated_tokens),
+            "evaluated_tokens": self.evaluated_tokens,
+            "restored_tokens": self.restored_tokens,
+            "saved": self.saved,
+        }
+
+
+def prompt_cache(passes: Sequence[PromptStats]) -> dict | None:
+    """A whole reply or no measurement. Never fill a missing pass with an
+    estimate, or give an unsupported provider a spurious zero hit rate."""
+    if not passes or any(not p.input_tokens for p in passes):
+        return None
+    rows = [p.counts() for p in passes]
+    return {
+        **{key: sum(row[key] for row in rows) for key in rows[0]},
+        "passes": len(rows),
+        **({"by_pass": rows} if len(rows) > 1 else {}),
+        "save_ms": round(1000 * sum(p.save_seconds for p in passes), 2),
+        "restore_ms": round(1000 * sum(p.restore_seconds for p in passes), 2),
+    }
 
 
 @dataclass

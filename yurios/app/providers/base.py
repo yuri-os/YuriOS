@@ -19,7 +19,10 @@ class ChatModel(Protocol):
         `cache_points` are character offsets into the system message where the
         prompt stops being the same as the turn before's (`AssembledPrompt.
         cache_points`, SPEC §2.1): a provider that can keep an evaluated prompt
-        keeps it there (SPEC §2.4), and one that cannot ignores them."""
+        keeps it there (SPEC §2.4), and one that cannot ignores them.
+
+        `prompt_stats` is an optional local PromptStats for one pass. Only
+        the instrumented GGUF stream fills it. Never send it to a server."""
         ...
 
 

@@ -258,7 +258,8 @@ def test_the_prompt_reaches_the_kept_states_before_generation_starts():
     assert len(seen) == 1
 
 
-def test_prompt_stats_count_prefill_and_suffix_but_no_generated_tokens():
+@pytest.mark.parametrize("already_held", [0, 3])
+def test_prompt_stats_count_prefill_and_suffix_but_no_generated_tokens(already_held):
     class Library:
         cache = None
         tokenizer_ = SimpleNamespace(piece=lambda token: b"hi")
@@ -292,15 +293,20 @@ def test_prompt_stats_count_prefill_and_suffix_but_no_generated_tokens():
                              llama_vocab_is_eog=lambda *args: False)
     model = gguf.gguf_stream.llama_class(module, SimpleNamespace)()
     stats = model.prompt_stats = gguf.gguf_snapshots.PromptStats()
-    model.snapshots = SimpleNamespace(prepare=lambda prompt: model.eval(prompt[:3]), kept=[])
+    model.snapshots = SimpleNamespace(
+        prepare=lambda prompt: model.eval(prompt[already_held:3]), kept=[])
     list(model._create_completion(
         prompt=[1, 2, 3, 4, 5], stream=True, temperature=0, max_tokens=4, stop=None,
         seed=42, model=None, suffix=None, logprobs=None, echo=False, logit_bias=None))
-    assert stats.evaluated_tokens == 5
+    assert stats.input_tokens == 5
+    assert stats.evaluated_tokens == 5 - already_held
+    assert stats.counts()["reused_tokens"] == already_held
+    assert stats.restored_tokens == 0
     assert model.prompt_stats is None
-    model.prompt_stats = stats
+    model.prompt_stats = fallback = gguf.gguf_snapshots.PromptStats()
     assert model._create_completion(prompt="text") == ["fallback"]
-    assert stats.evaluated_tokens == 5
+    assert gguf.gguf_snapshots.prompt_cache([fallback]) is None
+    assert gguf.gguf_snapshots.prompt_cache([stats, fallback]) is None
 
 
 def test_a_cancel_is_heard_while_the_prompt_is_still_being_read():

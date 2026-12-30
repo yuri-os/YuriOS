@@ -33,6 +33,14 @@ function sample() {
 }
 
 describe('what counts as joined', () => {
+  it('shows the selected prompt’s measured cache usage, including a cold pass', () => {
+    const model = sample();
+    const e = model.byId.get('pr-1');
+    expect(inspectHtml(e, model).html).not.toContain('prompt cache');
+    e.detail = { prompt_cache: { input_tokens: 450, reused_tokens: 0 } };
+    expect(inspectHtml(e, model).html).toContain('0.0% reused · 0 of 450 input tokens');
+  });
+
   it('gathers a tick, its calls, its corr_id and its links, and nothing unrelated', () => {
     const joined = sample().clusterOf('pr-1');
     expect([...joined.keys()].sort()).toEqual(['call-1', 'j-1', 'pr-1', 'shot-1', 't-1']);

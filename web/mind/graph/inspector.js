@@ -9,6 +9,7 @@
 import {
   KIND_LABEL, REL_LABEL, clamp, clip, dur, esc, failed, fmt, fmtFull, fmtShort, stopped,
 } from "./model.js";
+import { cacheSummary } from "../prompt-cache.js";
 
 export function verdictHtml(v) {
   const cls = /^ok/.test(v) ? "ok" : stopped(v) ? "warn" : "bad";
@@ -165,6 +166,7 @@ export function inspectHtml(e, model, { pinnedStory = null } = {}) {
     ["model", d.model],
     ["tier", d.tier],
     ["tokens", d.tokens_in != null ? `${fmt(d.tokens_in)} in · ${fmt(d.tokens_out || 0)} out` : null],
+    ["prompt cache", cacheSummary(d.prompt_cache)],
     ["messages", d.n_messages],
     ["took", d.duration_ms != null ? `${fmt(Math.round(d.duration_ms))} ms` : null],
     ["verdict", d.verdict],

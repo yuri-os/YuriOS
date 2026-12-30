@@ -317,6 +317,30 @@ def selfies(record, *, page: int = 0, limit: int = 24) -> dict:
 
 # --- the context windows ------------------------------------------------------
 
+def cache_counts(row: dict) -> dict[str, int] | None:
+    """Only measured counts belong in the graph and the grouped views. Leave
+    pass details and timings on the individual record."""
+    cache = row.get("prompt_cache")
+    if not isinstance(cache, dict):
+        return None
+    keys = ("input_tokens", "reused_tokens", "evaluated_tokens", "restored_tokens", "passes")
+    if not all(type(cache.get(k)) is int and cache[k] >= 0 for k in keys):
+        return None
+    if not cache["passes"] or not cache["input_tokens"] or cache["reused_tokens"] > cache["input_tokens"]:
+        return None
+    return {k: cache[k] for k in keys}
+
+
+def add_cache_counts(bucket: dict, counts: dict[str, int] | None) -> None:
+    """Sum counts before dividing. Unmeasured calls affect neither side."""
+    if counts is None:
+        return
+    total = bucket.setdefault("prompt_cache", {"calls": 0})
+    total["calls"] += 1
+    for key, value in counts.items():
+        total[key] = total.get(key, 0) + value
+
+
 def strip_messages(row: dict) -> dict:
     """An index row: everything except the thing that makes it expensive.
 
@@ -344,6 +368,7 @@ def prompt_days(record, *, page: int = 0, limit: int = 20) -> dict:
             continue
         entry = days.setdefault(day, {"day": day, "count": 0, "kinds": {}})
         entry["count"] += 1
+        add_cache_counts(entry, cache_counts(row))
         entry["kinds"][row.get("kind") or "?"] = \
             entry["kinds"].get(row.get("kind") or "?", 0) + 1
     ordered = sorted(days.values(), key=lambda d: d["day"], reverse=True)
@@ -677,13 +702,19 @@ def economics(record, *, points: int = 500,
         bucket["applied"] += 1 if row.get("applied") else 0
         bucket["quarantined"] += 1 if row.get("quarantined") else 0
     prompts_rows, _, _ = jsonl_page(source(record, "prompts"), limit=MAX_LIMIT,
-                                    shape=lambda r: {"kind": r.get("kind"),
+                                    shape=lambda r: {"kind": r.get("kind"), "id": r.get("id"),
+                                                     "ts": r.get("ts"),
+                                                     "prompt_cache": cache_counts(r),
                                                      "tokens_in": r.get("tokens_in"),
                                                      "tokens_out": r.get("tokens_out")})
     spend: dict[str, dict] = {}
+    recent_chat: list[dict] = []
     for row in prompts_rows:
+        if row["kind"] == "chat_turn" and len(recent_chat) < 5:
+            recent_chat.append(row)
         bucket = spend.setdefault(row.get("kind") or "?",
                                   {"calls": 0, "tokens_in": 0, "tokens_out": 0})
+        add_cache_counts(bucket, row["prompt_cache"])
         bucket["calls"] += 1
         bucket["tokens_in"] += row.get("tokens_in") or 0
         bucket["tokens_out"] += row.get("tokens_out") or 0
@@ -693,6 +724,7 @@ def economics(record, *, points: int = 500,
         "utility": {"applied": applied, "quarantined": quarantined,
                     "total": len(utility_rows), "by_kind": by_kind},
         "by_kind": spend,
+        "recent_chat": recent_chat,
     }
 
 

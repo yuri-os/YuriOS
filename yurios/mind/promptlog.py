@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from yurios.app.providers.gguf_snapshots import PromptStats, prompt_cache
 from yurios.kernel import correlate
 from yurios.kernel.clock import Clock
 
@@ -70,6 +71,7 @@ class PromptLog:
                completion: str | None = None, model: str = "",
                template_version: str = "", messages_ref: dict | None = None,
                prompt_id: str | None = None,
+               passes: list[PromptStats] | None = None,
                **extra) -> str | None:
         """Write one row. Best-effort by construction: a debug sink must never
         be the reason the turn it is watching fails."""
@@ -77,6 +79,9 @@ class PromptLog:
             return None
         try:
             body, truncated = self._messages(messages)
+            cache = prompt_cache(passes or ())
+            if cache is not None:
+                extra.update(prompt_cache=cache, tokens_in=cache["input_tokens"])
             row = {
                 "id": prompt_id or new_id("pr"),
                 "ts": iso_of(self.clock.now()), "at": self.clock.now(),

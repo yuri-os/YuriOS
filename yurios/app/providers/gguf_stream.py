@@ -134,6 +134,8 @@ def stream(llama, is_eog, *, prompt, max_tokens, stop, seed, model, temperature,
     try:
         for count, token in enumerate(tokens, 1):
             if count == 1:
+                if llama.prompt_stats is not None:
+                    llama.prompt_stats.input_tokens = len(prompt)
                 llama.prompt_stats = None  # subsequent evals are generated tokens
             if is_eog(llama._model.vocab, token):
                 break

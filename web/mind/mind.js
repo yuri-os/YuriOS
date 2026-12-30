@@ -21,6 +21,7 @@ import { thinking } from "../shared/thinking.js";
 import { debugApi, dreamApi } from "./api.js";
 import { blocksIdle, renderBlocks } from "./blocks.js";
 import { overviewBeat, renderOverview } from "./overview.js";
+import { cacheRate, cacheSummary } from "./prompt-cache.js";
 import { tickSections } from "./graph/inspector.js";
 import {
   GRAPH_SECTIONS, graphAttached, invalidateGraph, markStale, mountGraph, unmountGraph,
@@ -236,7 +237,7 @@ const SECTIONS = {
   vault: { title: "Vault", note: "The files that are her mind, and the commit history of how they changed.", render: renderVault },
   memory: { title: "Memory", note: "What she remembers, what she was told to forget, and what is in the recall index.", render: renderMemory },
   signals: { title: "Signals & edits", note: "Her inbox, the edits waiting on your ruling, and the history of changes to who she is. Her goals have their own section.", render: renderSignals },
-  economics: { title: "What it costs", note: "Context pressure, the daily budget, and what the small model did with its answers.", render: renderEconomics },
+  economics: { title: "What it costs", note: "Prompt cache reuse, context pressure, the daily budget, and what the small model did with its answers.", render: renderEconomics },
 };
 
 /* What blocks.js draws with: this page's own pieces, handed over rather than
@@ -943,9 +944,11 @@ async function renderContext(ctx) {
 async function renderPromptDays(ctx) {
   const data = await debugApi.promptDays(ctx.page);
   const list = rows(data.items || [], (day) => {
+    const rate = cacheRate(day.prompt_cache);
     const node = element("div", { className: "row clickable" },
       element("div", { className: "row-top" },
         element("span", { className: "row-title", text: day.day }),
+        rate ? chip(`${rate} reused · ${number(day.prompt_cache.calls)} measured`, "accent") : null,
         element("span", { className: "row-time", text: `${number(day.count)} calls` })),
       element("div", { className: "row-body" },
         ...Object.entries(day.kinds || {}).flatMap(([kind, n]) =>
@@ -999,10 +1002,12 @@ function fileOperations(row, query) {
 }
 
 function promptRow(row, ctx = {}) {
+  const rate = cacheRate(row.prompt_cache);
   const node = element(row.id ? "a" : "div", { className: "row clickable" },
     element("div", { className: "row-top" },
       element("span", { className: "row-title", text: row.kind || "call" }),
       row.model ? chip(row.model) : null,
+      rate ? chip(`${rate} reused`, "accent") : null,
       row.goal_id ? chip(`goal ${row.goal_id}`) : null,
       row.truncated ? chip("truncated", "warn") : null,
       element("span", { className: "row-time", text: clock(row.at ?? row.ts) })),
@@ -1012,7 +1017,8 @@ function promptRow(row, ctx = {}) {
       markedText(row.preview || "", ctx.q)),
     element("div", { className: "row-body mono muted", text:
       [`${number(row.n_messages)} messages`,
-        row.tokens_in != null ? `~${number(row.tokens_in)} in` : null,
+        rate ? `${number(row.prompt_cache.input_tokens)} in · ${number(row.prompt_cache.reused_tokens)} reused`
+          : row.tokens_in != null ? `~${number(row.tokens_in)} in` : null,
         row.tokens_out != null ? `~${number(row.tokens_out)} out` : null].filter(Boolean).join(" · ") }));
   if (row.id) {
     const tail = ctx.q ? queryTail({ q: ctx.q, scope: ctx.scope,
@@ -1025,7 +1031,8 @@ function promptRow(row, ctx = {}) {
 async function renderPromptDetail(ctx) {
   const row = await debugApi.prompt(ctx.id, { q: ctx.q, scope: ctx.scope, signal: state.request.signal });
   const wrap = element("div", { className: "stage-body" });
-  wrap.append(ctx.q ? backLink("Back to results", contextList(ctx, Number(ctx.page)))
+  wrap.append(ctx.from === "economics" ? backLink("Back to Cost", "#/economics")
+    : ctx.q ? backLink("Back to results", contextList(ctx, Number(ctx.page)))
     : backLink("Back", row.ts ? `#/context/${String(row.ts).slice(0, 10)}/0` : "#/context"));
   const operations = fileOperations(row, ctx.q);
   if (operations && !row.completion) wrap.append(operations);
@@ -1033,9 +1040,15 @@ async function renderPromptDetail(ctx) {
   wrap.append(element("div", { className: "tiles" },
     tile("Kind", row.kind || "—"),
     tile("Model", row.model || "—", row.template_version || ""),
-    tile("Tokens in", row.tokens_in != null ? `~${number(row.tokens_in)}` : "—",
+    tile("Tokens in", cacheRate(row.prompt_cache) ? number(row.prompt_cache.input_tokens)
+      : row.tokens_in != null ? `~${number(row.tokens_in)}` : "—",
       row.tokens_out != null ? `~${number(row.tokens_out)} out` : ""),
     tile("When", clock(row.at ?? row.ts))));
+
+  if (cacheRate(row.prompt_cache)) wrap.append(promptCacheDetail(row.prompt_cache));
+  else if (row.kind === "chat_turn") wrap.append(element("div", {
+    className: "muted", text: "Prompt cache reuse was not measured for this turn.",
+  }));
 
   if (row.corr_id || row.tick_id || row.goal_id) {
     const links = element("div", { className: "filters" });
@@ -1440,6 +1453,60 @@ async function renderSignals(ctx) {
 
 // --- economics
 
+function cacheTable(heading, entries) {
+  const columns = { input_tokens: "Input", reused_tokens: "Reused",
+    evaluated_tokens: "Evaluated", restored_tokens: "Restored" };
+  const body = entries.map(([label, cache]) => {
+    const rate = cacheRate(cache);
+    const bar = element("span", { className: "meter", attrs: { "aria-hidden": "true" } }, element("i"));
+    bar.firstChild.style.width = rate || "0%";
+    return element("tr", {},
+      element("td", {}, label),
+      element("td", { className: "num" }, rate ? [rate, bar] : "Unmeasured"),
+      ...Object.entries(columns).map(([key, title]) =>
+        element("td", { className: "num", attrs: { "data-label": title }, text: rate ? number(cache[key]) : "—" })));
+  });
+  return element("div", { className: "cache-table" },
+    table([heading, "Reuse", ...Object.values(columns)], body));
+}
+
+function promptCacheDetail(cache) {
+  const passes = cache.by_pass || [];
+  return panel("Prompt cache", element("div", { className: "panel-body cache-report" },
+    element("strong", { text: cacheSummary(cache) }),
+    cacheTable("Model pass", [
+      ...passes.map((p, i) => [`Pass ${i + 1}`, p]),
+      [passes.length ? "Total" : "Pass 1", cache],
+    ]),
+    element("div", { className: "mono", text:
+      `${number(cache.saved)} snapshot${cache.saved === 1 ? "" : "s"} saved in ${number(cache.save_ms)} ms · ${number(cache.restore_ms)} ms restoring` }),
+    element("div", { className: "muted", text:
+      "Reuse counts input tokens the model skipped. It can continue a prompt already in memory or restore a snapshot. Evaluations include any retries." })),
+  chip("Measured · GGUF", "ok"));
+}
+
+function cacheReport(data) {
+  const kinds = Object.entries(data.by_kind || {});
+  const measured = kinds.filter(([, v]) => cacheRate(v.prompt_cache));
+  const recent = data.recent_chat || [];
+  const calls = kinds.reduce((total, [, v]) => total + v.calls, 0);
+  const body = element("div", { className: "panel-body cache-report" },
+    measured.length ? cacheTable("Kind of call", measured.map(([kind, value]) => [
+      `${kind} · ${number(value.prompt_cache.calls)} of ${number(value.calls)} measured`, value.prompt_cache,
+    ])) : element("span", { className: "muted", text:
+      "No measured prompts here yet. New GGUF replies show reuse when prompt capture is on." }));
+  if (recent.length) {
+    body.append(cacheTable("Recent chat turns", recent.map((row) => [
+      row.id ? element("a", { text: clock(row.ts),
+        attrs: { href: `#/context/prompt/${encodeURIComponent(row.id)}?from=economics` } }) : clock(row.ts),
+      row.prompt_cache,
+    ])));
+  }
+  body.append(element("div", { className: "muted", text:
+    "Only measured inputs count toward reuse. Restored tokens came from snapshots. The model can also reuse tokens still in memory." }));
+  return panel("Prompt cache", body, chip(`Latest ${number(calls)} call${calls === 1 ? "" : "s"}`));
+}
+
 async function renderEconomics() {
   const data = await debugApi.economics();
   const wrap = element("div", { className: "stage-body" });
@@ -1460,6 +1527,7 @@ async function renderEconomics() {
     tile("Applied", number(data.utility?.applied ?? 0), "memory writes that landed"),
     tile("Quarantined", number(data.utility?.quarantined ?? 0), "held back for review")));
 
+  wrap.append(cacheReport(data));
   wrap.append(panel("Context window over time",
     element("div", { className: "panel-body" },
       lineChart(history.map((row) => row.used || 0), { limit, label: "context tokens" }))));
@@ -1673,12 +1741,17 @@ function subscribe() {
     }
     if (payload?.type === "journal" || payload?.type === "message") markStale();
     if (["message", "block", "goal_question"].includes(payload?.type)) refreshOverview();
+    // A text reply lands before its prompt is filed. The rating event is
+    // sent after filing. A voice reply arrives with that work done already.
+    const filed = (payload?.type === "rating" && payload.thumbs === 0)
+      || (payload?.type === "message" && payload.rateable);
+    if (filed && state.route?.section === "economics") render({ inPlace: true });
     // A block moved, or a person changed one in another tab: redraw the
     // roster, unless you are in the middle of something on it.
     if (payload?.type === "block" && state.route?.section === "blocks" && blocksIdle()) render({ inPlace: true });
-    if (payload?.type === "journal" && state.route?.section === "context"
+    if ((filed || payload?.type === "journal") && state.route?.section === "context"
         && !state.route.page && !state.route.id && !state.route.q
-        && !nodes.body.querySelector(".context-search:focus-within, .context-search input:not(:placeholder-shown)")) render();
+        && !nodes.body.querySelector(".context-search:focus-within, .context-search input:not(:placeholder-shown)")) render({ inPlace: true });
   });
 }
 

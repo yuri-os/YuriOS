@@ -300,6 +300,7 @@ def spend(events: list[Event]) -> list[dict]:
             continue
         row = kinds.setdefault(ev.get("prompt_kind") or "?", {"calls": 0, "tokens": 0})
         row["calls"] += 1
+        debug.add_cache_counts(row, ev["detail"].get("prompt_cache"))
         row["tokens"] += (ev["detail"].get("tokens_in") or 0) \
             + (ev["detail"].get("tokens_out") or 0)
     return sorted(({"kind": k, **v} for k, v in kinds.items()),

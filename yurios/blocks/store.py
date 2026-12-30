@@ -331,7 +331,13 @@ def injects(vault: Path, *, cap: int = DEFAULT_INJECT_CHARS,
     """(label, text) per enabled block with an inject, highest priority first,
     capped together. Inside the cap it is never dropped on overflow, like
     USER.md (§7.2) — so the cap is the only thing that bounds it."""
-    out: list[tuple[str, str]] = []
+    return [(label, text) for label, text, _ in prompt_injects(vault, cap=cap, override=override)]
+
+
+def prompt_injects(vault: Path, *, cap: int = DEFAULT_INJECT_CHARS,
+                   override: dict | None = None) -> list[tuple[str, str, bool]]:
+    """Keep the placement flag while spending one shared character allowance."""
+    out: list[tuple[str, str, bool]] = []
     left = max(0, int(cap))
     pairs = sorted(((b, spec) for b, spec in in_force(load(vault), override) if spec.inject),
                    key=lambda pair: (-pair[1].priority, pair[0].name))
@@ -345,9 +351,12 @@ def injects(vault: Path, *, cap: int = DEFAULT_INJECT_CHARS,
         if not text:
             continue
         if len(text) > left:
+            if inject.preference:
+                # A clipped condition can reverse the meaning of a boundary.
+                continue
             text = text[:left].rsplit(" ", 1)[0].rstrip(",;:") + "…"
         left -= len(text)
-        out.append((inject.label, text))
+        out.append((inject.label, text, inject.preference))
     return out
 
 

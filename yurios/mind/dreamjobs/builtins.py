@@ -381,6 +381,14 @@ NEXT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*)?next(?:\*\*)?\s*:(?:\*\*)?\s*(.+
                      re.IGNORECASE | re.MULTILINE)
 
 STRATEGY_OUTPUT = """\
+Use this reflection to think something through now. If you have a question
+of your own, compare one specific new detail with your previous idea.
+Credit whoever supplied it. End the reflection with what it changes, what
+it leaves open or why it doesn't fit. A fictional scene is no evidence of
+observing a real change. When you lack a way to observe, use a comparison
+you can actually make or leave the question open. No new task is needed
+to remember an idea or to repeat an unfinished plan.
+
 Return exactly one JSON object and no prose:
 {"reflection":"your first-person stock-take","next":null}
 or

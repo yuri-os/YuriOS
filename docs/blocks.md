@@ -36,6 +36,12 @@ vault/blocks/slow-burn/
   the answer selects one of them in `_revise` or chooses `_hold`. The same evidence
   cannot rewrite all of them at once. A person can disagree with the interpretation
   or edit the field.
+- **Where a preference appears** — A block with only quote-guarded fields can set
+  `preference: true` inside `inject`. This puts the text near the end of the chat
+  system prompt and adds a short reminder to check it. The usual shared character
+  limit still applies. A preference that cannot fit is omitted whole. Leave this off
+  for ordinary state. The optional `practice`
+  block uses it to help recall the conditions on an earlier request.
 - **What lets her in** — `gates:`, one per stage, in a small language that is parsed, never
   evaluated as code: `stats.days_together >= 14 and trust >= 65 and count(needs) >= 3`.
   The statistics (turns, days together, streak, gaps…) are counted from the journal, not guessed.

@@ -28,6 +28,7 @@ state:
     max_chars: 140
     require_user_quote: true
 inject:
+  preference: true
   label: A TENTATIVE CONVERSATION PRACTICE
   template: "{{state.trial}} {{state.exception}}"
 visible: debug

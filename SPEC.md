@@ -179,7 +179,7 @@ prompt is read in this order:
    … TOOLS (§7.4), on the prompts that have hands
 — what changes now and then —
 5. WHO YOU ARE TO HER     (vault/soul/USER.md facts — not YAML, seed headings, or empty `_(…)_` slots)
-5a. <each block's label>  (enabled blocks' `inject` lines, rendered from state, capped by BLOCKS_INJECT_CHARS — §41.4)
+5a. <each block's label>  (enabled blocks' ordinary `inject` lines, rendered from state, capped by BLOCKS_INJECT_CHARS — §41.4)
 5b. WHAT YOU'RE WORKING ON (the open entries in vault/goals.md — §22.6)
 6. WHAT YOU'VE TALKED ABOUT (vault/memory/summary.md)
    … the room's own that changes now and then: ON YOUR MIND, her desk and skills (§34), pictures (§35)
@@ -189,6 +189,7 @@ prompt is read in this order:
 8. WHAT YOU'VE READ       (knowledge.search(user_msg, k), each with its citation — §20.2)
    THE SITUATION RIGHT NOW (§2.5)
 9. THE HONESTY CONSTRAINT (§2.1, fixed text)
+   … guarded preferences, if any (§41.4)
 — this reply only —
    the room's: `## This reply only`, WHILE YOU WERE AWAY, a choice awaiting an answer
 ```
@@ -4104,7 +4105,13 @@ that set and a poor place to stop.
   off the entry and journalled as "what I took from <day>: …". The instruction is appended in code,
   as `STRATEGY_OUTPUT` is, because `vault/dreams/diary.md` replaces the prompt text for every vault
   seeded since that folder existed. The stock-take journals the reason for the goal it filed, or
-  the close of its reflection.
+  the close of its reflection. A stock-take with a desk **MUST** look back to the
+  latest dated strategy note strictly before the day reviewed. To cover missed
+  nights it includes up to eight recent user excerpts, each clipped at 240 characters,
+  from the intervening days within the previous six days, subject to forgetting and
+  the overall context limit. It labels them as quoted data and **MUST NOT** count
+  the character's responses or private acts as user observations. The prompt invites
+  a concrete comparison with a previous idea without asking for a new goal to record it.
 - **Priority order over one shared budget — and one job may declare its own lane.** Jobs run
   highest-priority first and share `MIND_DREAM_TICK_TOKENS`; `consolidate` runs first because the
   others read `facts.md`. A job with `own_budget` is billed instead against
@@ -6884,6 +6891,13 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   `## Learned` **MUST NOT** be overlaid. A block's `inject` renders from its state with no model
   into block 5a of the prompt (§2.1), after WHO YOU ARE TO HER, capped together by
   `BLOCKS_INJECT_CHARS`; `notes_to_on_your_mind` puts its newest note in ON YOUR MIND (§34.5). A
+  block with only quote-guarded fields **MAY** set `inject.preference: true` (default false).
+  The chat prompt renders that text once in the closing tier after the honesty constraint,
+  as a tentative preference subject to the current request. It spends the same shared cap
+  in the same priority order. A preference that cannot fit is omitted whole so a
+  condition is never cut off by that cap. Only a fixed reminder to check the preference goes after
+  history, before reply length and hard limits. Empty preferences add neither. Full
+  private prompts still carry the text alongside the other standing blocks. A
   block that writes `phase` owns `USER.md`'s phase line: the partner model **MUST** leave that
   line alone while it does (`owned_slots`), and the line is written when a stage moves, when the
   block is added, edited or switched on, and at install a phase-owning block starts at the stage

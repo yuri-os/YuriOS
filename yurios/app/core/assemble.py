@@ -442,6 +442,12 @@ def standing_blocks(soul: Soul) -> list[str]:
             if text.strip()]
 
 
+def preference_blocks(soul: Soul) -> list[str]:
+    """Same state as the private review. Never put its text in the user's turn."""
+    return [_block(label, text) for label, text in getattr(soul, "preferences", [])
+            if text.strip()]
+
+
 def soul_preamble(soul: Soul, *, user_md: str = "", user_name: str = "you",
                   full: bool = True) -> str:
     """The identity half of §7.1, for a prompt that is not a turn.
@@ -482,6 +488,7 @@ def soul_preamble(soul: Soul, *, user_md: str = "", user_name: str = "you",
         # 5a belongs to the identity half, so the mind's prompts carry the same
         # "where you two are" the chat does (§41.4, §22.4)
         blocks.extend(standing_blocks(soul))
+        blocks.extend(preference_blocks(soul))
     if not blocks:
         return ""
     blocks.append(_block("WHOSE THINKING THIS IS",
@@ -523,6 +530,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
     memories = list(memories)
     goals = list(goals)
     supplied_goal_count = len(goals)
+    preferences = preference_blocks(soul)
     dropped_memories = dropped_lore = dropped_knowledge = dropped_goals = 0
 
     def build(mems: list[Memory], lore_now: list[LoreEntry],
@@ -573,10 +581,14 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
             body = apply_macros(KNOWLEDGE_NOTE, soul.name, user_name) + "\n\n"
             body += "\n\n".join(_page(c) for c in known)
             context.append(_block("WHAT YOU'VE READ", body))
+        closing = [_block("THE HONESTY CONSTRAINT", apply_macros(HONESTY, soul.name, user_name))]
+        if preferences:
+            closing.append("You have a tentative record of how to respond. Use it for "
+                           "questions about what they asked for, including past exceptions "
+                           "or exact signals. Use their current wishes if those differ.")
+            closing.extend(preferences)
         return {STABLE: stable, EXAMPLES: examples, STANDING: blocks,
-                CONTEXT: context,
-                CLOSING: [_block("THE HONESTY CONSTRAINT",
-                                 apply_macros(HONESTY, soul.name, user_name))]}
+                CONTEXT: context, CLOSING: closing}
 
     def cost(tiers: dict[str, list[str]]) -> int:
         """What the budget counts: every block of the system message."""
@@ -647,6 +659,10 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
     # limits, and before them so the limits stay the very last word
     if style:
         after += f"\n\n[Conversation preferences — {style}]"
+    if preferences:
+        after += ("\n\n[Conversation preferences — Check the practice above if relevant. "
+                  "If they ask about a rule or signal, recall its exact wording and any "
+                  "changes. A past exception can be closed even if they call it something else.]")
     after += "\n\n" + apply_macros(reply_length_note(reply_length),
                                    soul.name, user_name)
     if soul.hard_limits.strip():

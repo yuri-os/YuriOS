@@ -41,6 +41,36 @@ def turn(soul, user_md: str, msg: str = "hi"):
                         user_name="Sam")
 
 
+def test_preference_stays_in_the_system_and_shares_the_standing_cap(tmp_path):
+    vault = slow_burn_vault(tmp_path)
+    blocks.install(vault, "practice", blocks.library_files("practice"), author="house", now=0)
+    loader = SoulLoader(vault / "soul", user_name="Sam")
+    cue = "Check the practice above"
+    assert cue not in turn(loader.load(), "").messages[-1]["content"]
+    text = "Use sketches only when asked."
+    values = {"practice": {"trial": text}}
+    soul = loader.load(block_values=values)
+    prompt = turn(soul, "")
+    assert prompt.system.count(text) == 1
+    assert prompt.system.index("WHERE YOU TWO ARE") < prompt.system.index(
+        "THE HONESTY CONSTRAINT") < prompt.system.index(text)
+    user = prompt.messages[-1]["content"]
+    assert text not in user and user.index(cue) < user.index("hard limits")
+    assert asm.soul_preamble(soul).count(text) == 1
+    assert text not in asm.soul_preamble(soul, full=False)
+    limited = SoulLoader(vault / "soul", inject_chars=10).load(block_values=values)
+    assert not limited.preferences and cue not in turn(limited, "").messages[-1]["content"]
+
+
+def test_unguarded_fields_cannot_claim_preference_placement():
+    body = blocks.library_files("practice")["BLOCK.md"]
+    unguarded = body.replace("require_user_quote: true", "require_user_quote: false", 1)
+    with pytest.raises(blocks.BlockError, match="every field"):
+        blocks.parse_block(unguarded, "sample")
+    with pytest.raises(blocks.BlockError, match="expected true or false"):
+        blocks.parse_block(body.replace("preference: true", "preference: often"), "sample")
+
+
 def test_the_base_persona_is_the_stranger(tmp_path):
     vault = slow_burn_vault(tmp_path)
     soul = SoulLoader(vault / "soul", user_name="Sam").load()

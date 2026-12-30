@@ -87,7 +87,7 @@ TRIGGER_KEYS = ("turns", "every", "night", "min_gap", "once", "after",
                 "on_signal", "manual")
 READ_KEYS = ("journal", "journal_chars", "user_md", "state", "notes", "stats",
              "blocks", "facts")
-INJECT_KEYS = ("label", "template", "notes_to_on_your_mind")
+INJECT_KEYS = ("label", "template", "notes_to_on_your_mind", "preference")
 
 _DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw]?)\s*$")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
@@ -223,6 +223,7 @@ class Inject:
     label: str
     template: str
     notes_to_on_your_mind: int = 0
+    preference: bool = False
 
 
 @dataclass
@@ -648,8 +649,14 @@ def parse_block(text: str, name: str) -> BlockSpec:
         label = str(inject.get("label") or spec.title).strip().upper()[:60]
         notes = _int(inject.get("notes_to_on_your_mind", 0),
                      "inject.notes_to_on_your_mind", 0, 1200)
+        preference = inject.get("preference", False)
+        if not isinstance(preference, bool):
+            raise BlockError("inject.preference: expected true or false")
+        if preference and (not spec.state or not all(
+                var.require_user_quote for var in spec.state.values())):
+            raise BlockError("inject.preference: every field must require a user quote")
         spec.inject = Inject(label=label, template=template.strip()[:2000],
-                             notes_to_on_your_mind=notes)
+                             notes_to_on_your_mind=notes, preference=preference)
         _check_template(spec, spec.inject.template, "inject.template")
     if spec.phase_line:
         _check_template(spec, spec.phase_line, "phase.line")

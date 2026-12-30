@@ -186,6 +186,35 @@ async def test_a_consolidate_run_records_last_run_on_the_debug_card(rig):
     assert card["runs"] >= 1
 
 
+def test_strategy_bridges_missing_nights_with_their_words_only(rig):
+    runner, _clock, vault = rig
+    ctx = runner._context()
+    ctx.workspace.write("strategy/2026-07-01.md", "Why does the tide turn early?")
+    ctx.workspace.write("strategy/2026-07-06.md", "A future plan")
+    _day_file(vault, "2026-07-01", ["Alex: already considered  ⇄  Kit: yes"])
+    _day_file(vault, "2026-07-02", ["Alex: the harbour clock is slow  ⇄  Kit: I checked it",
+                                    "[she] a copied line: mine  ⇄  Kit: mine"])
+    _day_file(vault, "2026-07-04", ["Alex: the bell is on time  ⇄  Kit: new theory"])
+    text = ctx.strategy_context("2026-07-05", [])
+    assert "Why does the tide turn early?" in text and "A future plan" not in text
+    assert text.index("the harbour clock is slow") < text.index("the bell is on time")
+    assert all(x not in text for x in ("already considered", "I checked it", "copied line",
+                                        "new theory"))
+    ctx.workspace.write("strategy/2026-07-04.md", "Did I read the right table?")
+    assert "BETWEEN REVIEWS" not in ctx.strategy_context("2026-07-05", [])
+
+
+def test_strategy_caps_unreviewed_user_excerpts(rig):
+    runner, _clock, vault = rig
+    _day_file(vault, "2026-06-28", ["Alex: too old  ⇄  Kit: hi"])
+    ctx = runner._context()
+    assert "too old" not in ctx.strategy_context("2026-07-05", [])
+    _day_file(vault, "2026-07-02", [f"Alex: detail {i}  ⇄  Kit: hi" for i in range(9)])
+    text = ctx.strategy_context("2026-07-05", [])
+    assert text.count("2026-07-02 THEM:") == 8
+    assert "detail 8" in text and "detail 0" not in text
+
+
 async def test_a_once_a_night_job_does_not_walk_backwards_through_history(rig):
     """A `per_day=False` job asks "has the most recent finished day been seen",
     not "which days are unseen" — the second walks the archive one night at a
@@ -477,6 +506,13 @@ def test_the_journal_is_relabelled_before_a_model_sees_it():
     assert "you:" not in out and "rikku:" not in out
     # her own acts are not an exchange and keep their marker
     assert "### 01:12  [she] thought about the studio" in out
+
+
+def test_a_private_note_quoting_an_exchange_is_still_her_own():
+    from yurios.mind.dreamjobs import relabel
+
+    note = "### 12:00  [she] imagining Sam: please try this  ⇄  Kit: all right"
+    assert relabel(note) == note
 
 
 def test_relabelling_survives_a_name_that_is_not_the_configured_one():

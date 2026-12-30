@@ -78,6 +78,8 @@ class Soul:
     standing: list[tuple[str, str]] = field(default_factory=list)
     #: The overlays this soul was resolved through, `["slow-burn:friend"]`.
     overlays: list[str] = field(default_factory=list)
+    #: Guarded preferences share the standing budget but sit closer to the reply.
+    preferences: list[tuple[str, str]] = field(default_factory=list)
 
     def lorebook_hits(self, message: str) -> list[LoreEntry]:
         """Entries whose keys appear in the user message (case-insensitive
@@ -144,7 +146,7 @@ class SoulLoader:
         self.inject_chars = inject_chars
 
     def _block_reader(self, override: dict | None = None
-                      ) -> tuple[_Reader, list[tuple[str, str]], list[str]]:
+                      ) -> tuple[_Reader, list[tuple[str, str, bool]], list[str]]:
         """The reader overlays apply through, the inject blocks, and which
         overlays are in force. Never raises: a broken block costs its overlay,
         never the turn (§41.4) — the base persona is always a valid answer."""
@@ -153,8 +155,8 @@ class SoulLoader:
             return _Reader(self.soul_dir), [], []
         try:
             overlays, targets = _blocks.overlay_set(vault, override)
-            standing = _blocks.injects(vault, cap=self.inject_chars,
-                                       override=override)
+            standing = _blocks.prompt_injects(vault, cap=self.inject_chars,
+                                              override=override)
         except Exception:  # noqa: BLE001 — a block is never the reason she can't answer
             log.warning("blocks unreadable; using the base persona", exc_info=True)
             return _Reader(self.soul_dir), [], []
@@ -216,6 +218,7 @@ class SoulLoader:
             drives=drives,
             lorebook=lorebook,
             bootstrap=bootstrap,
-            standing=[(label, mac(text)) for label, text in standing],
+            standing=[(label, mac(text)) for label, text, late in standing if not late],
+            preferences=[(label, mac(text)) for label, text, late in standing if late],
             overlays=active,
         )

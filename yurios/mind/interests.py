@@ -2,34 +2,18 @@
 timestamps on disk. Re-read the evidence before using or displaying it."""
 from __future__ import annotations
 
-import hashlib
 import json
-import re
 import threading
 
 from yurios.app.memory.policy import Policy
 
+from . import development
+from .topics import related, subject_key
 from .goals import OWN_JUDGEMENT, trim
 from .util import day_of
 
 STATE = "state/interests.json"
 DAY = 86400
-STOP = set("the and for with from into about that this they them you your who what how why "
-           "one her our she was there when have has want their just would could more some "
-           "like are been will should something about today look think read".split())
-
-
-def words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[^\W_]+", text.casefold()) if len(w) >= 3} - STOP
-
-
-def related(left: str, right: str) -> bool:
-    a, b = words(left), words(right)
-    return bool(a & b) and (len(a & b) >= 2 or min(len(a), len(b)) <= 3)
-
-
-def subject_key(title: str) -> str:
-    return hashlib.sha256(trim(title, 180).casefold().encode()).hexdigest()[:20]
 
 
 class Interests:
@@ -54,9 +38,12 @@ class Interests:
     def _save(self) -> None:
         self.loop.vault.write_json(STATE, {"marks": self.marks, "aside": self.aside})
 
-    def _sources(self, policy: Policy):
+    def _sources(self, policy: Policy, inquiries: dict):
         loop = self.loop
         now = loop.clock.now()
+        for area, item in inquiries.items():
+            yield ("Inquiry", area, item["question"],
+                   "Keep the question open unless there is something new to test.", 5)
         for goal in reversed(loop.goals.all()[-24:]):
             about = str(goal.meta.get("about") or "")
             if about and (policy.blocked(about) or policy.exchange_blocked(
@@ -99,11 +86,14 @@ class Interests:
             policy = Policy(self.loop.vault.vault)
             now = self.loop.clock.now()
             rows: list[dict] = []
-            for kind, ref, text, step, score in self._sources(policy):
+            inquiries = development.current(self.loop.cfg, self.loop._soul_drives)
+            for kind, ref, text, step, score in self._sources(policy, inquiries):
                 if not text.strip() or policy.blocked(text) or policy.blocked(ref):
                     continue
                 title = trim(text, 180)
                 key = subject_key(title)
+                if kind == "Inquiry":
+                    key = inquiries[ref]["id"]
                 if key in self.aside or any(related(r["title"], title) or r["id"] == key for r in rows):
                     continue
                 mark = self.marks.get(key, {})

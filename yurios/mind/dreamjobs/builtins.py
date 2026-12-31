@@ -11,6 +11,7 @@ jobs subclass in `filedsl.py`.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -20,6 +21,7 @@ from yurios.forge.ratings import RATING_GUIDE, rated_description
 from yurios.kernel.modeljson import closed
 
 from .context import (JobLedger, JOURNAL_CHARS, PROMPT_OVERHEAD_CHARS, DreamContext, JobReport)
+from .. import development
 from ..dream import DreamConsolidator
 from ..goals import trim
 from ..util import closing, day_of
@@ -350,7 +352,7 @@ class DiaryJob(DreamJob):
 #: (§22.4) the naming is redundant, and it is kept anyway — the same belt-and-
 #: braces §21.2 records for the journal's pronouns, where two rounds of clever
 #: wording lost to one plain label.
-STRATEGY_SYSTEM = (
+STOCK_TAKE = (
     "You are {char}, taking stock of your own goals, alone, with no one "
     "waiting. Look at what you're carrying and say plainly: what actually "
     "matters here, what has gone stale, and the one thing worth doing next — "
@@ -362,7 +364,8 @@ STRATEGY_SYSTEM = (
     "Write it as yourself, in first person — 'I', not your own name, and never "
     "as someone describing you from outside. "
     "Under 150 words. No preamble, no headings, no numbered list — just the "
-    "thinking. "
+    "thinking. ")
+STRATEGY_SYSTEM = (STOCK_TAKE +
     "Then, only if something is genuinely worth starting, propose one action "
     "in the separate next field — concrete enough to "
     "act on, and something you can do yourself. It must be something new, not "
@@ -422,9 +425,10 @@ class StrategyDecision:
     #: The reply was an object and still could not be read. Kept apart from
     #: `next=None`, which is her deciding nothing new is worth starting.
     unreadable: bool = False
+    inquiry: object = None
 
 
-def parse_strategy_decision(raw: str) -> StrategyDecision:
+def parse_strategy_decision(raw: str, *, inquiry: bool = False) -> StrategyDecision:
     """Structured strategy output, with the old `next:` shape as compatibility."""
     text = (raw or "").strip()
     # The first object the reply opens with, and nothing after it counted
@@ -442,10 +446,17 @@ def parse_strategy_decision(raw: str) -> StrategyDecision:
     if isinstance(value, dict):
         # A complete reflection sometimes arrives alone. Never fall through
         # to the legacy prose path and put the JSON wrapper on her desk.
-        if (set(value) in ({"reflection"}, {"reflection", "next"})
+        keys = {"reflection", "next"}
+        if inquiry:
+            # Keep the small model on a flat form. In a nested form it put
+            # reflection and next inside the inquiry and lost the whole review.
+            keys |= development.INQUIRY_FIELDS
+        if ("reflection" in value and set(value) <= keys
                 and isinstance(value.get("reflection"), str)):
             return StrategyDecision(reflection=value["reflection"].strip()[:2000],
-                                    next=_candidate(value.get("next")))
+                                    next=_candidate(value.get("next")),
+                                    inquiry=({k: value.get(k) for k in development.INQUIRY_FIELDS}
+                                             if inquiry else None))
         return StrategyDecision(reflection="", next=None, unreadable=True)
 
     hit = NEXT_RE.search(text)
@@ -528,23 +539,35 @@ class StrategyJob(DreamJob):
             char=ctx.char_name, user=ctx.user_name) + "\n\n" + STRATEGY_OUTPUT)
         # 800 output tokens is the `max_tokens` below; convert it to the same
         # conservative character accounting the rest of the night uses.
-        return max(64, (len(context) + len(system) + ctx.soul_chars() + 3200) // 4)
+        extra = (development.MAX_CONTEXT + len(development.INSTRUCTION) - len(STRATEGY_OUTPUT)
+                 if development.enabled(ctx.cfg) and ctx.soul != "off" else 0)
+        return max(64, (len(context) + len(system) + ctx.soul_chars() + 3200 + extra) // 4)
 
     async def work(self, ctx: DreamContext, day: str) -> JobReport:
         out = JobReport(name=self.name, days=[day])
         open_goals = []
         if ctx.goals is not None:
             open_goals = [g for g in ctx.goals.open_goals()]
-        system = (fill(self.system(STRATEGY_SYSTEM),
-            char=ctx.char_name, user=ctx.user_name)
-                  + "\n\n" + STRATEGY_OUTPUT)
-        thinking = await ctx.ask(
-            system, ctx.strategy_context(day, open_goals),
-            thinking=False, max_tokens=800)
+        context = ctx.strategy_context(day, open_goals)
+        review = None
+        if development.enabled(ctx.cfg) and ctx.soul != "off":
+            review = await asyncio.to_thread(development.prepare, ctx.cfg, day, ctx.drives)
+            if review:
+                context += "\n\n" + review.prompt()
+        system = fill(self.system(STOCK_TAKE if review else STRATEGY_SYSTEM),
+                      char=ctx.char_name, user=ctx.user_name)
+        system += "\n\n" + (review.instruction() if review else STRATEGY_OUTPUT)
+        # A structured answer and a free-form tool command are incompatible.
+        # Private ideas need a separate decision during ordinary free time.
+        if review:
+            thinking = await ctx.ask(system, context, hands=False, thinking=False,
+                                     max_tokens=800, response_format=review.answer_format())
+        else:
+            thinking = await ctx.ask(system, context, thinking=False, max_tokens=800)
         if not thinking:
             out.result = "nothing came of it"
             return out
-        decision = parse_strategy_decision(thinking)
+        decision = parse_strategy_decision(thinking, inquiry=review is not None)
         if decision.unreadable:
             # Said, not swallowed: this used to read as a night that chose to
             # file nothing, and wrote the raw object onto her desk as the note.
@@ -556,8 +579,12 @@ class StrategyJob(DreamJob):
         note = decision.reflection
         await ctx.put(f"strategy/{day}.md", f"# Taking stock — {day}\n\n{note}\n")
         out.changed = True
+        if review and not ctx.dry_run and await asyncio.to_thread(
+                development.commit, ctx.vault, ctx.cfg, review, decision.inquiry):
+            ctx.writes.append(development.STATE)
         reviewed = f"reviewed {len(open_goals)} goal(s)"
-        candidate = decision.next
+        # Enforce this even for providers which ignore the requested schema.
+        candidate = None if review else decision.next
         filed = ctx.file_goal(
             candidate.objective, day=day,
             meta={"strategy_note": f"strategy/{day}.md",

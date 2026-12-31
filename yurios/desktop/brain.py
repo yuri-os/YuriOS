@@ -32,6 +32,7 @@ from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import conversation_style, vaultgit
 from yurios import blocks
+from yurios.mind import development
 from yurios.mind.goals import CHECK_IN
 from yurios.mind.util import dt_of, estimate_tokens, ts_of_iso
 from yurios.kernel import correlate
@@ -417,12 +418,17 @@ class BrainAdapter:
         style = store.style.view(store.clock.now(), session_id, self.cfg.reply_length,
                                  reply=owner_reply)
         values = style["effective"]
+        inquiry = ""
+        if (owner_reply and recall and text.strip() and development.enabled(self.cfg)
+                and (not speaker or speaker.get("is_user") is True)):
+            inquiry = await asyncio.to_thread(development.recall, self.cfg,
+                                              lambda: development.motives(soul), text, reply=True)
         prompt = asm.assemble(
             soul,
             user_md=self.state.store.prompt_profile(session_id, reply=False),
             summary=self.state.store.read_summary(),
             memories=memories,
-            knowledge=knowledge,
+            knowledge=knowledge, inquiry=inquiry,
             goals=goals,
             goals_complete=goals_complete,
             goal_creation_available=self.goal_creation_available,

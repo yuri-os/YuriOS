@@ -22,6 +22,7 @@ to something already said, lately?"
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -33,7 +34,27 @@ from typing import Any
 
 from yurios.app import vaultgit
 
+from .goals import trim
+
 log = logging.getLogger("mind.topics")
+
+STOP = set("the and for with from into about that this they them you your who what how why "
+           "one her our she was there when have has want their just would could more some "
+           "like are been will should something about today look think read".split())
+
+
+def words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[^\W_]+", text.casefold()) if len(w) >= 3} - STOP
+
+
+def related(left: str, right: str) -> bool:
+    a, b = words(left), words(right)
+    return bool(a & b) and (len(a & b) >= 2 or min(len(a), len(b)) <= 3)
+
+
+def subject_key(title: str) -> str:
+    return hashlib.sha256(trim(title, 180).casefold().encode()).hexdigest()[:20]
+
 
 # The ambient voice task inherits the cue's source. Admission alone is not
 # delivery and must not heat the subject if the voice task is cancelled.

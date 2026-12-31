@@ -6,7 +6,7 @@ renders, and the CONSTITUTION/PERSONA split is a runtime concern `apply_draft`
 reconstructs on the way back down.
 
 One field resists the flattening and is worth the exception. `soul.yaml` maps
-four sections — CONSTITUTION#Identity, #History, PERSONA#Appearance, #Manner —
+several sections of CONSTITUTION and PERSONA
 into the card's single `description`. Round-tripping that through one textarea
 would collapse the structure and destroy the immutable/editable boundary the
 whole SOUL design rests on. So the draft carries the *sections*, keyed by their
@@ -42,6 +42,8 @@ SECTION_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("history", "CONSTITUTION.md#History", "History"),
     ("appearance", "PERSONA.md#Appearance", "Appearance"),
     ("manner", "PERSONA.md#Manner", "Manner"),
+    ("inner_life", "PERSONA.md#Inner life", "Inner life"),
+    ("growth", "PERSONA.md#Growth", "Growth"),
 )
 CONSTITUTION_FIELDS = frozenset({"identity", "history", "system_prompt",
                                  "post_history_instructions"})
@@ -71,6 +73,8 @@ class Draft:
     history: str = ""
     appearance: str = ""
     manner: str = ""
+    inner_life: str = ""
+    growth: str = ""
     personality: str = ""
     scenario: str = ""
     first_mes: str = ""
@@ -87,9 +91,9 @@ class Draft:
 
     @property
     def description(self) -> str:
-        """The derived render of the four backbone sections, in manifest order."""
+        """The derived render of the backbone sections, in manifest order."""
         return "\n\n".join(part for part in
-                           (self.identity, self.history, self.appearance, self.manner)
+                           (getattr(self, key) for key, _, _ in SECTION_FIELDS)
                            if part.strip())
 
     def to_dict(self) -> dict[str, Any]:
@@ -196,7 +200,12 @@ def read_draft(record: CharacterRecord) -> tuple[Draft, dict[str, FieldProvenanc
         post_history_instructions=_section(
             snapshot, str(fields.get("post_history_instructions") or "")),
     )
+    description = fields.get("description") or []
     for name, ref, _label in SECTION_FIELDS:
+        # Legacy cards may have unused prose under these headings. Editing
+        # another field must not silently activate it or copy it to the card.
+        if name in ("growth", "inner_life") and ref not in description:
+            continue
         setattr(draft, name, _section(snapshot, ref))
 
     first_ref = str(fields.get("first_mes") or "")
@@ -267,6 +276,7 @@ def _read_lorebook(snapshot: SoulSnapshot, filename: str) -> dict[str, Any]:
 _FIELD_FILES: dict[str, str] = {
     "identity": "CONSTITUTION.md", "history": "CONSTITUTION.md",
     "system_prompt": "CONSTITUTION.md", "post_history_instructions": "CONSTITUTION.md",
+    "inner_life": "PERSONA.md", "growth": "PERSONA.md",
     "appearance": "PERSONA.md", "manner": "PERSONA.md", "personality": "PERSONA.md",
     "scenario": "SCENARIO.md", "alternate_greetings": "SCENARIO.md",
     "first_mes": "BOOTSTRAP.md", "examples": "EXAMPLES.md",
@@ -441,6 +451,40 @@ def _set_manifest(path: Path, values: Mapping[str, Any]) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def _development_sections(soul: Path, draft: Draft) -> None:
+    """Opt authored sections into the manifest, preserving custom references."""
+    path = soul / "soul.yaml"
+    text = path.read_text(encoding="utf-8")
+    raw = yaml.safe_load(text)["fields"].get("description") or []
+    refs = list(raw) if isinstance(raw, list) else [raw]
+    for name, ref, heading in SECTION_FIELDS:
+        if name not in ("inner_life", "growth"):
+            continue
+        value = getattr(draft, name)
+        if value.strip() or ref in refs:
+            _replace_section(soul / "PERSONA.md", heading, value)
+        if value.strip() and ref not in refs:
+            growth = "PERSONA.md#Growth"
+            if name == "inner_life" and growth in refs:
+                refs.insert(refs.index(growth), ref)
+            else:
+                refs.append(ref)
+    if len(refs) == (len(raw) if isinstance(raw, list) else 1):
+        return
+    # Only replace the description value. Re-dumping the manifest loses
+    # hand-written comments and re-indents the greeting references.
+    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    fields = next(v for k, v in root.value if k.value == "fields")
+    node = next((v for k, v in fields.value if k.value == "description"), None)
+    if node is None:
+        raise CardExportError("soul.yaml has no description mapping", field_name="description",
+                              code="validation")
+    start, end = node.start_mark.index, node.end_mark.index
+    end = start + len(text[start:end].rstrip())
+    path.write_text(text[:start] + json.dumps(refs, ensure_ascii=False) + text[end:],
+                    encoding="utf-8")
+
+
 def apply_draft(record: CharacterRecord, draft: Draft) -> list[str]:
     """Write a draft back through the manifest. Returns the files it touched.
 
@@ -461,7 +505,7 @@ def write_soul(soul: Path, draft: Draft) -> list[str]:
 
     The creator needs this before a `CharacterRecord` exists, and it must be the
     *same* writer: seeding a new character through the importer's synthesis
-    instead would flatten the four backbone sections into `CONSTITUTION#Identity`
+    instead would flatten the backbone sections into `CONSTITUTION#Identity`
     on the way in, so the structured draft you typed would not survive its own
     first read back.
     """
@@ -480,6 +524,7 @@ def write_soul(soul: Path, draft: Draft) -> list[str]:
     section("CONSTITUTION.md", "Hard limits", draft.post_history_instructions)
     section("PERSONA.md", "Appearance", draft.appearance)
     section("PERSONA.md", "Manner", draft.manner)
+    _development_sections(soul, draft)
     _set_frontmatter(soul / "PERSONA.md", "personality", draft.personality)
     section("SCENARIO.md", "Scenario", draft.scenario)
     greetings = _replace_numbered(

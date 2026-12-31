@@ -34,7 +34,7 @@ from yurios.envfile import REACH_OUT_FIELDS, REACH_OUT_PRESETS
 log = logging.getLogger("world.rewire")
 
 # A check-in cap is independent of the selected frequency preset.
-MIND_FIELDS = (*REACH_OUT_FIELDS, "mind_check_in_limit")
+MIND_FIELDS = (*REACH_OUT_FIELDS, "mind_check_in_limit", "mind_development")
 
 # The knobs a character may take for herself and change without a restart, in the
 # order the settings screen shows them. Every one is a Config field name.
@@ -87,6 +87,8 @@ OVERRIDE_SCHEMA: tuple[dict[str, Any], ...] = (
      "help": "how long her replies run — the room's shorter/longer buttons move it"},
     {"key": "context_length", "store": "options", "type": "number",
      "help": "the window her model is loaded with — 0 = the provider's default"},
+    {"key": "mind_development", "store": "options", "type": "bool",
+     "help": "let strategy reviews carry a private question forward from chat and local reading"},
     {"key": "mind_check_in_limit", "store": "options", "type": "number",
      "help": "maximum unsolicited reach-outs before a reply, 0 = unlimited"},
     {"key": "reach_out", "store": "reach_out", "type": "select",

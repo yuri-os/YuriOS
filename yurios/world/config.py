@@ -268,6 +268,7 @@ class Config(VoiceConfig):
     # Free time (§22.7): with nothing on her list ready and nothing to react
     # to, how often she looks back over her days and decides what to do next.
     # 0 = never, which is a mind that stops the day its list runs dry.
+    mind_development: bool = False              # private SOUL-directed inquiry, SPEC §43.1
     mind_muse_cooldown_s: float = 7200.0
     # A document you hand to her desk (§34.6). On: it wakes her, from any state,
     # to read it and decide what to do with it — model calls, at 4am if that is

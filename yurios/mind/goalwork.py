@@ -28,7 +28,7 @@ from yurios.app.core.assemble import age_tag
 from yurios.app.core.untrusted import mend
 from yurios.kernel import correlate
 
-from . import acts, questions
+from . import acts, development, questions
 from .goals import OWN_JUDGEMENT, Goal, night_owned, trim
 from . import handwork
 from .handwork import Reach
@@ -316,6 +316,10 @@ async def context(loop, goal: Goal, *, listing: str | None = None) -> str:
     parts: list[str] = [f"THE GOAL\n\n{goal.text}"]
     if answer := goal.meta.get("answer"):
         parts.append(questions.choice_note(answer))
+    if development.enabled(loop.cfg):
+        idea = await asyncio.to_thread(development.recall, loop.cfg, loop._soul_drives, goal.text)
+        if idea:
+            parts.append(idea)
     history = goal_history(goal)
     if history:
         parts.append(history)

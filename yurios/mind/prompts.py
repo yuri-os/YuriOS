@@ -32,6 +32,7 @@ from yurios.models import model_is_local
 from yurios.kernel import correlate
 from yurios.world.vram import PATIENT_WAIT_S
 
+from . import development
 from .hands import stands_down_while_talking
 from .withheld import BudgetSpent, Withheld as Withheld, YieldedToChat
 
@@ -137,7 +138,10 @@ def soul_drives(loop) -> list[str]:
     """Current durable motives, loaded live like every other SOUL surface."""
     try:
         loader = getattr(loop.brain.state, "soul_loader", None)
-        return list(loader.load().drives) if loader is not None else []
+        if loader is None:
+            return []
+        soul = loader.load()
+        return development.motives(soul) if development.enabled(loop.cfg) else list(soul.drives)
     except Exception:  # noqa: BLE001 — absent drives cost context, not a night
         log.warning("character drives unavailable", exc_info=True)
         return []

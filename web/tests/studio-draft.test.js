@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalise, SECTIONS } from '../studio/draft.js';
+import { normalise, SECTIONS, description } from '../studio/draft.js';
 
 describe('character drives in Studio', () => {
   it('preserves drives while normalising a server draft', () => {
@@ -20,4 +20,11 @@ describe('character drives in Studio', () => {
     expect(field.type).toBe('list');
     expect(field.hint).toContain('not executable tasks');
   });
+});
+
+it('keeps the two authored development sections in the editor and preview', () => {
+  const draft = normalise({ manner: 'Quiet', inner_life: 'Curious', growth: 'Practice' });
+  expect(description(draft)).toBe('Quiet\n\nCurious\n\nPractice');
+  const editors = SECTIONS.flatMap((s) => s.fields).filter((f) => f.type === 'textarea');
+  expect(editors.map((f) => f.key)).toEqual(expect.arrayContaining(['growth', 'inner_life']));
 });

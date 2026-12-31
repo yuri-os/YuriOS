@@ -242,7 +242,8 @@ async def test_an_edit_she_queued_is_asked_and_her_tick_says_your_answer(client_
     rt = c.app.state.rt
     rig.mind.asks = rt.asks                            # as Runtime._build_mind wires it
     persona = ("---\nsoul: persona\nmutable: true\npersonality: \"quiet\"\n"
-               "---\n# Persona\n\n## Appearance\n\nv2\n\n## Manner\n\nv2\n")
+               "---\n# Persona\n\n## Appearance\n\nv2\n\n## Manner\n\nv2\n"
+               "\n## Inner life\n\nHer music.\n\n## Growth\n\nKeep practising.\n")
     edit = rig.mind.selfedit.propose("soul/PERSONA.md", persona, reason="grown")
     mine = rig.mind.selfedit.propose_block(
         "how-we-talk", {"BLOCK.md": STAGED, "overlays/warm.md": WARM},
@@ -271,7 +272,8 @@ async def test_an_edit_she_takes_back_is_no_longer_asked(client_with_mind):
     rt = c.app.state.rt
     rig.mind.asks = rt.asks
     persona = ("---\nsoul: persona\nmutable: true\npersonality: \"quiet\"\n"
-               "---\n# Persona\n\n## Appearance\n\nv3\n\n## Manner\n\nv3\n")
+               "---\n# Persona\n\n## Appearance\n\nv3\n\n## Manner\n\nv3\n"
+               "\n## Inner life\n\nHer music.\n\n## Growth\n\nKeep practising.\n")
     edit = rig.mind.selfedit.propose("soul/PERSONA.md", persona, reason="grown")
     rt.asks.sync()
     rig.mind.selfedit.withdraw(edit.id)

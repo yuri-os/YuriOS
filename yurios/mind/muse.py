@@ -32,7 +32,7 @@ from yurios.app.memory import policy as gov
 from yurios.app.memory.store import check_in_report
 from yurios.kernel import correlate
 
-from . import acts, handwork, together
+from . import acts, development, handwork, together
 from .goals import CHECK_IN, GOAL_TEXT_MAX, MUSE_GOAL, trim
 from .goalwork import takeaway
 from .hands import FILE_GOAL, Hands, Offer
@@ -310,6 +310,11 @@ async def muse(loop, offer: Offer | None) -> tuple[dict, dict, list[str]]:
     focus = await asyncio.to_thread(loop.interests.choose, private=True)
     if focus:
         messages[-1]["content"] += "\n\n" + suggestion(focus)
+    if development.enabled(loop.cfg):
+        idea = await asyncio.to_thread(development.recall, loop.cfg, loop._soul_drives,
+                                       focus["title"] if focus else "")
+        if idea:
+            messages[-1]["content"] += "\n\n" + idea
     with correlate.scope(kind=correlate.MUSE):
         worked = await handwork.work(
             loop, messages, offer=Offer(tools=tools), ask=ask, cap=MAX_CALLS,

@@ -310,3 +310,12 @@ async def test_promised_result_still_arrives_after_the_last_optional_slot(
     assert _sent(rig) == 1
     assert loop.world.snapshot()["unanswered_initiatives"] == 1
     assert loop.goals.get(parent.id).state == ("done" if complete else "active")
+
+
+def test_development_switch_does_not_change_other_characters(house):
+    client, registry = house
+    path = "/api/characters/yuri/brain"
+    assert client.patch(path, json={"mind_development": "true"}).status_code == 200
+    assert registry.require("yuri").models.options["mind_development"] is True
+    assert client.app.state.host.runtime("yuri").cfg.mind_development is True
+    assert client.app.state.host.runtime("mia").cfg.mind_development is False

@@ -659,8 +659,8 @@ async def test_a_standing_shelf_leftover_becomes_a_goal_and_closes_itself(
 
 # --- `propose_edit` (SPEC §23) ---------------------------------------------------
 
-#: A rewrite shaped the way a soul file has to be: `soul.yaml` points at both
-#: headings and at the frontmatter key, and all three survive.
+#: A rewrite shaped the way a soul file has to be: `soul.yaml` points at four
+#: headings and at the frontmatter key, and all five survive.
 PERSONA_V2 = """---
 soul: persona
 mutable: true
@@ -675,6 +675,14 @@ Softer now.
 ## Manner
 
 Quieter than she was.
+
+## Inner life
+
+Her music.
+
+## Growth
+
+Keep practising.
 """
 
 

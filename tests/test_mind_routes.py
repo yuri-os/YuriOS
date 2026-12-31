@@ -315,7 +315,8 @@ async def test_edit_decision_rides_the_signal_bus(client_with_mind):
     # Shaped: `soul.yaml` points at these headings, and a rewrite that drops
     # them is refused before it can be queued (test_selfedit.py).
     persona = ("---\nsoul: persona\nmutable: true\npersonality: \"quiet\"\n"
-               "---\n# Persona\n\n## Appearance\n\nv2\n\n## Manner\n\nv2\n")
+               "---\n# Persona\n\n## Appearance\n\nv2\n\n## Manner\n\nv2\n"
+               "\n## Inner life\n\nHer music.\n\n## Growth\n\nKeep practising.\n")
     edit = rig.mind.selfedit.propose("soul/PERSONA.md", persona, reason="grown")
     assert edit.outcome == "queued"
     r = c.post(f"/api/mind/edits/{edit.id}", json={"approve": True})
@@ -336,7 +337,8 @@ async def test_you_can_approve_your_own_version_of_her_edit(client_with_mind):
     rides the ruling, and the one that lands is yours."""
     c, rig = client_with_mind
     persona = ("---\nsoul: persona\nmutable: true\npersonality: \"quiet\"\n"
-               "---\n# Persona\n\n## Appearance\n\nv2\n\n## Manner\n\nv2\n")
+               "---\n# Persona\n\n## Appearance\n\nv2\n\n## Manner\n\nv2\n"
+               "\n## Inner life\n\nHer music.\n\n## Growth\n\nKeep practising.\n")
     edit = rig.mind.selfedit.propose("soul/PERSONA.md", persona, reason="grown")
     (shown,) = c.get("/api/mind").json()["pending_edits"]
     assert "+v2" in shown["diff"] and shown["content"] == persona

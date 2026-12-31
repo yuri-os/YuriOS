@@ -8,7 +8,7 @@
 
 export const EMPTY_DRAFT = Object.freeze({
   name: "", nickname: "", creator: "", character_version: "1.0.0", tags: [], drives: [],
-  identity: "", history: "", appearance: "", manner: "", personality: "",
+  identity: "", history: "", appearance: "", manner: "", inner_life: "", growth: "", personality: "",
   scenario: "", first_mes: "", alternate_greetings: [], group_only_greetings: [],
   examples: [], system_prompt: "", post_history_instructions: "", creator_notes: "",
   lorebook: { scan_depth: 4, token_budget: 600, recursive_scanning: false, entries: [] },
@@ -37,6 +37,10 @@ export const SECTIONS = Object.freeze([
     fields: [
       { key: "appearance", label: "Appearance", type: "textarea" },
       { key: "manner", label: "Manner", type: "textarea" },
+      { key: "inner_life", label: "Inner life", type: "textarea",
+        hint: "Private interests, feelings and questions the character starts with" },
+      { key: "growth", label: "Growth", type: "textarea",
+        hint: "How the character hopes to develop. This travels with the card." },
       { key: "personality", label: "Personality line", type: "text", hint: "A short comma-separated register" },
       { key: "drives", label: "Drives and values", type: "list", rows: 2,
         hint: "Durable motivations for private planning — not executable tasks" },
@@ -128,7 +132,7 @@ function normaliseLorebook(value) {
 /* The backbone, concatenated the way `soul.yaml` maps it into `description`.
  * Mirrors `Draft.description` on the server; the parity test pins them together. */
 export function description(draft) {
-  return [draft.identity, draft.history, draft.appearance, draft.manner]
+  return [draft.identity, draft.history, draft.appearance, draft.manner, draft.inner_life, draft.growth]
     .filter((part) => part && part.trim()).join("\n\n");
 }
 

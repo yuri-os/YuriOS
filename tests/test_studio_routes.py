@@ -43,7 +43,7 @@ def test_template_is_a_working_starting_point(node):
 
     assert payload["draft"]["name"]              # soul-src is installed in-repo
     assert [s["field"] for s in payload["sections"]] == \
-        ["identity", "history", "appearance", "manner"]
+        ["identity", "history", "appearance", "manner", "inner_life", "growth"]
     assert "system_prompt" in payload["constitution_fields"]
 
 

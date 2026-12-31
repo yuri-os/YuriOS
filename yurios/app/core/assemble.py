@@ -500,6 +500,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
              lore: list[LoreEntry], window: list[dict], user_msg: str,
              user_name: str = "you",
               knowledge: Sequence[Known] = (),
+              inquiry: str = "",
               goals: Sequence[str] = (),
               goals_complete: bool = True,
               goal_creation_available: bool = False,
@@ -581,6 +582,8 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
             body = apply_macros(KNOWLEDGE_NOTE, soul.name, user_name) + "\n\n"
             body += "\n\n".join(_page(c) for c in known)
             context.append(_block("WHAT YOU'VE READ", body))
+        if inquiry:
+            context.append(_block("A QUESTION OF YOUR OWN", inquiry))
         closing = [_block("THE HONESTY CONSTRAINT", apply_macros(HONESTY, soul.name, user_name))]
         if preferences:
             closing.append("You have a tentative record of how to respond. Use it for "
@@ -609,6 +612,9 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
         return build(memories, lore, knowledge, goals, include_examples)
 
     tiers = rebuild()
+    if inquiry and cost(tiers) > system_budget_tokens:
+        inquiry = ""
+        tiers = rebuild()
     if cost(tiers) > system_budget_tokens:
         include_examples = False
         tiers = rebuild()

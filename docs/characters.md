@@ -201,12 +201,17 @@ against the ch. 07 guidance, and what stays on this machine.
 
 ![The card studio: editing Yuri's identity, with her face, prompt budget and what stays local.](img/card-studio.png)
 
-Eleven sections down the left, in the order a character gets written:
+In **Manner**, Inner life and Growth describe the character you are writing.
+They travel with the card and reach the character's prompts. The **Growth**
+tab manages separate block stages. Private questions learned through
+[Develop interests](mind.md) stay on this machine.
+
+The sections on the left follow the order in which a character gets written.
 
 | Section | What's in it |
 |---|---|
 | **Identity** | name, nickname, version, creator, tags, and the locked `Identity` / `History` blocks |
-| **Manner** | appearance, manner, the one-line personality register the format wants, and the locked voice law and hard limits |
+| **Manner** | appearance, manner, optional Inner life and Growth text, the one-line personality register the format wants, and the locked voice law and hard limits |
 | **Scenario** | where she is, her setting, the cold open she greets a stranger with, and the return greetings for someone she has met |
 | **Examples** | example exchanges — the difference between a model that has heard her speak and one guessing from adjectives |
 | **Lore** | lorebook entries, each firing on its own keys |

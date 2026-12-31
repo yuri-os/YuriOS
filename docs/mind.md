@@ -212,6 +212,30 @@ A preset only fills in the knobs below it, so you can pick one and then move any
 how often she writes, not how she sounds: that is her card, and the *How she shows affection*
 [block](blocks.md), which has a possessive style.
 
+**Develop interests (experimental).** Enable this in a character’s settings or
+set `MIND_DEVELOPMENT=true` for the house. The mind needs strategy reviews
+enabled and a SOUL in its private prompts. When it has fresh observations,
+the review uses a structured reply and cannot call tools or file a new goal.
+Free time and ordinary strategy reviews can still start work.
+
+Each review can keep one idea. Companionship and craft draw on explicit
+feedback from the last seven days. The experimental filter recognises a
+limited set of English phrases such as “I prefer” and “I changed my mind”.
+It can miss indirect feedback and other languages. Independent curiosity
+draws on short passages from the local reference shelf. Without shelf
+material, it can use observations the owner shared, such as “I saw” or
+“I noticed”. A review considers one kind of evidence at a time. The character's own drives give each idea
+a purpose. Characters without drives can start from their setting or
+personality. This adds no scheduled calls. In Inner Life, set the question
+aside to stop offering it.
+
+The character keeps up to three tentative ideas in `state/development.json`.
+A later owner reply gets just the question and checked excerpts. Free time
+and goal work can consider the tentative view and proposed trial. A citation identifies
+where the idea came from. It cannot prove the interpretation or that a proposed
+experiment worked. Turning the option off stops use and leaves the file in
+place. The private record stays out of card exports.
+
 **Writing into a silence.** `MIND_CHECK_IN_S` is how long you can be quiet before she writes just
 because you are gone. Set `MIND_CHECK_IN_LIMIT=1` for at most one unsolicited reach-out until
 you reply, even across midnight. A scheduled message and updates about her own projects share
@@ -877,6 +901,7 @@ MIND_SELF_GOALS_MAX=3             # how many of hers may be open at once
 MIND_GOAL_MAX_STEPS=3             # working ticks one goal gets before it waits
 MIND_GOAL_MAX_HANDS=8             # hands one of those steps may chain (≤ TOOL_MAX_CALLS_PER_TURN)
 MIND_DISPATCH_TIMEOUT_S=3600      # how long a goal waits on work it dispatched
+MIND_DEVELOPMENT=false            # carry questions between strategy reviews
 MIND_MUSE_COOLDOWN_S=7200         # free time: with nothing ready, how often she decides what to do next (0 = never)
 MIND_INBOX_WAKE=true              # a document handed to her desk wakes her to read it
 MIND_BLOCK_RUNS_PER_DAY=8         # house ceiling on block runs a day

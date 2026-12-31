@@ -4112,6 +4112,16 @@ that set and a poor place to stop.
   the overall context limit. It labels them as quoted data and **MUST NOT** count
   the character's responses or private acts as user observations. The prompt invites
   a concrete comparison with a previous idea without asking for a new goal to record it.
+  With private development enabled (§43.1), the same strategy call MAY also
+  return one inquiry as optional sibling fields (`area`, `drive`, `sources`,
+  `question`, `view`, `trial`). Supply only eligible sources, price the
+  extra context and keep this result separate from the reflection.
+  With this input the review MUST request structured output and allow rest.
+  It MUST NOT offer hands or file goals on this call, even if the provider
+  ignores the schema. A new task needs a separate free-time decision or
+  a normal strategy review. A missing or invalid inquiry MUST NOT prevent
+  a valid reflection from reaching the desk. A dry
+  run MUST NOT change private development state.
 - **Priority order over one shared budget — and one job may declare its own lane.** Jobs run
   highest-priority first and share `MIND_DREAM_TICK_TOKENS`; `consolidate` runs first because the
   others read `facts.md`. A job with `own_budget` is billed instead against
@@ -5033,7 +5043,7 @@ Its direct requests **MUST** respect the same live switches and allowlist.
   hand unasked in exactly two places: a goal step (`_act_goal_work`), where every call carries the
   id of the open goal that wanted it, and a DREAM job written in her own voice (`soul: full`,
   §21.2) — extraction jobs (consolidation, fact lists, summaries for search), the `selfie` job
-  (§21.2) and a dry run never get hands. Free time (§22.7) is not a third: it may only *read* her desk and skills before it
+  (§21.2), a structured private inquiry review and a dry run never get hands. Free time (§22.7) is not a third: it may only *read* her desk and skills before it
   decides, and what it decides to do is filed as a goal and done in that goal's steps. One tick is still one intention (§15), but the step it takes is worked as far as her
   hands go: she answers with a `use` line — a `use <hand> {` run onto the end of a sentence is the
   same call, and **MUST** be read as one (live, GLM wrote a whole chain as one paragraph and none of
@@ -5483,6 +5493,12 @@ Vaults remain isolated.
   `soul-src/` does not have at all — so re-sending a value that was only shown can duplicate a
   section the importer split, or replace `## Identity` with a blank. A blank `name` is not a
   rename, and reaches neither the registry nor `soul.yaml`.
+  Template creation and Studio **MUST** carry authored `PERSONA.md#Inner life` and
+  `PERSONA.md#Growth` as distinct optional fields. When authored they join the
+  description after Manner, in that order, across preview, saved SOUL, prompt and
+  native card round trip. A missing section on another card stays empty. Saving
+  an unrelated field **MUST NOT** activate unmapped prose from legacy files.
+  These are character design. Private development records (§43.1) never ship.
 - §30.5 **Export is identity, never intimacy.** An exported PNG carries her portrait with both a
   `chara` (V2) and a `ccv3` (V3) chunk built from `card.json` — identity, persona, scenario, lore.
   It **MUST NOT** carry `USER.md`, relationship memory, the corpus, traces, tool audit, selfies
@@ -7079,6 +7095,30 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   A user reopening the subject resets its penalty. APPRAISE and DECIDE MUST remain model-free.
   No cooldown may delay direct replies, requested work, timers or promises. An unavailable
   embedder MUST leave a working deterministic selection path.
+  **Private development.** `MIND_DEVELOPMENT` (boolean, default false, live
+  override per character) MAY keep one question each for companionship, craft
+  and independent curiosity in `state/development.json`. Each records a current
+  SOUL drive (falling back to setting or personality for a card without drives),
+  the question, a tentative view, a proposed trial, a date and references.
+  A revision MUST cite one or two supplied sources including a fresh one.
+  Companionship and craft use explicit feedback candidates from the owner.
+  Curiosity uses local reading or attributed owner observations when
+  the shelf offers no passages. The latter requires a matching detail
+  in the proposed view for each observation. This lexical check cannot
+  establish correctness. A review MUST use one kind of evidence.
+  Use at most six owner excerpts from the seven days ending on the review
+  date or two indexed local excerpts, respecting disabled retrieval slots
+  and excluding raw web pages and summaries. A deliberate rest MAY retire
+  evidence digests without creating an interest. Keep at most 48 used digests.
+  The host supplies IDs, validates against the current source after generation
+  and rechecks the drive, set-aside marks, sources and §42 exclusions before use.
+  A trial carries no authority, delivery, skill installation or proof of success.
+  Repeated evidence alone MUST NOT prompt a new inquiry. Private development
+  adds no model call or timer. It MAY supply one relevant idea to free
+  time and goal work. Owner replies MAY see one relevant question and its
+  verified excerpts, dropped first for space. They MUST NOT receive the private
+  interpretation or proposed trial via this block. Keep it out of peer replies, greetings
+  and the exported character. Disable its use together with the option.
 - §43.2 **Conversation controls.** The owner MAY change questions, initiative, reassurance,
   playfulness and listening separately from identity and personal facts. Lasting length
   remains the §38 override. Other lasting changes require explicit confirmation. Apply

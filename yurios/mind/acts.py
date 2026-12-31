@@ -775,7 +775,9 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
         _line, hot = await loop.topics.hottest(window_s=6 * 3600, origin="murmur")
     except Exception:                        # noqa: BLE001 — heat is optional
         hot = 0.0
-    subjects = await asyncio.to_thread(loop.interests.refresh)
+    # Private inquiries are for private work and relevant owner replies.
+    subjects = [row for row in await asyncio.to_thread(loop.interests.refresh)
+                if row["source"] != "Inquiry"]
     focus = next((row for row in subjects if row["penalty"] <= .75), None)
     # Preserve the fallback for repeated small talk unrelated to any
     # interest. A known subject can be rotated or reopened by the owner.

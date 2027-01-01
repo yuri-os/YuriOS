@@ -83,18 +83,26 @@ def preserve(vault: Path, before: str, after: str) -> str:
 
 def extracted(vault: Path, before: str, after: str, source: dict | None = None,
               ops: list[partner.Op] | None = None) -> None:
-    """Only attribute lines actually introduced by this merge."""
+    """Only attribute lines actually introduced by this merge. One that took the
+    place of another keeps the message that taught the other too, as
+    `instead_of`: which of the two things they said still holds is known here
+    and can only be guessed at later."""
     old = {text for _, text in profile(before)}
     data = ledger(vault)
     active = {key("profile", t) for _, t in profile(after)}
     removed = set(data["sources"]) - active
+    ended = {t: taught for t in old if key("profile", t) in removed
+             and (taught := data["sources"][key("profile", t)].get("hashes"))}
     for uid in removed:
         del data["sources"][uid]
     changed = bool(removed)
     for heading, text in profile(after):
         if source and text not in old and heading != partner.PHASE:
-            basis = next((op.basis for op in ops or [] if op.text == text), "")
-            data["sources"][key("profile", text)] = {**source, "basis": basis}
+            op = next((op for op in ops or [] if op.text == text), None)
+            earlier = next((h[0] for t, h in ended.items() if op and partner.ends(op, t)), "")
+            data["sources"][key("profile", text)] = {
+                **source, "basis": op.basis if op else "",
+                **({"instead_of": earlier} if earlier else {})}
             changed = True
     if changed:
         save(vault, data)

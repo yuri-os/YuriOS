@@ -22,6 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 KERNEL = Path(__file__).resolve().parents[1] / "yurios" / "kernel"
 
 
@@ -198,9 +200,14 @@ def test_a_fixed_cycle_leaves_the_list():
         "\n".join("  " + " <-> ".join(sorted(c)) for c in sorted(map(sorted, gone))))
 
 
-def test_the_server_imports_from_a_cold_process():
-    """Import order cannot hide a cycle that bricks the real entry point."""
+@pytest.mark.parametrize("first", ["yurios.mind.dream", "yurios.mind.development",
+                                   "yurios.mind.dreamjobs"])
+def test_the_server_imports_from_a_cold_process(first):
+    """Import order cannot hide a cycle that bricks the real entry point.
+
+    The graph above does not see one that runs through a package's `__init__`:
+    `development` once reached itself by way of `characters` and passed it."""
     result = subprocess.run(
-        [sys.executable, "-c", "import yurios.mind.dream; import yurios.world.main"],
+        [sys.executable, "-c", f"import {first}; import yurios.world.main"],
         cwd=PKG.parent, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

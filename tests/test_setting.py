@@ -23,7 +23,7 @@ from yurios.characters.setting import (
     write_authored, write_setting)
 from yurios.kernel.clock import VirtualClock
 from yurios.world.situation import (
-    DESKTOP, EMBODIMENT, HOUSE_PLACE, embodiment, render_situation)
+    DESKTOP, EMBODIMENT, HOUSE_PLACE, embodiment, render_situation, without_repeated_place)
 from yurios.world.avatar.controller import VrmController
 from yurios.world.tools.timers import TimerBoard
 
@@ -165,6 +165,51 @@ def test_a_scenario_essay_is_not_reprinted_as_the_standing_place():
     assert "Never say you have no body" in text
     assert "above the Sprawl — the lamp" not in text
     assert len(essay) > PLACE_MAX_CHARS
+
+
+@pytest.mark.parametrize("body", [True, False])
+def test_a_place_her_scenario_already_gives_is_left_out_beside_it(body):
+    """The first sentence survived the cut above, so the rain on her window was
+    still said twice, the second time right beside the message."""
+    clock = VirtualClock()
+    scenario = ("Evening in the keeper's cottage: rain on the window, and {{user}} at {{char}}'s "
+                "table. Nobody else comes up here.")
+    place = "Evening in the keeper's cottage: rain on the window, and {user} at Ada's table."
+
+    def block(where):
+        return render_situation(clock, controller=VrmController(), timers=TimerBoard(clock),
+                                user_name="Sam", place=where, body=body)
+
+    def beside(where, told=scenario):
+        return without_repeated_place(block(where), where, scenario=told, name="Ada",
+                                      user_name="Sam")
+
+    assert "Sam at Ada's table" in block(place)
+    left = beside(place)
+    assert "cottage" not in left and "  " not in left
+    assert left == block(place).replace(" Evening in the keeper's cottage: rain on the window, "
+                                        "and Sam at Ada's table.", "")
+    # Her own words for it, or a scenario that never says where she is: kept.
+    assert beside("You keep the cottage above the bay.") == block("You keep the cottage above the bay.")
+    assert beside(place, told="Sam has come to stay.") == block(place)
+    assert beside("") == block("")
+
+
+async def test_a_chat_prompt_describes_the_shipped_room_once(cfg, seeded_vault):
+    """Two in five of her short replies brought up the rain or the plant unasked."""
+    from tests.conftest import make_mind
+    from yurios.characters.setting import write_setting
+    cfg.vault_dir = seeded_vault
+    brain = make_mind(cfg, seeded_vault).mind.brain
+    soul = brain.state.soul_loader.load()
+    write_setting(seeded_vault / "world" / "setting.md", soul.name,
+                  mechanical_place(soul.name, scenario=soul.scenario))
+    _, prompt = await brain._assemble("chat", "Good morning.", window=[], lore=[],
+                                      owner_reply=True)
+    told = "\n".join(m["content"] for m in prompt.messages)
+    assert told.count("one plant on the sill") == 1
+    assert told.index("## SCENARIO") < told.index("one plant on the sill") \
+        < told.index("## THE SITUATION RIGHT NOW")
 
 
 def test_her_own_place_replaces_the_house_one_rather_than_joining_it():

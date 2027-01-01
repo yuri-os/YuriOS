@@ -213,24 +213,50 @@ how often she writes, not how she sounds: that is her card, and the *How she sho
 [block](blocks.md), which has a possessive style.
 
 **Develop interests (experimental).** Enable this in a character’s settings or
-set `MIND_DEVELOPMENT=true` for the house. The mind needs strategy reviews
-enabled and a SOUL in its private prompts. When it has fresh observations,
-the review uses a structured reply and cannot call tools or file a new goal.
-Free time and ordinary strategy reviews can still start work.
+set `MIND_DEVELOPMENT=true` for the house. The mind needs a SOUL in its
+private prompts. It adds one job to the night, `inquiry`, with two parts. It
+uses no tools and files no goals. Free time and the nightly stock-take still
+do both.
 
-Each review can keep one idea. Companionship and craft draw on explicit
-feedback from the last seven days. The experimental filter recognises a
-limited set of English phrases such as “I prefer” and “I changed my mind”.
-It can miss indirect feedback and other languages. Independent curiosity
-draws on short passages from the local reference shelf. Without shelf
-material, it can use observations the owner shared, such as “I saw” or
-“I noticed”. A review considers one kind of evidence at a time. The character's own drives give each idea
-a purpose. Characters without drives can start from their setting or
-personality. This adds no scheduled calls. In Inner Life, set the question
+**What you asked of her.** She goes over what you said since she last looked
+and picks out the lines that ask something of her: “keep it to one line when
+I'm at work”, “you bring up the rain every time”, “I'm allergic to nuts”. If a
+new one changes an earlier one, she notes which. Her memory often knows already,
+because it takes the outdated line out of `USER.md` when you say the new one.
+Lines whose wording or her memory already marks them as a request are kept
+without asking her. The others take one short call each, at most twelve a night,
+and one more to compare the new requests with the old.
+
+She carries up to eight of these, in `state/wishes.json`. Your own words are among
+the last things she reads before every reply, with a note to follow them if the
+reply is one they are about. She sees no paraphrase of them. To take one back, say so, or
+forget that exchange in her memory. A conversation setting you chose by hand wins
+over them.
+
+**A question of her own.** This takes one call when there is something new to
+consider, a second if the first answer cannot be used, and none otherwise.
+Each night can keep one idea, from one kind of evidence. The kinds take turns:
+
+- **Reading.** Passages from the local reference shelf, two at most. A long
+  document is read on over the following nights.
+- **Feedback.** What the owner said they like or how they want to be treated in
+  the last seven days: “more like that one”, “stop asking me that”, “I prefer”.
+  A line she picked out, or one her memory learned a preference from, counts in
+  any wording. Without those, the filter knows English phrasing only.
+- **Trials.** Each idea proposes a small test. When her journal says she did
+  it, what came of it is considered next.
+- **Observations.** Something the owner saw or noticed.
+
+A view must mention a detail from each source it cites, so a thought about
+something else is not kept. She can also decide that nothing is worth keeping.
+The character's own drives give each idea a purpose. Characters without drives
+can start from their setting or personality. In Inner Life, set the question
 aside to stop offering it.
 
 The character keeps up to three tentative ideas in `state/development.json`.
-A later owner reply gets just the question and checked excerpts. Free time
+When your message is about something she read, or asks what she has been reading or
+thinking, the reply gets her question and checked excerpts. An open question such as
+“what's been on your mind?” also gets a short pointer to them. Free time
 and goal work can consider the tentative view and proposed trial. A citation identifies
 where the idea came from. It cannot prove the interpretation or that a proposed
 experiment worked. Turning the option off stops use and leaves the file in
@@ -442,6 +468,7 @@ the same ceiling. Together those two rules are why an ordinary night finishes in
 | `consolidate` | per finished day | the pass above — journal → durable facts |
 | `diary` | per finished day | a short private entry in `workspace/diary/YYYY-MM-DD.md` — what the day was *like*, not what happened in it |
 | `strategy` | once a night | stands back from the open goals and writes `workspace/strategy/` — what matters, what's stale, what's next |
+| `inquiry` | once a night | picks out what you asked of her, then considers one piece of new evidence and may keep a private question (absent unless `MIND_DEVELOPMENT=true`) |
 | `selfie` | once a night | picks the moment from the day that wants a picture and sends it to the camera (absent entirely when `SELFIE_BACKEND=off`) |
 
 Each job keeps its own resumable ledger, so adding one to a vault with six months of history gives
@@ -455,8 +482,8 @@ consolidator.
 
 The night is not fixed. One file per job lives in `vault/dreams/`, versioned like `skills/` and
 unlike her desk, and each is YAML frontmatter over a body that **is** the system prompt she is
-given. A file named after a built-in job (`consolidate`, `diary`, `strategy`, `selfie`) *retunes*
-it — the prompt, the priority, whether it runs at all — and leaves its behaviour alone, so the
+given. A file named after a built-in job (`consolidate`, `diary`, `strategy`, `inquiry`, `selfie`)
+*retunes* it — the prompt, the priority, whether it runs at all — and leaves its behaviour alone, so the
 diary still knows which half of the journal is hers however you rewrite the question. A file with
 any other name is a new job, and `kind:` says what sort it is.
 
@@ -901,7 +928,7 @@ MIND_SELF_GOALS_MAX=3             # how many of hers may be open at once
 MIND_GOAL_MAX_STEPS=3             # working ticks one goal gets before it waits
 MIND_GOAL_MAX_HANDS=8             # hands one of those steps may chain (≤ TOOL_MAX_CALLS_PER_TURN)
 MIND_DISPATCH_TIMEOUT_S=3600      # how long a goal waits on work it dispatched
-MIND_DEVELOPMENT=false            # carry questions between strategy reviews
+MIND_DEVELOPMENT=false            # carry private questions from night to night
 MIND_MUSE_COOLDOWN_S=7200         # free time: with nothing ready, how often she decides what to do next (0 = never)
 MIND_INBOX_WAKE=true              # a document handed to her desk wakes her to read it
 MIND_BLOCK_RUNS_PER_DAY=8         # house ceiling on block runs a day

@@ -529,7 +529,7 @@ def test_a_job_name_that_is_a_path_never_becomes_one(client_with_mind, seeded_va
         assert r.status_code >= 400, bad
     assert (seeded_vault / "soul" / "PERSONA.md").read_text()   # untouched
     assert sorted(p.name for p in (seeded_vault / "dreams").iterdir()) == [
-        "README.md", "diary.md", "selfie.md", "strategy.md"]
+        "README.md", "diary.md", "inquiry.md", "selfie.md", "strategy.md"]
 
 
 def test_a_file_that_would_not_work_is_refused_with_the_shape_that_would(client_with_mind):

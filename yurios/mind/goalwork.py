@@ -611,6 +611,7 @@ def note_made(loop, goal: Goal, reaches) -> list[str]:
 def failed_writes(reaches) -> list[str]:
     """An unsuccessful write stays unresolved until a retry to that path succeeds."""
     pending: dict[str, str] = {}
+    landed: dict[str, tuple[str, dict]] = {}
     for reach in reaches:
         if reach.tool not in (*WRITES, "write_skill"):
             continue
@@ -618,7 +619,12 @@ def failed_writes(reaches) -> list[str]:
         raw = str(reach.args.get("path") or reach.args.get("name") or "").strip()
         target = raw.lstrip("./") if prefix == "note:" else raw
         key = prefix + target
+        if reach.verdict == "denied" and landed.get(key) == (reach.tool, reach.args):
+            # The same write again, refused because it is already there.
+            # Counted as a failure it kept a finished task open.
+            continue
         if reach.verdict == "ok":
+            landed[key] = reach.tool, reach.args
             pending.pop(key, None)
             # A successful write also resolves an earlier malformed-JSON call
             # of the same kind that had no parsed target path.

@@ -32,7 +32,7 @@ from yurios.app.providers.reasoning import answer_of
 from yurios.app.routes.chat import post_turn, refile_turn
 from yurios.app import conversation_style, vaultgit
 from yurios import blocks
-from yurios.mind import development
+from yurios.mind import development, wishes
 from yurios.mind.goals import CHECK_IN
 from yurios.mind.util import dt_of, estimate_tokens, ts_of_iso
 from yurios.kernel import correlate
@@ -120,6 +120,7 @@ class BrainAdapter:
         # and with MIND_ENABLED=false: no shelf, no block, and every other slot
         # assembles exactly as it did.
         self.knowledge = None
+        self._nearness: development.Nearness | None = None
         # mind/workspace.py's two stores (§34), wired the same way and just as
         # nullable — her desk and her skills.
         self.workspace = None
@@ -367,6 +368,16 @@ class BrainAdapter:
         shelf and no hand to send from it, so nothing."""
         return ""
 
+    def _question_nearness(self) -> development.Nearness | None:
+        """Her embedder, asked which of her own questions a message is about
+        (SPEC §43.1). Kept between turns for the vectors it has already made."""
+        embedder = getattr(self.state.store, "embedder", None)
+        if embedder is None:
+            return None
+        if self._nearness is None or self._nearness.embedder is not embedder:
+            self._nearness = development.Nearness(embedder)
+        return self._nearness
+
     async def _recall_knowledge(self, text: str) -> list:
         """The shelf, searched for this turn. Never raises: a broken index is a
         turn without the block, not a turn that doesn't happen."""
@@ -418,11 +429,14 @@ class BrainAdapter:
         style = store.style.view(store.clock.now(), session_id, self.cfg.reply_length,
                                  reply=owner_reply)
         values = style["effective"]
-        inquiry = ""
+        inquiry = wished = ""
         if (owner_reply and recall and text.strip() and development.enabled(self.cfg)
                 and (not speaker or speaker.get("is_user") is True)):
             inquiry = await asyncio.to_thread(development.recall, self.cfg,
-                                              lambda: development.motives(soul), text, reply=True)
+                                              lambda: development.motives(soul), text,
+                                              reply=True, near=self._question_nearness())
+            wished = await asyncio.to_thread(wishes.note, self.cfg,
+                                             settings=bool(style["items"]))
         prompt = asm.assemble(
             soul,
             user_md=self.state.store.prompt_profile(session_id, reply=False),
@@ -445,6 +459,8 @@ class BrainAdapter:
             system_budget_tokens=self.cfg.system_budget_tokens,
             lorebook_budget_tokens=self.cfg.lorebook_budget_tokens,
             knowledge_budget_tokens=self.cfg.knowledge_budget_tokens,
+            asked_of_her=wished,
+            asked_her_thoughts=development.is_open(text),
             speaker=speaker)
         if owner_reply:
             prompt.directive_ids.update(r["id"] for r in style["items"] if r["scope"] == "reply")

@@ -121,6 +121,76 @@ def test_a_contradicting_add_replaces_the_old_bullet():
     assert "Wants Yuri" in md
 
 
+def test_a_change_of_mind_takes_out_the_line_it_changes_wherever_that_is():
+    """Six of thirteen histories kept both: "Loves walks by the water" above
+    "gone off the water", ghost stories under What helps and "less spooky" in Stable."""
+    md = ("## What helps, and what doesn't\n\n- Ghost stories work well with Sam.\n\n"
+          "## Stable\n\n- Name is Sam.\n- Loves walks by the water.\n- Likes stories by the sea.\n")
+    [op] = partner.parse_ops(ops_json({
+        "section": "Stable", "op": "update", "confidence": 0.9, "text": "Prefers small ordinary stories.",
+        "was": "- Ghost stories work well with Sam"}))
+    md = partner.apply_ops(md, [op], ("Sam", "yuri"))
+    assert "Ghost stories" not in md and "Prefers small ordinary stories." in md
+    # Not a line of hers: a guess about what is there takes nothing out.
+    for guess in ("Loves walks", "Loves the water and walks by it.", ""):
+        md = partner.apply_ops(md, [Op("Ongoing", f"Busy week {len(guess)}.", "update", was=guess)])
+    assert "Loves walks by the water." in md and "Likes stories by the sea." in md
+    # Who is prose, and the name in it is not what changed.
+    who = partner.apply_ops("## Who {{user}} seems to be\n\nSam. Likes wild gardens.\n", [
+        Op("Stable", "Prefers tidy gardens.", "update", was="Sam. Likes wild gardens.")])
+    assert "wild" not in who and "Sam." in who and "Prefers tidy gardens." in who
+
+
+def test_a_new_request_filed_beside_an_old_one_leaves_it_standing():
+    """She reasoned "we add a new line rather than update the tired one", wrote "add",
+    and quoted the tired one all the same. Both requests still hold."""
+    tired = "When I say I'm tired, don't tell me to go to sleep."
+    quiet = "If I go quiet, I'm busy, not cross. You don't have to ask what's wrong."
+    op = Op(partner.HELPS, quiet, "add", 0.9, was=tired)
+    md = partner.apply_ops(f"## {partner.HELPS}\n\n- {tired}\n", [op])
+    assert tired in md and quiet in md and not partner.ends(op, tired)
+
+
+@pytest.mark.parametrize("had,also", [
+    ("Has a cat called Biscuit.", "Has a cat called Gravy."),
+    ("Has a brother called Tomas.", "Has a brother called Jan."),
+    ("Visited Porto with Ana.", "Visited Lisbon with Ana."),
+])
+def test_a_second_of_the_same_kind_is_another_fact(had, also):
+    """All but the name in common, so the word matcher took one for the other."""
+    md = partner.apply_ops(f"## Stable\n\n- {had}\n", [Op("Stable", also, "add", 0.9)])
+    assert had in md and also in md
+    # Said to have changed, it still goes.
+    md = partner.apply_ops(f"## Stable\n\n- {had}\n", [Op("Stable", also, "update", 0.9, was=had)])
+    assert had not in md and also in md
+
+
+def test_their_own_name_is_one_fact_whatever_it_becomes():
+    had, now = "Name is Samuel but goes by Sam.", "Name is Samuel but goes by Wren."
+    md = partner.apply_ops(f"## Stable\n\n- {had}\n", [Op("Stable", now, "add", 0.9)])
+    assert had not in md and now in md
+
+
+def test_a_line_that_just_ended_goes_with_nothing_in_its_place():
+    md = "## Ongoing\n\n- Is learning Portuguese for a trip.\n- Painting the hallway.\n"
+    ops = partner.parse_ops(ops_json(
+        {"section": "Stable", "op": "remove", "was": "Is learning Portuguese for a trip.", "text": "",
+         "confidence": 0.9}, {"section": "Stable", "op": "add", "was": "Painting the hallway.", "text": ""}))
+    assert len(ops) == 1                                     # an empty claim is still no claim
+    md = partner.apply_ops(md, ops)
+    assert "Portuguese" not in md and "Painting the hallway." in md
+
+
+def test_a_held_change_of_mind_leaves_the_old_line_until_it_is_borne_out(tmp_path):
+    md = "## Stable\n\n- Loves walks by the water.\n"
+    q = partner.Quarantine(tmp_path / "quarantine.json")
+    unsure = Op("Stable", "Prefers old narrow streets.", "update", confidence=0.3, was="Loves walks by the water.")
+    now, held = q.triage([unsure])
+    assert not now and held and "by the water" in partner.apply_ops(md, now)
+    now, _ = q.triage([unsure])
+    assert "by the water" not in partner.apply_ops(md, now)
+
+
 def test_a_who_rewrite_keeps_the_name_it_does_not_mention():
     """Who is one slot, so an op replaces it whole — and the name was often all
     it held. The bench lost Sam's name for ten weeks this way (minimax-m27)."""

@@ -20,8 +20,9 @@ from pathlib import Path
 import yaml
 
 from .builtins import (DIARY_SYSTEM, SELFIE_SYSTEM, STRATEGY_SYSTEM, DiaryJob,
-                       DreamJob, SelfieJob, StrategyJob, fill)
+                       DreamJob, InquiryJob, SelfieJob, StrategyJob, fill)
 from .context import REPORT_EFFORTS, DreamContext, JobReport
+from ..development import INQUIRY_SYSTEM
 from ..workspace import FRONTMATTER_RE
 
 log = logging.getLogger("mind.dreamjobs")
@@ -233,6 +234,10 @@ def seed_job_files() -> dict[str, str]:
             "strategy", "Strategy", StrategyJob.description,
             StrategyJob.priority, StrategyJob.per_day,
             StrategyJob.soul, STRATEGY_SYSTEM, StrategyJob.max_hands),
+        "inquiry.md": front(
+            "inquiry", "Private question", InquiryJob.description,
+            InquiryJob.priority, InquiryJob.per_day, InquiryJob.soul,
+            INQUIRY_SYSTEM, InquiryJob.max_hands),
         "selfie.md": front(
             "selfie", "Selfie", SelfieJob.description, SelfieJob.priority,
             SelfieJob.per_day, SelfieJob.soul, SELFIE_SYSTEM),
@@ -257,8 +262,8 @@ that **is** the system prompt she is given:
 
     Write YOUR private diary entry about that day...
 
-A file named after a built-in job (`consolidate`, `diary`, `strategy`, `selfie`)
-**retunes** it — the prompt, the priority, whether it runs at all — and leaves
+A file named after a built-in job (`consolidate`, `diary`, `strategy`, `inquiry`,
+`selfie`) **retunes** it — the prompt, the priority, whether it runs at all — and leaves
 its behaviour alone, so the diary still knows which half of the journal is hers
 however you rewrite the question. A file with any other name is a **new job**,
 and `kind:` says what sort:

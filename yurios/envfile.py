@@ -1082,7 +1082,7 @@ PAGES: list[dict] = [
          {"title": "Goals and free time", "fields": [
              ("MIND_GOAL_FILING_ENABLED", "She may file goals of her own"),
              ("MIND_SELF_GOALS_MAX", "Most goals of her own at once"),
-             ("MIND_DEVELOPMENT", "Develop private interests during strategy reviews"),
+             ("MIND_DEVELOPMENT", "Develop private interests overnight"),
              ("MIND_MUSE_COOLDOWN_S", "Free-time interval (s)"),
              ("MIND_INBOX_WAKE", "A document on her desk wakes her"),
              ("MIND_GOAL_MAX_STEPS", "Working ticks per goal"),

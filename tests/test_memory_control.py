@@ -415,6 +415,24 @@ async def test_correct_name_keeps_speaker_labels_eligible(store, old):
     assert "Name is Alex." in store.prompt_profile()
 
 
+async def test_a_change_she_heard_cannot_take_out_a_line_they_wrote_themselves(store):
+    """An op may now quote the line it makes untrue (§2.1). An owner's own edit stays."""
+    from yurios.app.memory import manage
+    from yurios.app.memory.store import Record
+    from .test_partner import ScriptedUtility, ops_json
+    manage.change(store, "", _decision(store, "correct", "Likes jasmine tea.", "Likes green tea."),
+                  preview=False)
+    vaultgit.atomic_append(store.user_md_path, "- Enjoys long walks.\n")
+    store.utility = ScriptedUtility(
+        ops_json(dict(section="Stable", text="Prefers coffee.", op="update", was="Likes jasmine tea.", confidence=1)),
+        ops_json(dict(section="Stable", text="Prefers cycling.", op="update", was="Enjoys long walks.", confidence=1)))
+    await store.remember(Record("sid", 1, "Coffee, please.", "Of course."))
+    await store.remember(Record("sid", 2, "I cycle now.", "Of course."))
+    told = store.prompt_profile()
+    assert "Likes jasmine tea." in told and "Prefers coffee." in told
+    assert "long walks" not in told and "Prefers cycling." in told
+
+
 async def test_dream_filters_reintroduced_retired_claim_before_filing_and_delta(store):
     from yurios.app.memory import manage, partner
     from .test_partner import ScriptedUtility

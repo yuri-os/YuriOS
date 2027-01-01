@@ -227,7 +227,8 @@ down, so it sticks", when that note was the copy no prompt reads and `USER.md` h
 the line. The same lead heads the block wherever the mind's preamble carries it (§22.4).
 `CONSTITUTION.md#Hard limits` (post-history instructions) **MUST** be appended **after** the
 history, so it is the last thing read before replying. The reply-length note (§38) is fused
-there too, before the hard limits, which stay the final word. The fused note **MUST** be a compact
+there too, and after it what the user has asked of her (§43.1), both before the hard limits,
+which stay the final word. The fused note **MUST** be a compact
 restatement (a short last-read reminder), not the full constitution section: fusing the
 verbatim bullets onto the user line made a one-word check-in look like a hundred-word ask.
 When the new user message asks for the status of her goals, the final user turn **MUST** also
@@ -281,8 +282,15 @@ file-backed:
   and gets the permissive matcher, while a bare `add` gets the strict one. A merge that
   guesses wrong **deletes a fact the user stated**, so the strict matcher **MUST NOT**
   score a short bullet as a subset of a longer one that merely shares a word
-  ("Likes blue." / "Likes dogs." are two facts, not one); where the wording cannot
-  decide, two bullets survive. The topic key discounts the two speakers' names,
+  ("Likes blue." / "Likes dogs." are two facts, not one), nor one that differs in whom or
+  what it names ("a cat called Biscuit" / "a cat called Gravy"); where the wording cannot
+  decide, two bullets survive. A change of mind often shares no slot, or no section,
+  with what it changes, so an op MAY also quote the existing line it makes untrue, and that
+  line **MUST** then leave whichever section holds it. An `add` ends nothing, whatever it
+  quotes, and a quotation that matches no whole line removes nothing, a quarantined op removes nothing until it is corroborated, and an
+  owner's own edit stays (§42). The source kept for the new line then also names the message
+  that taught the old one (`instead_of`), unless the new line repeats all the old one said.
+  The topic key discounts the two speakers' names,
   which are **passed in** — a host holds every character on the node, so a name
   compiled into the matcher would discount one character's bullets and not the
   rest. The extraction prompt **MUST** name the same two labels the exchange's lines
@@ -956,6 +964,9 @@ card at import (`yurios/characters/setting.py`: the `scenario` field first, a `S
 room outright rather than joining it, and the desktop clause, which is true wherever she lives,
 **MUST** survive the swap. It **MUST NOT** reprint the scenario block: that prose already
 sits in `## SCENARIO`, and pasting it into the situation made every turn carry the room twice.
+A setting no model has rewritten is the scenario's own first sentence, so a chat prompt, which
+carries both blocks, **MUST** leave such a place out of this one; readers of the block that have no
+scenario beside them keep it.
 A long derived setting **MUST** be cut to a standing-place length (`PLACE_MAX_CHARS`) so the
 situation block stays *now* (clock, body, rain, who is here). A character whose card says nothing about a place gets no place line
 substituted and keeps the house sentence; the constant's default is therefore still asserted
@@ -4036,8 +4047,9 @@ turn** — separate files, separate indexes, separate `inspect()`.
 is where the expensive, unhurried, nobody-is-waiting work goes; §21 is the most obvious member of
 that set and a poor place to stop.
 
-- A **job** is a name, a backlog, and a `run` (`DreamJob`). Four ship built in — `consolidate`
-  (§21, wrapping `DreamConsolidator`), `diary`, `strategy`, `selfie` — and adding a fifth **MUST**
+- A **job** is a name, a backlog, and a `run` (`DreamJob`). Five ship built in — `consolidate`
+  (§21, wrapping `DreamConsolidator`), `diary`, `strategy`, `inquiry` (§43.1, off unless private
+  development is on), `selfie` — and adding a sixth **MUST**
   require only a class and a name in `BUILTIN_JOBS`: the ladder, the trace, the budget, the debug
   page and the manual trigger all derive from the roster.
 - **A job file declares its `kind:`, and a kind is the second extension point.** `prompt` is the
@@ -4114,16 +4126,16 @@ that set and a poor place to stop.
   the overall context limit. It labels them as quoted data and **MUST NOT** count
   the character's responses, peer lines (`[peer]`) or private acts as user observations. The prompt invites
   a concrete comparison with a previous idea without asking for a new goal to record it.
-  With private development enabled (§43.1), the same strategy call MAY also
-  return one inquiry as optional sibling fields (`area`, `drive`, `sources`,
-  `status`, `missing`, `question`, `view`, `trial`). Supply only eligible sources, price the
-  extra context only when eligible evidence is present and keep this result separate from the reflection.
-  With this input the review MUST request structured output and allow rest.
-  It MUST NOT offer hands or file goals on this call, even if the provider
-  ignores the schema. A new task needs a separate free-time decision or
-  a normal strategy review. A missing or invalid inquiry MUST NOT prevent
-  a valid reflection from reaching the desk. A dry
-  run MUST NOT change private development state.
+- **A private question has a job of its own.** With private development enabled (§43.1)
+  `inquiry` runs once a night after `strategy`. It MUST make no model call without eligible
+  fresh evidence and MUST be priced by the prompt it will send. It requests one structured
+  object (`area`, `drive`, `sources`, `status`, `missing`, `question`, `view`, `trial`) and
+  MUST allow rest. It MUST NOT offer hands, file a goal, write to the desk or add a journal
+  line, even if the provider ignores the schema. An answer that cannot be kept MAY be asked
+  for once more, with the reason. It MUST NOT share the stock-take's call: a structured answer
+  leaves no room for hands or a goal, and while the two were one call every night with new
+  evidence was a stock-take that could do neither (23 goals filed without it over eight paired
+  histories, 4 with it). A dry run MUST NOT change private development state.
 - **Priority order over one shared budget — and one job may declare its own lane.** Jobs run
   highest-priority first and share `MIND_DREAM_TICK_TOKENS`; `consolidate` runs first because the
   others read `facts.md`. A job with `own_budget` is billed instead against
@@ -7103,30 +7115,78 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   SOUL drive (falling back to setting or personality for a card without drives),
   the question, an epistemic status (`established`, `uncertain` or `superseded`)
   with any named `missing` gap, a tentative view, a proposed self-executable
-  trial, a date and references.
-  A revision MUST cite one or two supplied sources including a fresh one.
-  Companionship and craft use explicit feedback candidates from the owner (craft
-  reviews MAY also see one matching read-only desk note excerpt as non-citable
-  context). Curiosity uses local reading or attributed owner observations when
-  no fresh feedback or shelf passage is available. The latter requires a matching
-  detail in the proposed view for each observation. This lexical check cannot
-  establish correctness. A review MUST use one kind of evidence.
-  Use at most six owner excerpts from the seven days ending on the review
-  date or two indexed local excerpts, respecting disabled retrieval slots
-  and excluding raw web pages and summaries. A deliberate rest MAY retire
-  evidence digests without creating an interest. Keep at most 48 used digests,
-  retaining active shelf digests ahead of older owner digests, and preserve
-  untouched areas on disk when saving.
+  trial, a date and references. A later source that corrects or explains the earlier one
+  settles the question; `uncertain` is for an answer that may no longer hold when nothing says
+  what is true now, never for a name, date or author the sources omit.
+  A revision MUST cite one or two supplied sources including a fresh one, and its
+  view MUST share a detail with each source it cites. This lexical check cannot
+  establish correctness. A view that fails it MUST NOT use up the evidence.
+  A review MUST use one kind of evidence, and the kinds with something fresh
+  MUST take turns so that none holds back another:
+  *reading* (curiosity), at most two indexed local passages, excluding raw web
+  pages and summaries. A passage is at most 600 characters and a longer document
+  is read on over later nights. One bearing on the question she carries goes first,
+  and a second is offered only when it concerns the same subject;
+  *feedback* (companionship or craft), at most six owner excerpts from the seven days
+  ending on the review date. A candidate says how they like things or want to be
+  treated, or is a line she picked as a request or the partner model (§2.1) learned a
+  preference from, whatever its wording. Craft reviews MAY also see one matching read-only desk note excerpt
+  as non-citable context;
+  *trial* (the area it belongs to), her own journal's note that she did what an idea
+  proposed. It MUST be cited beside the source behind that idea, and a plan, a promise
+  or an intention is not one;
+  *observation* (curiosity), at most two attributed owner observations.
+  Respect disabled retrieval slots. A deliberate rest MUST be taken at its word
+  whatever else the answer holds, and retires the offered evidence without creating
+  an interest. Evidence offered on three nights without a usable answer is retired
+  too. Keep at most 256 used digests, retaining active shelf digests ahead of older
+  owner digests, and preserve untouched areas on disk when saving. Evidence labels
+  MUST NOT remain in a saved field.
   The host supplies IDs, validates against the current source after generation
   and rechecks the drive, set-aside marks, sources and §42 exclusions before use.
+  Rewording a drive keeps its question; dropping the drive hides it.
   A trial MUST NOT delegate work back to the owner, and carries no authority,
   delivery, skill installation or proof of success.
   Repeated evidence alone MUST NOT prompt a new inquiry. Private development
-  adds no model call or timer. It MAY supply one relevant idea to free
-  time and goal work. Owner replies MAY see up to two relevant questions with
-  their verified excerpts and any explicit `uncertain`/`superseded` status or
-  `missing` gap, dropped first for space. They MUST NOT receive the private
-  interpretation or proposed trial via this block. Keep it out of peer replies, greetings
+  adds at most one nightly job (§21.2) and no timer. It MAY supply one relevant
+  idea to free time and goal work. An owner reply MAY see the question
+  she keeps about her reading, when relevant, with its verified excerpts and any explicit
+  `uncertain`/`superseded` status or `missing` gap, dropped first for space. Relevance is
+  shared wording, nearness in meaning on her own embedder measured against small talk, or an
+  open question about what she has been reading or thinking; the embedder failing MUST leave
+  the other two. An open question with nothing saved MAY be given up to two shelf passages
+  instead.
+  Asked an open question with that block in the prompt, the reply MUST also be pointed to it,
+  and to the latest excerpt in it, after the reply-length note and before the hard limits. The
+  persona is many times longer, and without the pointer the reply was about her room; without
+  the latest excerpt named it retold what that one had corrected.
+  *What the owner asks of her* is kept apart from her own questions, in `state/wishes.json`
+  (`mind/wishes.py`), because citing a line in a question does not make it a request. The same
+  nightly job first goes over the owner lines of the last seven days it has not gone over, at
+  most twelve a night, without her persona: whether each asks something of her, one short call a
+  line, and then in one call which earlier one each of those changes. A line counts when she says
+  so, or when its wording or the partner model already marks it as a request, and is then not put
+  to her. A line MUST be judged beside fixed examples of news and of a wish, and news MUST be one
+  of the answers: shown one alone and asked to pick out requests, the model picks small talk.
+  These calls and her question MUST follow `UTILITY_THINKING` and leave a pass the room every
+  other utility call has (§2.4). Each prompt MUST state the shape of its answer, since a thinking
+  call is not held to a schema on every route. A source named by its document or its label MUST
+  be read as the one offered source it fits, and refused when it fits none or several. She MUST
+  NOT be asked about
+  the same line twice once she has answered, and a failed answer MUST NOT lose a marked request
+  or stop her own question. Keep the address of each line and never her wording of it, at most
+  eight subjects, the oldest let go first. Two lines are joined only where the partner model
+  recorded that one took the other's place (§2.1), which wins, or where she points at the
+  change; an unrelated request MUST NOT displace another. A line the record joins to one she
+  carries counts as a request too.
+  These reach every owner reply, whatever its subject, because a wish about how she talks
+  resembles no message. They MUST be the owner's verified words alone, each with the one it
+  changed marked as replaced where they differ, and placed after the reply-length note and
+  before the hard limits. Several MUST be a list, one line each in the order they were said,
+  and none is left out for being unlike the message. An active §43.2 control outranks them. A line excluded under §42
+  MUST leave them at once.
+  Replies MUST NOT receive the private interpretation or proposed trial, nor the question kept
+  about a preference, which would reopen what they settled. Keep it out of peer replies, greetings
   and the exported character. Disable its use together with the option.
 - §43.2 **Conversation controls.** The owner MAY change questions, initiative, reassurance,
   playfulness and listening separately from identity and personal facts. Lasting length

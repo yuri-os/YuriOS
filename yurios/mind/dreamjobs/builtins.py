@@ -1,7 +1,7 @@
 """The jobs every character starts with (SPEC §21.2).
 
-Consolidate, diary, strategy, selfie: the night as it shipped, before a
-character could own a roster. They stay Python rather than becoming files
+Consolidate, diary, strategy, selfie, and the private question when it is
+switched on: the night before a character owns a roster. They stay Python rather than becoming files
 because their `work` is behaviour — `diary` relabels the transcript before it
 prompts, `selfie` files a gift rather than sending one — and a file may retune a
 builtin's prompt, never re-implement it.
@@ -21,7 +21,7 @@ from yurios.forge.ratings import RATING_GUIDE, rated_description
 from yurios.kernel.modeljson import closed
 
 from .context import (JobLedger, JOURNAL_CHARS, PROMPT_OVERHEAD_CHARS, DreamContext, JobReport)
-from .. import development
+from .. import development, wishes
 from ..dream import DreamConsolidator
 from ..goals import trim
 from ..util import closing, day_of
@@ -352,7 +352,7 @@ class DiaryJob(DreamJob):
 #: (§22.4) the naming is redundant, and it is kept anyway — the same belt-and-
 #: braces §21.2 records for the journal's pronouns, where two rounds of clever
 #: wording lost to one plain label.
-STOCK_TAKE = (
+STRATEGY_SYSTEM = (
     "You are {char}, taking stock of your own goals, alone, with no one "
     "waiting. Look at what you're carrying and say plainly: what actually "
     "matters here, what has gone stale, and the one thing worth doing next — "
@@ -364,8 +364,7 @@ STOCK_TAKE = (
     "Write it as yourself, in first person — 'I', not your own name, and never "
     "as someone describing you from outside. "
     "Under 150 words. No preamble, no headings, no numbered list — just the "
-    "thinking. ")
-STRATEGY_SYSTEM = (STOCK_TAKE +
+    "thinking. "
     "Then, only if something is genuinely worth starting, propose one action "
     "in the separate next field — concrete enough to "
     "act on, and something you can do yourself. It must be something new, not "
@@ -425,10 +424,9 @@ class StrategyDecision:
     #: The reply was an object and still could not be read. Kept apart from
     #: `next=None`, which is her deciding nothing new is worth starting.
     unreadable: bool = False
-    inquiry: object = None
 
 
-def parse_strategy_decision(raw: str, *, inquiry: bool = False) -> StrategyDecision:
+def parse_strategy_decision(raw: str) -> StrategyDecision:
     """Structured strategy output, with the old `next:` shape as compatibility."""
     text = (raw or "").strip()
     # The first object the reply opens with, and nothing after it counted
@@ -446,18 +444,11 @@ def parse_strategy_decision(raw: str, *, inquiry: bool = False) -> StrategyDecis
     if isinstance(value, dict):
         # A complete reflection sometimes arrives alone. Never fall through
         # to the legacy prose path and put the JSON wrapper on her desk.
-        keys = {"reflection", "next"}
-        if inquiry:
-            # Keep the small model on a flat form. In a nested form it put
-            # reflection and next inside the inquiry and lost the whole review.
-            keys |= development.INQUIRY_FIELDS
-        if ("reflection" in value and set(value) <= keys
+        if ("reflection" in value and set(value) <= {"reflection", "next"}
                 and isinstance(value.get("reflection"), str)
                 and value["reflection"].strip()):
             return StrategyDecision(reflection=value["reflection"].strip()[:2000],
-                                    next=_candidate(value.get("next")),
-                                    inquiry=({k: value.get(k) for k in development.INQUIRY_FIELDS}
-                                             if inquiry else None))
+                                    next=_candidate(value.get("next")))
         return StrategyDecision(reflection="", next=None, unreadable=True)
 
     hit = NEXT_RE.search(text)
@@ -533,26 +524,14 @@ class StrategyJob(DreamJob):
     #: and stepped a goal — 158k tokens for a hundred and fifty words.
     max_hands = 4
 
-    def _base_prompt(self, *, review: bool) -> str:
-        """Stock-take base prompt: avoid sending the seeded goal-filing tail
-        when a structured private inquiry review runs (`next` must stay null)."""
-        override = self.prompt_override.strip()
-        if review and (not override or override == STRATEGY_SYSTEM.strip()):
-            return STOCK_TAKE
-        return self.system(STOCK_TAKE if review else STRATEGY_SYSTEM)
-
     def cost(self, ctx: DreamContext, day: str) -> int:
         open_goals = list(ctx.goals.open_goals()) if ctx.goals is not None else []
         context = ctx.strategy_context(day, open_goals)
         system = (fill(self.system(STRATEGY_SYSTEM),
             char=ctx.char_name, user=ctx.user_name) + "\n\n" + STRATEGY_OUTPUT)
-        # 800 output tokens is the `max_tokens` below; convert it to the same
+        # 800 output tokens is a full note and a goal; convert it to the same
         # conservative character accounting the rest of the night uses.
-        has_review = (development.enabled(ctx.cfg) and ctx.soul != "off"
-                      and development.prepare(ctx.cfg, day, ctx.drives) is not None)
-        extra = (development.MAX_CONTEXT + len(development.INSTRUCTION) - len(STRATEGY_OUTPUT)
-                 if has_review else 0)
-        return max(64, (len(context) + len(system) + ctx.soul_chars() + 3200 + extra) // 4)
+        return max(64, (len(context) + len(system) + ctx.soul_chars() + 3200) // 4)
 
     async def work(self, ctx: DreamContext, day: str) -> JobReport:
         out = JobReport(name=self.name, days=[day])
@@ -560,25 +539,13 @@ class StrategyJob(DreamJob):
         if ctx.goals is not None:
             open_goals = [g for g in ctx.goals.open_goals()]
         context = ctx.strategy_context(day, open_goals)
-        review = None
-        if development.enabled(ctx.cfg) and ctx.soul != "off":
-            review = await asyncio.to_thread(development.prepare, ctx.cfg, day, ctx.drives)
-            if review:
-                context += "\n\n" + review.prompt()
-        system = fill(self._base_prompt(review=review is not None),
-                      char=ctx.char_name, user=ctx.user_name)
-        system += "\n\n" + (review.instruction() if review else STRATEGY_OUTPUT)
-        # A structured answer and a free-form tool command are incompatible.
-        # Private ideas need a separate decision during ordinary free time.
-        if review:
-            thinking = await ctx.ask(system, context, hands=False, thinking=False,
-                                     max_tokens=800, response_format=review.answer_format())
-        else:
-            thinking = await ctx.ask(system, context, thinking=False, max_tokens=800)
+        system = fill(self.system(STRATEGY_SYSTEM),
+                      char=ctx.char_name, user=ctx.user_name) + "\n\n" + STRATEGY_OUTPUT
+        thinking = await ctx.ask(system, context)
         if not thinking:
             out.result = "nothing came of it"
             return out
-        decision = parse_strategy_decision(thinking, inquiry=review is not None)
+        decision = parse_strategy_decision(thinking)
         if decision.unreadable:
             # Said, not swallowed: this used to read as a night that chose to
             # file nothing, and wrote the raw object onto her desk as the note.
@@ -590,15 +557,8 @@ class StrategyJob(DreamJob):
         note = decision.reflection
         await ctx.put(f"strategy/{day}.md", f"# Taking stock — {day}\n\n{note}\n")
         out.changed = True
-        if review and not ctx.dry_run:
-            if await asyncio.to_thread(
-                    development.commit, ctx.vault, ctx.cfg, review, decision.inquiry):
-                ctx.writes.append(development.STATE)
-            else:
-                log.info("strategy: private inquiry for %s was not saved", day)
         reviewed = f"reviewed {len(open_goals)} goal(s)"
-        # Enforce this even for providers which ignore the requested schema.
-        candidate = None if review else decision.next
+        candidate = decision.next
         filed = ctx.file_goal(
             candidate.objective, day=day,
             meta={"strategy_note": f"strategy/{day}.md",
@@ -635,6 +595,124 @@ class StrategyJob(DreamJob):
                 out.result = f"{reviewed}, kept one to myself"
             out.note = ("stood back and looked at what I'm carrying: " + ended
                         if ended else "stood back and looked at what I'm carrying")
+        return out
+
+
+class InquiryJob(DreamJob):
+    """One private question, carried from night to night (SPEC §43.1).
+
+    A job of its own rather than a second answer inside the stock-take, which
+    is where it began. A structured answer leaves no room for her hands or for
+    a goal, so every night with something to consider was a night the stock-take
+    could neither look at a goal nor file one: over eight paired histories it
+    filed 23 goals without this and 4 with it.
+
+    It starts by going over what they said that she has not gone over yet, and
+    keeps the lines that ask something of her (`mind/wishes.py`): a short
+    question for each, or none on a day without a new line.
+
+    Without new evidence there is no call. Nothing it thinks reaches the
+    journal, the desk or a goal: free time and goal work may pick an idea up,
+    and a reply sees what they asked, in their words, and the question she
+    keeps about her reading (`development.recall`).
+    """
+
+    name = "inquiry"
+    title = "Private question"
+    description = ("Once a night, if there is something new to consider, keep one "
+                   "question of her own from feedback, reading or something she tried.")
+    priority = 0.35
+    per_day = False
+    #: None. It is offered its evidence and answers with one object.
+    max_hands = 0
+
+    def enabled(self, cfg) -> bool:
+        return self._enabled and development.enabled(cfg)
+
+    def _prompt(self, ctx: DreamContext, review: development.Review) -> str:
+        return (fill(self.system(development.INQUIRY_SYSTEM),
+                     char=ctx.char_name, user=ctx.user_name)
+                + "\n\n" + review.instruction())
+
+    def cost(self, ctx: DreamContext, day: str) -> int:
+        if ctx.soul == "off":
+            return 64
+        # Short questions without her persona: one a line she has to judge
+        # herself, and one over them all.
+        night = wishes.evening(ctx.cfg, day)
+        listening = 800 + 350 * len(night.unsure()) if night else 0
+        review = development.prepare(ctx.cfg, day, ctx.drives)
+        if review is None:
+            return 64 + listening
+        # 700 output tokens is an answer with room to spare.
+        return listening + (len(self._prompt(ctx, review)) + len(review.prompt())
+                            + ctx.soul_chars() + 2800) // 4
+
+    async def _listen(self, ctx: DreamContext, day: str) -> int:
+        """Keep what they asked of her lately. Returns how many lines asked."""
+        night = await asyncio.to_thread(wishes.evening, ctx.cfg, day)
+        if night is None:
+            return 0
+
+        async def sort(system: str, lines: str, form: dict) -> dict | None:
+            return development.read_answer(await ctx.ask(
+                fill(system, char=ctx.char_name, user=ctx.user_name), lines,
+                hands=False, preamble=False, response_format=form) or "")
+
+        # One line at a time: twelve together and she misses nearly half.
+        heard = {k: night.heard(await sort(wishes.HEAR_SYSTEM, night.hear_prompt(k),
+                                           night.hear_format())) for k in night.unsure()}
+        new = night.requests([k for k, asks in heard.items() if asks])
+        links = (await sort(wishes.LINK_SYSTEM, night.link_prompt(new), night.link_format(new))
+                 if new and len(night.carried) + len(new) > 1 else None)
+        if not ctx.dry_run:
+            await asyncio.to_thread(wishes.keep, ctx.vault, ctx.cfg, night, new, links,
+                                    judged=[k for k, asks in heard.items() if asks is not None])
+            ctx.writes.append(wishes.STATE)
+        return len(new)
+
+    async def work(self, ctx: DreamContext, day: str) -> JobReport:
+        out = JobReport(name=self.name, days=[day], result="nothing new to consider")
+        if ctx.soul == "off":
+            return out
+        try:
+            asked = await self._listen(ctx, day)
+        except Exception:  # noqa: BLE001 — her own question does not wait on it
+            log.warning("inquiry: could not go over what they said", exc_info=True)
+            asked = 0
+        if asked:
+            out.changed = not ctx.dry_run
+            out.result = f"heard {asked} request{'s' if asked > 1 else ''} in what they said"
+        review = await asyncio.to_thread(development.prepare, ctx.cfg, day, ctx.drives)
+        if review is None:
+            return out
+        system, evidence = self._prompt(ctx, review), review.prompt()
+        wrong = ""
+        for _ in range(2):
+            raw = await ctx.ask(
+                system, evidence if not wrong else
+                f"{evidence}\n\nYour last answer could not be kept: {wrong}. "
+                "Answer once more, or rest.",
+                hands=False, response_format=review.answer_format())
+            if not raw:
+                out.result = "nothing came of it"
+                return out
+            if ctx.dry_run:
+                out.result = f"considered {review.kind} (dry run — nothing kept)"
+                return out
+            wrong = await asyncio.to_thread(development.save, ctx.vault, ctx.cfg, review,
+                                            development.read_answer(raw))
+            if wrong in ("kept", "rested"):
+                ctx.writes.append(development.STATE)
+                out.changed = True
+                out.result = (f"kept a question from {review.kind}" if wrong == "kept"
+                              else f"considered {review.kind} and let it rest")
+                return out
+        # Said, not swallowed: a night that kept nothing for want of a usable
+        # answer and one that chose to rest call for different things from you.
+        log.info("inquiry: nothing usable for %s: %s", day, wrong)
+        await asyncio.to_thread(development.give_up, ctx.vault, ctx.cfg, review)
+        out.result = f"considered {review.kind}, kept nothing: {wrong}"
         return out
 
 

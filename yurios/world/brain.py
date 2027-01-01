@@ -51,7 +51,7 @@ from yurios.mind.workspace import DESK_WRITE_TOOLS
 from ..kernel import correlate
 from .avatar.controller import VrmController
 from .gallery import Unsent
-from .situation import render_situation, timers_note
+from .situation import render_situation, timers_note, without_repeated_place
 from .tools.client import (
     ToolRunner, ToolSpec, arg_names_from_specs, build_directive)
 from .tools.guard import Guard, Turn, failure
@@ -499,14 +499,17 @@ class ToolBrain(BrainAdapter):
             session_id, text, window=window,
             lore=lore, leave_out=leave_out, speaker=speaker, owner_reply=owner_reply,
             recall=recall)
+        place = read_place(self.cfg.vault_dir)
         if self.world is not None:
             situation = self.world.situation()
         else:
             situation = render_situation(
                 self.guard.clock, controller=self.controller,
                 timers=self.timers, user_name=self.cfg.user_name,
-                place=read_place(self.cfg.vault_dir),
+                place=place,
                 body=self.body_visible() if self.body_visible else True)
+        situation = without_repeated_place(situation, place, scenario=soul.scenario,
+                                           name=soul.name, user_name=self.cfg.user_name)
         prompt.add("## THE SITUATION RIGHT NOW\n\n" + situation, asm.CONTEXT)
         return soul, prompt
 

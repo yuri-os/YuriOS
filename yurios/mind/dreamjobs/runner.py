@@ -23,8 +23,8 @@ from yurios.kernel.clock import Clock
 from yurios.app.providers.admission import InferenceBusy
 from yurios.app.providers.gguf import ModelNotReady
 
-from .builtins import (ConsolidateJob, DiaryJob, DreamJob, SelfieJob,
-                       StrategyJob)
+from .builtins import (ConsolidateJob, DiaryJob, DreamJob, InquiryJob,
+                       SelfieJob, StrategyJob)
 from .context import (REPORT_EFFORTS, DreamContext, DreamHands, Exchange, JobLedger,
                       JobReport, Step, UtilityCall)
 from .filedsl import (DREAMS_README, FileJob, JobFile,
@@ -122,7 +122,8 @@ def _build_job(spec: JobFile) -> FileJob:
 #: The night's roster. `consolidate` is constructed by the runner because it
 #: needs the consolidator; the rest take no arguments. Adding a job is adding a
 #: class above and a name here.
-BUILTIN_JOBS: tuple[type[DreamJob], ...] = (DiaryJob, StrategyJob, SelfieJob)
+BUILTIN_JOBS: tuple[type[DreamJob], ...] = (DiaryJob, StrategyJob, InquiryJob,
+                                             SelfieJob)
 
 #: Every name a file may *retune* rather than define. `consolidate` is in it and
 #: is not in `BUILTIN_JOBS`, because the runner constructs that one itself.

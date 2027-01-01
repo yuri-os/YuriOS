@@ -2067,3 +2067,20 @@ def test_malformed_json_write_failure_clears_after_successful_retry():
         Reach("write_note", {"path": "./notes/a.md"}, "ok", "wrote"),
     ]
     assert failed_writes(calls) == []
+
+
+def test_a_write_refused_as_a_repeat_of_one_that_landed_is_not_a_failure():
+    from yurios.mind.goalwork import failed_writes
+    from yurios.mind.handwork import Reach
+
+    first = {"path": "notes/one.md", "text": "a"}
+    again = Reach("write_note", dict(first), "denied", "already made exactly this call")
+    ok = Reach("write_note", first, "ok", "")
+    assert failed_writes([ok, again]) == []
+    # Without the success the refusal is what happened to it.
+    assert failed_writes([again]) == ["write_note notes/one.md"]
+    failed = Reach("write_note", first, "error", "timed out")
+    assert failed_writes([failed, again]) == ["write_note notes/one.md"]
+    # Putting back what a later write replaced did not happen either.
+    other = Reach("write_note", {"path": "notes/one.md", "text": "b"}, "ok", "")
+    assert failed_writes([ok, other, again]) == ["write_note notes/one.md"]

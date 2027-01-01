@@ -129,6 +129,15 @@ REPLY_LENGTH_NOTES: dict[str, str] = {
 }
 
 
+#: Beside "what's been on your mind?" (§43.1). What she had been reading stood in
+#: the prompt above it, and 48 replies in 48 were about the rain and the plant:
+#: the persona that describes her is ten times as long as the one block.
+THOUGHTS_NOTE = (
+    "[system note — {{user}} is asking about your own thoughts, and you have one: it is "
+    "under A QUESTION OF YOUR OWN above. Tell them about that, and above all what its "
+    "last excerpt says.]")
+
+
 def reply_length_note(level: str) -> str:
     """The fused length note for `level` (§38); an unknown rung is `natural`."""
     text = REPLY_LENGTH_NOTES.get((level or "").strip().lower(),
@@ -511,6 +520,7 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
              system_budget_tokens: int = 8000,
              lorebook_budget_tokens: int = 400,
              knowledge_budget_tokens: int = 900,
+             asked_of_her: str = "", asked_her_thoughts: bool = False,
              speaker: dict | None = None) -> AssembledPrompt:
     """Build the full message array for one turn (§2.1)."""
 
@@ -671,6 +681,11 @@ def assemble(soul: Soul, *, user_md: str, summary: str, memories: list[Memory],
                   "changes. A past exception can be closed even if they call it something else.]")
     after += "\n\n" + apply_macros(reply_length_note(reply_length),
                                    soul.name, user_name)
+    if inquiry and asked_her_thoughts:      # …the block, if it kept its place
+        after += "\n\n" + apply_macros(THOUGHTS_NOTE, soul.name, user_name)
+    if asked_of_her:        # after the length note, which it loses to above it (§43.1)
+        after += (f"\n\n[system note — what {user_name} has asked of you, read last: "
+                  f"{asked_of_her}]")
     if soul.hard_limits.strip():
         note = post_history_limits(soul.hard_limits)
         after += f"\n\n[system note — hard limits, read last: {note}]"

@@ -124,6 +124,11 @@ In the user's lines, "I" is the user and "you" is you, the companion.
 Extract only DURABLE facts THE USER stated, worth remembering across sessions.
 This is a revision pass, not a log: if the new claim restates or contradicts a
 line already in USER.md, UPDATE or REMOVE that line. Never add a paraphrase.
+Before each claim, look for a line in USER.md, in any section, that stops being
+true now: they went off it, grew tired of it, want less of it, dropped it or asked
+for something else instead. Copy that old line into "was", and write in "text"
+only what is true from now on. One more thing they like, or one more detail, ends
+nothing: then "was" is "".
 
 Rules:
   - Use ONLY the user's ("{user}:") lines as the source of facts.
@@ -160,6 +165,8 @@ Rules:
     should act.
   - If the user only asked a question or stated nothing durable about themselves,
     return {"ops": []}.
+  - News of their day is not durable: what they cooked, bought, fixed, lost,
+    missed or sat through. "Again" does not make it a habit. Return no op for it.
   - Ignore ephemeral chit-chat and roleplay stage directions. Never file fictional
     claims, temporary moods or time-limited requests as personal facts. When a
     preference changes, keep only the current preference. For fiction or a
@@ -171,7 +178,7 @@ Rules:
   - "text" is the bullet itself. Do not prefix it with "-" or any other marker.
 
 Return JSON, nothing else:
-{ "ops": [ { "section": "Stable"|"Ongoing"|"Don't forget"|"What helps, and what doesn't"|"Current relationship phase"|"Who they seem to be",
+{ "ops": [ { "was": string, "section": "Stable"|"Ongoing"|"Don't forget"|"What helps, and what doesn't"|"Current relationship phase"|"Who they seem to be",
             "text": string, "op": "add"|"update"|"remove", "confidence": 0..1,
             "basis": "stated"|"inferred", "about_her": true|false, "scope": "lasting"|"temporary"|"fiction"|"past" } ] }
 Return {"ops": []} if nothing durable was stated.""".replace(
@@ -188,6 +195,8 @@ class Op:
                                # fact about them — the model decides, and it is
                                # what opens the gated PERSONA.md door (§23)
     basis: str = ""
+    was: str = ""              # a line of USER.md this one makes untrue, copied
+                               # from it, whichever section it sits in
 
 
 @dataclass
@@ -245,6 +254,9 @@ def parse_ops(raw: str) -> list[Op]:
         if section is None:
             continue
         text = scrub(str(o.get("text", "")).strip())
+        was = scrub(str(o.get("was") or "").strip())
+        if not text and o.get("op") == "remove":
+            text = was          # nothing is true in its place: the old line is the claim
         if not text:
             continue
         ops.append(Op(section=section, text=text,
@@ -253,6 +265,7 @@ def parse_ops(raw: str) -> list[Op]:
                       # the quarantine), never as certainty (§2.1).
                       confidence=_confidence(o.get("confidence")),
                       basis=o["basis"] if o.get("basis") in ("stated", "inferred") else "",
+                      was=was,
                       about_her=bool(o.get("about_her", False))))
     return ops
 
@@ -305,6 +318,7 @@ _NEG = re.compile(
     r"\b(not|never|don't|doesn't|does not|do not|no longer|hate|hates|"
     r"won't|will not|stop|stopped)\b",
     re.I)
+_WORDS = re.compile(r"[\w']+")
 _PROVENANCE = re.compile(
     r"\s*\((?:implied by|from|see|source:?|cf\.)[^)]*\)",
     re.I)
@@ -422,6 +436,18 @@ def restates(text: str, claim: str, names=()) -> bool:
     return shared >= 2 and shared / len(claimed) >= 0.6
 
 
+_NAMED = re.compile(r"(?<=[a-z,;] )[A-Z][\w']+")
+
+
+def _names_another(a: str, b: str) -> bool:
+    """Whether each line names someone or something the other does not. Their own
+    name is one slot however it changes."""
+    if NAME_RE.search(a) and NAME_RE.search(b):
+        return False
+    one, other = set(_NAMED.findall(a)), set(_NAMED.findall(b))
+    return bool(one - other and other - one)
+
+
 def same_slot(a: str, b: str, *, loose: bool = False, names=()) -> bool:
     """Do these two bullets occupy the same slot?
 
@@ -440,6 +466,8 @@ def same_slot(a: str, b: str, *, loose: bool = False, names=()) -> bool:
     """
     if not a or not b:
         return False
+    if not loose and _names_another(a, b):
+        return False            # "a cat called Biscuit" went when Gravy came home
     if topic_key(a, names) and topic_key(a, names) == topic_key(b, names):
         return True
     if loose:
@@ -914,6 +942,42 @@ def _who_line(sections: dict[str, str]) -> str:
 
 # --- merging ops into USER.md ------------------------------------------------
 
+def _said(text: str) -> str:
+    return " ".join(_WORDS.findall(text.casefold()))
+
+
+def ends(op: Op, line: str) -> bool:
+    """Whether `op` says `line` has stopped being true. One that repeats all of
+    it says more about the same thing: "jasmine tea and barley tea"."""
+    return (op.op != "add" and bool(_said(op.was)) and _said(op.was) == _said(line)
+            and not _content_tokens(op.was) <= _content_tokens(op.text))
+
+
+def _drop_replaced(sections: dict[str, str], op: Op, names=()) -> None:
+    """Take out the one line `op` says it makes untrue, wherever it is filed.
+
+    A change of mind rarely lands in the slot it changes: "gone off the water,
+    old narrow streets are more my thing" came back as a new Stable line under
+    "Loves walks by the water", and the ghost stories they were tired of stayed
+    under What helps. No wording rule can see either, and the model that read
+    both lines can. It has to quote a line that is there: a claim about one that
+    isn't deletes nothing. Nor does an "add": every real change came back as an
+    "update", and the one "add" that quoted a line had only set out to compare
+    the two. It took "don't tell me to go to sleep" out for good."""
+    said = _said(op.was)
+    if not said or op.op == "add":
+        return
+    for heading in BULLET_SECTIONS:
+        kept = [b for b in _bullets(sections.get(heading, ""))
+                if _said(b) != said]
+        if len(kept) != len(_bullets(sections.get(heading, ""))):
+            sections[heading] = "\n".join(f"- {b}" for b in kept)
+    who = scrub(sections.get(WHO, "").strip())
+    if _said(who) == said:
+        name = _name_from({WHO: who})
+        sections[WHO] = f"{name}." if name else ""
+
+
 def apply_ops(user_md: str, ops: list[Op], names=(), *,
               phase_owned: bool = False) -> str:
     """Merge, don't blindly append (§2.1): same-slot add becomes update,
@@ -928,6 +992,7 @@ def apply_ops(user_md: str, ops: list[Op], names=(), *,
         if heading == PHASE and phase_owned:
             continue        # a block keeps that line (§41.4); the extractor's
                             # early/mid/late would overwrite its stage
+        _drop_replaced(sections, op, names)
         if heading == WHO and _who_add_is_a_fact(op, sections.get(WHO, ""), text):
             heading = "Stable"
         if heading in PROSE_SECTIONS:

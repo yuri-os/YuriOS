@@ -51,7 +51,8 @@ Split into five modules, top of the stack last — each imports only from the on
 above it, and `tests/test_layering.py` keeps it that way:
 
     context.py   what a job is handed and hands back, and the sizing budget
-    builtins.py  consolidate / diary / strategy / selfie, and the `DreamJob` base
+    builtins.py  consolidate / diary / strategy / inquiry / selfie, and the
+                 `DreamJob` base
     filedsl.py   the job file: read it, write it, and the two classes it becomes
     research.py  the gathering loop — the one job that is not a single call
     runner.py    the roster, and the night that works through it
@@ -65,7 +66,7 @@ from __future__ import annotations
 
 from .builtins import (DIARY_SYSTEM, JOURNAL_FORMAT, SELFIE_SYSTEM,
                        STRATEGY_SYSTEM, ConsolidateJob, DiaryJob, DreamJob,
-                       SelfieJob, StrategyCandidate, StrategyDecision,
+                       InquiryJob, SelfieJob, StrategyCandidate, StrategyDecision,
                        StrategyJob, parse_strategy_decision)
 from .context import (JOURNAL_CHARS, PROMPT_OVERHEAD_CHARS, REPORT_EFFORTS,
                       REPORT_REASONING_ALLOWANCE, REPORT_TIMEOUT_S,
@@ -87,8 +88,8 @@ __all__ = [
     "RESEARCH_BUDGET", "ROUND_MAX_TOKENS", "SEARCH_SNIPPET_CHARS",
     "SELFIE_SYSTEM", "SELF_GOAL", "SELF_GOAL_TTL_DAYS", "STRATEGY_SYSTEM",
     "ConsolidateJob", "DiaryJob", "DreamContext", "DreamJob", "DreamRunner",
-    "Exchange", "FileJob", "JobFile", "JobLedger", "JobReport", "NightReport",
-    "PromptJob", "ResearchJob", "SelfieJob", "Step", "StrategyCandidate",
+    "Exchange", "FileJob", "InquiryJob", "JobFile", "JobLedger", "JobReport",
+    "NightReport", "PromptJob", "ResearchJob", "SelfieJob", "Step", "StrategyCandidate",
     "StrategyDecision", "StrategyJob", "UtilityCall", "load_job_files",
     "parse_strategy_decision", "relabel", "seed_job_files",
     "validate_job_file",

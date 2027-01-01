@@ -332,7 +332,7 @@ class DreamContext:
     # ------------------------------------------------------------------ model
 
     async def ask(self, system: str, user: str, *, hands: bool = True,
-                  **params) -> str:
+                  preamble: bool = True, **params) -> str:
         """One utility-model call, recorded. Returns "" when there is no model.
 
         Every job goes through here rather than holding `utility` itself, so
@@ -346,7 +346,8 @@ class DreamContext:
         search, and measured against a local 27B that question cost 1200
         reasoning tokens and 200 seconds — twelve of which is a night that never
         finishes. Thinking is right for the report and wrong for the plumbing,
-        and only the job knows which call is which.
+        and only the job knows which call is which. `preamble=False` leaves her
+        persona off a sorting question, whose answer is a few IDs.
         """
         if self.utility is None:
             self.exchanges.append(Exchange(self.job, system, user,
@@ -358,16 +359,16 @@ class DreamContext:
         # `Exchange` below records the fused text, which is the point: the debug
         # page has to show the prompt that was actually sent, or the transcript
         # is a description of a different call.
-        preamble = ""
-        if self.soul != "off" and self.soul_text is not None:
+        persona = ""
+        if preamble and self.soul != "off" and self.soul_text is not None:
             try:
-                preamble = self.soul_text()
+                persona = self.soul_text()
             except Exception:  # noqa: BLE001 — an absent self is not a dead job
                 log.warning("DREAM job %s: no soul preamble", self.job,
                             exc_info=True)
-                preamble = ""
-            if preamble:
-                system = f"{preamble}\n\n{system}".strip()
+                persona = ""
+            if persona:
+                system = f"{persona}\n\n{system}".strip()
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": user}]
         utility = self.utility
@@ -379,7 +380,7 @@ class DreamContext:
                     and not self.dry_run and self.max_hands != 0):
                 out = await self.hands.run(
                     messages, lambda msgs: utility(msgs, **params),
-                    cap=self.max_hands, preamble=preamble)
+                    cap=self.max_hands, preamble=persona)
             else:
                 out = await utility(messages, **params)
             system = messages[0]["content"]   # …as sent, hands block and all

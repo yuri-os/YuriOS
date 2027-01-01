@@ -118,6 +118,26 @@ def _fit_place(text: str) -> str:
     return cut + "."
 
 
+def without_repeated_place(situation: str, place: str, *, scenario: str,
+                           name: str, user_name: str) -> str:
+    """The block for a prompt that carries `## SCENARIO`, less a standing place
+    that is that scenario's own words (SPEC §2.5).
+
+    A setting no model has rewritten is the scenario's first sentence, and the
+    second copy sat next to the message: with it, unasked, two in five short
+    replies brought up the rain on her window or the plant. Other readers of
+    the block have no scenario beside it, and keep her place."""
+    said = _fit_place(place)
+
+    def plain(text: str) -> str:
+        text = text.replace("{{char}}", name).replace("{{user}}", "{user}")
+        return " ".join(text.split()).casefold()
+
+    if not said or plain(said).rstrip(".!?…") not in plain(scenario):
+        return situation
+    return situation.replace(" " + said.replace("{user}", refer_user(user_name)), "", 1)
+
+
 def embodiment(user_name: str, place: str = "", *, body: bool = True) -> str:
     """The embodiment truth, standing in *her* room when she has one.
 

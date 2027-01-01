@@ -445,6 +445,8 @@ class DreamContext:
                 if entry["hers"]:
                     continue
                 left, sep, _ = entry["text"].partition("⇄")
+                if left.lstrip().startswith("[peer] "):
+                    continue
                 _, colon, words = left.partition(":")
                 if sep and colon and words.strip():
                     quote = json.dumps(clip(words.strip(), 240), ensure_ascii=False)
@@ -879,7 +881,7 @@ def relabel(text: str) -> str:
     """
     out = []
     for line in text.splitlines():
-        if "⇄" in line and not re.match(r"^###\s*\d{1,2}:\d{2}\s+\[she\] ", line):
+        if "⇄" in line and not re.match(r"^###\s*\d{1,2}:\d{2}\s+\[(?:she|peer)\] ", line):
             theirs, _, hers = line.partition("⇄")
             theirs = _EXCHANGE.sub(r"\1THEM:", theirs, count=1)
             hers = _REPLY.sub(r"\1ME:", hers, count=1)

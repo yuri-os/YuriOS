@@ -513,6 +513,20 @@ def test_a_private_note_quoting_an_exchange_is_still_her_own():
 
     note = "### 12:00  [she] imagining Sam: please try this  ⇄  Kit: all right"
     assert relabel(note) == note
+    peer = "### 12:05  [peer] Hana: I prefer poetry  ⇄  Kit: lovely"
+    assert relabel(peer) == peer
+
+
+def test_strategy_between_reviews_excludes_peer_lines(rig):
+    runner, _clock, vault = rig
+    ctx = runner._context()
+    _day_file(vault, "2026-07-02", [
+        "[peer] Hana: I love green tea  ⇄  Kit: nice",
+        "Alex: the bell is slow  ⇄  Kit: noted",
+    ])
+    text = ctx.strategy_context("2026-07-05", [])
+    assert "the bell is slow" in text
+    assert "green tea" not in text
 
 
 def test_relabelling_survives_a_name_that_is_not_the_configured_one():

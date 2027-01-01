@@ -33,7 +33,7 @@ STAT_NAMES = (
 )
 
 _DAY_FILE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_EXCHANGE = re.compile(r"^###\s*\d{1,2}:\d{2}\s.*⇄", re.MULTILINE)
+_EXCHANGE = re.compile(r"^###\s*\d{1,2}:\d{2}\s+(?!\s*\[(?:she|peer)\] ).*⇄", re.MULTILINE)
 _NAME = re.compile(r"\bname\s*(?:is|:)\s+[A-Z][\w'-]*", re.IGNORECASE)
 _BULLET = re.compile(r"^\s*[-*]\s+\S", re.MULTILINE)
 

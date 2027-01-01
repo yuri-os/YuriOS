@@ -480,6 +480,10 @@ def _development_sections(soul: Path, draft: Draft) -> None:
         raise CardExportError("soul.yaml has no description mapping", field_name="description",
                               code="validation")
     start, end = node.start_mark.index, node.end_mark.index
+    if isinstance(node, yaml.SequenceNode) and not node.flow_style and node.value:
+        # Block-sequence end_mark spans trailing comments up to the next key;
+        # stop at the last sequence item so hand-written comments survive.
+        end = node.value[-1].end_mark.index
     end = start + len(text[start:end].rstrip())
     path.write_text(text[:start] + json.dumps(refs, ensure_ascii=False) + text[end:],
                     encoding="utf-8")

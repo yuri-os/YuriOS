@@ -775,9 +775,9 @@ async def self_talk(loop) -> tuple[dict, dict, list[str]]:
         _line, hot = await loop.topics.hottest(window_s=6 * 3600, origin="murmur")
     except Exception:                        # noqa: BLE001 — heat is optional
         hot = 0.0
-    # Private inquiries are for private work and relevant owner replies.
-    subjects = [row for row in await asyncio.to_thread(loop.interests.refresh)
-                if row["source"] != "Inquiry"]
+    # Private inquiries are for private work and relevant owner replies;
+    # exclude them before the top-3 cap so they never starve murmurs.
+    subjects = await asyncio.to_thread(loop.interests.refresh, include_inquiries=False)
     focus = next((row for row in subjects if row["penalty"] <= .75), None)
     # Preserve the fallback for repeated small talk unrelated to any
     # interest. A known subject can be rotated or reopened by the owner.
@@ -1256,7 +1256,7 @@ def _past_saying(loop, goal: Goal, say: str, shot: dict) -> tuple[Goal, str, str
     return goal, say, "", None
 
 
-def optional_contact(loop, goal: Goal) -> bool:
+def optional_contact(loop, goal: Goal, *, completes: bool | None = None) -> bool:
     """Is this reach-out her own initiative, including a task's message?"""
     if (goal.kind != "reach_out" or solicited(goal) or goal.meta.get("timer_id")
             or goal.meta.get("question") or goal.held_picture):
@@ -1268,6 +1268,8 @@ def optional_contact(loop, goal: Goal) -> bool:
             # progress messages. Preserve the promised result itself.
             if (parent.provenance.startswith("promise:")
                     and goal.provenance.startswith("told:")):
+                if completes is not None:
+                    return not completes
                 telling = parent.meta.get("telling") or {}
                 return telling.get("goal") == goal.id and not telling.get("completes")
             return False

@@ -614,10 +614,15 @@ def failed_writes(reaches) -> list[str]:
     for reach in reaches:
         if reach.tool not in (*WRITES, "write_skill"):
             continue
-        target = str(reach.args.get("path") or reach.args.get("name") or "").strip()
-        key = ("skill:" if reach.tool == "write_skill" else "note:") + target
+        prefix = "skill:" if reach.tool == "write_skill" else "note:"
+        raw = str(reach.args.get("path") or reach.args.get("name") or "").strip()
+        target = raw.lstrip("./") if prefix == "note:" else raw
+        key = prefix + target
         if reach.verdict == "ok":
             pending.pop(key, None)
+            # A successful write also resolves an earlier malformed-JSON call
+            # of the same kind that had no parsed target path.
+            pending.pop(prefix, None)
         else:
             pending[key] = f"{reach.tool} {target}".strip()
     return list(pending.values())
@@ -723,7 +728,14 @@ def work_system(loop, goal: Goal, offer, last: bool) -> str:
         "desk that you told them is not telling them — only this is. "
         "Check what you already sent. Keep an unchanged update private. "
         "If you have promised work, finish the work and check the result "
-        "before claiming success. A draft or a plan is not a delivery.",
+        "before claiming success. A draft or a plan is not a delivery. "
+        "When updating an existing note or brief after a correction, read the "
+        "whole note and replace superseded lines in place (`edit_note` or "
+        "`write_note`) instead of appending a conflicting section.",
+        *(["You have reached your unrequested-message limit until they reply: "
+           f"keep interim updates private and only use `{TELL}` to deliver a "
+           "promised final result."]
+          if acts.contact_limit_reached(loop) else []),
         "",
     ]
     offer = step_offer(offer, goal)
@@ -1154,6 +1166,18 @@ async def goal_work(loop, goal: Goal,
     await asyncio.to_thread(desk_step, loop, goal, note, worked.reaches, step=step)
     started = worked.dispatched
     told = next((r for r in worked.reaches if r.told and r.verdict == "ok"), None)
+    if told is not None and told.tool != ASK:
+        told_goal = loop.goals.get(told.told)
+        if (not (marked and not narrated) and acts.contact_limit_reached(loop)
+                and told_goal is not None
+                and acts.optional_contact(loop, told_goal, completes=False)):
+            # At the unrequested-message limit, parking a task behind a held
+            # interim update would deadlock promised or private work until the
+            # user speaks first (SPEC §18.2d). Drop the interim update and let
+            # the ordinary step transitions below keep the task moving privately.
+            loop.goals.set_state(told_goal.id, "abandoned")
+            notes.append(f"kept interim update private for {goal.text} (contact limit reached)")
+            told = None
     if told is not None and told.tool == ASK:
         meta["question"] = told.args
         state = "waiting"

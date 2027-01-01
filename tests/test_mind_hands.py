@@ -2056,3 +2056,14 @@ def test_successful_retry_clears_only_its_own_failure():
     calls = [Reach("write_note", {"path": path}, verdict, "") for path, verdict in
              [("one", "error"), ("two", "denied"), ("one", "ok")]]
     assert failed_writes(calls) == ["write_note two"]
+
+
+def test_malformed_json_write_failure_clears_after_successful_retry():
+    from yurios.mind.goalwork import failed_writes
+    from yurios.mind.handwork import Reach
+
+    calls = [
+        Reach("write_note", {}, "denied", "not valid JSON"),
+        Reach("write_note", {"path": "./notes/a.md"}, "ok", "wrote"),
+    ]
+    assert failed_writes(calls) == []

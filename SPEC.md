@@ -3706,7 +3706,9 @@ them is precisely the always-interrupting-assistant failure.
   including messages from her own tasks. Only a new user message resets it. At the limit the
   scheduler **MUST** hold further unsolicited reach-outs across day boundaries while leaving
   private work eligible. Interim messages on a promise she made herself count toward the
-  allowance. Direct requests and their updates, promised messages and final results,
+  allowance, and when the limit is already reached a non-completing interim `tell_them`
+  **MUST NOT** park the parent task waiting on delivery; the task keeps working privately
+  so promised work can still finish. Direct requests and their updates, promised messages and final results,
   timers, clarification questions and held pictures **MUST NOT** consume or be blocked by it.
   A check-in is filed only where Gate 2 could send it now: not in quiet hours, at the daily cap, while
   they are talking, while they have asked for quiet (§43.2), or once the day's tokens are spent
@@ -4110,12 +4112,12 @@ that set and a poor place to stop.
   nights it includes up to eight recent user excerpts, each clipped at 240 characters,
   from the intervening days within the previous six days, subject to forgetting and
   the overall context limit. It labels them as quoted data and **MUST NOT** count
-  the character's responses or private acts as user observations. The prompt invites
+  the character's responses, peer lines (`[peer]`) or private acts as user observations. The prompt invites
   a concrete comparison with a previous idea without asking for a new goal to record it.
   With private development enabled (§43.1), the same strategy call MAY also
   return one inquiry as optional sibling fields (`area`, `drive`, `sources`,
-  `question`, `view`, `trial`). Supply only eligible sources, price the
-  extra context and keep this result separate from the reflection.
+  `status`, `missing`, `question`, `view`, `trial`). Supply only eligible sources, price the
+  extra context only when eligible evidence is present and keep this result separate from the reflection.
   With this input the review MUST request structured output and allow rest.
   It MUST NOT offer hands or file goals on this call, even if the provider
   ignores the schema. A new task needs a separate free-time decision or
@@ -7099,24 +7101,31 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   override per character) MAY keep one question each for companionship, craft
   and independent curiosity in `state/development.json`. Each records a current
   SOUL drive (falling back to setting or personality for a card without drives),
-  the question, a tentative view, a proposed trial, a date and references.
+  the question, an epistemic status (`established`, `uncertain` or `superseded`)
+  with any named `missing` gap, a tentative view, a proposed self-executable
+  trial, a date and references.
   A revision MUST cite one or two supplied sources including a fresh one.
-  Companionship and craft use explicit feedback candidates from the owner.
-  Curiosity uses local reading or attributed owner observations when
-  the shelf offers no passages. The latter requires a matching detail
-  in the proposed view for each observation. This lexical check cannot
+  Companionship and craft use explicit feedback candidates from the owner (craft
+  reviews MAY also see one matching read-only desk note excerpt as non-citable
+  context). Curiosity uses local reading or attributed owner observations when
+  no fresh feedback or shelf passage is available. The latter requires a matching
+  detail in the proposed view for each observation. This lexical check cannot
   establish correctness. A review MUST use one kind of evidence.
   Use at most six owner excerpts from the seven days ending on the review
   date or two indexed local excerpts, respecting disabled retrieval slots
   and excluding raw web pages and summaries. A deliberate rest MAY retire
-  evidence digests without creating an interest. Keep at most 48 used digests.
+  evidence digests without creating an interest. Keep at most 48 used digests,
+  retaining active shelf digests ahead of older owner digests, and preserve
+  untouched areas on disk when saving.
   The host supplies IDs, validates against the current source after generation
   and rechecks the drive, set-aside marks, sources and §42 exclusions before use.
-  A trial carries no authority, delivery, skill installation or proof of success.
+  A trial MUST NOT delegate work back to the owner, and carries no authority,
+  delivery, skill installation or proof of success.
   Repeated evidence alone MUST NOT prompt a new inquiry. Private development
   adds no model call or timer. It MAY supply one relevant idea to free
-  time and goal work. Owner replies MAY see one relevant question and its
-  verified excerpts, dropped first for space. They MUST NOT receive the private
+  time and goal work. Owner replies MAY see up to two relevant questions with
+  their verified excerpts and any explicit `uncertain`/`superseded` status or
+  `missing` gap, dropped first for space. They MUST NOT receive the private
   interpretation or proposed trial via this block. Keep it out of peer replies, greetings
   and the exported character. Disable its use together with the option.
 - §43.2 **Conversation controls.** The owner MAY change questions, initiative, reassurance,

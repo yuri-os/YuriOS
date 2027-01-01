@@ -176,7 +176,7 @@ def env(spec: BlockSpec, values: dict, stats: dict) -> dict:
 # ------------------------------------------------------------- the answer
 
 
-def answer_format(spec: BlockSpec, *, sources: tuple[str, ...] = ()) -> dict:
+def answer_format(spec: BlockSpec, *, sources: tuple[str, ...] | None = None) -> dict:
     """The run's answer as a JSON Schema, for a route that can hold a model to
     one. Her local engine can, and then the shape is not hers to fumble: no
     bracket left off, no bulleted list where the object was due. A field
@@ -194,9 +194,13 @@ def answer_format(spec: BlockSpec, *, sources: tuple[str, ...] = ()) -> dict:
         else:
             props[name] = {"type": "string"}
     props["evidence"] = {"type": "array", "items": {"type": "string"}, "maxItems": 4}
-    if sources:
-        props["evidence"] = {"type": "array", "maxItems": 1,
-                             "items": {"type": "string", "enum": list(sources)}}
+    if sources is not None:
+        if sources:
+            props["evidence"] = {"type": "array", "maxItems": 1,
+                                 "items": {"type": "string", "enum": list(sources)}}
+        else:
+            props["evidence"] = {"type": "array", "maxItems": 0,
+                                 "items": {"type": "string"}}
     text = {"type": "string"}
     for key, write in (("note", "notes"), ("goal", "goals"), ("tell", "tell")):
         if write in spec.writes:

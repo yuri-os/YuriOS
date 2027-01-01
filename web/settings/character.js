@@ -90,10 +90,12 @@ export async function characterSettings(character, { houseKeys }) {
   const profileForm = parked ? null : form;
 
   const brainRow = (f) => form.brainRow({ ...f, label: BRAIN_LABELS[f.key] || f.key });
-  const isReach = (f) => f.key === "reach_out" || f.key === "mind_check_in_limit";
-  const brainRows = brain.fields.filter((f) => !isReach(f)).map(brainRow);
-  // saved with her model settings, but it is her mind's (SPEC §18.2e)
-  const reachRows = brain.fields.filter(isReach).map(brainRow);
+  const isMind = (f) => (
+    f.key === "reach_out" || f.key === "mind_check_in_limit" || f.key === "mind_development"
+  );
+  const brainRows = brain.fields.filter((f) => !isMind(f)).map(brainRow);
+  // saved with her model settings, but they are her mind's (SPEC §18.2e, §43.1)
+  const reachRows = brain.fields.filter(isMind).map(brainRow);
   const keyWarning = brain.effective?.api_key_env && !brain.key_configured
     ? el("p", { className: "sec-text warn", textContent:
       `${brain.effective.api_key_env} is not set — a hosted model will refuse her calls until it is.` })

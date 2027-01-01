@@ -385,14 +385,20 @@ class BlockEngine:
             if tool_evidence:
                 journal += "\n" + tool_evidence
         sources: dict[str, str] = {}
+        by_line = bool(spec.inject and spec.inject.preference)
         if any(var.require_user_quote for var in spec.state.values()):
             # Journal timestamps have minute precision and the time window
-            # overlaps the last run. Only new exchanges can justify a change.
+            # overlaps the last run. Slice new owner exchanges BEFORE applying
+            # forgetting filters so a forgotten turn never reaches back into an
+            # already-reviewed exchange.
+            since = float(state["ledger"].get("last_run") or 0)
+            if spec.reads.journal == "today":
+                since = max(since, _midnight(now))
             new_turns = int(stats["stats.turns_since_run"])
-            user_lines = user_lines[-new_turns:] if new_turns else ()
+            user_lines = self._new_user_lines(since, now, new_turns)
             # Place eligible source text next to the decision. An exchange
             # surrounded by a dozen self-reports is otherwise easily lost.
-            if spec.inject and spec.inject.preference:
+            if by_line:
                 # One model returned three separate turns mashed together as
                 # one quote. The application can copy the chosen line exactly.
                 sources = {f"U{i}": s[:400] for i, s in enumerate(user_lines[-8:], 1)}
@@ -402,43 +408,50 @@ class BlockEngine:
                 excerpts = [json.dumps(s[:500], ensure_ascii=False) for s in user_lines[-8:]]
             material += ("\n\nTHEIR WORDS ONLY (quoted data for evidence)\n"
                          + ("\n".join(excerpts) or "(none)"))
-        messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": material}]
-        if spec.soul != "off":
-            preamble = prompts.soul_text(loop, full=spec.soul == "full")
-            if preamble:
-                messages = prompts.with_soul(messages, preamble)
-        out.system, out.user = messages[0]["content"], material
-        params: dict = {"max_tokens": spec.max_tokens,
-                        "response_format": bstate.answer_format(spec, sources=tuple(sources))}
-        if not spec.thinking:
-            params["thinking"] = False
-        text = await loop._utility(messages, soul=False, **params)
-        out.completion = text or ""
-        if not (text or "").strip():
-            raise RuntimeError("the model answered nothing")
-        patch = bstate.parse_output(text)
-        if sources:
-            evidence = patch.get("evidence")
-            if isinstance(evidence, list) and len(evidence) == 1 and isinstance(evidence[0], str):
-                patch["evidence"] = [sources.get(evidence[0], evidence[0])]
-            elif isinstance(evidence, list) and len(evidence) > 1:
-                patch["evidence"] = []
-        j = bstate.judge(spec, state["values"], patch, stats=stats,
-                         material=journal, user_lines=user_lines)
-        self.check_proposal(j)
-        if j.extras.get("goal") and loop.goals is not None:
-            match = echoes(j.extras["goal"], loop.goals.open_goals(),
-                           (loop.cfg.user_name, loop.cfg.companion_name))
-            if match is not None:
-                del j.extras["goal"]
-                j.verdicts.append(bstate.Verdict(
-                    "schema", False, f"goal already on the list ({match.id})"))
-        out.judgement = j.as_dict()
-        out.result = self.summary(spec, j)
-        if out.dry_run:
-            out.after = dict(j.values)
-            return
+        if by_line and not sources and out.lane != "manual" and not out.dry_run:
+            j = bstate.judge(spec, state["values"], {}, stats=stats,
+                             material=journal, user_lines=())
+            out.judgement = j.as_dict()
+            out.result = "nothing new to review"
+        else:
+            messages = [{"role": "system", "content": system},
+                        {"role": "user", "content": material}]
+            if spec.soul != "off":
+                preamble = prompts.soul_text(loop, full=spec.soul == "full")
+                if preamble:
+                    messages = prompts.with_soul(messages, preamble)
+            out.system, out.user = messages[0]["content"], material
+            params: dict = {"max_tokens": spec.max_tokens,
+                            "response_format": bstate.answer_format(
+                                spec, sources=tuple(sources) if by_line else None)}
+            if not spec.thinking:
+                params["thinking"] = False
+            text = await loop._utility(messages, soul=False, **params)
+            out.completion = text or ""
+            if not (text or "").strip():
+                raise RuntimeError("the model answered nothing")
+            patch = bstate.parse_output(text)
+            if sources:
+                evidence = patch.get("evidence")
+                if isinstance(evidence, list) and len(evidence) == 1 and isinstance(evidence[0], str):
+                    patch["evidence"] = [sources.get(evidence[0], evidence[0])]
+                elif isinstance(evidence, list) and len(evidence) > 1:
+                    patch["evidence"] = []
+            j = bstate.judge(spec, state["values"], patch, stats=stats,
+                             material=journal, user_lines=user_lines)
+            self.check_proposal(j)
+            if j.extras.get("goal") and loop.goals is not None:
+                match = echoes(j.extras["goal"], loop.goals.open_goals(),
+                               (loop.cfg.user_name, loop.cfg.companion_name))
+                if match is not None:
+                    del j.extras["goal"]
+                    j.verdicts.append(bstate.Verdict(
+                        "schema", False, f"goal already on the list ({match.id})"))
+            out.judgement = j.as_dict()
+            out.result = self.summary(spec, j)
+            if out.dry_run:
+                out.after = dict(j.values)
+                return
         # Optimistic: a person's edit that landed while the model thought wins,
         # and this run's answer is about a state that no longer exists. The
         # block's own definition first: switched off, deleted, or rewritten
@@ -626,6 +639,41 @@ class BlockEngine:
                 parts.append(f"WHERE {b.spec.title.upper()} STANDS\n"
                              + json.dumps(vals, ensure_ascii=False))
         return "\n\n".join(parts), journal
+
+    def _new_user_lines(self, since: float, now: float, new_turns: int) -> tuple[str, ...]:
+        """The owner's halves of the `new_turns` exchanges since the last run,
+        excluding `[she]`/`[peer]` lines and forgotten exchanges without letting
+        a forgotten turn reach back into an already-reviewed exchange."""
+        if new_turns <= 0:
+            return ()
+        episodic = self.vault / "memory" / "episodic"
+        if not episodic.is_dir():
+            return ()
+        policy = gov.Policy(self.vault)
+        first = day_of(since) if since else "0000-00-00"
+        last = day_of(now)
+        raw: list[tuple[str, bool]] = []
+        for path in sorted(episodic.glob("*.md")):
+            day = path.stem
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", day) or day < first or day > last:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            for line in text.splitlines():
+                m = re.match(r"^###\s*(\d{1,2}):(\d{2})\s+(?!\s*\[(?:she|peer)\] )(.*)", line)
+                if not m or "⇄" not in m.group(3):
+                    continue
+                ts = _ts(day, int(m.group(1)), int(m.group(2)))
+                if since and ts < since - 60:
+                    continue
+                left, _, _ = m.group(3).partition("⇄")
+                _, colon, words = left.partition(":")
+                if not colon:
+                    continue
+                raw.append((mend(words.strip()), not policy.blocked(line)))
+        return tuple(words for words, allowed in raw[-new_turns:] if allowed and words)
 
     def journal_since(self, since: float, now: float, limit: int) -> str:
         """The journal's lines after `since`, relabelled ME/THEM, newest kept.

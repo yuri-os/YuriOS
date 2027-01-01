@@ -66,3 +66,20 @@ def test_bundled_yuri_matches_the_authored_development_sections(tmp_path):
     draft, _ = read_draft(record)
     assert (draft.inner_life, draft.growth, draft.drives) == (
         template.inner_life, template.growth, template.drives)
+
+
+def test_opting_in_development_sections_preserves_yaml_comments(tmp_path):
+    from yurios.characters.studio import apply_draft, read_draft
+
+    record = create_character(CharacterRegistry(tmp_path), Draft(name="Archivist"))
+    manifest = record.paths.vault / "soul" / "soul.yaml"
+    manifest.write_text(manifest.read_text().replace(
+        "  personality:",
+        "  # Keep this hand-written comment.\n  personality:",
+    ))
+    draft, _ = read_draft(record)
+    draft.inner_life = "Collects brass compasses."
+    apply_draft(record, draft)
+    text = manifest.read_text()
+    assert "# Keep this hand-written comment." in text
+    assert read_draft(record)[0].inner_life == "Collects brass compasses."

@@ -256,3 +256,233 @@ def test_the_optional_block_yields_before_any_other_context(ready):
     kwargs = dict(user_md="", summary="", memories=[], lore=[], window=[], user_msg="Hi",
                   system_budget_tokens=200)
     assert assemble(soul, **kwargs).messages == assemble(soul, inquiry="a" * 1000, **kwargs).messages
+
+
+async def test_uncertain_status_and_missing_gap_reach_owner_reply_without_leaking_view(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    await rig.mind.knowledge.ingest("log-1.md", "Greenhouse log July 7. Specimen A17 is in pot P4.")
+    await rig.mind.knowledge.ingest("log-2.md", "Greenhouse log July 14. Pot P4 rotated. No tags recorded.")
+    packet = dev.prepare(cfg, "2099-07-16", drives(cfg))
+    assert packet and packet.curiosity
+    change = dict(CHANGE, area="curiosity", sources=["R1", "R2"],
+                  status="uncertain", missing="July 14 log omitted specimen tags",
+                  question="Where is original specimen A17 now?",
+                  view="P4 was only last known; private hunch says it moved.",
+                  trial="Re-read both logs for any other tag number.")
+    assert dev.commit(rig.mind.vault, cfg, packet, change)
+    reply = dev.recall(cfg, drives(cfg), "Which pot has original specimen A17?", reply=True)
+    assert '"status": "uncertain"' in reply
+    assert "July 14 log omitted specimen tags" in reply
+    assert "private hunch" not in reply and "Re-read both logs" not in reply
+
+
+def test_non_curiosity_instruction_avoids_companion_anchor_and_offers_craft_note(ready):
+    vault = MindVault(ready.vault_dir)
+    vault.write("workspace/notes/portrait-plan.md",
+                "# Portrait plan\n\nCandid reflection in wet window glass, warm lamp.\n")
+    packet = dev.prepare(ready, DAY, drives(ready))
+    assert packet and not packet.curiosity
+    inst = packet.instruction()
+    assert '"area":"companion or craft"' in inst
+    assert '"drive":"<drive ID>"' in inst
+    assert "even if earlier instructions asked for a final next:" in inst
+    assert "WORKING NOTE ON DESK" in packet.prompt()
+    assert "notes/portrait-plan.md" in packet.prompt()
+
+
+async def test_commit_preserves_other_areas_when_one_slot_is_temporarily_disabled(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    await rig.mind.knowledge.ingest("notes.md", "The lantern flickers at dusk.")
+    reading = dev.prepare(cfg, "2099-07-07", drives(cfg))
+    assert reading and reading.curiosity
+    assert dev.commit(rig.mind.vault, cfg, reading, dict(
+        CHANGE, area="curiosity", sources=["R1"],
+        question="Why does the lantern flicker?",
+        view="It flickers right at dusk.", trial="Check the wick note."))
+    assert "curiosity" in dev.current(cfg, drives(cfg))
+    # Temporarily disable shelf retrieval, then commit an owner feedback update.
+    cfg.knowledge_k = 0
+    source(cfg, "I prefer warm light in portraits.", "2099-07-08")
+    feedback = dev.prepare(cfg, "2099-07-08", drives(cfg))
+    assert feedback and not feedback.curiosity
+    assert dev.commit(rig.mind.vault, cfg, feedback, dict(
+        CHANGE, area="companion", sources=["U1"],
+        question="What light feels right?",
+        view="Warm light feels better to them.", trial="Keep warm light in mind."))
+    cfg.knowledge_k = 3
+    restored = dev.current(cfg, drives(cfg))
+    assert set(restored) == {"curiosity", "companion"}
+
+
+async def test_shelf_spans_survive_crlf_triple_newlines_and_large_books(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    docs = rig.mind.knowledge
+    body = "\r\n\r\nOpening paragraph about amber glass.\r\n\r\n\r\nSecond paragraph about frost."
+    await docs.ingest("crlf.md", body)
+    # Add 40 summarized chunks from a book after crlf.md so a naive 32-row tail
+    # scan would miss crlf.md completely.
+    index = cfg.vault_dir / "knowledge/index/chunks.jsonl"
+    with index.open("a", encoding="utf-8") as handle:
+        for i in range(40):
+            handle.write(json.dumps({
+                "id": f"k-book-{i}", "doc": "bigbook.md", "span": f"chars {i*100}-{(i+1)*100}",
+                "text": f"Summary {i}", "context": "Notes", "summary": True,
+                "embedding": [0.0], "ingested_at": "2026-07-01T00:00:00",
+            }) + "\n")
+    packet = dev.prepare(cfg, "2099-07-07", drives(cfg))
+    assert packet and packet.curiosity and "R1" in packet.sources
+    assert "Opening paragraph about amber glass." in packet.sources["R1"].quote
+
+
+async def test_observations_work_with_old_shelf_multi_sentence_short_nouns_and_reject_homework(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    await rig.mind.knowledge.ingest("old.md", "An old shelf note about rain.")
+    first = dev.prepare(cfg, "2099-07-07", drives(cfg))
+    assert first and first.curiosity
+    assert dev.commit(rig.mind.vault, cfg, first,
+                      dict(area="rest", sources=[], drive="D1", question="", view="", trial=""))
+    # Even with an old consumed shelf doc present, a new multi-sentence owner
+    # observation about a 3-letter noun ("fox") and 5-letter plural ("trees") works.
+    source(cfg, "Good morning. I saw a red fox near the trees.", "2099-07-08")
+    obs = dev.prepare(cfg, "2099-07-08", drives(cfg))
+    assert obs and obs.curiosity and list(obs.sources) == ["O1"]
+    homework = dict(CHANGE, area="curiosity", sources=["O1"],
+                    question="Why was the fox by the tree?",
+                    view="They saw a fox by the tree.",
+                    trial="Ask Sol to tell me where the fox went.")
+    assert not dev.commit(rig.mind.vault, cfg, obs, homework)
+    self_test = dict(homework, trial="Note the tree line in my journal for next time.")
+    assert dev.commit(rig.mind.vault, cfg, obs, self_test)
+
+
+async def test_same_phrasing_reversal_is_fresh_and_shelf_digests_survive_used_ring(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    vault = rig.mind.vault
+    await rig.mind.knowledge.ingest("shelf.md", "The tide turns early in winter.")
+    r1 = dev.prepare(cfg, "2099-07-06", drives(cfg))
+    assert r1 and r1.curiosity
+    assert dev.commit(vault, cfg, r1, dict(area="rest", sources=[], drive="D1",
+                                           question="", view="", trial=""))
+    # Fill used to the 48-item cap; committing more owner digests must retain
+    # the active shelf digest rather than evicting it and resurrecting shelf.md.
+    saved = json.loads(vault.read(dev.STATE))
+    shelf_digest = saved["used"][0]
+    saved["used"] = [shelf_digest] + [f"owner-{i}" for i in range(47)]
+    vault.write_json(dev.STATE, saved)
+    source(cfg, "I prefer brief replies.", "2099-07-07")
+    p1 = dev.prepare(cfg, "2099-07-07", drives(cfg))
+    assert p1 and not p1.curiosity
+    assert dev.commit(vault, cfg, p1, dict(CHANGE, area="companion", sources=["U1"],
+                                           question="How long should replies be?",
+                                           view="They want brief replies.",
+                                           trial="Keep replies to two sentences."))
+    assert shelf_digest in json.loads(vault.read(dev.STATE))["used"]
+    # Repeating the identical phrase while it's already active is skipped.
+    source(cfg, "I prefer brief replies.", "2099-07-08")
+    assert dev.prepare(cfg, "2099-07-08", drives(cfg)) is None
+    # Changing to B, then reversing back to A with the exact original wording IS fresh.
+    source(cfg, "I prefer detailed replies.", "2099-07-09")
+    p2 = dev.prepare(cfg, "2099-07-09", drives(cfg))
+    assert p2 and dev.commit(vault, cfg, p2, dict(CHANGE, area="companion", sources=["U1"],
+                                                  question="How long should replies be?",
+                                                  view="They now prefer detailed replies.",
+                                                  trial="Give fuller explanations."))
+    source(cfg, "I prefer brief replies.", "2099-07-10")
+    p3 = dev.prepare(cfg, "2099-07-10", drives(cfg))
+    assert p3 and not p3.curiosity and "U1" in p3.fresh
+
+
+async def test_recall_avoids_view_bleed_and_surfaces_both_reading_and_preference(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    vault = rig.mind.vault
+    await rig.mind.knowledge.ingest("arch.md", "The archive tracks specimen A17 in greenhouse bay.")
+    p_read = dev.prepare(cfg, "2099-07-07", drives(cfg))
+    assert p_read and dev.commit(vault, cfg, p_read, dict(
+        CHANGE, area="curiosity", sources=["R1"],
+        question="Where is specimen A17 tracked?",
+        view="A17 is listed in the greenhouse archive.", trial="Re-check archive entry."))
+    source(cfg, "I love warm copper lighting in portraits.", "2099-07-08")
+    p_fb = dev.prepare(cfg, "2099-07-08", drives(cfg))
+    assert p_fb and dev.commit(vault, cfg, p_fb, dict(
+        CHANGE, area="companion", sources=["U1"],
+        question="What portrait lighting works best?",
+        view="Warm copper lighting—unrelated greenhouse mention inside private view only.",
+        trial="Frame a warm portrait."))
+    # Word "greenhouse" appears only in companion's private view, so it must NOT match companion.
+    only_read = dev.recall(cfg, drives(cfg), "Tell me about the greenhouse.", reply=True)
+    assert "specimen A17" in only_read and "copper lighting" not in only_read
+    # A query touching both topics receives both blocks.
+    both = dev.recall(cfg, drives(cfg), "Greenhouse specimen portrait lighting?", reply=True)
+    assert "specimen A17" in both and "copper lighting" in both
+
+
+async def test_seeded_strategy_uses_stock_take_and_rejects_empty_reflection(ready):
+    from yurios.mind.dreamjobs.builtins import STRATEGY_SYSTEM, parse_strategy_decision
+
+    assert parse_strategy_decision('{"reflection": "   ", "next": null}').unreadable
+    job = StrategyJob()
+    job.prompt_override = STRATEGY_SYSTEM
+    prompts_seen = []
+
+    async def model(messages, **_kw):
+        prompts_seen.append(messages[0]["content"])
+        return json.dumps(dict(**CHANGE, status="established", missing="",
+                               reflection="Noting the reflection preference.", next=None))
+
+    vault = MindVault(ready.vault_dir)
+    ctx = DreamContext(vault, object(), VirtualClock(start=SIM_START.timestamp()),
+                       cfg=ready, utility=model, drives=drives(ready), soul="full")
+    cost_with = job.cost(ctx, DAY)
+    await job.work(ctx, DAY)
+    assert prompts_seen and "propose one action in the separate next field" not in prompts_seen[0]
+    # After evidence is consumed, cost() no longer charges MAX_CONTEXT.
+    cost_without = job.cost(ctx, "2026-07-07")
+    assert cost_without < cost_with
+
+
+async def test_active_inquiries_do_not_starve_self_talk_and_revised_id_matches_penalty(ready):
+    cfg = ready
+    rig = make_mind(cfg, cfg.vault_dir)
+    vault = rig.mind.vault
+    # Seed all three inquiry areas at once.
+    await rig.mind.knowledge.ingest("shelf.md", "The cedar tree blooms in April.")
+    p_cur = dev.prepare(cfg, "2099-07-07", drives(cfg))
+    assert p_cur and dev.commit(vault, cfg, p_cur, dict(
+        CHANGE, area="curiosity", sources=["R1"],
+        question="When does cedar bloom?", view="In April.", trial="Check the calendar."))
+    source(cfg, "I love rain on glass.", "2099-07-08")
+    p_comp = dev.prepare(cfg, "2099-07-08", drives(cfg))
+    assert p_comp and dev.commit(vault, cfg, p_comp, dict(
+        CHANGE, area="companion", sources=["U1"],
+        question="What mood comforts them?", view="Rain on glass.", trial="Keep rain in mind."))
+    source(cfg, "I prefer candid framing for sketches.", "2099-07-09")
+    p_craft = dev.prepare(cfg, "2099-07-09", drives(cfg))
+    assert p_craft and dev.commit(vault, cfg, p_craft, dict(
+        CHANGE, area="craft", sources=["U1"],
+        question="How to frame sketches?", view="Candid framing.", trial="Sketch unposed angles."))
+    assert len(dev.current(cfg, drives(cfg))) == 3
+    # Non-inquiry subjects for self_talk remain available even with 3 active inquiries.
+    non_inq = rig.mind.interests.refresh(include_inquiries=False)
+    assert non_inq and all(r["source"] != "Inquiry" for r in non_inq)
+    # Revising an inquiry keeps its original ID; penalty() must still match topic history by ID.
+    orig_id = dev.current(cfg, drives(cfg))["craft"]["id"]
+    source(cfg, "I prefer loose pencil lines for sketches.", "2099-07-10")
+    p_craft2 = dev.prepare(cfg, "2099-07-10", drives(cfg))
+    assert p_craft2 and dev.commit(vault, cfg, p_craft2, dict(
+        CHANGE, area="craft", sources=["U1"],
+        question="Completely different revised title?",
+        view="Loose pencil lines.", trial="Try looser strokes."))
+    assert dev.current(cfg, drives(cfg))["craft"]["id"] == orig_id
+    from yurios.mind.topics import murmur_subject
+    token = murmur_subject.set(orig_id)
+    try:
+        rig.mind.topics.note("completely unrelated words", origin="murmur")
+    finally:
+        murmur_subject.reset(token)
+    assert rig.mind.interests.penalty("Completely different revised title?", key=orig_id) > 0

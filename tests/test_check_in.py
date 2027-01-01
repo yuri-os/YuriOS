@@ -319,3 +319,34 @@ def test_development_switch_does_not_change_other_characters(house):
     assert registry.require("yuri").models.options["mind_development"] is True
     assert client.app.state.host.runtime("yuri").cfg.mind_development is True
     assert client.app.state.host.runtime("mia").cfg.mind_development is False
+
+
+async def test_interim_progress_tell_them_at_limit_does_not_deadlock_promised_task(
+        cfg, seeded_vault):
+    from yurios.mind.goalwork import goal_work
+    from yurios.mind.hands import Offer
+
+    replies = [
+        'think making progress\nuse tell_them {"text": "Still working on the guide."}',
+        'think goal complete\nuse tell_them {"text": "Here is the finished guide."}',
+    ]
+
+    class Stepper:
+        async def complete(self, messages, **kwargs):
+            return replies.pop(0)
+
+    rig = _rig(cfg, seeded_vault, mind_check_in_limit=1)
+    loop = rig.mind
+    loop.brain.state.utility = Stepper()
+    loop.world.note_contact_out(initiative=True)
+    parent = loop.goals.add("write the guide", kind="task", provenance="promise:her-own-words")
+    # Step 1: interim progress update at limit must NOT park parent waiting on delivery.
+    await goal_work(loop, parent, Offer(tools=()))
+    after_step1 = loop.goals.get(parent.id)
+    assert after_step1.state == "active" and not after_step1.meta.get("telling")
+    # Step 2: completing delivery on the promised task IS queued and sent despite the limit.
+    await goal_work(loop, after_step1, Offer(tools=()))
+    assert loop.goals.get(parent.id).state == "waiting"
+    await run_mind(rig, hours=1)
+    assert _sent(rig) == 1
+    assert loop.goals.get(parent.id).state == "done"

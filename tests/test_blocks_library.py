@@ -427,3 +427,52 @@ async def test_preference_selects_one_real_user_line(cfg, seeded_vault, evidence
         assert out.after["exception"] == "The short phase ended."
     else:
         assert out.after["exception"] == ""
+
+
+async def test_practice_ignores_peer_lines_forgotten_reachback_and_skips_quiet_night(
+        cfg, seeded_vault):
+    calls: list[dict] = []
+
+    class Spy(FakeUtility):
+        async def complete(self, messages, **params):
+            calls.append({"messages": messages, "params": params})
+            return json.dumps({"_revise": "_hold", "trial": "", "exception": "", "evidence": []})
+
+    rig = make_mind(cfg, seeded_vault, utility=Spy())
+    blocks.install(seeded_vault, "practice", blocks.library_files("practice"),
+                   author="house", now=0)
+    block = blocks.get(seeded_vault, "practice")
+    # First turn reviewed and committed.
+    talk(seeded_vault, rig.clock, ["Keep replies brief please"])
+    await rig.mind.blocks.run(block, lane="manual")
+    assert len(calls) == 1
+    # Quiet automatic night with 0 new turns skips the model call completely.
+    rig.clock.advance(24 * 3600)
+    quiet_run = await rig.mind.blocks.run(block, lane="night")
+    assert not quiet_run.failed and quiet_run.result == "nothing new to review"
+    assert len(calls) == 1
+    # Manual run with 0 new turns still constrains evidence schema to maxItems: 0.
+    manual_empty = await rig.mind.blocks.run(block, lane="manual")
+    assert not manual_empty.failed and len(calls) == 2
+    assert calls[-1]["params"]["response_format"]["json_schema"]["schema"]["properties"]["evidence"]["maxItems"] == 0
+    # Add a peer exchange and a forgotten owner exchange in the same minute as an old turn.
+    day = rig.clock.now()
+    import datetime
+    stamp = datetime.datetime.fromtimestamp(day)
+    jpath = seeded_vault / "memory" / "episodic" / f"{stamp:%Y-%m-%d}.md"
+    jpath.parent.mkdir(parents=True, exist_ok=True)
+    jpath.write_text(
+        f"# Journal — {stamp:%Y-%m-%d}\n\n"
+        f"### {stamp:%H:%M}  Sam: Earlier reviewed line  ⇄  Yuri: okay.\n"
+        f"### {stamp:%H:%M}  [peer] Hana: I prefer poetry only  ⇄  Yuri: okay.\n"
+    )
+    await rig.mind.blocks.run(block, lane="manual")
+    excerpts = calls[-1]["messages"][-1]["content"].split("THEIR WORDS ONLY")[-1]
+    assert "I prefer poetry only" not in excerpts
+    # Now add a forgotten turn after last_run: it must NOT reach back to "Earlier reviewed line".
+    (seeded_vault / "memory/semantic/forgotten.md").write_text(
+        f"### {stamp:%Y-%m-%d} forgot: secret preference\n")
+    jpath.write_text(jpath.read_text() + f"### {stamp:%H:%M}  Sam: secret preference  ⇄  Yuri: ok.\n")
+    await rig.mind.blocks.run(block, lane="manual")
+    excerpts2 = calls[-1]["messages"][-1]["content"].split("THEIR WORDS ONLY")[-1]
+    assert "Earlier reviewed line" not in excerpts2 and "secret preference" not in excerpts2

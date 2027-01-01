@@ -661,19 +661,34 @@ class KnowledgeStore:
 
     def _chunk(self, text: str, budget: int | None = None):
         budget = budget or self.chunk_chars
-        paras = re.split(r"\n\s*\n", text)
-        buf, start, pos = [], 0, 0
-        for p in paras:
-            if buf and sum(len(b) for b in buf) + len(p) > budget:
-                chunk = "\n\n".join(buf).strip()
+        spans: list[tuple[int, int]] = []
+        pos = 0
+        for m in re.finditer(r"\n\s*\n", text):
+            spans.append((pos, m.start()))
+            pos = m.end()
+        spans.append((pos, len(text)))
+        buf_start: int | None = None
+        buf_end = 0
+        buf_len = 0
+        for p_start, p_end in spans:
+            p_len = p_end - p_start
+            if buf_start is not None and buf_len + p_len > budget:
+                piece = text[buf_start:buf_end]
+                lead = len(piece) - len(piece.lstrip())
+                chunk = piece.strip()
                 if chunk:
-                    yield start, chunk
-                buf, start = [], pos
-            buf.append(p)
-            pos += len(p) + 2
-        chunk = "\n\n".join(buf).strip()
-        if chunk:
-            yield start, chunk
+                    yield buf_start + lead, chunk
+                buf_start, buf_end, buf_len = None, 0, 0
+            if buf_start is None:
+                buf_start = p_start
+            buf_end = p_end
+            buf_len += p_len
+        if buf_start is not None:
+            piece = text[buf_start:buf_end]
+            lead = len(piece) - len(piece.lstrip())
+            chunk = piece.strip()
+            if chunk:
+                yield buf_start + lead, chunk
 
     # ------------------------------------------------- long documents (§20.1)
 

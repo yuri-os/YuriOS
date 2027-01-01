@@ -452,7 +452,8 @@ def parse_strategy_decision(raw: str, *, inquiry: bool = False) -> StrategyDecis
             # reflection and next inside the inquiry and lost the whole review.
             keys |= development.INQUIRY_FIELDS
         if ("reflection" in value and set(value) <= keys
-                and isinstance(value.get("reflection"), str)):
+                and isinstance(value.get("reflection"), str)
+                and value["reflection"].strip()):
             return StrategyDecision(reflection=value["reflection"].strip()[:2000],
                                     next=_candidate(value.get("next")),
                                     inquiry=({k: value.get(k) for k in development.INQUIRY_FIELDS}
@@ -532,6 +533,14 @@ class StrategyJob(DreamJob):
     #: and stepped a goal — 158k tokens for a hundred and fifty words.
     max_hands = 4
 
+    def _base_prompt(self, *, review: bool) -> str:
+        """Stock-take base prompt: avoid sending the seeded goal-filing tail
+        when a structured private inquiry review runs (`next` must stay null)."""
+        override = self.prompt_override.strip()
+        if review and (not override or override == STRATEGY_SYSTEM.strip()):
+            return STOCK_TAKE
+        return self.system(STOCK_TAKE if review else STRATEGY_SYSTEM)
+
     def cost(self, ctx: DreamContext, day: str) -> int:
         open_goals = list(ctx.goals.open_goals()) if ctx.goals is not None else []
         context = ctx.strategy_context(day, open_goals)
@@ -539,8 +548,10 @@ class StrategyJob(DreamJob):
             char=ctx.char_name, user=ctx.user_name) + "\n\n" + STRATEGY_OUTPUT)
         # 800 output tokens is the `max_tokens` below; convert it to the same
         # conservative character accounting the rest of the night uses.
+        has_review = (development.enabled(ctx.cfg) and ctx.soul != "off"
+                      and development.prepare(ctx.cfg, day, ctx.drives) is not None)
         extra = (development.MAX_CONTEXT + len(development.INSTRUCTION) - len(STRATEGY_OUTPUT)
-                 if development.enabled(ctx.cfg) and ctx.soul != "off" else 0)
+                 if has_review else 0)
         return max(64, (len(context) + len(system) + ctx.soul_chars() + 3200 + extra) // 4)
 
     async def work(self, ctx: DreamContext, day: str) -> JobReport:
@@ -554,7 +565,7 @@ class StrategyJob(DreamJob):
             review = await asyncio.to_thread(development.prepare, ctx.cfg, day, ctx.drives)
             if review:
                 context += "\n\n" + review.prompt()
-        system = fill(self.system(STOCK_TAKE if review else STRATEGY_SYSTEM),
+        system = fill(self._base_prompt(review=review is not None),
                       char=ctx.char_name, user=ctx.user_name)
         system += "\n\n" + (review.instruction() if review else STRATEGY_OUTPUT)
         # A structured answer and a free-form tool command are incompatible.
@@ -579,9 +590,12 @@ class StrategyJob(DreamJob):
         note = decision.reflection
         await ctx.put(f"strategy/{day}.md", f"# Taking stock — {day}\n\n{note}\n")
         out.changed = True
-        if review and not ctx.dry_run and await asyncio.to_thread(
-                development.commit, ctx.vault, ctx.cfg, review, decision.inquiry):
-            ctx.writes.append(development.STATE)
+        if review and not ctx.dry_run:
+            if await asyncio.to_thread(
+                    development.commit, ctx.vault, ctx.cfg, review, decision.inquiry):
+                ctx.writes.append(development.STATE)
+            else:
+                log.info("strategy: private inquiry for %s was not saved", day)
         reviewed = f"reviewed {len(open_goals)} goal(s)"
         # Enforce this even for providers which ignore the requested schema.
         candidate = None if review else decision.next

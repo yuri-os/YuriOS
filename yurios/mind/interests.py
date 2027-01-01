@@ -81,12 +81,13 @@ class Interests:
             if scenario:
                 yield ("Character", "Setting", scenario, "Notice a detail of this setting.", 2)
 
-    def view(self) -> list[dict]:
+    def view(self, *, include_inquiries: bool = True) -> list[dict]:
         with self.lock:
             policy = Policy(self.loop.vault.vault)
             now = self.loop.clock.now()
             rows: list[dict] = []
-            inquiries = development.current(self.loop.cfg, self.loop._soul_drives)
+            inquiries = (development.current(self.loop.cfg, self.loop._soul_drives)
+                         if include_inquiries else {})
             for kind, ref, text, step, score in self._sources(policy, inquiries):
                 if not text.strip() or policy.blocked(text) or policy.blocked(ref):
                     continue
@@ -104,7 +105,7 @@ class Interests:
                                                and related(title, line.text)):
                         mark = dict(mark, mentioned=max(mark.get("mentioned", 0), line.ts))
                         break
-                penalty = self.penalty(title, mark.get("mentioned", -1e12))
+                penalty = self.penalty(title, mark.get("mentioned", -1e12), key=key)
                 rows.append(dict(id=key, title=title, source=kind, ref=ref, next=step,
                                  rank=rank - 6 * penalty, penalty=penalty, **mark))
             rows.sort(key=lambda r: r["rank"], reverse=True)
@@ -121,11 +122,11 @@ class Interests:
     def is_aside(self, title: str) -> bool:
         return subject_key(title) in self.aside
 
-    def penalty(self, title: str, last: float = -1e12) -> float:
+    def penalty(self, title: str, last: float = -1e12, *, key: str | None = None) -> float:
         """An owner reopening a subject cuts off older spontaneous mentions."""
         now = self.loop.clock.now()
         heat = 0.0
-        key = subject_key(title)
+        key = key or subject_key(title)
         for line in reversed(self.loop.topics.records):
             if now - line.ts > 2 * DAY or (line.subject != key and not related(title, line.text)):
                 continue
@@ -137,10 +138,10 @@ class Interests:
                 heat += max(0, 1 - (now - line.ts) / DAY)
         return max(heat, max(0, 1 - (now - last) / DAY))
 
-    def refresh(self) -> list[dict]:
+    def refresh(self, *, include_inquiries: bool = True) -> list[dict]:
         """Remember when subjects emerged during ACT. Opening the panel is read-only."""
         with self.lock:
-            rows = self.view()
+            rows = self.view(include_inquiries=include_inquiries)
             changed = False
             for row in rows:
                 key = row["id"]

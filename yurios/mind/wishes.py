@@ -28,7 +28,8 @@ from .vaultio import MindVault
 
 log = logging.getLogger("mind.wishes")
 STATE = development.WISHES
-#: Subjects she carries. The oldest is let go; USER.md still has what it learned.
+#: Subjects she carries. Past that one is let go (`Evening.merged`); USER.md still
+#: has what it learned.
 KEEP = 8
 #: Lines she goes over in one night, and how many days back they may be.
 NIGHT, DAYS = 12, 7
@@ -79,6 +80,9 @@ class Evening:
     #: It reads the two side by side as they are said, and finds most of them.
     #: Shown a list at night she finds 25 in 40, and never a wrong one.
     replaced: dict[str, str]
+    #: Which of `standing` are marked as requests the way `known` is, and not by
+    #: her ear alone.
+    sure: tuple[bool, ...] = ()
 
     def unsure(self) -> list[str]:
         """The lines she has to judge herself."""
@@ -126,7 +130,13 @@ class Evening:
 
     def merged(self, new: Sequence[str], answer: object) -> list[dict]:
         """What she carries from now on. One line has changed another at most
-        once, and the one it changed stays as what it differs from."""
+        once, and the one it changed stays as what it differs from.
+
+        Past `KEEP`, the lines only her own ear took for a request are let go
+        before the ones that plainly are, and the oldest first. By age alone,
+        three weeks of chat kept "Pizza. No shame." and let go of "don't tell me
+        to go to sleep when I say I'm tired". A line that took another's place
+        has its standing too."""
         rows = [*self.standing, *({"ref": self.lines[k].ref} for k in new)]
         words = [s.said for s in self._rows(new)]
         said = answer if isinstance(answer, dict) else {}
@@ -139,7 +149,11 @@ class Evening:
             if 0 <= j < i and j not in gone:
                 rows[i] = {**rows[i], "was": rows[j]["ref"]}
                 gone.add(j)
-        return [row for i, row in enumerate(rows) if i not in gone][-KEEP:]
+        sure = [*self.sure, *(k in self.known for k in new)]
+        left = [i for i in range(len(rows)) if i not in gone]
+        # A stable sort: within each kind they stay in the order they were said.
+        left.sort(key=lambda i: "was" in rows[i] or sure[i])
+        return [rows[i] for i in sorted(left[-KEEP:])]
 
 
 def _state(root: Path) -> dict:
@@ -181,7 +195,9 @@ def evening(cfg, day: str) -> Evening | None:
                    frozenset(f"L{i}" for i, (_, t) in enumerate(fresh, 1)
                              if development.is_feedback(t, learned)),
                    tuple(row for row, _ in carried), tuple(s for _, s in carried),
-                   development.replaced(root))
+                   development.replaced(root),
+                   tuple(development.is_feedback(s.quote, learned) or s.said in learned
+                         for _, s in carried))
 
 
 def keep(vault: MindVault, cfg, night: Evening, new: Sequence[str], links: object, *,

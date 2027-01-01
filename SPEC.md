@@ -5898,7 +5898,12 @@ the things she *is* and the wrong shape for the things she is *doing*.
   a known path may be read directly. A missing file **MUST** remain an error, never an empty
   successful read — and when the missing path's file name is one of her readable soul files
   (`notes/PERSONA.md`, a bare `PERSONA.md`), the error **MUST** name `soul/<name>`, because
-  `list_notes`, the usual pointer, never lists soul files. A `start_line` of 0 reads from line 1:
+  `list_notes`, the usual pointer, never lists soul files. When the desk has no such file,
+  `read_note` **MUST** open the shelf document of that name (§20), because the prompt cites her
+  reading by file name: told her desk had no `parish-news.md`, she said a text on her shelf was
+  gone. Only a document she has read counts, so never one that is waiting or held, nor a raw `web-`
+  page. It is read-only, lines excluded under §42 stay out of it, and the answer **MUST** say it is
+  a text she kept and not a note of hers. A note of her own by that name comes first. A `start_line` of 0 reads from line 1:
   `end_line`'s 0 means "the rest", and refusing the same guess at the other end cost a call.
 
   The tool server is a separate process writing straight to disk, so a desk write **MUST** be
@@ -7109,7 +7114,7 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   A user reopening the subject resets its penalty. APPRAISE and DECIDE MUST remain model-free.
   No cooldown may delay direct replies, requested work, timers or promises. An unavailable
   embedder MUST leave a working deterministic selection path.
-  **Private development.** `MIND_DEVELOPMENT` (boolean, default false, live
+  **Private development.** `MIND_DEVELOPMENT` (boolean, default true, live
   override per character) MAY keep one question each for companionship, craft
   and independent curiosity in `state/development.json`. Each records a current
   SOUL drive (falling back to setting or personality for a card without drives),
@@ -7175,7 +7180,9 @@ model cannot argue past. World blocks (§41.9) use the same format and are the w
   NOT be asked about
   the same line twice once she has answered, and a failed answer MUST NOT lose a marked request
   or stop her own question. Keep the address of each line and never her wording of it, at most
-  eight subjects, the oldest let go first. Two lines are joined only where the partner model
+  eight subjects. Past that, a line only her own judgement took for a request MUST be let go
+  before one its wording or the partner model marks, or one that took another's place, and the
+  oldest of each kind first. Two lines are joined only where the partner model
   recorded that one took the other's place (§2.1), which wins, or where she points at the
   change; an unrelated request MUST NOT displace another. A line the record joins to one she
   carries counts as a request too.

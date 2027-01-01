@@ -256,7 +256,7 @@ async def test_a_talkative_day_is_charged_for_the_prompt_not_for_the_file(rig):
     # …and so the whole night fits in one tick, which is the point of the number
     report = await runner.run(token_budget=40000)
     assert not report.exhausted_budget
-    assert {j.name for j in report.jobs} == {"consolidate", "diary", "strategy"}
+    assert {j.name for j in report.jobs} == {"consolidate", "diary", "strategy", "inquiry"}
 
 
 async def test_an_expensive_job_hitting_the_ceiling_leaves_the_cheap_ones_alone(rig):

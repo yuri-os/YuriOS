@@ -31,10 +31,12 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from yurios import activity
 from yurios.app.memory.index import query_vector
+from yurios.app.memory.policy import Policy
 from yurios.kernel.clock import Clock
 
 from .util import iso_of, jsonl_read, new_id, read_json, write_json, write_jsonl
@@ -59,6 +61,29 @@ SOURCE_PREFIX = "web-"
 def is_source(doc: str) -> bool:
     """Is this a raw web page, kept for verification rather than read?"""
     return doc.startswith(SOURCE_PREFIX)
+
+
+def read_shelf(vault: Path, name: str) -> tuple[str, str] | None:
+    """A shelf document by its file name, as `(name, text)`, or None.
+
+    Only one she has read: a document waiting on the shelf, or one the owner
+    stopped, has no passages in the index, and a raw web page never gets any.
+    Lines she was asked to forget are left out, as they are from a prompt."""
+    wanted = (name or "").strip().casefold()
+    if not wanted.endswith(SUFFIXES) or is_source(wanted):
+        return None
+    doc = next((d for r in jsonl_read(vault / "knowledge" / "index" / "chunks.jsonl")
+                if isinstance(d := r.get("doc"), str) and d.casefold() == wanted), None)
+    shelf, policy = vault / "knowledge" / "reference", Policy(vault)
+    if doc is None or Path(doc).name != doc or policy.blocked(doc):
+        return None
+    path = shelf / doc
+    try:
+        if path.is_symlink() or path.resolve().parent != shelf.resolve():
+            return None
+        return doc, policy.clean(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return None
 
 
 #: The doc-name prefix of a research run's compiled topic page

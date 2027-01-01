@@ -24,6 +24,7 @@ from mcp.server.fastmcp import FastMCP
 
 from yurios.forge.ratings import RATING_GUIDE
 from yurios.characters.soulfiles import shape_complaint
+from yurios.mind.knowledge import read_shelf
 from yurios.mind.vaultio import MindVault
 from yurios.mind.workspace import (DeskFull, OutsideTheDesk, SkillStore,
                                    SoulIsNotTheDesk, Workspace)
@@ -138,7 +139,22 @@ def _notes_listing(files: list, desk_files: int, desk_bytes: int, *,
     return payload
 
 
-def _note_page(path: str, text: str, first: int, count: int) -> dict:
+def _line_range(lines: list[str], start_line: int, end_line: int) -> tuple[str, int, int]:
+    """The asked-for lines, where they start, and how many there are in all."""
+    count = len(lines)
+    if start_line < 1:
+        raise ValueError("start_line must be 1 or greater")
+    if count and start_line > count:
+        raise ValueError(f"start_line {start_line} is beyond the last line ({count})")
+    if not count:
+        return "", 0, 0
+    last = count if end_line == 0 else min(end_line, count)
+    if last < start_line:
+        raise ValueError("end_line must be 0 or no smaller than start_line")
+    return "".join(lines[start_line - 1:last]), start_line, count
+
+
+def _note_page(path: str, text: str, first: int, count: int, **about: str) -> dict:
     """One page of a note, sized so the whole of it reaches her.
 
     Where she is comes before the text, and `next_start_line` says where the
@@ -162,7 +178,7 @@ def _note_page(path: str, text: str, first: int, count: int) -> dict:
                           + " this page — it is not where the note ends" if more
                           else f"none — line {count} is the note's last line"
                           if lines else "none"),
-                      "truncated": len(shown) < len(text)}
+                      "truncated": len(shown) < len(text), **about}
         if partial:
             body["note"] = (f"line {first} is longer than one read; this is "
                             "only its start")
@@ -609,17 +625,19 @@ def build_server(*, max_minutes: float | None = None,
                 encoding="utf-8").splitlines(keepends=True)
         except FileNotFoundError:
             raise ValueError(f"soul/{name} does not exist yet") from None
-        count = len(lines)
-        if start_line < 1:
-            raise ValueError("start_line must be 1 or greater")
-        if count and start_line > count:
-            raise ValueError(f"start_line {start_line} is beyond the last line ({count})")
-        if not count:
-            return "", 0, 0
-        last = count if end_line == 0 else min(end_line, count)
-        if last < start_line:
-            raise ValueError("end_line must be 0 or no smaller than start_line")
-        return "".join(lines[start_line - 1:last]), start_line, count
+        return _line_range(lines, start_line, end_line)
+
+    # A text she has read, by the name it is cited with under WHAT YOU'VE READ
+    # (§20.2). Asked to read something aloud she reached for "parish-news.md",
+    # was told her desk had no such note, and said it was gone.
+    def _shelf_page(path: str, start_line: int, end_line: int) -> dict | None:
+        rel = (path or "").strip().replace("\\", "/").removeprefix("knowledge/reference/")
+        found = read_shelf(vault_dir, rel) if vault_dir is not None else None
+        if found is None:
+            return None
+        doc, text = found
+        return _note_page(doc, *_line_range(text.splitlines(keepends=True), start_line, end_line),
+                          shelf="a text you have read and kept, not a note of yours")
 
     if workspace is not None or soul_readable:
 
@@ -636,8 +654,9 @@ def build_server(*, max_minutes: float | None = None,
             through it. Line ranges are also how to look at one part of a long
             note before editing it. Your own soul files read the same way,
             read-only: "soul/PERSONA.md" and the rest — read one before
-            `propose_edit` so you change what is really there. When the desk
-            is off, only soul files are available."""
+            `propose_edit` so you change what is really there. A text cited
+            under WHAT YOU'VE READ opens by its file name, read-only. When the
+            desk is off, only these and soul files are available."""
             # "0 for the rest" is how `end_line` reads, so a 0 start is the
             # same guess about the other end: the first line (SPEC §34.2).
             if start_line == 0:
@@ -646,11 +665,16 @@ def build_server(*, max_minutes: float | None = None,
             if soul is not None:
                 return _note_page(path, *soul)
             if workspace is None:
+                if (page := _shelf_page(path, start_line, end_line)) is not None:
+                    return page
                 raise ValueError('the desk is off — read a soul file like "soul/PERSONA.md"')
             try:
                 text, first, _last, count = workspace.read_lines(
                     path, start_line=start_line, end_line=end_line)
             except FileNotFoundError:
+                # Her own note of a name comes first.
+                if (page := _shelf_page(path, start_line, end_line)) is not None:
+                    return page
                 raise ValueError(f"nothing on your desk at {path} — "
                                  + _elsewhere(path)) from None
             except (OutsideTheDesk, ValueError) as e:
@@ -665,6 +689,8 @@ def build_server(*, max_minutes: float | None = None,
             name = (path or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
             if name in soul_readable and vault_dir is not None:
                 return f'did you mean "soul/{name}"? Your soul files read there'
+            if vault_dir is not None and read_shelf(vault_dir, name) is not None:
+                return f'did you mean "{name}"? That is a text on your shelf'
             return "`list_notes` shows what is there"
 
     if workspace is not None:

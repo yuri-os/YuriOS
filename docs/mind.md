@@ -212,8 +212,8 @@ A preset only fills in the knobs below it, so you can pick one and then move any
 how often she writes, not how she sounds: that is her card, and the *How she shows affection*
 [block](blocks.md), which has a possessive style.
 
-**Develop interests (experimental).** Enable this in a character’s settings or
-set `MIND_DEVELOPMENT=true` for the house. The mind needs a SOUL in its
+**Develop interests.** This is on by default. Turn it off in a character’s settings, or
+set `MIND_DEVELOPMENT=false` for the house. The mind needs a SOUL in its
 private prompts. It adds one job to the night, `inquiry`, with two parts. It
 uses no tools and files no goals. Free time and the nightly stock-take still
 do both.
@@ -227,7 +227,8 @@ Lines whose wording or her memory already marks them as a request are kept
 without asking her. The others take one short call each, at most twelve a night,
 and one more to compare the new requests with the old.
 
-She carries up to eight of these, in `state/wishes.json`. Your own words are among
+She carries up to eight of these, in `state/wishes.json`. When there are more, the ones she only
+judged to be requests herself go first, and then the oldest. Your own words are among
 the last things she reads before every reply, with a note to follow them if the
 reply is one they are about. She sees no paraphrase of them. To take one back, say so, or
 forget that exchange in her memory. A conversation setting you chose by hand wins
@@ -468,7 +469,7 @@ the same ceiling. Together those two rules are why an ordinary night finishes in
 | `consolidate` | per finished day | the pass above — journal → durable facts |
 | `diary` | per finished day | a short private entry in `workspace/diary/YYYY-MM-DD.md` — what the day was *like*, not what happened in it |
 | `strategy` | once a night | stands back from the open goals and writes `workspace/strategy/` — what matters, what's stale, what's next |
-| `inquiry` | once a night | picks out what you asked of her, then considers one piece of new evidence and may keep a private question (absent unless `MIND_DEVELOPMENT=true`) |
+| `inquiry` | once a night | picks out what you asked of her, then considers one piece of new evidence and may keep a private question (absent when `MIND_DEVELOPMENT=false`) |
 | `selfie` | once a night | picks the moment from the day that wants a picture and sends it to the camera (absent entirely when `SELFIE_BACKEND=off`) |
 
 Each job keeps its own resumable ledger, so adding one to a vault with six months of history gives
@@ -597,7 +598,8 @@ SENSE, `soul/` only through the gated self-edit flow. That's the right shape for
 reads and writes freely through `list_notes` / `read_note` / `count_note_lines` / `write_note` /
 `append_note` / `edit_note` / `delete_note`. Drafts, research scratch, the middle of a thought.
 You can drop files in too. One name is taken: `soul/` means her real soul files to `read_note`, so
-the desk never has a folder by that name.
+the desk never has a folder by that name. `read_note` also opens a text from her shelf by its file
+name, once she has read it. She cannot change those.
 
 **Handing her a document.** The shelf is for documents she looks things up in; the desk's
 **inbox** is for one you *give* her. Use **add a document** on the workspace volume in the files
@@ -928,7 +930,7 @@ MIND_SELF_GOALS_MAX=3             # how many of hers may be open at once
 MIND_GOAL_MAX_STEPS=3             # working ticks one goal gets before it waits
 MIND_GOAL_MAX_HANDS=8             # hands one of those steps may chain (≤ TOOL_MAX_CALLS_PER_TURN)
 MIND_DISPATCH_TIMEOUT_S=3600      # how long a goal waits on work it dispatched
-MIND_DEVELOPMENT=false            # carry private questions from night to night
+MIND_DEVELOPMENT=true             # carry what you asked and a private question from night to night
 MIND_MUSE_COOLDOWN_S=7200         # free time: with nothing ready, how often she decides what to do next (0 = never)
 MIND_INBOX_WAKE=true              # a document handed to her desk wakes her to read it
 MIND_BLOCK_RUNS_PER_DAY=8         # house ceiling on block runs a day

@@ -32,7 +32,7 @@ const BRAIN_LABELS = {
   utility_thinking: "Think during utility work", temperature: "Temperature",
   max_reply_tokens: "Reply token ceiling", reply_length: "Reply length",
   context_length: "Context window (tokens)", reach_out: "Reaching out to you",
-  mind_development: "Develop interests (experimental)",
+  mind_development: "Develop interests",
   mind_check_in_limit: "Unrequested messages before a reply",
 };
 

@@ -528,6 +528,51 @@ async def test_read_note_teaches_discovery_and_keeps_missing_files_as_errors(tmp
     assert not (tmp_path / "workspace" / "diary" / "2026-11-13.md").exists()
 
 
+async def test_read_note_opens_a_text_she_has_read_from_her_shelf(tmp_path, monkeypatch):
+    """The prompt cites her reading by file name. Asked to read something aloud
+    she opened "parish-news.md", was told there was no such note, and said it
+    was gone: seven replies in eighteen."""
+    shelf, index = tmp_path / "knowledge" / "reference", tmp_path / "knowledge" / "index"
+    shelf.mkdir(parents=True)
+    index.mkdir()
+    for name in ("parish-news.md", "waiting.md", "web-page.md", "both.md"):
+        (shelf / name).write_text("The ringers are short of two.\nAsk for Wren.\n", encoding="utf-8")
+    (shelf / "linked.md").symlink_to(tmp_path / "secret.md")
+    (tmp_path / "secret.md").write_text("not hers\n", encoding="utf-8")
+    (index / "chunks.jsonl").write_text("".join(
+        json.dumps({"doc": d, "text": "x"}) + "\n"
+        for d in ("parish-news.md", "web-page.md", "both.md", "linked.md", "../../secret.md")),
+        encoding="utf-8")
+    monkeypatch.setenv("VAULT_DIR", str(tmp_path))
+    async with create_connected_server_and_client_session(server()._mcp_server) as s:
+        async def read(path, **lines):
+            return await s.call_tool("read_note", {"path": path, **lines})
+        for path in ("parish-news.md", "knowledge/reference/parish-news.md", "Parish-News.md"):
+            page = json.loads(result_text(await read(path)))
+            assert page["text"].startswith("The ringers") and page["path"] == "parish-news.md"
+            assert "not a note of yours" in page["shelf"]
+        page = json.loads(result_text(await read("parish-news.md", start_line=2)))
+        assert page["text"] == "Ask for Wren.\n" and page["line_count"] == 2
+        assert (await read("parish-news.md", start_line=9)).isError
+        # Not one she has yet to read, a raw web page, or anything off the shelf.
+        for path in ("waiting.md", "web-page.md", "linked.md", "../../secret.md", "secret.md"):
+            assert (await read(path)).isError, path
+        # The wrong folder is a guess, and is told the name that works.
+        assert 'did you mean "parish-news.md"' in result_text(await read("notes/parish-news.md"))
+        # Her own note of a name is the one she means, and the shelf is not hers to write.
+        await s.call_tool("write_note", {"path": "both.md", "text": "my own"})
+        page = json.loads(result_text(await read("both.md")))
+        assert page["text"] == "my own\n" and "shelf" not in page
+        assert (await s.call_tool("edit_note", {
+            "path": "parish-news.md", "old_text": "two", "new_text": "ten"})).isError
+        # What they had her forget is gone from here as well.
+        (tmp_path / "memory" / "semantic").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "memory" / "semantic" / "forgotten.md").write_text(
+            "### 2026-07-06 forgot: Wren\n", encoding="utf-8")
+        page = json.loads(result_text(await read("parish-news.md")))
+        assert page["text"] == "The ringers are short of two.\n"
+
+
 async def test_read_note_from_line_zero_reads_from_the_start(tmp_path):
     """`end_line` 0 means "the rest", so a 0 start is the same guess about the
     other end — refused live, it cost a call in the middle of a chat turn."""

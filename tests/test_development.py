@@ -859,6 +859,35 @@ async def test_a_new_request_does_not_push_out_an_unrelated_one(ready):
     assert note.count("“") == wishes.KEEP and "number 19" in note and "one line" not in note
 
 
+async def test_a_line_only_she_took_for_a_request_goes_before_a_plain_one(ready):
+    """Three weeks of chat kept "Pizza. No shame." and let go of this first line."""
+    asked = ["Don't tell me to go to sleep when I say I'm tired.", *(
+        f"I like song number {n}." for n in range(2, wishes.KEEP))]
+    told(ready, d06=asked[0], d07="Pizza. No shame.", d08="Lie-in till ten. Glorious.")
+    for n in (6, 7, 8):
+        await night(ready, f"2026-07-{n:02}", "Pizza", "Lie-in")
+    assert all(word in wishes.note(ready) for word in ("sleep", "Pizza", "Lie-in"))
+    for n, line in enumerate(asked[1:], 9):
+        told(ready, **{f"d{n:02}": line})
+        await night(ready, f"2026-07-{n:02}")
+    note = wishes.note(ready)
+    # One over, so one guess went: the older.
+    assert note.count("“") == wishes.KEEP and "Pizza" not in note and "Lie-in" in note
+    told(ready, d20="I like song number 20.", d21="Roast potatoes. Heaven.")
+    await night(ready, "2026-07-20")
+    await night(ready, "2026-07-21", "Roast")
+    note = wishes.note(ready)
+    assert [row[3:-1] for row in note.splitlines() if row.startswith("- ")] == [
+        *asked, "I like song number 20."]
+    # A guess that changes something they asked for takes its place, and keeps it.
+    told(ready, d22="Songs have lost their shine, all of them.", d23="I like song number 23.")
+    await night(ready, "2026-07-22", "shine", links={f"W{wishes.KEEP + 1}": "W3"})
+    await night(ready, "2026-07-23")
+    note = wishes.note(ready)
+    assert note.count("\n- ") == wishes.KEEP and "shine" in note and "number 23" in note
+    assert "sleep" not in note                       # all eight are plain now, so the oldest goes
+
+
 async def test_a_line_her_ear_catches_counts_whatever_its_wording(ready):
     """No list of words knows that this is a complaint about her."""
     line = "You bring up the rain and your plant nearly every time we talk."

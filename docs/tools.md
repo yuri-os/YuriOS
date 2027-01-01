@@ -31,7 +31,7 @@ reports the truth (`"mcp"` / `"fake"` / `"off"` / `"failed: …"`).
 | `read_page` | `url` | reads one page and shelves it | `SEARCH_BACKEND` is not `off` |
 | `research` | `topic`, `depth?` | reads several pages off-turn and posts what she found | `SEARCH_BACKEND` is not `off` |
 | `list_notes` | `folder?` | lists files on Yuri's workspace desk | `WORKSPACE_ENABLED=true` |
-| `read_note` | `path`, `start_line?`, `end_line?` | reads all or an inclusive line range | workspace enabled, or the mind is on for soul files |
+| `read_note` | `path`, `start_line?`, `end_line?` | reads all or an inclusive line range of a note, a soul file, or a text she has read from her shelf | workspace enabled, or the mind is on for soul files |
 | `count_note_lines` | `path` | counts the lines in a workspace note | `WORKSPACE_ENABLED=true` |
 | `write_note` | `path`, `text` | replaces a workspace note | `WORKSPACE_ENABLED=true` |
 | `append_note` | `path`, `text` | adds text to a workspace note | `WORKSPACE_ENABLED=true` |
